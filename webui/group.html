@@ -247,6 +247,7 @@ details.side-sec .sec-body>*:first-child{margin-top:0}
   <details class="side-sec" id="secState" open>
     <summary><span>Trạng thái &amp; Dàn nhân vật</span><span class="sec-meta" id="secStateMeta">Chưa nạp</span></summary>
     <div class="sec-body">
+      <span id="sidebarPreviewStatus" role="status"></span>
       <div class="box" id="stateBox">Chưa nạp gói.</div>
       <div style="margin-top:6px"><button id="relBtn" class="small" style="width:100%">⚙ Quan hệ &amp; Xưng hô (Turn 0)</button></div>
       <div class="cast" id="castBox"></div>
@@ -625,6 +626,7 @@ if (books === null) {
   catch { books = []; }
 }
 let busy = false;
+let sidebarPreviewState = null; // Display only; never used for requests or persistence.
 const DB_MODE = 'group';
 let currentSessionTitle = '';
 let _dbSessions = [];
@@ -843,10 +845,10 @@ function colorOf(id) {
   const i = castList().findIndex(x => x.id === id);
   return i >= 0 ? COLORS[i % COLORS.length] : 'var(--text)';
 }
-function locBreadcrumb(locId) {
-  const locs = (state && state.locations) || (pack && pack.locations) || {};
-  if (!locId || !locs[locId]) return locId || '?';
-  if (typeof locs[locId] === 'string') return locs[locId].split(':')[0];
+function locationPath(locId, viewState = state) {
+  const locs = (viewState && viewState.locations) || (pack && pack.locations) || {};
+  if (!locId || !locs[locId]) return [locId || '?'];
+  if (typeof locs[locId] === 'string') return [locs[locId].split(':')[0]];
   const names = [], seen = new Set();
   let cur = locId;
   while (cur && locs[cur] && !seen.has(cur)) {
@@ -854,10 +856,10 @@ function locBreadcrumb(locId) {
     names.push(locs[cur].name || cur);
     cur = locs[cur].parent;
   }
-  return names.join(' > ');
+  return names.reverse();
 }
-function formatClock(clk) {
-  if (!clk || typeof clk !== 'object') return (state && state.thoi_gian) || '?';
+function formatClock(clk, viewState = state) {
+  if (!clk || typeof clk !== 'object') return (viewState && viewState.thoi_gian) || '?';
   const h = Number(clk.hour ?? 12), m = Number(clk.minute ?? 0);
   const period = h < 5 ? 'rạng sáng' : h < 11 ? 'sáng' : h < 13 ? 'trưa' : h < 18 ? 'chiều' : h < 22 ? 'tối' : 'đêm';
   const hh = String(h).padStart(2, '0'), mm = String(m).padStart(2, '0');
@@ -942,6 +944,8 @@ async function loadSessionById(id) {
     const j = await r.json();
     if (!r.ok || !j.session) throw new Error((j && j.error) || 'Không tải được ván');
     const s = j.session;
+    sidebarPreviewState = null;
+    setPhase('');
     pack = s.pack || null;
     state = s.state || (pack ? JSON.parse(JSON.stringify(pack.state || {})) : null);
     history = Array.isArray(s.history) ? s.history : [];
@@ -1073,7 +1077,8 @@ function updateSidebarMeta() {
   const sm = $('secStateMeta'), wm = $('secWorldMeta'), lm = $('secLoreMeta'), mm = $('secModelMeta'), dm = $('secDirMeta');
   if (sm) {
     const cast = castList();
-    const coMat = (state && state.co_mat) || [];
+    const viewState = sidebarPreviewState || state;
+    const coMat = (viewState && viewState.co_mat) || [];
     sm.textContent = pack ? `${coMat.length}/${cast.length} có mặt` : 'Chưa nạp';
   }
   if (wm) {
@@ -1095,23 +1100,29 @@ function updateSidebarMeta() {
   }
 }
 
-function renderState() {
-  if (!pack || !state) {
+function renderState({ normalize = true } = {}) {
+  const readOnly = sidebarPreviewState !== null;
+  const status = $('sidebarPreviewStatus');
+  const label = readOnly ? 'Xem trước · Chờ lưu lượt' : '';
+  if (status.textContent !== label) status.textContent = label;
+  $('relBtn').disabled = readOnly;
+  const viewState = sidebarPreviewState || state;
+  if (!pack || !viewState) {
     $('stateBox').textContent = 'Chưa nạp gói.'; $('castBox').innerHTML = '';
     $('memBox').style.display = 'none'; $('summaryBox').style.display = 'none';
     renderSpeakerOptions();
     updateSidebarMeta();
     return;
   }
-  ensureCastInState();
-  const tensionIdx = state.tension ?? state.do_cang ?? 1;
-  const curVibe = (state.scene_vibe && SCENE_VIBES[state.scene_vibe]) ? state.scene_vibe : (TENSION_TO_VIBE[tensionIdx] || 'lively');
+  if (!readOnly && normalize) ensureCastInState();
+  const tensionIdx = viewState.tension ?? viewState.do_cang ?? 1;
+  const curVibe = (viewState.scene_vibe && SCENE_VIBES[viewState.scene_vibe]) ? viewState.scene_vibe : (TENSION_TO_VIBE[tensionIdx] || 'lively');
   const vibeOpts = Object.entries(SCENE_VIBES).map(([k, v]) => `<option value="${k}"${k === curVibe ? ' selected' : ''}>${esc(v)}</option>`).join('');
-  const userLoc = (state.entities && state.entities.user && state.entities.user.location_id) || state.dia_diem;
-  const coMat = state.co_mat || [];
-  const ch = state.active_channel || { channel_type: 'in_person', participants: ['user', ...coMat] };
+  const userLoc = (viewState.entities && viewState.entities.user && viewState.entities.user.location_id) || viewState.dia_diem;
+  const coMat = viewState.co_mat || [];
+  const ch = viewState.active_channel || { channel_type: 'in_person', participants: ['user', ...coMat] };
   const loreCount = (pack.lore || pack.lorebook || []).length;
-  const edges = (state.relationships && state.relationships.edges) || {};
+  const edges = (viewState.relationships && viewState.relationships.edges) || {};
   const relationRows = ['user', ...castList().map(c => c.id)].flatMap(src =>
     Object.entries(edges[src] || {}).map(([tgt, edge]) => {
       const level = edge.level == null ? '' : ` · ${esc(edge.level)}/100`;
@@ -1121,23 +1132,25 @@ function renderState() {
   ).join('');
 
   $('stateBox').innerHTML =
-    `<div><b>Đồng hồ:</b> ${esc(formatClock(state.clock))}</div>`
-    + `<div><b>Địa điểm:</b> ${esc(locBreadcrumb(userLoc))}</div>`
+    `<div><b>Đồng hồ:</b> ${esc(formatClock(viewState.clock, viewState))}</div>`
+    + `<div><b>Địa điểm:</b> ${esc(locationPath(userLoc, viewState).join(' > '))}</div>`
     + `<div><b>Kênh:</b> <span class="chip ch">${esc(CH_LABELS[ch.channel_type] || ch.channel_type)}</span> ${esc((ch.participants || []).map(nameOf).join(', '))}</div>`
-    + `<div><b>Độ căng:</b> <select id="vibeSelect" style="width:auto;padding:2px 6px;font-size:12px">${vibeOpts}</select></div>`
+    + `<div><b>Độ căng:</b> <select id="vibeSelect" aria-label="Độ căng"${readOnly ? ' disabled' : ''} style="width:auto;padding:2px 6px;font-size:12px">${vibeOpts}</select></div>`
     + (relationRows ? `<details><summary>Quan hệ</summary>${relationRows}</details>` : '')
     + (loreCount ? `<div><b>Lore thế giới:</b> ${loreCount} mục</div>` : '')
-    + `<div class="chips">${castList().map(c => `<span class="chip pick ${coMat.includes(c.id) ? 'on' : ''}" data-cid="${esc(c.id)}" title="Bấm để gọi ${esc(speakerLabel(c.id))} nói lượt tiếp theo">${esc(speakerLabel(c.id))}${coMat.includes(c.id) ? ' ●' : ''}</span>`).join('')}</div>`;
+    + `<div class="chips">${castList().map(c => `<span class="chip${readOnly ? '' : ' pick'} ${coMat.includes(c.id) ? 'on' : ''}"${readOnly ? '' : ` data-cid="${esc(c.id)}" title="Bấm để gọi ${esc(speakerLabel(c.id))} nói lượt tiếp theo"`}>${esc(speakerLabel(c.id))}${coMat.includes(c.id) ? ' ●' : ''}</span>`).join('')}</div>`;
   $('stateBox').querySelectorAll('.chip[data-cid]').forEach(chip => {
     chip.onclick = () => {
+      if (sidebarPreviewState) return;
       if ($('speakerMode')) $('speakerMode').value = chip.dataset.cid;
       if ($('input')) $('input').focus();
       setDrawer(false);
     };
   });
-  renderSpeakerOptions();
+  if (!readOnly) renderSpeakerOptions();
   const vs = $('vibeSelect');
-  if (vs) vs.onchange = () => {
+  if (vs && !readOnly) vs.onchange = () => {
+    if (sidebarPreviewState) return;
     const v = vs.value;
     state.scene_vibe = v;
     state.tension = VIBE_TO_TENSION[v] ?? 1;
@@ -1147,8 +1160,8 @@ function renderState() {
   };
 
   $('castBox').innerHTML = castList().map(c => {
-    const ent = (state.entities && state.entities[c.id]) || {};
-    const locName = ent.location_id ? locBreadcrumb(ent.location_id).split(' > ')[0] : 'Chưa rõ vị trí';
+    const ent = (viewState.entities && viewState.entities[c.id]) || {};
+    const locName = ent.location_id ? locationPath(ent.location_id, viewState).pop() : 'Chưa rõ vị trí';
     const mood = ent.mood && ent.mood !== 'normal' ? ` · ${MOOD_LABELS[ent.mood] || ent.mood}` : '';
     const activity = ent.activity ? ` · ${ent.activity}` : '';
     const outfit = ent.outfit ? ` · trang phục: ${ent.outfit}` : '';
@@ -1157,15 +1170,15 @@ function renderState() {
     return `<div class="cast-row"><div class="cast-info"><b style="color:${colorOf(c.id)}">${esc(speakerLabel(c.id))}</b> `
       + `<span style="color:var(--muted)">(${esc(locName || '?')}${esc(mood)}${esc(activity)}${esc(outfit)}${esc(sil)})</span> — ${esc(fillUser(c.short))}</div>`
       + `<span class="cast-acts">`
-      + `<button type="button" data-act="toggle" data-cid="${esc(c.id)}" title="${here ? 'Cho tạm rời khỏi cảnh hiện tại' : 'Đưa có mặt tại cảnh hiện tại'}">${here ? '●' : '○'}</button>`
-      + `<button type="button" data-act="del" data-cid="${esc(c.id)}" title="Gỡ ${esc(c.name)} khỏi ván này">✕</button>`
+      + `<button type="button" data-act="toggle" data-cid="${esc(c.id)}"${readOnly ? ' disabled' : ''} title="${here ? 'Cho tạm rời khỏi cảnh hiện tại' : 'Đưa có mặt tại cảnh hiện tại'}">${here ? '●' : '○'}</button>`
+      + `<button type="button" data-act="del" data-cid="${esc(c.id)}"${readOnly ? ' disabled' : ''} title="Gỡ ${esc(c.name)} khỏi ván này">✕</button>`
       + `</span></div>`;
   }).join('');
-  $('castBox').querySelectorAll('button[data-act]').forEach(btn => {
+  $('castBox').querySelectorAll('button[data-act]:not(:disabled)').forEach(btn => {
     const cid = btn.dataset.cid;
     if (btn.dataset.act === 'toggle') {
       btn.onclick = () => {
-        if (!state || !pack) return;
+        if (sidebarPreviewState || !state || !pack) return;
         state.entities = state.entities || {};
         state.entities[cid] = state.entities[cid] || { location_id: userLoc, mood: 'normal', outfit: 'default', activity: '', silence_turns: 0, entered_turn: history.length };
         const here = (state.co_mat || []).includes(cid);
@@ -1187,7 +1200,7 @@ function renderState() {
       };
     } else if (btn.dataset.act === 'del') {
       btn.onclick = () => {
-        if (!pack || !confirm(`Gỡ "${nameOf(cid)}" khỏi ván hiện tại?`)) return;
+        if (sidebarPreviewState || !pack || !confirm(`Gỡ "${nameOf(cid)}" khỏi ván hiện tại?`)) return;
         pack.cast = (pack.cast || []).filter(c => (c.char_id || c.id) !== cid);
         if (pack.characters) delete pack.characters[cid];
         if (state && state.entities) delete state.entities[cid];
@@ -1204,7 +1217,7 @@ function renderState() {
   updateSidebarMeta();
 
   // Hard Memory
-  const hm = state.hard_memory || [];
+  const hm = viewState.hard_memory || [];
   $('memBox').style.display = hm.length ? '' : 'none';
   $('memCount').textContent = hm.length;
   $('memList').innerHTML = hm.map(f => {
@@ -1216,9 +1229,9 @@ function renderState() {
   }).join('');
 
   // 2-tier Scene Summaries
-  const scenes = state.recent_scenes || [];
-  const arc = state.story_arc || '';
-  const fallbackSumm = state.tom_tat || '';
+  const scenes = viewState.recent_scenes || [];
+  const arc = viewState.story_arc || '';
+  const fallbackSumm = viewState.tom_tat || '';
   const hasSumm = scenes.length || arc || fallbackSumm;
   $('summaryBox').style.display = hasSumm ? '' : 'none';
   $('summaryText').textContent = (scenes.length || arc)
@@ -1478,6 +1491,8 @@ function render(opts = {}) {
   }
 }
 function startPack(p) {
+  sidebarPreviewState = null;
+  setPhase('');
   pack = p;
   state = JSON.parse(JSON.stringify(p.state || {}));
   history = [];
@@ -1513,6 +1528,7 @@ function syncRelToPack() {
 
 // Modal Quan he & Xung ho (Turn 0 / Runtime)
 function openRelModal(statusMsg) {
+  if (sidebarPreviewState) return;
   if (!pack || !state) { alert('Hãy nạp thế giới trước.'); return; }
   $('relStatus').textContent = typeof statusMsg === 'string' ? statusMsg : '';
   const body = $('relBody');
@@ -1595,13 +1611,15 @@ $('relDownloadBtn').onclick = () => {
   $('relStatus').textContent = '✓ Đã tải file .world-v2.json';
 };
 $('relBootstrapBtn').onclick = async () => {
-  if (!pack) return;
+  if (sidebarPreviewState || !pack) return;
+  const targetState = state;
   $('relBootstrapBtn').disabled = true; $('relBootstrapBtn').textContent = 'Đang sinh...';
   $('relStatus').textContent = 'Đang gọi AI...';
   try {
     const r = await fetch('/api/group/bootstrap', { method: 'POST', body: JSON.stringify({ pack, state, force_refresh: true, use_llm: true, options: collectOptions() }) });
     const j = await r.json();
     if (j.error) throw new Error(j.error);
+    if (sidebarPreviewState || state !== targetState) return;
     state = j.state; syncRelToPack(); renderState(); openRelModal('✓ Đã sinh & tự động lưu vào phiên chơi + gói thế giới');
   } catch (err) { $('relStatus').textContent = ''; alert('Lỗi bootstrap: ' + err.message); }
   finally { $('relBootstrapBtn').disabled = false; $('relBootstrapBtn').textContent = '✨ Tự sinh bằng AI (Bootstrap)'; }
@@ -1729,6 +1747,14 @@ async function turn(userMsg, forceSpeaker, depth, forceReason, routeOverride) {
   const snapshot = JSON.parse(JSON.stringify(state));
   const turnSessionId = sessionId, turnPack = pack, turnHistory = history, turnState = state;
   const turnBaseline = JSON.stringify({ pack, state, history });
+  const isTurnSession = () => sessionId === turnSessionId && pack === turnPack && history === turnHistory;
+  const baselineMatches = () => isTurnSession() && state === turnState && JSON.stringify({ pack, state, history }) === turnBaseline;
+  const rollbackPreview = () => {
+    if (!sidebarPreviewState || !isTurnSession()) return false;
+    sidebarPreviewState = null;
+    renderState({ normalize: false });
+    return true;
+  };
   let committed = false, streamError = '', streamNotices = [], fatalError = false;
   const turnSource = depth > 0 ? 'npc_chain' : 'user';
   const chOverride = depth > 0 ? 'auto' : $('channelMode').value;
@@ -1829,6 +1855,7 @@ async function turn(userMsg, forceSpeaker, depth, forceReason, routeOverride) {
         const line = buf.slice(0, k).trim(); buf = buf.slice(k + 2);
         if (!line.startsWith('data:')) continue;
         const ev = JSON.parse(line.slice(5));
+        if (!isTurnSession() && ev.type !== 'commit') continue;
         if (ev.type === 'phase') setPhase(ev.label || '');
         else if (ev.type === 'director') { m.director = ev; m.speaker = ev.speaker; m.channel_type = ev.channel_type; refresh(); }
         else if (ev.type === 'lore') { m.lore = { entries: ev.entries, tokens: ev.tokens }; refresh(); }
@@ -1863,10 +1890,18 @@ async function turn(userMsg, forceSpeaker, depth, forceReason, routeOverride) {
             userEntry.witnesses = ev.user_witnesses;
           }
         }
+        else if (ev.type === 'state') {
+          // Ignore summary and final-state frames: only a commit may replace state.
+          if (!committed && !fatalError && ev.info?.pre_render === true && ev.state && baselineMatches()) {
+            sidebarPreviewState = ev.state;
+            if ($('relDlg').open) $('relDlg').close();
+            renderState();
+          }
+        }
         else if (ev.type === 'commit') {
           if (committed) continue;
           if (streamError) throw new Error(streamError);
-          if (sessionId !== turnSessionId || pack !== turnPack || history !== turnHistory || state !== turnState || JSON.stringify({ pack, state, history }) !== turnBaseline) {
+          if (!baselineMatches()) {
             throw new Error('Ván đã thay đổi trong khi tạo lượt.');
           }
           if (!ev.turn || !ev.turn.content || !ev.state) throw new Error('Kết quả lượt không hợp lệ.');
@@ -1879,10 +1914,11 @@ async function turn(userMsg, forceSpeaker, depth, forceReason, routeOverride) {
           }
           history.push(m);
           state = ev.state;
+          sidebarPreviewState = null;
           committed = true;
           const userLoc = (state.entities && state.entities.user && state.entities.user.location_id) || state.dia_diem;
-          m.stateInfo = Object.assign({}, ev.info, { after: locBreadcrumb(userLoc).split(' > ')[0] + ' · ' + formatClock(state.clock) });
-          renderState(); refresh(); saveAll();
+          m.stateInfo = Object.assign({}, ev.info, { after: locationPath(userLoc).pop() + ' · ' + formatClock(state.clock) });
+          renderState({ normalize: false }); refresh(); saveAll();
         }
         else if (ev.type === 'usage') { m.usage = ev; refresh(); }
         else if (ev.type === 'xray') { m.xray = ev; refresh(); }
@@ -1890,22 +1926,26 @@ async function turn(userMsg, forceSpeaker, depth, forceReason, routeOverride) {
           if (ev.type === 'notice' && ev.text && !streamNotices.includes(ev.text)) streamNotices.push(ev.text);
           if (ev.type === 'error') {
             fatalError = true;
-            if (!committed) streamError = ev.text;
+            if (!committed) {
+              streamError = ev.text || 'Lượt chưa hoàn tất. Vui lòng thử lại.';
+              rollbackPreview();
+            }
           }
           m.error = (m.error ? m.error + '\n' : '') + ev.text; refresh();
         }
       }
     }
   } catch (e) { fatalError = true; if (!committed) streamError = e.message; else m.error = 'Lỗi kết nối: ' + e.message; }
-  setPhase('');
-  if (committed && (sessionId !== turnSessionId || pack !== turnPack || history !== turnHistory)) {
+  if (isTurnSession()) setPhase('');
+  if (committed && !isTurnSession()) {
     busy = false; $('sendBtn').disabled = $('contBtn').disabled = false;
     return;
   }
   if (!committed) {
-    const sameSession = sessionId === turnSessionId && pack === turnPack && history === turnHistory && state === turnState;
-    if (sameSession) {
-      renderState(); render();
+    const rolledBack = rollbackPreview();
+    if (isTurnSession() && state === turnState) {
+      if (!rolledBack) renderState({ normalize: false });
+      render();
       const err = document.createElement('div'); err.className = 'err turn-error';
       const extraNotes = streamNotices.filter(n => !streamError.includes(n));
       err.textContent = [streamError || 'Lượt chưa hoàn tất. Vui lòng thử lại.', ...extraNotes].join('\n');
@@ -2439,6 +2479,8 @@ $('delSessBtn').onclick = async () => {
   if (_dbSessions.length) {
     await loadSessionById(_dbSessions[0].id);
   } else {
+    sidebarPreviewState = null;
+    setPhase('');
     pack = null; state = null; history = []; currentSessionTitle = '';
     sessionId = 'sess_' + Math.random().toString(36).slice(2, 10);
     store.set('sessionId', sessionId);

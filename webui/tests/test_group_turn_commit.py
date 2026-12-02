@@ -56,6 +56,7 @@ class GroupTurnCommitTests(unittest.TestCase):
         with ExitStack() as stack:
             replacements = {
                 "env": lambda *_: "",
+                "_log_turn_error": lambda *args, **kwargs: None,
                 "turn_writer._resolve_turn_pronouns": lambda *args: ({}, None),
                 "stream_openai": writer,
                 "effective_writer_options": lambda options: options,

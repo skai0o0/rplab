@@ -782,6 +782,7 @@ class Handler(BaseHTTPRequestHandler):
                     key, dmodel, extract_model, pack, state, history,
                     owed=dec.get("owed", []), arriving=dec.get("arriving", []),
                     skip_chain=(group_mode == "scene" or dec["speaker"] == group.SCENE_SPEAKER),
+                    turn_source=turn_source,
                 )
             except Exception as e:
                 raise RuntimeError(f"Không cập nhật được trạng thái: {e}") from e

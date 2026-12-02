@@ -68,6 +68,26 @@ class LocationTests(unittest.TestCase):
                 self.assertEqual(dec["user_move_to"], "stay")
                 self.assertEqual(state["entities"]["user"]["location_id"], self.origin)
 
+    def test_looking_pointing_and_multiple_destinations_do_not_move(self):
+        answers = {"user_move_to": {"choice": "can_tin", "confidence": 1}, "move_status": {"choice": "arrived", "confidence": 1}}
+        for text in ("*Tôi liếc sang quầy bếp*", "*Tôi liếc nhẹ sang căn tin*", "*Tôi quay mặt về căn tin*",
+                     "*Tôi chỉ tay vào căn tin*", "*Tôi không bước vào căn tin*",
+                     "*Tôi thấy Tuấn đi tới căn tin*", "Qua căn tin nhé",
+                     "*Tôi bước vào căn tin. Tôi bước vào phòng 304.*"):
+            with self.subTest(text=text):
+                dec, state, _ = self.turn(text, answers)
+                self.assertEqual(dec["user_move_to"], "stay")
+                self.assertEqual(state["entities"]["user"]["location_id"], self.origin)
+
+    def test_known_destination_fallback_needs_actual_arrival_and_strong_decision(self):
+        answers = {"user_move_to": {"choice": "can_tin", "confidence": 0.90}, "move_status": {"choice": "arrived", "confidence": 0.91}}
+        dec, state, _ = self.turn("*Tôi đặt chân ngay mép căn tin khu B.*", answers)
+        self.assertEqual(state["entities"]["user"]["location_id"], "can_tin")
+        for key in ("user_move_to", "move_status"):
+            weak = {**answers, key: {**answers[key], "confidence": 0.40}}
+            dec, _, _ = self.turn("*Tôi đặt chân ngay mép căn tin khu B.*", weak)
+            self.assertEqual(dec["user_move_to"], "stay")
+
     def test_remote_narrated_user_action_moves(self):
         dec, state, _ = self.turn("*Tôi bước vào căn tin*", channel="dm_text")
         self.assertEqual(state["entities"]["user"]["location_id"], "can_tin")

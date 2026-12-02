@@ -1,4 +1,6 @@
-"""Relationship decisions and state updates for a completed response."""
+"""Validate and apply state changes for a completed response."""
+
+import re
 
 try:
     from . import rpformat
@@ -54,7 +56,7 @@ def relationship_checks(pack, state, speaker_ids, participants, *, render_prompt
     return checks
 
 
-def apply_relationship_shifts(state, checks, answers, confidence):
+def apply_relationship_shifts(state, checks, answers, confidence, *, probability=None):
     """Apply confident affinity changes to existing edges and return applied effects."""
     if not isinstance(answers, dict):
         return {}
@@ -63,7 +65,7 @@ def apply_relationship_shifts(state, checks, answers, confidence):
     for key, (src, tgt, _) in checks.items():
         answer = answers.get(key)
         edge = (edges.get(src) or {}).get(tgt)
-        if not isinstance(answer, dict) or not isinstance(edge, dict):
+        if not isinstance(answer, dict) or not isinstance(edge, dict) or edge.get("lock") or edge.get("source") in ("world", "lore", "manual", "observed"):
             continue
         choice = answer.get("choice")
         if choice not in ("warmer", "colder"):
@@ -73,8 +75,80 @@ def apply_relationship_shifts(state, checks, answers, confidence):
             level = int(edge.get("level", 50))
         except (TypeError, ValueError, OverflowError):
             continue
-        if not confidence <= score <= 1:
+        probs = answer.get("probabilities")
+        try:
+            p = float(probs.get(choice, 0)) if isinstance(probs, dict) else 0
+        except (TypeError, ValueError, OverflowError):
+            p = 0
+        if not (confidence <= score <= 1 or (probability is not None and probability <= p <= 1)):
             continue
         edge["level"] = max(0, min(100, level + (5 if choice == "warmer" else -5)))
         effects[key] = {"source": src, "target": tgt, "choice": choice, "level": edge["level"]}
     return effects
+
+
+_CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u200b-\u200f\u202a-\u202e\u2060-\u206f]")
+
+
+def _plain(value, limit):
+    if not isinstance(value, str):
+        return None
+    value = " ".join(_CONTROL.sub(" ", value).split()).strip()
+    return value if len(value) <= limit and not any(ch in value for ch in "<>") else None
+
+
+def _words(value):
+    return " ".join(re.findall(r"\w+", value.casefold()))
+
+
+def _contains_evidence(value, passage):
+    normalized = _words(value) if isinstance(value, str) and len(value) <= 240 else ""
+    return len(normalized.split()) >= 3 and f" {normalized} " in f" {_words(passage)} "
+
+
+def apply_character_updates(state, candidates, obj, passage):
+    """Accept only supported IDs, field types and evidence quoted from this response."""
+    rows = obj.get("updates") if isinstance(obj, dict) else None
+    if not isinstance(rows, list):
+        return {}
+    applied, seen = {}, set()
+    for row in rows:
+        cid = row.get("id") if isinstance(row, dict) else None
+        if not isinstance(cid, str) or cid in seen or cid not in candidates or cid not in state["entities"]:
+            continue
+        seen.add(cid)
+        changed = {}
+        ent = state["entities"][cid]
+        outfit = row.get("outfit")
+        outfits = candidates[cid].get("outfits") or {}
+        if (isinstance(outfit, str) and outfit in outfits and outfit != ent.get("outfit")
+                and _contains_evidence(row.get("outfit_evidence"), passage)):
+            changed["outfit"] = outfit
+        activity = _plain(row.get("activity"), 120)
+        if activity is not None and activity != ent.get("activity") and _contains_evidence(row.get("activity_evidence"), passage):
+            changed["activity"] = activity
+        if changed:
+            ent.update(changed)
+            applied[cid] = changed
+    return applied
+
+
+def validated_memory(obj, passage, facts, valid_ids):
+    if not isinstance(obj, dict) or not _contains_evidence(obj.get("evidence"), passage):
+        return None
+    text = _plain(obj.get("text"), 240)
+    if not text or not _words(text) or len(text.split()) > 30:
+        return None
+    if any(_words(str(f.get("text") or "")) == _words(text) for f in facts):
+        return None
+
+    def valid_list(key, transform):
+        source = obj.get(key)
+        if not isinstance(source, list):
+            return []
+        return list(dict.fromkeys(item for value in source[:20] if (item := transform(value))))
+
+    entities = valid_list("entities", lambda v: v if isinstance(v, str) and v in valid_ids else None)
+    keywords = valid_list("keywords", lambda v: _plain(v, 50))[:12]
+    supersedes = set(valid_list("supersedes_ids", lambda v: _plain(v, 80)))
+    return text, entities, keywords, supersedes

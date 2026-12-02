@@ -379,7 +379,7 @@
     "post_render.mem_worthy": {
       "group": "post_render",
       "title": "Pha 5: Đáng ghi Trí nhớ cứng",
-      "desc": "Nếu >= 0.75 sẽ gọi Extractor rút ra 1 sự thật nguyên tử.",
+      "desc": "Nếu >= 0.60 sẽ gọi Extractor rút ra 1 sự thật nguyên tử.",
       "placeholders": [],
       "text": "Lượt mới có phát sinh sự kiện cụ thể, lời hứa, lịch hẹn, chuyển giao đồ vật hay thông tin quan trọng đáng ghi vào trí nhớ cứng không?"
     },
@@ -421,7 +421,7 @@
     "post_render.mem_extractor_sys": {
       "group": "post_render",
       "title": "Extractor: Rút ra 1 sự thật nguyên tử",
-      "desc": "System prompt cho JSON Extractor khi mem_worthy >= 0.75 (phân biệt lời nói dối & supersede).",
+      "desc": "System prompt cho JSON Extractor khi mem_worthy >= 0.60 (phân biệt lời nói dối & supersede).",
       "placeholders": [],
       "text": "Rút ra ĐÚNG 1 câu sự thật nguyên tử (< 25 từ) mô tả sự kiện, lời hứa, lịch hẹn hoặc thông tin quan trọng vừa xảy ra trong lượt cuối. LƯU Ý: (1) Nếu nhân vật nói dối hoặc tuyên bố một chiều trái với sự thật/bí mật, phải ghi rõ bản chất khách quan (VD: 'Tuấn nói với Hân là đã gửi file (lời nói dối; thực tế làm mất file)'); (2) Nếu thông tin mới thay thế hoặc đổi lịch hẹn/sự kiện cũ trong danh sách [SỰ THẬT ĐANG ACTIVE], liệt kê ID cũ vào supersedes_ids. Trả về JSON: {\"text\": \"...\", \"keywords\": [\"...\"], \"entities\": [\"user\"|\"char_id\"], \"supersedes_ids\": [\"fact_...\"]}."
     },

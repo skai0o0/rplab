@@ -52,6 +52,17 @@ class TurnRelationshipTests(unittest.TestCase):
             self.assertEqual(turn_state.apply_relationship_shifts(self.state, checks, {"rel_shift": answer}, 0.75), {})
             self.assertEqual(self.state, original)
 
+    def test_probability_allows_only_warmer_or_colder_on_eligible_edges(self):
+        checks = turn_state.relationship_checks(self.pack, self.state, ["tuan"], ["user", "tuan"])
+        output = turn_state.apply_relationship_shifts(self.state, checks,
+            {"rel_shift": {"choice": "warmer", "confidence": 0.50, "probabilities": {"warmer": 0.72}}},
+            0.65, probability=0.70)
+        self.assertEqual(output["rel_shift"]["level"], 55)
+        self.state["relationships"]["edges"]["tuan"]["user"]["lock"] = "manual"
+        output = turn_state.apply_relationship_shifts(self.state, checks,
+            {"rel_shift": {"choice": "colder", "confidence": 0.90}}, 0.65, probability=0.70)
+        self.assertEqual(output, {})
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -975,52 +975,119 @@ _LOCATION_PLACE_RE = re.compile(
 _LOCATION_PLAN_RE = re.compile(r"(?i)\b(?:sẽ|định|dự định|muốn|rủ|hẹn|mong|nếu|giả sử|chưa|không|đừng|chớ|hay là|nên|liệu|tự hỏi)\b")
 
 
-def _location_action_phrases(pack, text, channel_type):
-    text = str(text or "")
+_LOCATION_NON_MOVE_RE = re.compile(
+    r"(?i)\b(?:liếc|nhìn|ngó|ngước|chỉ|hướng|quay|nghiêng|ngoảnh|đưa|vẫy)\s+"
+    r"(?:(?:nhẹ|nhanh|khẽ|đầu|mắt|mặt|tay|ánh nhìn|ánh mắt|ngón tay)\s+){0,3}(?:về\s+hướng|qua|sang|ra|vào|lên|xuống|về|tới|đến)\b"
+)
+_LOCATION_ARRIVAL_RE = re.compile(r"(?i)\b(?:đặt chân|tiến|len|lách|băng|rảo bước|đi bộ|di chuyển|đã có mặt)\b")
+_LOCATION_USER_ACTOR_RE = re.compile(r"(?i)\b(?:tôi|tui|mình|tớ|ta|tao|chúng tôi|chúng ta)\b")
+
+
+def _user_can_own_move(cast, prefix, named):
+    first_person = list(_LOCATION_USER_ACTOR_RE.finditer(prefix))
+    if not first_person:
+        return not named
+    after_you = prefix[first_person[-1].end():]
+    if re.search(r"(?i)\b(?:thấy|trông thấy|bảo|kêu|nhờ|mời)\b", after_you):
+        return False
+    named_after, _, _ = _resolve_character_mentions(cast, after_you)
+    return not named_after or bool(re.match(r"(?i)\s*(?:và|cùng|với)\b", after_you))
+
+
+def _location_narration(text, channel_type):
+    source = str(text or "")
     if channel_type in ("dm_text", "group_text"):
-        narration = " ".join(re.findall(r"\*([^*]+)\*", text))
-    else:
-        narration = _strip_dialogue_quotes(text)
+        source = "\n".join(re.findall(r"\*([^*]+)\*", source))
+    return _strip_dialogue_quotes(source)
+
+
+def _location_action_phrases(pack, text, channel_type, *, npc=None, scene=False):
+    narration = _location_narration(text, channel_type)
+    if not npc:
         narration = re.sub(r"(?i)\[\s*địa điểm\s*:\s*([^\]]+)\]", r" đi tới \1.", narration)
-    for match in _LOCATION_ACTION_RE.finditer(narration):
-        start = max(narration.rfind(mark, 0, match.start()) for mark in (".", "!", "?", "*", "\n")) + 1
-        prefix = narration[start:match.start()]
-        if _LOCATION_PLAN_RE.search(prefix) or _PLAN_ONLY_TIME_RE.search(prefix):
+    cast = cast_by_id(pack)
+    for clause in re.findall(r"[^.!?;\n*]+[.!?]?", narration):
+        if clause.endswith("?") or re.search(r"(?i)\b(?:nhé|nha|nào)\s*[.!]?\s*$", clause):
             continue
-        if narration[match.end():].lstrip().startswith("?"):
-            continue
-        named_actors, _, _ = _resolve_character_mentions(cast_by_id(pack), prefix)
-        if named_actors and not re.search(r"(?i)\b(?:tôi|tui|mình|tớ|ta|tao|chúng tôi|chúng ta|cùng|với)\b", prefix):
-            continue
-        destination = re.split(r"(?i)\s+(?:rồi|sau đó|để|và sau đó|lúc|vào ngày|ngày mai|ngày hôm sau)\b", match.group(1), maxsplit=1)[0].strip()
-        destination = re.split(r"(?i)\s+(?:đến|tới)\s+", destination)[-1].strip()
-        if not destination:
-            continue
-        if re.search(r"(?i)\b(?:ngày mai|ngày hôm sau|tuần sau|lát nữa|tối nay|chiều nay)\b", match.group(1)):
-            continue
-        yield destination, narration
+        # Replace perception and pointing, not an independent physical motion in the same clause.
+        masked = _LOCATION_NON_MOVE_RE.sub(lambda m: " " * len(m[0]), clause)
+        for match in _LOCATION_ACTION_RE.finditer(masked):
+            prefix = clause[:match.start()]
+            local_prefix = re.split(r",|\b(?:rồi|sau đó|nhưng)\b", prefix, flags=re.I)[-1]
+            if _LOCATION_PLAN_RE.search(local_prefix) or _PLAN_ONLY_TIME_RE.search(local_prefix):
+                continue
+            named, _, _ = _resolve_character_mentions(cast, local_prefix)
+            first_person = bool(_LOCATION_USER_ACTOR_RE.search(local_prefix))
+            if npc and not named and not first_person and not local_prefix.strip():
+                named, _, _ = _resolve_character_mentions(cast, prefix)
+            if npc:
+                # A generated passage may move its own NPC or an explicitly named NPC, not the player.
+                if scene or not first_person:
+                    if set(named) != {npc}:
+                        continue
+                elif named and set(named) != {npc}:
+                    continue
+            elif not _user_can_own_move(cast, local_prefix, named):
+                continue
+            destination = re.split(r"(?i)\s+(?:rồi|sau đó|để|và sau đó|lúc|vào ngày)\b", match.group(1), maxsplit=1)[0].strip()
+            destination = re.split(r"(?i)\s+(?:đến|tới)\s+", destination)[-1].strip()
+            if not destination or re.search(r"(?i)\b(?:ngày mai|ngày hôm sau|tuần sau|lát nữa|tối nay|chiều nay)\b", match.group(1)):
+                continue
+            yield destination, clause
+
+
+def _match_movement_destination(locations, destination):
+    query = set(rpformat._norm_loc_str(destination))
+    candidates = {}
+    for loc_id, node in locations.items():
+        for value in (node.get("name", ""), loc_id):
+            tokens = set(rpformat._norm_loc_str(value))
+            if query and tokens and (query <= tokens or tokens <= query) and any(len(t) >= 3 or t.isdigit() for t in query):
+                score = (query == tokens, len(query & tokens))
+                candidates[loc_id] = max(score, candidates.get(loc_id, (False, 0)))
+    best = max(candidates.values(), default=None)
+    return {cid for cid, score in candidates.items() if score == best}
 
 
 def detect_location_change(pack, state, text, channel_type="in_person"):
-    """Resolve a narrated destination without treating plans or speech as movement."""
+    """Resolve an unambiguous narrated destination, not a mention or a plan."""
     locations = state.get("locations") or pack.get("locations") or {}
+    changes = {}
     for destination, narration in _location_action_phrases(pack, text, channel_type):
-        query = rpformat._norm_loc_str(destination)
-        candidates = []
-        for loc_id, node in locations.items():
-            for value in (node.get("name", ""), loc_id):
-                tokens = rpformat._norm_loc_str(value)
-                if query and tokens and (all(token in tokens for token in query) or all(token in query for token in tokens)):
-                    if any(len(token) >= 3 or token.isdigit() for token in query):
-                        candidates.append((len(set(query) & set(tokens)), loc_id))
-        best = max((score for score, _ in candidates), default=0)
-        matches = {loc_id for score, loc_id in candidates if score == best}
-        if len(matches) == 1:
-            target = matches.pop()
-            return {"user_move_to": target, "move_status": "in_transit" if _is_in_transit_text(narration) else "arrived", "scene_place_hint": destination}
-        if not matches and _LOCATION_PLACE_RE.match(destination):
-            return {"user_move_to": "new_place", "move_status": "in_transit" if _is_in_transit_text(narration) else "arrived", "scene_place_hint": destination}
-    return None
+        matches = _match_movement_destination(locations, destination)
+        if len(matches) > 1:
+            return None
+        target = next(iter(matches), None)
+        if not target and _LOCATION_PLACE_RE.match(destination):
+            target = "new_place"
+        if target:
+            key = (target, destination.casefold() if target == "new_place" else "")
+            changes[key] = {"user_move_to": target, "move_status": "in_transit" if _is_in_transit_text(narration) else "arrived", "scene_place_hint": destination}
+    return next(iter(changes.values())) if len(changes) == 1 else None
+
+
+def _supports_known_move(pack, state, text, channel_type, target):
+    """Strong Decisions can disambiguate phrasing, not create unsupported movements."""
+    locations = state.get("locations") or pack.get("locations") or {}
+    if target not in locations:
+        return False
+    phrases = list(_location_action_phrases(pack, text, channel_type))
+    matched = [_match_movement_destination(locations, phrase) for phrase, _ in phrases]
+    if any(m for m in matched):
+        return len(phrases) == 1 and matched[0] == {target}
+    narration = _location_narration(text, channel_type)
+    cast = cast_by_id(pack)
+    for clause in re.findall(r"[^.!?;\n*]+[.!?]?", narration):
+        act = _LOCATION_ARRIVAL_RE.search(clause)
+        if not act or clause.endswith("?") or _LOCATION_PLAN_RE.search(clause) or _PLAN_ONLY_TIME_RE.search(clause):
+            continue
+        prefix = clause[:act.start()]
+        named, _, _ = _resolve_character_mentions(cast, prefix)
+        if not _user_can_own_move(cast, prefix, named):
+            continue
+        if _match_movement_destination(locations, clause[act.end():]) == {target}:
+            return True
+    return False
 
 
 def resolve_scene_vibe(state):
@@ -1672,10 +1739,12 @@ def direct(
         user_move_to = location_change["user_move_to"]
         mstat_choice = location_change["move_status"]
         scene_place_hint = location_change["scene_place_hint"]
-    elif last_is_user and not (user_move_to != "stay" and any(
-        user_move_to in locs or (user_move_to == "new_place" and _LOCATION_PLACE_RE.match(destination))
-        for destination, _ in _location_action_phrases(pack, last_user, ch_type)
-    )):
+    elif last_is_user and not (
+        mv_conf >= 0.85 and user_move_to in locs
+        and mstat_ans.get("choice") in ("arrived", "in_transit")
+        and float(mstat_ans.get("confidence", 0)) >= 0.55
+        and _supports_known_move(pack, state, last_user, ch_type, user_move_to)
+    ):
         user_move_to = "stay"
         mstat_choice = "plan_only" if _LOCATION_PLAN_RE.search(_strip_dialogue_quotes(last_user)) else "stay"
 
@@ -2815,6 +2884,55 @@ def apply_scene_summary(pack, state, header, body_text, end, arc_text=None):
     return rpformat.sync_legacy_state(pack, new_state), dropped
 
 
+def _post_npc_moves(pack, state, passage, speaker, actors):
+    """Only propose explicit NPC actions with one mapped destination per actor."""
+    locations = state.get("locations") or pack.get("locations") or {}
+    moves = {}
+    for cid in actors:
+        found = set()
+        for phrase, clause in _location_action_phrases(pack, passage, "in_person", npc=cid, scene=(cid != speaker)):
+            # Doorway/transit do not establish arrival; let presence keep its own guards.
+            if _is_at_door_text(clause) or _is_in_transit_text(clause):
+                continue
+            matched = _match_movement_destination(locations, phrase)
+            if not matched or len(matched) != 1:
+                found.add(None)
+            else:
+                found.update(matched)
+        if len(found) == 1 and None not in found:
+            target = next(iter(found))
+            if state["entities"][cid].get("location_id") != target:
+                moves[cid] = target
+    return moves
+
+
+def _post_dialogue_delta(answer, passage, *, chain=False):
+    """Use probability as a modest fallback; do not turn ambiguity into a skip."""
+    answer = answer if isinstance(answer, dict) else {}
+    raw = answer.get("choice")
+    if raw not in DIALOGUE_TIME_DELTAS or not str(passage or "").strip():
+        return "instant", "missing_signal"
+    conf = _decision_number(answer.get("confidence"), 0, 1) or 0
+    probs = answer.get("probabilities")
+    probs = {key: p for key, value in probs.items() if key in DIALOGUE_TIME_DELTAS
+             and (p := _decision_number(value, 0, 1)) is not None} if isinstance(probs, dict) else {}
+    p_choice = probs.get(raw, 0)
+    mass = sum(p for key, p in probs.items() if key != "instant")
+    substantive = len(re.findall(r"\w+", str(passage))) >= 6 and not _is_short_passive_turn(passage)
+    choice, why = "instant", "low_evidence"
+    if conf >= 0.55:
+        choice, why = raw, "confidence"
+    elif substantive and raw in ("brief", "short") and p_choice >= 0.75:
+        choice, why = raw, "strong_choice_probability"
+    elif substantive and raw != "instant" and (p_choice >= 0.45 or 0.55 <= mass <= 1.01):
+        choice, why = "dialogue", "non_instant_probability"
+    elif substantive and probs.get("dialogue", 0) > 0 and "instant" in probs and probs["dialogue"] >= probs["instant"]:
+        choice, why = "dialogue", "dialogue_floor"
+    if chain and choice in ("dialogue", "brief"):
+        return "instant", "chain_duplicate"
+    return choice, why
+
+
 def update_state(
     api_key,
     decide_model,
@@ -2826,6 +2944,7 @@ def update_state(
     arriving=(),
     decision_provider=None,
     skip_chain=False,
+    turn_source=None,
 ):
     """Pha 5: He qua Post-Render, Hard Memory (known_by & fact_reveal), Graph & Chain."""
     history = rp_history(history)
@@ -2840,8 +2959,12 @@ def update_state(
     last_speaker = history[-1]["speaker"] if history else None
     is_single_chat = (len(cast) == 1)
 
-    recent = transcript(history, pack, 3, identify=True)
-    st_text = f"[TRẠNG THÁI TRƯỚC]\n{state_text(pack, state, identify=True)}\n\n[DIỄN BIẾN GẦN ĐÂY]\n{recent}"
+    passage = str(history[-1].get("content") or "") if history else ""
+    recent = transcript(history[:-1], pack, 2, identify=True)
+    latest = transcript(history, pack, 1, identify=True)
+    st_text = (f"[TRẠNG THÁI TRƯỚC]\n{state_text(pack, state, identify=True)}"
+               f"\n\n[NGỮ CẢNH TRƯỚC ĐÓ — CHỈ THAM KHẢO]\n{recent}"
+               f"\n\n[ĐOẠN VỪA CAM KẾT]\n{latest}")
 
     q = {
         "dialogue_time_delta": {
@@ -2875,7 +2998,25 @@ def update_state(
             }
 
     actor_ids = channel_npcs if last_speaker == SCENE_SPEAKER else ([last_speaker] if last_speaker in cast else [])
-    for cid in actor_ids:
+    narrated = _strip_dialogue_quotes(passage)
+    on_page, _, _ = _resolve_character_mentions(cast, narrated)
+    relevant = channel_npcs if ch_type != "in_person" else list(dict.fromkeys(channel_npcs + rpformat.co_located_npcs(pack, state)))
+    state_actors = list(dict.fromkeys(actor_ids + [cid for cid in on_page if cid in relevant]))
+    npc_moves = _post_npc_moves(pack, state, passage, last_speaker, state_actors) if ch_type == "in_person" else {}
+    locs = state.get("locations") or pack.get("locations") or {}
+    for cid, target in npc_moves.items():
+        q[f"location_after__{cid}"] = {
+            "type": "choice", "criteria": {"unchanged": "Chưa đến / không có hành động thật", target: locs[target].get("name") or target},
+            "instructions": (f"Chỉ dựa vào [ĐOẠN VỪA CAM KẾT]: {cast[cid]['name']} [{cid}] "
+                             "đã thực sự tới điểm đến này chưa? Không tính dự định, câu hỏi, lời mời, đứng ngoài cửa hay chỉ nhìn về phía đó."),
+        }
+    for cid in state_actors:
+        q[f"appearance_activity__{cid}"] = {
+            "type": "noul",
+            "instructions": (f"Trong [ĐOẠN VỪA CAM KẾT], {cast[cid]['name']} [{cid}] có thực sự thay/mặc trang phục mới "
+                             "hoặc bắt đầu/kết thúc một hoạt động kéo dài không? Không tính lời thoại về dự định, nhắc lại cũ, ánh mắt hay cử chỉ thoáng qua. "
+                             "Chỉ tính hành động rõ ràng của chính nhân vật này."),
+        }
         q[f"mood__{cid}"] = {
             "type": "choice",
             "criteria": {"unchanged": "Không có bằng chứng tâm trạng thay đổi", **MOODS},
@@ -2921,7 +3062,8 @@ def update_state(
                 }
 
     res = dp.ask({"noi_dung": st_text}, q)
-    a = res["answers"]
+    a = _decision_answers(q, res.get("answers"))
+    res = {**res, "answers": a}
     extra_cost = float(res["cost"] or 0)
 
     new_state = copy.deepcopy(state)
@@ -2930,16 +3072,28 @@ def update_state(
 
     # 1. Clock Post-Render (+ Case #16: npc_chain khong cong don thoi gian)
     time_answer = a.get("dialogue_time_delta") or {}
-    dt_choice = time_answer.get("choice", "instant")
-    if dt_choice not in DIALOGUE_TIME_DELTAS or float(time_answer.get("confidence", 0)) < 0.55:
-        dt_choice = "instant"
-    if len(chain_said) >= 2 and dt_choice in ("dialogue", "brief"):
-        dt_choice = "instant"
+    dt_choice, dt_reason = _post_dialogue_delta(
+        time_answer, passage, chain=(len(chain_said) >= 2 if turn_source is None else turn_source == "npc_chain"),
+    )
     new_state["clock"] = rpformat.apply_time_delta(new_state["clock"], dt_choice)
 
-    # 2. NPC co_mat (3-zone confidence band & hysteresis; chat 1-1 giu nguyen nhan vat chinh)
-    if ch_type == "in_person" and not is_single_chat:
+    # 2. Explicit mapped arrivals override the coarse presence vote, not player agency.
+    location_updates = {}
+    for cid, dest in npc_moves.items():
+        answer = a.get(f"location_after__{cid}") or {}
+        if answer.get("choice") != dest or (_decision_number(answer.get("confidence"), 0, 1) or 0) < 0.55:
+            continue
+        ent = new_state["entities"][cid]
+        ent["location_id"] = dest
+        ent.pop("at_door", None)
+        ent.pop("transit", None)
+        ent["entered_turn"] = len(history)
+        location_updates[cid] = dest
+
+    if ch_type == "in_person" and (not is_single_chat or location_updates):
         for cid in cast:
+            if cid in location_updates or is_single_chat:
+                continue
             answer = a.get(f"co_mat__{cid}") or {}
             if "noul" not in answer:
                 continue
@@ -2978,10 +3132,10 @@ def update_state(
     if new_state["scene_vibe"] != "relaxed":
         new_state["tension"] = max(score_tension, VIBE_TO_TENSION.get(new_state["scene_vibe"], score_tension))
 
-    for cid in actor_ids:
+    for cid in state_actors:
         mood_answer = a.get(f"mood__{cid}") or {}
         mood = mood_answer.get("choice")
-        if mood in MOODS and float(mood_answer.get("confidence", 0)) >= 0.60:
+        if isinstance(mood, str) and mood in MOODS and (_decision_number(mood_answer.get("confidence"), 0, 1) or 0) >= 0.50:
             new_state["entities"][cid]["mood"] = mood
     if last_speaker in cast and new_state["entities"][last_speaker].get("mood") == "happy":
         if new_state["tension"] >= 3:
@@ -2996,7 +3150,33 @@ def update_state(
         elif cid in new_state["active_channel"]["participants"] or cid in new_present:
             ent["silence_turns"] = int(ent.get("silence_turns", 0)) + 1
 
-    relationship_shifts = turn_state.apply_relationship_shifts(new_state, relationship_checks, a, CONF_HIGH)
+    relationship_shifts = turn_state.apply_relationship_shifts(new_state, relationship_checks, a, 0.65, probability=0.70)
+
+    visual_candidates = [cid for cid in state_actors if
+                         (_decision_number((a.get(f"appearance_activity__{cid}") or {}).get("noul"), 0, 1) or 0) >= 0.65]
+    character_updates, character_extract_error = {}, None
+    if visual_candidates and narrated and _has_extract_auth(api_key, extract_model):
+        visual_context = {}
+        for cid in visual_candidates:
+            appearance = (pack["characters"].get(cid) or {}).get("appearance") or {}
+            ent = new_state["entities"][cid]
+            visual_context[cid] = {"name": cast[cid]["name"], "outfits": appearance.get("outfits") or {},
+                                   "current_outfit": ent.get("outfit"), "activity": ent.get("activity")}
+        try:
+            visual_prompt = (
+                'Trả đúng JSON {"updates":[{"id":"...", "outfit":"canonical_id", "outfit_evidence":"...", '
+                '"activity":"...", "activity_evidence":"..."}]}. Chỉ xét đoạn kể mới nhất, không suy diễn. '
+                'Với mỗi trường đổi, trích nguyên văn cụm từ trong đoạn kể làm bằng chứng có hành động cụ thể. '
+                'Chỉ cập nhật outfit nếu thực sự thay/mặc và khớp ID có sẵn. Chỉ cập nhật activity khi hoạt động '
+                'kéo dài thực sự bắt đầu hoặc kết thúc; dùng "" nếu kết thúc mà không có hoạt động thay thế. '
+                'Bỏ các trường không đổi hoặc không rõ. Không dùng lời thoại, dự định, lời mời hay cử chỉ thoáng qua.'
+            )
+            visual_obj, c = extract_json(api_key, extract_model, visual_prompt,
+                f"[NHÂN VẬT HỢP LỆ]\n{json.dumps(visual_context, ensure_ascii=False)}\n\n[ĐOẠN KỂ MỚI NHẤT]\n{narrated}", max_tokens=420)
+            extra_cost += c
+            character_updates = turn_state.apply_character_updates(new_state, visual_context, visual_obj, narrated)
+        except Exception as err:
+            character_extract_error = type(err).__name__
 
     # 5. fact_reveal -> mo rong known_by (bao gom ca nguoi co mat tai cho khi dua man hinh xem - Case #14)
     revealed_ids = []
@@ -3013,42 +3193,36 @@ def update_state(
             revealed_ids.append(fid)
 
     # 6. mem_worthy -> Extractor JSON -> hard_memory (Case #22 supersedes_ids + Case #23 lie detection)
-    mem_p = float((a.get("mem_worthy") or {}).get("noul", 0))
+    mem_p = _decision_number((a.get("mem_worthy") or {}).get("noul"), 0, 1) or 0
     added_fact = None
     extract_err = None
-    if mem_p >= 0.75 and _has_extract_auth(api_key, extract_model):
+    if mem_p >= 0.60 and passage.strip() and _has_extract_auth(api_key, extract_model):
         try:
             sys_p = prompts.get_text("post_render.mem_extractor_sys")
             valid_ids = ", ".join(["user"] + list(cast.keys()))
-            active_facts = [
-                f for f in new_state.get("hard_memory") or []
-                if f.get("status") == "active" and ("user" in (f.get("known_by") or []) or any(e in (f.get("entities") or []) for e in ch_participants))
-            ][-8:]
-            secret_facts = [f for f in new_state.get("hard_memory") or [] if f.get("status") == "secret"][:5]
-            extra_ctx = ""
-            if active_facts:
-                extra_ctx += "\n[SỰ THẬT ĐANG ACTIVE]\n" + "\n".join(f"- {f['id']}: {f['text']}" for f in active_facts)
-            if secret_facts:
-                extra_ctx += "\n[BÍ MẬT THẬT ĐỂ ĐỐI CHIẾU LỜI NÓI DỐI]\n" + "\n".join(f"- {f['id']}: {f['text']}" for f in secret_facts)
-            obj, c = extract_json(api_key, extract_model, sys_p, f"ID thực thể: {valid_ids}{extra_ctx}\n\n{recent}", max_tokens=260)
+            # Prior facts are only context, and only if every witness may already know them.
+            witnesses = list(dict.fromkeys(ch_participants))
+            facts = new_state.get("hard_memory") or []
+            visible_facts = [f for f in facts if f.get("status") in ("active", "secret", "revealed")
+                             and ("all" in (f.get("known_by") or []) or set(witnesses) <= set(f.get("known_by") or []))][-8:]
+            visible_ctx = "\n".join(f"- {f['id']}: {f['text']}" for f in visible_facts)
+            sys_p += ("\nChỉ lưu sự kiện trong [ĐOẠN VỪA CAM KẾT]; không chép sự thật cũ, không biến lời khẳng định thành sự thật. "
+                      "Trả evidence là trích dẫn nguyên văn có ý nghĩa trong chính đoạn này; không có thì trả {}.")
+            obj, c = extract_json(api_key, extract_model, sys_p,
+                f"ID thực thể: {valid_ids}\n[NGỮ CẢNH ĐÃ BIẾT]\n{visible_ctx}\n\n[ĐOẠN VỪA CAM KẾT]\n{passage}", max_tokens=340)
             extra_cost += c
-            sup_ids = set(obj.get("supersedes_ids") or []) if isinstance(obj, dict) else set()
-            if sup_ids:
-                for f in new_state.get("hard_memory") or []:
-                    if f.get("id") in sup_ids and f.get("status") == "active":
-                        f["status"] = "superseded"
-            ftext = (obj.get("text") or "").strip() if isinstance(obj, dict) else ""
-            if ftext:
-                fid = f"fact_{len(new_state['hard_memory']) + 1}_{int(time.time()) % 10000}"
+            fact = turn_state.validated_memory(obj, passage, facts, set(cast) | {"user"})
+            if fact:
+                ftext, entities, keywords, supersedes = fact
+                fid = f"fact_{len(facts) + 1}_{int(time.time()) % 10000}"
                 added_fact = {
-                    "id": fid,
-                    "time": rpformat.format_clock(new_state["clock"]),
-                    "text": ftext,
-                    "entities": [e for e in (obj.get("entities") or []) if e == "user" or e in cast] or list(new_state["active_channel"]["participants"]),
-                    "known_by": list(new_state["active_channel"]["participants"]),
-                    "keywords": list(obj.get("keywords") or rpformat._auto_keywords(ftext)),
-                    "status": "active",
+                    "id": fid, "time": rpformat.format_clock(new_state["clock"]), "text": ftext,
+                    "entities": entities or witnesses, "known_by": witnesses,
+                    "keywords": keywords or rpformat._auto_keywords(ftext), "status": "active",
                 }
+                for f in visible_facts:
+                    if f.get("id") in supersedes and f.get("status") == "active":
+                        f["status"] = "superseded"
                 new_state["hard_memory"].append(added_fact)
         except Exception as err:
             extract_err = str(err)
@@ -3083,25 +3257,33 @@ def update_state(
     new_state = rpformat.sync_legacy_state(pack, new_state)
     th_5 = {
         "scene_vibe": "conf >= 0.50",
-        "mem_worthy": ">= 0.75",
+        "mem_worthy": ">= 0.60",
     }
     eff_5 = {
-        "dialogue_time_delta": f"Cộng {dt_choice}",
+        "dialogue_time_delta": f"{time_answer.get('choice', 'missing')} → {dt_choice} ({dt_reason})",
         "do_cang": f"tension={new_state['tension']}",
         "scene_vibe": f"{SCENE_VIBES[new_state['scene_vibe']]} ({new_state['scene_vibe']})",
-        "mem_worthy": f"Trích xuất fact: {added_fact['text']}" if added_fact else ("Bỏ qua" if mem_p < 0.75 else (f"Lỗi: {extract_err}" if extract_err else "Không có")),
+        "mem_worthy": f"Trích xuất fact: {added_fact['text']}" if added_fact else ("Bỏ qua" if mem_p < 0.60 else (f"Lỗi: {extract_err}" if extract_err else "Không có")),
     }
     for k in q:
         if k.startswith("co_mat__"):
             cid = k.split("__", 1)[1]
             th_5[k] = f"<= {CONF_LOW} rời | >= {ARRIVE_THRESHOLD if cid in arriving else CONF_HIGH} vào"
             eff_5[k] = "Có mặt" if cid in new_present else "Vắng mặt"
+        elif k.startswith("location_after__"):
+            cid = k.split("__", 1)[1]
+            th_5[k] = "conf >= 0.55 + hành động đến địa điểm có sẵn"
+            eff_5[k] = location_updates.get(cid, "Không đổi")
+        elif k.startswith("appearance_activity__"):
+            cid = k.split("__", 1)[1]
+            th_5[k] = "noul >= 0.65 + bằng chứng trong đoạn mới"
+            eff_5[k] = ", ".join(character_updates.get(cid, {})) or "Không đổi"
         elif k.startswith("mood__"):
             cid = k.split("__", 1)[1]
-            th_5[k] = "conf >= 0.60"
+            th_5[k] = "conf >= 0.50"
             eff_5[k] = MOODS.get(new_state["entities"][cid].get("mood", "normal"), "")
         elif k in relationship_checks:
-            th_5[k] = f"conf >= {CONF_HIGH}"
+            th_5[k] = "conf >= 0.65 hoặc p(choice) >= 0.70"
             shift = relationship_shifts.get(k)
             eff_5[k] = f"{shift['choice']} · mức {shift['level']}" if shift else "Không đổi"
         elif k.startswith("fact_reveal__"):
@@ -3131,7 +3313,11 @@ def update_state(
         ) if nxt else None,
         "owed": [cast[c]["name"] for c in new_owed if c in cast],
         "dialogue_time_delta": dt_choice,
+        "dialogue_time_reason": dt_reason,
         "relationship_shifts": list(relationship_shifts.values()),
+        "location_updates": location_updates,
+        "character_updates": character_updates,
+        "character_extract_error": character_extract_error,
         "mem_worthy_p": round(mem_p, 2),
         "added_fact": added_fact["text"] if added_fact else None,
         "revealed_facts": revealed_ids,
