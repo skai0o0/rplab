@@ -567,7 +567,8 @@ def _resolve_char_from_disk(char_id, search_dirs=()):
         p = os.path.join(d, f"{char_id}.json")
         if os.path.exists(p):
             try:
-                return json.load(open(p, encoding="utf-8-sig"))
+                with open(p, encoding="utf-8-sig") as char_file:
+                    return json.load(char_file)
             except Exception:
                 pass
     return None
@@ -659,6 +660,14 @@ def upgrade_world_v1_to_v2(obj, search_dirs=()):
             })
             if f.get("quan_he"):
                 edges.setdefault(cid, {})
+                char_v2["modules"].append({
+                    "id": "mod_quan_he",
+                    "type": "backstory",
+                    "activation": "constant",
+                    "when": "Quan hệ nhân vật trong thế giới.",
+                    "keywords": [],
+                    "content": str(f["quan_he"]).strip(),
+                })
         return {
             "format": "world-v2",
             "id": slug(obj.get("name", "world")),
@@ -852,6 +861,9 @@ def _normalize_world_v2(w, search_dirs=()):
             "keys": keys,
             "when": (e.get("when") or "").strip(),
             "content": (e.get("content") or "").strip(),
+            **({"entities": list(e["entities"])} if isinstance(e.get("entities"), list) else {}),
+            **({"known_by": list(e["known_by"])} if isinstance(e.get("known_by"), list) else {}),
+            **({"status": e["status"]} if isinstance(e.get("status"), str) else {}),
         })
     core_w = w.get("core") if isinstance(w.get("core"), dict) else {}
     core_bits = []
@@ -928,7 +940,7 @@ def _normalize_world_v2(w, search_dirs=()):
                 "time": f.get("time") or "trước mở đầu",
                 "text": (f.get("text") or "").strip(),
                 "entities": list(f.get("entities") or []),
-                "known_by": list(f.get("known_by") or ["all"]),
+                "known_by": list(f["known_by"]) if isinstance(f.get("known_by"), list) else ["all"],
                 "keywords": list(f.get("keywords") or _auto_keywords(f.get("text"))),
                 "status": f.get("status") or "active",
             }
@@ -1274,6 +1286,43 @@ def find_matching_location(locations, query_name, query_id=""):
 
 
 # ----------------------------------------------------------------------------- Turn 0 Bootstrap & Session State
+def relationship_evidence(pack, src_id, tgt_id):
+    """Return public, explicitly attributed evidence for a directed pair."""
+    if src_id == tgt_id:
+        return []
+    pair = {src_id, tgt_id}
+    evidence = []
+    for collection, text_key in (("initial_facts", "text"), ("lore", "content")):
+        for item in pack.get(collection) or []:
+            if not isinstance(item, dict) or item.get("status") in ("secret", "superseded"):
+                continue
+            if collection == "lore" and item.get("activation") not in (None, "constant"):
+                continue
+            entities = item.get("entities")
+            known_by = item.get("known_by", ["all"])
+            if not isinstance(entities, list) or not isinstance(known_by, list):
+                continue
+            if not pair.issubset(entities) or "all" not in known_by:
+                continue
+            content = str(item.get(text_key) or "").strip()
+            if content:
+                evidence.append({"id": str(item.get("id") or ""), "text": content, "source": collection})
+    return evidence
+
+
+def relationship_can_shift(pack, state, src_id, tgt_id):
+    """Permit inferred affinity shifts while respecting authored and locked edges."""
+    if src_id == tgt_id:
+        return False
+    world_edge = (((pack.get("relationships") or {}).get("edges") or {}).get(src_id) or {}).get(tgt_id)
+    if isinstance(world_edge, dict) and not world_edge.get("is_fallback") and world_edge.get("source") != "llm":
+        return False
+    edge = (((state.get("relationships") or {}).get("edges") or {}).get(src_id) or {}).get(tgt_id)
+    if not isinstance(edge, dict) or edge.get("lock"):
+        return False
+    return edge.get("source") not in ("world", "lore", "manual", "observed")
+
+
 def _resolve_sparse_edge(pack, edges, src_id, tgt_id):
     """Tra ve canh da khai bao, hoac fallback khong ep cung 'minh - ban' (is_fallback=True)."""
     if src_id in edges and tgt_id in edges[src_id]:
@@ -1437,8 +1486,13 @@ def sync_legacy_state(pack, state):
                 "entered_turn": 0,
             }
     s["entities"] = entities
-    rel = s.get("relationships")
-    if isinstance(rel, dict) and isinstance(rel.get("edges"), dict):
+    rel = copy.deepcopy(s.get("relationships") or {})
+    if not isinstance(rel, dict):
+        rel = {}
+    if not isinstance(rel.get("edges"), dict):
+        rel["edges"] = {}
+    s["relationships"] = rel
+    if isinstance(rel.get("edges"), dict):
         chars_map = pack.get("characters") or {}
         all_ids = ["user"] + [cid for cid in cast_ids if cid in chars_map]
         raw_edges = (pack.get("relationships") or {}).get("edges") or {}
@@ -1446,7 +1500,11 @@ def sync_legacy_state(pack, state):
         for s_id in all_ids:
             row = edges.setdefault(s_id, {})
             for t_id in all_ids:
-                if s_id != t_id and t_id not in row:
+                if s_id == t_id:
+                    continue
+                if t_id not in row:
+                    row[t_id] = _resolve_sparse_edge(pack, raw_edges, s_id, t_id)
+                elif t_id in (raw_edges.get(s_id) or {}) and row[t_id] == _resolve_sparse_edge(pack, {}, s_id, t_id):
                     row[t_id] = _resolve_sparse_edge(pack, raw_edges, s_id, t_id)
     co_mat = [cid for cid in cast_ids if (entities.get(cid) or {}).get("location_id") == user_loc]
     s["dia_diem"] = user_loc

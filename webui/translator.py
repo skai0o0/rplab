@@ -405,6 +405,7 @@ def build_translator_options(o, use_fallback=False):
         "top_p": 0.95,
         "max_tokens": max(3000 if use_outline_reasoning else 1500, base_max_tok),
         "safety": "BLOCK_NONE",
+        "agy_byom_url": o.get("agy_byom_url") or "",
     }
 
     if not use_fallback:
@@ -422,20 +423,23 @@ def build_translator_options(o, use_fallback=False):
     fb_model = (o.get("translate_fallback_model") or "").strip()
     if fb_model:
         tprov = o.get("translate_provider") or "openrouter"
-        if tprov == "custom":
+        tf_prov = (o.get("translate_fallback_provider") or "").strip()
+        if not tf_prov:
+            tf_prov = tprov if (tprov in ("custom", "agy_byom", "google", "vertex") and "/" not in fb_model) else "openrouter"
+        if tf_prov == "custom":
             return {
                 **common,
                 "provider": "custom",
                 "model": fb_model,
-                "base_url": o.get("translate_base_url") or "",
-                "api_key": o.get("translate_api_key") or "",
+                "base_url": o.get("translate_base_url") or o.get("fallback_base_url") or "",
+                "api_key": o.get("translate_api_key") or o.get("fallback_api_key") or "",
                 "or_providers": "",
                 "or_quant": "",
                 "or_fallbacks": True,
             }
         return {
             **common,
-            "provider": "openrouter",
+            "provider": tf_prov,
             "model": fb_model,
             "base_url": "",
             "api_key": "",
@@ -472,11 +476,12 @@ def _fallback_common(o, *, reasoning="off", max_tokens=None):
         "top_p": 0.95,
         "max_tokens": max(1500, base_max_tok) if max_tokens is None else max_tokens,
         "safety": "BLOCK_NONE",
+        "agy_byom_url": o.get("agy_byom_url") or "",
     }
 
 
 def build_translator_fallback_chain(o, primary_opts, has_gemini_key=False):
-    """Tra ve chuoi (label, opts) du phong theo thu tu: Google BYOK -> model du phong -> Writer model."""
+    """Tra ve chuoi (label, opts) du phong theo thu tu: Google BYOK -> model du phong -> Writer model -> Writer fallback."""
     o = o or {}
     chain = []
     seen = {
@@ -519,15 +524,18 @@ def build_translator_fallback_chain(o, primary_opts, has_gemini_key=False):
     fb_model = (o.get("translate_fallback_model") or "").strip()
     if fb_model:
         tprov = o.get("translate_provider") or "openrouter"
-        if tprov == "custom":
+        tf_prov = (o.get("translate_fallback_provider") or "").strip()
+        if not tf_prov:
+            tf_prov = tprov if (tprov in ("custom", "agy_byom", "google", "vertex") and "/" not in fb_model) else "openrouter"
+        if tf_prov == "custom":
             _push(
                 fb_model,
                 {
                     **common_fb,
                     "provider": "custom",
                     "model": fb_model,
-                    "base_url": o.get("translate_base_url") or "",
-                    "api_key": o.get("translate_api_key") or "",
+                    "base_url": o.get("translate_base_url") or o.get("fallback_base_url") or "",
+                    "api_key": o.get("translate_api_key") or o.get("fallback_api_key") or "",
                     "or_providers": "",
                     "or_quant": "",
                     "or_fallbacks": True,
@@ -538,7 +546,7 @@ def build_translator_fallback_chain(o, primary_opts, has_gemini_key=False):
                 fb_model,
                 {
                     **common_fb,
-                    "provider": "openrouter",
+                    "provider": tf_prov,
                     "model": fb_model,
                     "base_url": "",
                     "api_key": "",
@@ -548,7 +556,7 @@ def build_translator_fallback_chain(o, primary_opts, has_gemini_key=False):
                 },
             )
 
-    # 3. Writer model (lop du phong cuoi cung, thuong la model Trung khong kiem duyet)
+    # 3. Writer model
     writer_model = (o.get("model") or "deepseek/deepseek-v4.1-flash-1017").strip()
     _push(
         writer_model,
@@ -563,6 +571,23 @@ def build_translator_fallback_chain(o, primary_opts, has_gemini_key=False):
             "or_fallbacks": bool(o.get("or_fallbacks", True)),
         },
     )
+
+    # 4. Writer fallback model (neu Writer dung Sub/ChatGPT va cung co API du phong)
+    w_fb_model = (o.get("fallback_model") or "").strip()
+    if w_fb_model:
+        _push(
+            w_fb_model,
+            {
+                **common_fb,
+                "provider": o.get("fallback_provider") or "openrouter",
+                "model": w_fb_model,
+                "base_url": o.get("fallback_base_url") or "",
+                "api_key": o.get("fallback_api_key") or "",
+                "or_providers": o.get("fallback_or_providers") or "",
+                "or_quant": o.get("fallback_or_quant") or "",
+                "or_fallbacks": True,
+            },
+        )
     return chain
 
 
@@ -618,7 +643,7 @@ def run_translate(
     t0 = time.time()
 
     def _run_once(opts):
-        gen_fn = stream_fn_map["gemini"] if opts.get("provider") in ("google", "vertex") else stream_fn_map["openai"]
+        gen_fn = stream_fn_map["gemini"] if opts.get("provider") in ("google", "vertex", "agy_byom") else stream_fn_map["openai"]
         txt, notices, usage, req_body, err = "", [], {}, None, ""
         try:
             for ev in gen_fn(tmsgs, opts):

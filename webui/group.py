@@ -11,11 +11,13 @@ import json
 import re
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 import lore as lore_engine
 import prompts
 import rpformat
+import turn_state
 
 DECISIONS_URL = "https://openrouter.ai/api/alpha/decisions"
 OPENROUTER_CHAT_URL = "https://openrouter.ai/api/v1/chat/completions"
@@ -31,7 +33,6 @@ CONF_LOW = 0.25
 
 CHAIN_THRESHOLD = 0.60
 ARRIVE_THRESHOLD = 0.50
-OWED_THRESHOLD = 0.20
 ADDRESS_CONF = 0.55
 QUIET_TURNS = 3
 QUIET_THRESHOLD = 0.35
@@ -112,12 +113,6 @@ CHANNEL_TYPES = {
     "dm_text": "Nhắn tin riêng 1-1 qua điện thoại (Zalo/Messenger) — người khác ở cạnh không đọc được",
     "group_text": "Nhắn tin trong nhóm chat chung qua điện thoại (Zalo/Messenger)",
 }
-REL_SHIFTS = {
-    "unchanged": "Không thay đổi rõ rệt",
-    "warmer": "Thân thiết hơn, cởi mở hoặc cảm kích rõ rệt",
-    "colder": "Xa cách hơn, hụt hẫng hoặc mất thiện cảm rõ rệt",
-    "tense": "Căng thẳng, khó chịu tức thời",
-}
 DIALOGUE_TIME_DELTAS = {
     "instant": rpformat.TIME_DELTA_LABELS["instant"],
     "dialogue": rpformat.TIME_DELTA_LABELS["dialogue"],
@@ -126,11 +121,11 @@ DIALOGUE_TIME_DELTAS = {
 }
 
 
-def _post(url, api_key, body, timeout=60):
+def _post_headers(url, headers, body, timeout=60):
     req = urllib.request.Request(
         url,
         data=json.dumps(body).encode(),
-        headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json", "X-Title": "RP Lab"},
+        headers={"Content-Type": "application/json", **headers},
     )
     last = None
     for attempt in range(3):
@@ -148,7 +143,54 @@ def _post(url, api_key, body, timeout=60):
     raise RuntimeError(last)
 
 
+def _post(url, api_key, body, timeout=60):
+    return _post_headers(
+        url,
+        {"Authorization": f"Bearer {api_key}", "X-Title": "RP Lab"},
+        body,
+        timeout=timeout,
+    )
+
+
 # ----------------------------------------------------------------------------- Tang 2 & 3 Abstraction
+def _decision_number(value, low, high):
+    try:
+        result = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return result if low <= result <= high else None
+
+
+def _decision_answers(questions, raw):
+    if not isinstance(raw, dict):
+        return {}
+    answers = {}
+    for key, question in questions.items():
+        response = raw.get(key)
+        if not isinstance(response, dict):
+            continue
+        kind = question.get("type")
+        criteria = question.get("criteria") or {}
+        if kind == "choice":
+            choice = response.get("choice")
+            confidence = _decision_number(response.get("confidence"), 0, 1)
+            if isinstance(choice, str) and choice in criteria:
+                answer = {"choice": choice, "confidence": confidence if confidence is not None else 0.0}
+                probabilities = response.get("probabilities")
+                if isinstance(probabilities, dict):
+                    answer["probabilities"] = {
+                        item: probability for item in criteria if
+                        (probability := _decision_number(probabilities.get(item), 0, 1)) is not None
+                    }
+                answers[key] = answer
+        elif kind in ("noul", "score"):
+            maximum = len(criteria) - 1 if kind == "score" and criteria else 1
+            number = _decision_number(response.get(kind), 0, maximum)
+            if number is not None:
+                answers[key] = {kind: number}
+    return answers
+
+
 class DecisionProvider:
     """Lop truu tuong cho Decision API (noul / choice / score)."""
 
@@ -161,7 +203,7 @@ class DecisionProvider:
         t = time.time()
         d = _post(self.url, self.api_key, {"model": self.model, "state": state_dict, "questions": questions_dict})
         return {
-            "answers": d.get("answers") or {},
+            "answers": _decision_answers(questions_dict, d.get("answers")),
             "cost": (d.get("usage") or {}).get("cost") or 0,
             "model": d.get("model", self.model),
             "secs": round(time.time() - t, 2),
@@ -262,29 +304,122 @@ def _parse_or_repair_json(raw_text):
     raise json.JSONDecodeError("Không thể phục hồi JSON bị lỗi cú pháp hoặc cắt cụt", cleaned, len(cleaned))
 
 
+def _extract_spec(api_key, model):
+    if isinstance(model, dict):
+        spec = dict(model)
+        spec.setdefault("provider", "openrouter")
+        return spec
+    return {"provider": "openrouter", "model": model or "", "api_key": api_key or ""}
+
+
+def _has_extract_auth(api_key, extract_model):
+    if not isinstance(extract_model, dict):
+        return bool(api_key)
+    prov = (extract_model.get("provider") or "openrouter").strip().lower()
+    if prov == "openrouter":
+        return bool(extract_model.get("api_key") or api_key)
+    if prov == "agy_byom":
+        return bool((extract_model.get("model") or "").strip())
+    if prov == "google":
+        return bool((extract_model.get("gemini_api_key") or "").strip())
+    if prov == "vertex":
+        return bool((extract_model.get("vertex_api_key") or extract_model.get("gemini_api_key") or "").strip())
+    if prov == "custom":
+        return bool((extract_model.get("base_url") or "").strip())
+    return False
+
+
 def extract_json(api_key, model, system_prompt, user_text, max_tokens=500):
     """Tang 3 — Small JSON LLM goi co dieu kien (explicit_time, new_place, mem_worthy, bootstrap)."""
-    if not api_key:
-        raise RuntimeError("Thiếu OPENROUTER_API_KEY để gọi Extractor")
-    use_model = model if (model and model != "cloudflare/clairic") else "deepseek/deepseek-v4.1-flash-1017"
-    body = {
-        "model": use_model,
-        "messages": [
-            {
-                "role": "system",
-                "content": system_prompt + "\nChỉ trả về JSON minified hợp lệ trên 1 dòng (không markdown, không thụt dòng, không giải thích).",
-            },
-            {"role": "user", "content": user_text},
-        ],
-        "temperature": 0.1,
-        "max_tokens": max_tokens,
-        "reasoning": {"enabled": False},
-        "usage": {"include": True},
-    }
-    res = _post(OPENROUTER_CHAT_URL, api_key, body, timeout=60)
-    raw = (((res.get("choices") or [{}])[0].get("message") or {}).get("content")) or "{}"
-    parsed = _parse_or_repair_json(raw)
-    return parsed, float((res.get("usage") or {}).get("cost") or 0)
+    spec = _extract_spec(api_key, model)
+    prov = (spec.get("provider") or "openrouter").strip().lower()
+    sys_msg = system_prompt + "\nChỉ trả về JSON minified hợp lệ trên 1 dòng (không markdown, không thụt dòng, không giải thích)."
+
+    if prov == "openrouter":
+        or_key = spec.get("api_key") or api_key
+        if not or_key:
+            raise RuntimeError("Thiếu OPENROUTER_API_KEY để gọi Extractor")
+        raw_model = spec.get("model")
+        use_model = raw_model if (raw_model and raw_model != "cloudflare/clairic") else "deepseek/deepseek-v4.1-flash-1017"
+        body = {
+            "model": use_model,
+            "messages": [{"role": "system", "content": sys_msg}, {"role": "user", "content": user_text}],
+            "temperature": 0.1,
+            "max_tokens": max_tokens,
+            "reasoning": {"enabled": False},
+            "usage": {"include": True},
+        }
+        res = _post(OPENROUTER_CHAT_URL, or_key, body, timeout=60)
+        raw = (((res.get("choices") or [{}])[0].get("message") or {}).get("content")) or "{}"
+        parsed = _parse_or_repair_json(raw)
+        return parsed, float((res.get("usage") or {}).get("cost") or 0)
+
+    if prov == "custom":
+        base = (spec.get("base_url") or "").strip().rstrip("/")
+        if base.lower().endswith("/chat/completions"):
+            base = base[:-len("/chat/completions")].rstrip("/")
+        if not base:
+            raise RuntimeError("Thiếu Base URL cho Extractor (OpenAI-compatible)")
+        use_model = (spec.get("model") or "").strip()
+        if not use_model:
+            raise RuntimeError("Thiếu tên model cho Extractor")
+        ckey = (spec.get("api_key") or "").strip()
+        headers = {"Authorization": f"Bearer {ckey}"} if ckey else {}
+        body = {
+            "model": use_model,
+            "messages": [{"role": "system", "content": sys_msg}, {"role": "user", "content": user_text}],
+            "temperature": 0.1,
+            "max_tokens": max_tokens,
+        }
+        res = _post_headers(base + "/chat/completions", headers, body, timeout=60)
+        raw = (((res.get("choices") or [{}])[0].get("message") or {}).get("content")) or "{}"
+        raw = re.sub(r"<thought>[\s\S]*?</thought>", "", raw, flags=re.I)
+        parsed = _parse_or_repair_json(raw)
+        return parsed, 0.0
+
+    if prov in ("agy_byom", "google", "vertex"):
+        use_model = (spec.get("model") or "").strip()
+        if use_model.startswith("models/"):
+            use_model = use_model.split("/", 1)[1]
+        if not use_model:
+            use_model = "gpt-6-luna" if prov == "agy_byom" else "gemini-2.5-flash"
+        q_model = urllib.parse.quote(use_model, safe="/:")
+        gem_max_tok = max(int(max_tokens), 1500) if prov == "agy_byom" else int(max_tokens)
+        body = {
+            "systemInstruction": {"parts": [{"text": sys_msg}]},
+            "contents": [{"role": "user", "parts": [{"text": user_text}]}],
+            "generationConfig": {"temperature": 0.1, "maxOutputTokens": gem_max_tok},
+        }
+        if prov == "agy_byom":
+            byom_base = (spec.get("agy_byom_url") or "http://127.0.0.1:24180").strip().rstrip("/")
+            url = f"{byom_base}/v1beta/models/{q_model}:generateContent"
+            gkey = "byom"
+        elif prov == "vertex":
+            gkey = (spec.get("vertex_api_key") or spec.get("gemini_api_key") or "").strip()
+            if not gkey:
+                raise RuntimeError("Thiếu VERTEX_API_KEY / GEMINI_API_KEY cho Extractor")
+            url = f"https://aiplatform.googleapis.com/v1/publishers/google/models/{q_model}:generateContent"
+        else:
+            gkey = (spec.get("gemini_api_key") or "").strip()
+            if not gkey:
+                raise RuntimeError("Thiếu GEMINI_API_KEY cho Extractor")
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{q_model}:generateContent"
+        if prov in ("google", "vertex"):
+            if "gemini-2.5" in use_model.lower():
+                body["generationConfig"]["thinkingConfig"] = {"thinkingBudget": 0}
+            body["safetySettings"] = [
+                {"category": c, "threshold": "BLOCK_NONE"}
+                for c in ("HARM_CATEGORY_HARASSMENT", "HARM_CATEGORY_HATE_SPEECH",
+                          "HARM_CATEGORY_SEXUALLY_EXPLICIT", "HARM_CATEGORY_DANGEROUS_CONTENT")
+            ]
+        res = _post_headers(url, {"x-goog-api-key": gkey}, body, timeout=60)
+        parts = (((res.get("candidates") or [{}])[0].get("content") or {}).get("parts") or [])
+        raw = "".join(p.get("text") or "" for p in parts if p.get("text") and not p.get("thought"))
+        raw = re.sub(r"<thought>[\s\S]*?</thought>", "", raw, flags=re.I)
+        parsed = _parse_or_repair_json(raw or "{}")
+        return parsed, 0.0
+
+    raise RuntimeError(f"Nhà cung cấp Extractor không hỗ trợ: {prov}")
 
 
 def bootstrap_relationships_llm(api_key, model, pack, state, force_refresh=False):
@@ -338,13 +473,17 @@ def bootstrap_relationships_llm(api_key, model, pack, state, force_refresh=False
         batch = pairs_to_gen[i:i + batch_size]
         pair_desc = ", ".join(f"{s}->{t}" for s, t in batch)
         sample_cur = {}
+        evidence = {}
         for s, t in batch:
             sample_cur.setdefault(s, {})[t] = cur_edges[s][t]
+            evidence[f"{s}->{t}"] = rpformat.relationship_evidence(pack, s, t)
         user_p = (
             f"Người chơi: id='user', tên='{pack['user']['name']}', giới tính='{user_g_lbl}', persona='{pack['user'].get('persona', '')}'.\n"
             f"Nhân vật:\n{cast_brief}\n\n"
             f"Các cặp cần tạo/làm giàu: {pair_desc}\n"
-            f"Tham khảo hiện tại: {json.dumps(sample_cur, ensure_ascii=False, separators=(',', ':'))}"
+            f"Tham khảo hiện tại: {json.dumps(sample_cur, ensure_ascii=False, separators=(',', ':'))}\n"
+            f"Lore và sự kiện công khai cho từng cặp, phải tôn trọng khi xây dựng quan hệ: "
+            f"{json.dumps(evidence, ensure_ascii=False, separators=(',', ':'))}"
         )
         try:
             data, cost = extract_json(api_key, model, sys_p, user_p, max_tokens=2500)
@@ -505,7 +644,12 @@ _ARRIVAL_NAR_RE = re.compile(
     r"đến nhìn|tới nhìn|đến gặp|tới gặp|đi ngang|quay lại thấy|nhìn thấy|bắt đầu bước)\b|"
     r"(?:lát sau|chút sau|lúc sau|ngay lúc đó|vừa lúc đó)[^.!?]{0,40}\b(?:đến|tới|vào|lại)\b)"
 )
-_AT_MENTION_RE = re.compile(r"(?<!\w)@([A-Za-zÀ-ỹ0-9_]+)")
+_AT_MENTION_RE = re.compile(r"(?<!\w)@([A-Za-zÀ-ỹ0-9_-]+)")
+_PRONOUN_NAMES = frozenset({
+    "anh", "em", "tôi", "mình", "ta", "bạn", "chị", "cô", "chú", "con", "cháu",
+    "ông", "bà", "hắn", "nó", "cậu", "tớ", "mày", "tao", "mẹ", "ba", "bố",
+    "cha", "dì", "chàng", "nàng", "họ", "ai", "tui", "thầy", "bác", "người",
+})
 _INTIMATE_VIBE_RE = re.compile(
     r"(?i)(?:cặc|lồn|đụ|địt|nắc|bú|liếm|đầu ti|núm vú|lột đồ|cởi đồ|cởi quần|kéo cạp quần|đè ngửa|hôn môi|nút lưỡi|ôm eo|ngồi lên đùi|thúc mạnh|sờ ngực|bóp vú|bóp mông|vén áo)"
 )
@@ -557,28 +701,94 @@ def _normalize_mention_text(text):
     return _AT_MENTION_RE.sub(lambda m: " " + m.group(1).replace("_", " "), s)
 
 
-def _explicit_at_mentions(cast, text):
-    """Bat cac the @Ten / @Ten_Dem / @char_id do nguoi choi go truc tiep."""
-    out = []
-    seen_ids = set()
-    for raw_tok in _AT_MENTION_RE.findall(text or ""):
-        tok_raw = raw_tok.strip()
-        tok_space = tok_raw.replace("_", " ").strip()
-        low_raw = tok_raw.lower()
-        low_space = tok_space.lower()
-        for cid, ch in (cast or {}).items():
-            if cid in seen_ids:
-                continue
-            if cid.lower() == low_raw:
-                seen_ids.add(cid)
-                out.append(cid)
-                break
-            names_low = [n.lower() for n in _char_mention_names(ch)]
-            if low_space in names_low or low_raw in names_low:
-                seen_ids.add(cid)
-                out.append(cid)
-                break
-    return out
+def _resolve_character_mentions(cast, text):
+    """Resolve unambiguous names in textual order, preserving character IDs."""
+    text = str(text or "")
+    names = {}
+    for cid, char in cast.items():
+        for name in _char_mention_names(char):
+            key = name.casefold()
+            if key not in _PRONOUN_NAMES:
+                names.setdefault(key, set()).add(cid)
+
+    matches, explicit, ambiguous = [], [], set()
+    masked = list(text)
+    for match in _AT_MENTION_RE.finditer(text):
+        raw = match.group(1).casefold()
+        ids = {cid for cid in cast if cid.casefold() == raw}
+        if not ids:
+            ids = names.get(raw.replace("_", " "), set())
+        if len(ids) == 1:
+            cid = next(iter(ids))
+            matches.append((match.start(), cid))
+            explicit.append(cid)
+        elif ids:
+            ambiguous.update(ids)
+        masked[match.start():match.end()] = " " * (match.end() - match.start())
+
+    plain = "".join(masked)
+    masked_mai = _TIME_MAI_RE.sub(lambda m: " " * len(m.group(0)), plain)
+    candidates = []
+    for name, ids in names.items():
+        source = masked_mai if name == "mai" else plain
+        for match in re.finditer(r"(?<!\w)" + re.escape(name) + r"(?!\w)", source, re.I):
+            candidates.append((match.start(), match.end(), ids))
+    occupied = []
+    for start, end, ids in sorted(candidates, key=lambda item: (-(item[1] - item[0]), item[0])):
+        if any(start < other_end and end > other_start for other_start, other_end in occupied):
+            continue
+        occupied.append((start, end))
+        if len(ids) == 1:
+            matches.append((start, next(iter(ids))))
+        else:
+            ambiguous.update(ids)
+    ordered = list(dict.fromkeys(cid for _, cid in sorted(matches)))
+    return ordered, list(dict.fromkeys(explicit)), ambiguous.difference(ordered)
+
+
+def resolve_addressees(pack, text):
+    """Return mentions and direct forms of address as character IDs."""
+    cast = cast_by_id(pack)
+    text = str(text or "")
+    mentioned_ids, explicit, ambiguous = _resolve_character_mentions(cast, text)
+    names = sorted({name for char in cast.values() for name in _char_mention_names(char)
+                    if name.casefold() not in _PRONOUN_NAMES}, key=len, reverse=True)
+    position = len(text) - len(text.lstrip())
+    prefix_ids = []
+    while position < len(text):
+        tag = _AT_MENTION_RE.match(text, position)
+        match = tag or next((m for name in names if (m := re.match(re.escape(name) + r"(?!\w)", text[position:], re.I))), None)
+        if not match:
+            break
+        token = match.group(0)
+        token_ids, _, token_ambiguous = _resolve_character_mentions(cast, token)
+        if token_ambiguous or len(token_ids) != 1:
+            break
+        prefix_ids.append(token_ids[0])
+        position += len(token)
+        tail = text[position:]
+        if re.match(r"\s*ơi\b", tail, re.I):
+            break
+        separator = re.match(r"\s*(?:,|\bvà\b)\s*", tail, re.I)
+        if not separator:
+            prefix_ids = []
+            break
+        position += separator.end()
+        if not any(re.match(re.escape(name) + r"(?!\w)", text[position:], re.I) for name in names) and not _AT_MENTION_RE.match(text, position):
+            break
+    addressed_set = set(prefix_ids) | set(explicit)
+    return {"mentioned": mentioned_ids, "explicit": explicit,
+            "ambiguous": sorted(ambiguous), "addressed": [cid for cid in mentioned_ids if cid in addressed_set]}
+
+
+def _requests_everyone_reply(text):
+    if not _is_group_address_text(text):
+        return False
+    return bool(re.search(
+        r"(?i)\b(?:mỗi người|từng người|mỗi bạn|từng bạn|lần lượt|ai cũng|tất cả (?:hãy|cùng)|mọi người (?:hãy|cùng))\b"
+        r'|^\s*["“]?(?:mọi người|cả nhóm|các bạn|các cậu|cả nhà)\s+(?:nghĩ sao|thấy sao|nghĩ thế nào|thấy thế nào|cho ý kiến)\b',
+        text,
+    ))
 
 
 def _search_mention_text(norm_text, token, mask_mai=None):
@@ -593,19 +803,6 @@ def mentioned(char, text):
     norm = _normalize_mention_text(text)
     mask_mai = _TIME_MAI_RE.sub(lambda m: " " * len(m.group(0)), norm)
     return any(_search_mention_text(norm, n, mask_mai) is not None for n in _char_mention_names(char))
-
-
-def _first_mention_pos(char, text):
-    if not text:
-        return None
-    norm = _normalize_mention_text(text)
-    mask_mai = _TIME_MAI_RE.sub(lambda m: " " * len(m.group(0)), norm)
-    positions = []
-    for n in _char_mention_names(char):
-        m = _search_mention_text(norm, n, mask_mai)
-        if m:
-            positions.append(m.start())
-    return min(positions) if positions else None
 
 
 def _has_arrival_narration(char, text):
@@ -722,16 +919,6 @@ _CLOCK_PERIOD_RULES = (
     (re.compile(r"(?i)\b(?:hoàng hôn|chập tối)\b"), 18, 0, (17, 18, 19)),
     (re.compile(r"(?i)\b(?:buổi tối|tối muộn)\b"), 20, 30, (19, 20, 21, 22)),
 )
-_SCENE_PLACE_RE = re.compile(
-    r"(?i)\b("
-    r"phòng trọ|phòng ngủ|phòng khách|phòng tắm|phòng bếp|ký túc xá|ktx|căn hộ|chung cư|"
-    r"quán cà phê|quán cafe|quán bar|quán nhậu|quán ăn|nhà hàng|"
-    r"lớp học|giảng đường|thư viện|căn tin|sân trường|"
-    r"văn phòng|công ty|bệnh viện|khách sạn|nhà nghỉ|"
-    r"sân thượng|ban công|hành lang|bãi biển|công viên|rạp phim|siêu thị|"
-    r"nhà riêng|nhà bếp"
-    r")\b"
-)
 _PRIVATE_PLACE_RE = re.compile(r"(?i)(?:phòng|nhà riêng|nhà bếp|căn hộ|chung cư|khách sạn|nhà nghỉ|ktx|ký túc)")
 
 
@@ -776,15 +963,64 @@ def _detect_narration_clock(text, cur_clock, is_opening=False):
     return None
 
 
-def _detect_scene_place(text):
-    outside = _strip_dialogue_quotes(text) or str(text or "")
-    m = _SCENE_PLACE_RE.search(outside)
-    if not m:
-        return None
-    raw = re.sub(r"\s+", " ", m.group(1)).strip()
-    if raw.lower() == "ktx":
-        return "KTX"
-    return raw[0].upper() + raw[1:]
+_LOCATION_ACTION_RE = re.compile(
+    r"(?i)\b(?:đang\s+ở|đi|bước|chạy|ghé|lên|xuống|quay|trở|về|tới|đến|vào|ra|sang|qua)\s+"
+    r"(?:(?:đến|tới|vào|sang|qua|xuống|lên|về|ở)\s+)?(?!từ\b)([^*\n.!?,;]{1,100})"
+)
+_LOCATION_PLACE_RE = re.compile(
+    r"(?i)^(?:phòng|nhà|quán|quầy|căn|ký túc xá|ktx|thư viện|căn tin|căng tin|"
+    r"giảng đường|lớp học|sân|hành lang|ban công|cổng|công viên|bệnh viện|"
+    r"khách sạn|nhà hàng|văn phòng|công ty|siêu thị|rạp|bãi|trạm|ga|trường)\b"
+)
+_LOCATION_PLAN_RE = re.compile(r"(?i)\b(?:sẽ|định|dự định|muốn|rủ|hẹn|mong|nếu|giả sử|chưa|không|đừng|chớ|hay là|nên|liệu|tự hỏi)\b")
+
+
+def _location_action_phrases(pack, text, channel_type):
+    text = str(text or "")
+    if channel_type in ("dm_text", "group_text"):
+        narration = " ".join(re.findall(r"\*([^*]+)\*", text))
+    else:
+        narration = _strip_dialogue_quotes(text)
+        narration = re.sub(r"(?i)\[\s*địa điểm\s*:\s*([^\]]+)\]", r" đi tới \1.", narration)
+    for match in _LOCATION_ACTION_RE.finditer(narration):
+        start = max(narration.rfind(mark, 0, match.start()) for mark in (".", "!", "?", "*", "\n")) + 1
+        prefix = narration[start:match.start()]
+        if _LOCATION_PLAN_RE.search(prefix) or _PLAN_ONLY_TIME_RE.search(prefix):
+            continue
+        if narration[match.end():].lstrip().startswith("?"):
+            continue
+        named_actors, _, _ = _resolve_character_mentions(cast_by_id(pack), prefix)
+        if named_actors and not re.search(r"(?i)\b(?:tôi|tui|mình|tớ|ta|tao|chúng tôi|chúng ta|cùng|với)\b", prefix):
+            continue
+        destination = re.split(r"(?i)\s+(?:rồi|sau đó|để|và sau đó|lúc|vào ngày|ngày mai|ngày hôm sau)\b", match.group(1), maxsplit=1)[0].strip()
+        destination = re.split(r"(?i)\s+(?:đến|tới)\s+", destination)[-1].strip()
+        if not destination:
+            continue
+        if re.search(r"(?i)\b(?:ngày mai|ngày hôm sau|tuần sau|lát nữa|tối nay|chiều nay)\b", match.group(1)):
+            continue
+        yield destination, narration
+
+
+def detect_location_change(pack, state, text, channel_type="in_person"):
+    """Resolve a narrated destination without treating plans or speech as movement."""
+    locations = state.get("locations") or pack.get("locations") or {}
+    for destination, narration in _location_action_phrases(pack, text, channel_type):
+        query = rpformat._norm_loc_str(destination)
+        candidates = []
+        for loc_id, node in locations.items():
+            for value in (node.get("name", ""), loc_id):
+                tokens = rpformat._norm_loc_str(value)
+                if query and tokens and (all(token in tokens for token in query) or all(token in query for token in tokens)):
+                    if any(len(token) >= 3 or token.isdigit() for token in query):
+                        candidates.append((len(set(query) & set(tokens)), loc_id))
+        best = max((score for score, _ in candidates), default=0)
+        matches = {loc_id for score, loc_id in candidates if score == best}
+        if len(matches) == 1:
+            target = matches.pop()
+            return {"user_move_to": target, "move_status": "in_transit" if _is_in_transit_text(narration) else "arrived", "scene_place_hint": destination}
+        if not matches and _LOCATION_PLACE_RE.match(destination):
+            return {"user_move_to": "new_place", "move_status": "in_transit" if _is_in_transit_text(narration) else "arrived", "scene_place_hint": destination}
+    return None
 
 
 def resolve_scene_vibe(state):
@@ -816,10 +1052,12 @@ def _match_keywords(keys, text):
     return None
 
 
-def transcript(history, pack, n=12):
+def transcript(history, pack, n=12, *, identify=False):
     lines = []
     for m in rp_history(history)[-n:]:
         who = user_name_of(pack) if m["speaker"] == "user" else name_of(pack, m["speaker"])
+        if identify:
+            who += f" [id: {m['speaker']}]"
         ch = m.get("channel_type")
         tag = " [Nhắn riêng]" if ch == "dm_text" else (" [Nhóm chat]" if ch == "group_text" else "")
         tid = f"#{m['turn_id']} " if m.get("turn_id") is not None else ""
@@ -827,7 +1065,7 @@ def transcript(history, pack, n=12):
     return "\n\n".join(lines)
 
 
-def state_text(pack, state):
+def state_text(pack, state, *, identify=False):
     user = user_name_of(pack)
     locs = state.get("locations") or pack.get("locations") or {}
     ents = state.get("entities") or {}
@@ -841,14 +1079,19 @@ def state_text(pack, state):
         loc_desc = (locs.get(user_loc) or {}).get("desc", "")
         loc_line = bc + (f" ({loc_desc})" if loc_desc else "")
     clk = rpformat.format_clock(state["clock"]) if isinstance(state.get("clock"), dict) else state.get("thoi_gian", "?")
-    present = [name_of(pack, c) for c in rpformat.co_located_npcs(pack, state)]
+    def label(cid):
+        name = name_of(pack, cid)
+        return f"{name} [id: {cid}]" if identify else name
+
+    present_ids = rpformat.co_located_npcs(pack, state)
+    present = [label(cid) for cid in present_ids]
     at_door_names = [
-        name_of(pack, c["char_id"]) for c in (pack.get("cast") or [])
-        if (ents.get(c["char_id"]) or {}).get("at_door") == user_loc and c["char_id"] not in rpformat.co_located_npcs(pack, state)
+        label(c["char_id"]) for c in (pack.get("cast") or [])
+        if (ents.get(c["char_id"]) or {}).get("at_door") == user_loc and c["char_id"] not in present_ids
     ]
     ch = state.get("active_channel") or {}
     ch_type = ch.get("channel_type", "in_person")
-    ch_names = [name_of(pack, p) for p in ch.get("participants", [])]
+    ch_names = [label(p) for p in ch.get("participants", [])]
     ten = TENSION[min(4, max(0, int(state.get("tension", state.get("do_cang", 1)))))]
     _, vibe_label, _ = resolve_scene_vibe(state)
     co_str = (", " + ", ".join(present) if present else " (chỉ có một mình)") + (
@@ -866,24 +1109,36 @@ def state_text(pack, state):
 def _ensure_v2_state(pack, state):
     """Dam bao state tu client cu (rplabg) co du cau truc v2."""
     if isinstance(state.get("clock"), dict) and isinstance(state.get("entities"), dict):
+        if any(not isinstance(state.get(k), dict) for k in ("locations", "active_channel")):
+            boot = rpformat.bootstrap_session(pack)
+            state = {**boot, **state}
+            for key in ("locations", "active_channel"):
+                if not isinstance(state[key], dict):
+                    state[key] = boot[key]
         return rpformat.sync_legacy_state(pack, state)
     boot = rpformat.bootstrap_session(pack)
     if state.get("dia_diem") and state["dia_diem"] in boot["locations"]:
         boot["entities"]["user"]["location_id"] = state["dia_diem"]
-    if state.get("co_mat"):
+    if isinstance(state.get("co_mat"), list):
+        user_location = boot["entities"]["user"]["location_id"]
         for cid in boot["entities"]:
             if cid != "user":
                 if cid in state["co_mat"]:
-                    boot["entities"][cid]["location_id"] = boot["entities"]["user"]["location_id"]
-                elif boot["entities"][cid]["location_id"] == boot["entities"]["user"]["location_id"]:
-                    other = next((k for k in boot["locations"] if k != boot["entities"]["user"]["location_id"]), "")
-                    if other:
-                        boot["entities"][cid]["location_id"] = other
+                    boot["entities"][cid]["location_id"] = user_location
+                elif boot["entities"][cid]["location_id"] == user_location:
+                    boot["entities"][cid]["location_id"] = None
+    if isinstance(state.get("thoi_gian"), str) and state["thoi_gian"].strip():
+        boot["clock"].update(rpformat._parse_v1_clock(state["thoi_gian"])["start"])
     if "do_cang" in state:
         boot["tension"] = int(state["do_cang"])
     if state.get("tom_tat"):
         boot["story_arc"] = state["tom_tat"]
         boot["summarized_upto"] = int(state.get("tom_tat_upto", 0))
+    for key, expected_type in (("relationships", dict), ("active_channel", dict), ("hard_memory", list)):
+        if isinstance(state.get(key), expected_type):
+            boot[key] = copy.deepcopy(state[key])
+    if boot["active_channel"].get("channel_type") == "in_person":
+        boot["active_channel"]["participants"] = ["user"] + rpformat.co_located_npcs(pack, boot)
     return rpformat.sync_legacy_state(pack, boot)
 
 
@@ -953,7 +1208,7 @@ def direct(
         eligible = [c for c in channel_npcs if c != last_sp and c not in chain_said]
         if not eligible:
             eligible = [c for c in present if c != last_sp and c not in chain_said]
-        speakers = {cid: f"{cast[cid]['name']}: {cast[cid]['short']}" for cid in eligible}
+        speakers = {cid: f"{cast[cid]['name']} [id: {cid}]: {cast[cid]['short']}" for cid in eligible}
         speakers[NARRATOR] = "Người dẫn truyện: mô tả phản ứng cảnh, chuyển nhịp tự nhiên"
         q = {
             "turn_type": {"type": "choice", "criteria": TURN_TYPES, "instructions": prompts.get_text("director.turn_type_1b")},
@@ -981,20 +1236,23 @@ def direct(
                     "instructions": prompts.render("director.module", char_name=cast[cid]["name"], when_text=mod.get("when") or mod["content"][:80]),
                 }
         st = {
-            "boi_canh": state_text(pack, state),
-            "dien_bien_gan_day": transcript(history, pack, 6) or (pack.get("opening") or {}).get("narration", ""),
+            "boi_canh": state_text(pack, state, identify=True),
+            "dien_bien_gan_day": transcript(history, pack, 6, identify=True) or (pack.get("opening") or {}).get("narration", ""),
         }
         res = dp.ask(st, q)
         a = res["answers"]
+        chain_turn_type = (a.get("turn_type") or {}).get("choice", "thoai")
         if allow_force:
             speaker, conf, why = force_speaker, 1.0, force_reason or "phản ứng dây chuyền (Pha 1B)"
-            probs = {name_of(pack, force_speaker): 1.0}
+            probs = {f"{name_of(pack, force_speaker)} [{force_speaker}]": 1.0}
         elif "speaker" in a:
             sp = a["speaker"]
-            speaker = sp["choice"]
+            speaker = sp.get("choice", NARRATOR)
+            if speaker not in speakers:
+                speaker = NARRATOR
             conf = float(sp.get("confidence", 0))
             why = "đạo diễn Pha 1B chọn"
-            probs = {name_of(pack, k): v for k, v in (sp.get("probabilities") or {}).items()}
+            probs = {f"{name_of(pack, k)} [{k}]": v for k, v in (sp.get("probabilities") or {}).items()}
         else:
             speaker, conf, why = NARRATOR, 1.0, "hết nhân vật chưa phát biểu trong nhịp chain"
             probs = {"Người dẫn truyện": 1.0}
@@ -1006,7 +1264,7 @@ def direct(
         ]
         th_1b = {k: (f">= {MODULE_THRESHOLD}" if k.startswith("mod__") else ">= 0.50") for k in q if k.startswith(("lore__", "mod__"))}
         eff_1b = {
-            "turn_type": TURN_TYPES.get(a["turn_type"]["choice"], ""),
+            "turn_type": TURN_TYPES.get(chain_turn_type, ""),
             **({"speaker": f"{name_of(pack, speaker)} ({why})"} if "speaker" in q else {}),
             **{f"lore__{e['id']}": "Nạp vào Zone 4" if e["id"] in lore_used else "Bỏ qua" for e in (pack.get("lore") or []) if f"lore__{e['id']}" in q},
         }
@@ -1032,8 +1290,8 @@ def direct(
             "owed": list(state.get("owed") or []),
             "addressee": None,
             "address_probs": {},
-            "turn_type": a["turn_type"]["choice"],
-            "turn_type_label": TURN_TYPES.get(a["turn_type"]["choice"], ""),
+            "turn_type": chain_turn_type,
+            "turn_type_label": TURN_TYPES.get(chain_turn_type, ""),
             "scene_vibe": vibe_key_1b,
             "scene_vibe_label": vibe_lbl_1b,
             "lore": [{"id": e["id"], "title": e["title"], "p": round(a[f"lore__{e['id']}"]["noul"], 2)} for e in (pack.get("lore") or []) if f"lore__{e['id']}" in a],
@@ -1050,7 +1308,13 @@ def direct(
     last_is_user = bool(history) and history[-1]["speaker"] == "user"
     last_user = history[-1]["content"] if last_is_user else ""
     user_loc = ((state.get("entities") or {}).get("user") or {}).get("location_id") or state.get("dia_diem")
-    arriving = [cid for cid in cast if cid not in present and mentioned(cast[cid], recent_user)]
+    recent_mentions, _, _ = _resolve_character_mentions(cast, recent_user)
+    resolution = resolve_addressees(pack, last_user)
+    last_mentions = resolution["mentioned"]
+    at_mentions = resolution["explicit"]
+    addressed = resolution["addressed"]
+    ambiguous_mentions = set(resolution["ambiguous"])
+    arriving = [cid for cid in recent_mentions if cid not in present]
     ch_prev_type = ch.get("channel_type", "in_person")
     ents_now = state.get("entities") or {}
     active_remote = (
@@ -1059,7 +1323,6 @@ def direct(
         else [cid for cid in channel_npcs if cid not in present and (ents_now.get(cid) or {}).get("at_door") == user_loc]
     )
     candidates = list(dict.fromkeys(present + active_remote + arriving))
-    at_mentions = _explicit_at_mentions(cast, last_user) if last_is_user else []
     for cid in at_mentions:
         if cid not in present and cid not in arriving:
             arriving.append(cid)
@@ -1079,7 +1342,7 @@ def direct(
         al = ", ".join((c.get("aliases") or [])[:3])
         rl = c.get("role_in_world") or ""
         extra = "; ".join(x for x in (f"tên gọi: {al}" if al else "", f"vai trò: {rl}" if rl else "") if x)
-        return f" ({extra})" if extra else ""
+        return f" [id: {cid}]" + (f" ({extra})" if extra else "")
 
     solo_env_mode = (
         not present
@@ -1147,7 +1410,7 @@ def direct(
     if last_is_user:
         if not solo_env_mode and not is_single_chat:
             targets = {cid: f"{cast[cid]['name']}{_char_hint(cid)}" for cid in candidates}
-            targets.update({cid: f"{cast[cid]['name']} ({cast[cid]['short']}; chưa có mặt)" for cid in cast if cid not in candidates})
+            targets.update({cid: f"{cast[cid]['name']} [id: {cid}] ({cast[cid]['short']}; chưa có mặt)" for cid in cast if cid not in candidates})
             targets[GROUP] = "Cả nhóm, hoặc không nói riêng với ai cụ thể"
             targets[MINOR_NPC] = "Nhân vật phụ ngoài dàn chính (cô bán hàng, giảng viên, bảo vệ...) hoặc môi trường"
             q["noi_voi"] = {
@@ -1156,13 +1419,13 @@ def direct(
                 "instructions": prompts.render("director.noi_voi", user=user),
             }
 
-        named_candidates = [cid for cid in candidates if mentioned(cast[cid], last_user)] or [cid for cid in cast if mentioned(cast[cid], last_user)]
+        named_candidates = [cid for cid in last_mentions if cid in candidates] or last_mentions
         if not solo_env_mode and not is_single_chat and (len(present) >= 2 or len(named_candidates) >= 2):
             multi_pool = list(dict.fromkeys([c for c in named_candidates if c in candidates] + present))[:4]
             for cid in multi_pool:
                 q[f"addressed__{cid}"] = {
                     "type": "noul",
-                    "instructions": prompts.render("director.addressed_multi", user=user, char_name=cast[cid]["name"]),
+                    "instructions": prompts.render("director.addressed_multi", user=user, char_name=f"{cast[cid]['name']} [id: {cid}]"),
                 }
 
         if force_speaker in cast:
@@ -1233,8 +1496,8 @@ def direct(
 
     quiet = {c: n for c in present if (n := (state.get("im_lang") or {}).get(c, 0)) >= 2}
     st = {
-        "boi_canh": state_text(pack, state),
-        "dien_bien_gan_day": transcript(history, pack, 6) or (pack.get("opening") or {}).get("narration", ""),
+        "boi_canh": state_text(pack, state, identify=True),
+        "dien_bien_gan_day": transcript(history, pack, 6, identify=True) or (pack.get("opening") or {}).get("narration", ""),
         "da_im_lang": "; ".join(f"{cast[c]['name']}: có mặt {n} lượt chưa nói" for c, n in quiet.items()) or "không ai",
     }
     if prev_npc and prev_npc in cast:
@@ -1245,12 +1508,16 @@ def direct(
     res = dp.ask(st, q)
     a = res["answers"]
 
-    seen = [cid for cid in absent if a.get(f"xuat_hien__{cid}", {}).get("noul", 0) >= ARRIVE_THRESHOLD]
+    seen = [cid for cid in absent if cid not in ambiguous_mentions
+            and (cid not in at_mentions or _has_arrival_narration(cast[cid], last_user) or cid == force_speaker)
+            and a.get(f"xuat_hien__{cid}", {}).get("noul", 0) >= ARRIVE_THRESHOLD]
     sp = a.get("speaker") or {}
     if is_single_chat:
         speaker, conf, why = (NARRATOR if force_speaker == NARRATOR else sole_cid), 1.0, "đối thoại 1-1"
     elif sp:
         speaker, conf, why = sp.get("choice", NARRATOR), float(sp.get("confidence", 0)), "đạo diễn Pha 1A chọn"
+        if speaker not in speakers:
+            speaker, conf, why = NARRATOR, 0.0, "đạo diễn trả về người nói không hợp lệ"
     else:
         speaker, conf, why = NARRATOR, 1.0, "người chơi đang ở một mình tương tác môi trường"
 
@@ -1266,9 +1533,16 @@ def direct(
         elif ach in cast and ach_conf >= ADDRESS_CONF:
             addressee = ach
 
+    if len(addressed) >= 2 and addressee == MINOR_NPC:
+        addressee = None
+    if addressee in ambiguous_mentions:
+        addressee = None
+    if speaker in ambiguous_mentions and not force_speaker:
+        speaker, why = NARRATOR, "tên được nhắc chưa xác định được nhân vật"
+
     # Giai cuu @mention truc tiep truoc khi chot kenh va Case #3
-    if last_is_user and len(at_mentions) == 1 and addressee in (None, MINOR_NPC) and not force_speaker:
-        addressee = at_mentions[0]
+    if last_is_user and len(addressed) == 1 and not force_speaker:
+        addressee = addressed[0]
 
     # Chot channel_type (+ Case #12 khong dinh dm_text/group_text + Case #13 goi dien thoai)
     prev_ch_type = ch.get("channel_type", "in_person")
@@ -1286,7 +1560,8 @@ def direct(
                 ch_type = prev_ch_type
         elif ch_conf < 0.65:
             ch_type = prev_ch_type
-        if prev_ch_type in ("dm_text", "group_text") and last_is_user and not remote_sig:
+        if (prev_ch_type in ("dm_text", "group_text") and last_is_user and not remote_sig
+                and not (prev_ch_type == "group_text" and _requests_everyone_reply(last_user))):
             if speaker in present or addressee in present or ach in present or ach in (GROUP, MINOR_NPC):
                 ch_type = "in_person"
 
@@ -1308,13 +1583,12 @@ def direct(
     # Promote nhan vat vang mat that su duoc dan vao canh / goi @Ten truoc khi chay Case #1
     if ch_type == "in_person" and last_is_user and not remote_sig:
         for cid in absent:
-            if cid in seen:
+            if cid in seen or cid in ambiguous_mentions:
                 continue
             x_p = float(a.get(f"xuat_hien__{cid}", {}).get("noul", 0))
             if (
-                cid in at_mentions
-                or (_has_arrival_narration(cast[cid], last_user) and (x_p >= 0.15 or addressee == cid or speaker == cid))
-                or (addressee == cid and ach_conf >= 0.70 and speaker == cid and x_p >= 0.30)
+                (_has_arrival_narration(cast[cid], last_user) and (x_p >= 0.15 or addressee == cid or speaker == cid))
+                or (cid not in at_mentions and addressee == cid and ach_conf >= 0.70 and speaker == cid and x_p >= 0.30)
             ):
                 seen.append(cid)
 
@@ -1324,9 +1598,9 @@ def direct(
 
     # Case #1: Nhac ten nguoi vang mat o ngoi thu 3 trong phong -> khong keo nham vao addressees
     if ch_type == "in_person" and not remote_sig:
-        if addressee in absent and addressee not in seen and present:
+        if addressee in absent and addressee not in seen:
             addressee = None
-        if speaker in absent and speaker not in seen and speaker != addressee:
+        if speaker in absent and speaker not in seen and speaker != force_speaker:
             probs = sp.get("probabilities") or {}
             speaker = max(present, key=lambda c: probs.get(c, 0)) if present else NARRATOR
             why = "người nhắc tên ở ngôi thứ 3 không có mặt → giữ người đang có mặt"
@@ -1337,8 +1611,6 @@ def direct(
             probs = sp.get("probabilities") or {}
             speaker = max(confirmed_arriving, key=lambda c: probs.get(c, 0))
             why = f"nhân vật đang bước vào được {user} nói tới (đạo diễn {conf:.2f})"
-        if addressee in absent and addressee not in seen and not present and not remote_sig:
-            seen.append(addressee)
     new_arr = [c for c in seen if c not in arriving]
     arriving = arriving + new_arr
 
@@ -1349,12 +1621,12 @@ def direct(
             speaker, why = prev_npc, f"{user} quy chiếu tới người vừa nói ({cast[prev_npc]['name']})"
 
     if ch_type == "in_person" and speaker == NARRATOR and new_arr and last_is_user and not addressee:
-        speaker, why = new_arr[0], f"nhân vật vừa xuất hiện ({a[f'xuat_hien__{new_arr[0]}']['noul']:.2f})"
+        speaker, why = new_arr[0], "nhân vật vừa xuất hiện"
     if addressee in cast and speaker != addressee:
         speaker, why = addressee, f"{user} đang nói/nhắn trực tiếp với {cast[addressee]['name']} ({ach_conf:.2f})"
     elif addressee is None and not solo_env_mode:
         named_pool = [c for c in candidates if (ch_type != "in_person" or remote_sig or c in present or c in seen)]
-        named = [cid for cid in named_pool if mentioned(cast[cid], last_user)] if last_is_user else []
+        named = [cid for cid in addressed if cid in named_pool] if last_is_user else []
         if named and speaker not in named and conf < 0.6 and why == "đạo diễn Pha 1A chọn" and addr_p.get(GROUP, 0) < 0.5:
             speaker, why = named[0], f"{user} gọi tên (đạo diễn chỉ chắc {conf:.2f})"
 
@@ -1395,25 +1667,17 @@ def direct(
         mstat_choice = "plan_only" if mstat_choice == "plan_only" else "stay"
 
     scene_place_hint = None
-    is_placeholder_loc = (
-        user_loc == "boi_canh_chinh"
-        or (locs.get(user_loc) or {}).get("name") == "Không gian hiện tại"
-    )
-    if last_is_user and user_move_to == "stay" and is_placeholder_loc:
-        outside_txt = _strip_dialogue_quotes(last_user)
-        matched_loc = rpformat.find_matching_location(
-            {k: v for k, v in locs.items() if k != "boi_canh_chinh"},
-            outside_txt,
-        ) if outside_txt else None
-        if matched_loc:
-            user_move_to = matched_loc
-            mstat_choice = "arrived"
-        else:
-            place_hint = _detect_scene_place(last_user)
-            if place_hint:
-                user_move_to = "new_place"
-                mstat_choice = "arrived"
-                scene_place_hint = place_hint
+    location_change = detect_location_change(pack, state, last_user, ch_type) if last_is_user else None
+    if location_change:
+        user_move_to = location_change["user_move_to"]
+        mstat_choice = location_change["move_status"]
+        scene_place_hint = location_change["scene_place_hint"]
+    elif last_is_user and not (user_move_to != "stay" and any(
+        user_move_to in locs or (user_move_to == "new_place" and _LOCATION_PLACE_RE.match(destination))
+        for destination, _ in _location_action_phrases(pack, last_user, ch_type)
+    )):
+        user_move_to = "stay"
+        mstat_choice = "plan_only" if _LOCATION_PLAN_RE.search(_strip_dialogue_quotes(last_user)) else "stay"
 
     moving_companions = []
     if user_move_to != "stay" and ch_type == "in_person" and not (last_is_user and _user_moves_alone(last_user)):
@@ -1426,26 +1690,44 @@ def direct(
                 if a.get(f"companion__{speaker}", {}).get("noul", 0) > CONF_LOW:
                     moving_companions.append(speaker)
 
-    # Case #2: Multi-addressee owed queue
+    # Explicit replies and spontaneous interruptions use separate budgets.
+    requested_replies = []
     if is_single_chat:
         owed = []
-    elif last_is_user and addressee != MINOR_NPC and not _is_group_address_text(last_user):
-        valid_pool = [c for c in candidates if (ch_type != "in_person" or remote_sig or c in present or c in seen)]
-        dec_multi = [c for c in valid_pool if a.get(f"addressed__{c}", {}).get("noul", 0) >= 0.55]
-        named_p = [c for c in valid_pool if mentioned(cast[c], last_user)]
-        merged_multi = list(dict.fromkeys(dec_multi + (named_p if (addr_p.get(GROUP, 0) < 0.5 or len(dec_multi) >= 2) else [])))
-        merged_multi.sort(key=lambda c: (pos if (pos := _first_mention_pos(cast[c], last_user)) is not None else 9999))
+    elif last_is_user and addressee != MINOR_NPC:
+        if ch_type == "in_person":
+            valid_pool = list(dict.fromkeys(present + seen))
+        elif ch_type == "group_text":
+            valid_pool = channel_npcs if prev_ch_type == "group_text" else list(dict.fromkeys(channel_npcs + addressed))
+        else:
+            target = addressee if addressee in cast else speaker
+            valid_pool = [target] if target in cast else channel_npcs[:1]
+        named_p = [c for c in addressed if c in valid_pool]
+        collective = _requests_everyone_reply(last_user) and ch_type != "dm_text"
+        if collective:
+            merged_multi = present if ch_type == "in_person" else channel_npcs
+        elif addressed:
+            merged_multi = named_p
+        elif _is_group_address_text(last_user):
+            merged_multi = []
+        else:
+            merged_multi = [c for c in valid_pool if c not in ambiguous_mentions and a.get(f"addressed__{c}", {}).get("noul", 0) >= 0.55]
+        if (collective or addressed) and ch_type != "dm_text":
+            requested_replies = merged_multi
+        if ch_type == "group_text" and prev_ch_type == "group_text" and speaker in cast and speaker not in valid_pool and not force_speaker:
+            speaker, why = NARRATOR, "nhân vật không ở trong kênh nhóm hiện tại"
         if len(merged_multi) >= 2:
-            if addressee not in merged_multi and not force_speaker and speaker not in merged_multi:
+            if not force_speaker and speaker not in merged_multi:
                 speaker, why = merged_multi[0], f"{user} giao lời cho nhiều người (đầu tiên: {cast[merged_multi[0]]['name']})"
             owed = [c for c in merged_multi if c != speaker]
         else:
-            owed = ([addressee] if addressee in cast else (named_p if addr_p.get(GROUP, 0) < 0.5 else []))
+            owed = ([addressee] if addressee in valid_pool and not collective else merged_multi)
             owed = [c for c in owed if c != speaker]
     elif last_is_user:
         owed = []
     else:
         owed = [c for c in state.get("owed", []) if c in cast and c != speaker]
+        requested_replies = [c for c in (state.get("requested_replies") or []) if c in cast]
 
     if is_scene_mode and not (force_speaker and (force_speaker in cast or force_speaker == NARRATOR)):
         if (not solo_env_mode) or seen or arriving or (addressee in cast) or active_remote:
@@ -1453,6 +1735,9 @@ def direct(
             conf = 1.0
             why = force_reason or "chế độ Toàn cảnh (1 lần gọi tất cả nhân vật)"
             owed = []
+
+    if speaker in ambiguous_mentions and not force_speaker:
+        speaker, why = NARRATOR, "tên được nhắc chưa xác định được nhân vật"
 
     lore_used = [
         e["id"] for e in (pack.get("lore") or [])
@@ -1584,7 +1869,7 @@ def direct(
         "speaker_name": name_of(pack, speaker),
         "speaker_why": why,
         "speaker_conf": conf,
-        "speaker_probs": {name_of(pack, k): v for k, v in (sp.get("probabilities") or {}).items()} if sp else {name_of(pack, speaker): 1.0},
+        "speaker_probs": {f"{name_of(pack, k)} [{k}]": v for k, v in (sp.get("probabilities") or {}).items()} if sp else {f"{name_of(pack, speaker)} [{speaker}]": 1.0},
         "arriving": arriving,
         "seen_physical": seen,
         "entering": ((speaker in arriving and speaker in seen) or (speaker == SCENE_SPEAKER and bool(seen))) and ch_type == "in_person" and (speaker not in present),
@@ -1597,12 +1882,14 @@ def direct(
         "move_status": mstat_choice,
         "user_move_conf": round(mv_conf, 2),
         "owed": owed,
+        "requested_replies": requested_replies,
+        "ambiguous_mentions": sorted(ambiguous_mentions),
         "addressee": addressee,
         "is_group_address": is_group_addr,
         "pronoun_break": pronoun_break,
         "user_pass_ball": user_pass_ball,
         "address_probs": {
-            ("nhân vật phụ" if k == MINOR_NPC else ("cả nhóm" if k == GROUP else name_of(pack, k))): round(v, 2)
+            ("nhân vật phụ" if k == MINOR_NPC else ("cả nhóm" if k == GROUP else f"{name_of(pack, k)} [{k}]")): round(v, 2)
             for k, v in addr_p.items()
         },
         "turn_type": turn_type_choice,
@@ -1640,23 +1927,28 @@ def apply_pre_render_updates(api_key, extract_model, pack, state, history, dec):
     # 1. New place extraction neu user_move_to == "new_place" (+ Case #10 deduplication)
     target_loc = dec.get("user_move_to", "stay")
     if target_loc == "new_place":
-        matched = rpformat.find_matching_location(locs, last_user)
+        hint = (dec.get("scene_place_hint") or "").strip()
+        matched = rpformat.find_matching_location(locs, hint) if hint else None
         if matched:
             target_loc = matched
             dec["user_move_to"] = matched
         else:
             created = False
-            if api_key:
+            if _has_extract_auth(api_key, extract_model):
                 try:
                     sys_p = prompts.get_text("post_render.new_place_extractor_sys")
                     loc_list = ", ".join(f"{k} ({v['name']})" for k, v in locs.items())
-                    obj, c = extract_json(api_key, extract_model, sys_p, f"Bản đồ hiện có: {loc_list}\nVị trí trước đó: {user_loc}\nTin người chơi: {last_user}")
+                    obj, c = extract_json(api_key, extract_model, sys_p, f"Bản đồ hiện có: {loc_list}\nVị trí trước đó: {user_loc}\nĐiểm đến được nhắc: {hint}\nTin người chơi: {last_user}")
                     extra_cost += c
+                    hint_tokens = set(rpformat._norm_loc_str(hint))
+                    name_tokens = set(rpformat._norm_loc_str(obj.get("name", "")))
+                    if hint_tokens and name_tokens and not hint_tokens.intersection(name_tokens):
+                        raise ValueError("Địa điểm trích xuất không khớp điểm đến")
                     matched2 = rpformat.find_matching_location(locs, obj.get("name", ""), obj.get("id", ""))
                     if matched2:
                         target_loc = matched2
                         dec["user_move_to"] = matched2
-                    else:
+                    elif isinstance(obj.get("name"), str) and obj["name"].strip():
                         nid = rpformat.slug(obj.get("id") or obj.get("name") or "dia_diem_moi")
                         base, k = nid, 2
                         while nid in locs:
@@ -1672,11 +1964,10 @@ def apply_pre_render_updates(api_key, extract_model, pack, state, history, dec):
                         }
                         target_loc = nid
                         dec["user_move_to"] = nid
-                    created = True
+                    created = bool(target_loc != "new_place")
                 except Exception:
                     created = False
             if not created:
-                hint = (dec.get("scene_place_hint") or "").strip()
                 if hint:
                     nid = rpformat.slug(hint) or "dia_diem_moi"
                     base, k = nid, 2
@@ -1719,7 +2010,7 @@ def apply_pre_render_updates(api_key, extract_model, pack, state, history, dec):
     td = dec.get("user_time_delta", "instant")
     if td == "explicit_time" and isinstance(dec.get("explicit_time_override"), dict):
         new_state["clock"] = rpformat.apply_time_delta(new_state["clock"], "explicit_time", explicit_obj=dec["explicit_time_override"])
-    elif td == "explicit_time" and api_key and last_user:
+    elif td == "explicit_time" and _has_extract_auth(api_key, extract_model) and last_user:
         try:
             sys_p = prompts.get_text("post_render.explicit_time_extractor_sys")
             cur_clk = rpformat.format_clock(new_state["clock"])
@@ -1781,16 +2072,15 @@ def apply_pre_render_updates(api_key, extract_model, pack, state, history, dec):
                     participants.append(cid)
     else:  # group_text
         prev_p = [c for c in (new_state.get("active_channel") or {}).get("participants", []) if c in pack.get("characters", {})]
-        mentioned_p = [cid for cid, c in cast_by_id(pack).items() if mentioned(c, last_user)]
+        previous_type = (new_state.get("active_channel") or {}).get("channel_type")
+        addressed = resolve_addressees(pack, last_user)["addressed"] if previous_type != "group_text" else []
         if sp in pack.get("characters", {}) and sp not in prev_p:
             prev_p.append(sp)
-        if dec.get("addressee") in pack.get("characters", {}) and dec["addressee"] not in prev_p:
+        if previous_type != "group_text" and dec.get("addressee") in pack.get("characters", {}) and dec["addressee"] not in prev_p:
             prev_p.append(dec["addressee"])
-        for mp in mentioned_p:
+        for mp in addressed:
             if mp not in prev_p:
                 prev_p.append(mp)
-        if not prev_p:
-            prev_p = list((pack.get("characters") or {}).keys())
         participants = ["user"] + prev_p
         if dec.get("speakerphone"):
             for cid in co_npcs:
@@ -1804,6 +2094,7 @@ def apply_pre_render_updates(api_key, extract_model, pack, state, history, dec):
         "group_id": "group_default" if ch_type == "group_text" else None,
     }
     new_state["owed"] = list(dec.get("owed") or [])
+    new_state["requested_replies"] = list(dec.get("requested_replies") or [])
 
     if dec.get("scene_vibe") in SCENE_VIBES:
         new_state["scene_vibe"] = dec["scene_vibe"]
@@ -2133,7 +2424,8 @@ def compile_context_4zones(pack, state, history, dec, active_lore=None):
         scene_cids = [c for c in ch_participants if c in chars]
         if not scene_cids and ch_type == "in_person":
             scene_cids = [c for c in rpformat.co_located_npcs(pack, state) if c in chars]
-    scene_cids = scene_cids[:6]
+    requested = [cid for cid in (dec.get("requested_replies") or []) if cid in scene_cids]
+    scene_cids = requested + [cid for cid in scene_cids if cid not in requested][:max(0, 6 - len(requested))]
     scene_names = ", ".join(name_of(pack, c) for c in scene_cids)
     if is_scene_all and scene_names:
         sp_name = scene_names
@@ -2426,6 +2718,9 @@ def compile_context_4zones(pack, state, history, dec, active_lore=None):
         tail_parts.append(prompts.render("writer.tail_character", speaker_name=sp_name))
     elif is_scene_all and scene_cids:
         tail_parts.append(prompts.render("writer.tail_scene", scene_names=scene_names, user=user))
+        if requested:
+            names = ", ".join(f"{name_of(pack, cid)} [id: {cid}]" for cid in requested)
+            tail_parts.append(f"Người chơi đang giao lời cho từng người sau: {names}. Cho mỗi người một phản hồi riêng.")
     else:
         tail_parts.append(prompts.get_text("writer.tail_narrator"))
     z4_tail = "\n\n".join(tail_parts)
@@ -2545,8 +2840,8 @@ def update_state(
     last_speaker = history[-1]["speaker"] if history else None
     is_single_chat = (len(cast) == 1)
 
-    recent = transcript(history, pack, 3)
-    st_text = f"[TRẠNG THÁI TRƯỚC]\n{state_text(pack, state)}\n\n[LƯỢT MỚI]\n{recent}"
+    recent = transcript(history, pack, 3, identify=True)
+    st_text = f"[TRẠNG THÁI TRƯỚC]\n{state_text(pack, state, identify=True)}\n\n[DIỄN BIẾN GẦN ĐÂY]\n{recent}"
 
     q = {
         "dialogue_time_delta": {
@@ -2574,20 +2869,24 @@ def update_state(
         for cid, c in cast.items():
             q[f"co_mat__{cid}"] = {
                 "type": "noul",
-                "instructions": prompts.render("post_render.co_mat", char_name=c["name"], char_short=c["short"]),
+                "instructions": prompts.render(
+                    "post_render.co_mat", char_name=f"{c['name']} [id: {cid}]", char_short=c["short"],
+                ) + " Không được coi việc không nhắc tên là dấu hiệu đã rời cảnh.",
             }
 
-    if last_speaker in cast:
-        q[f"mood__{last_speaker}"] = {
+    actor_ids = channel_npcs if last_speaker == SCENE_SPEAKER else ([last_speaker] if last_speaker in cast else [])
+    for cid in actor_ids:
+        q[f"mood__{cid}"] = {
             "type": "choice",
-            "criteria": MOODS,
-            "instructions": prompts.render("post_render.mood", char_name=cast[last_speaker]["name"]),
+            "criteria": {"unchanged": "Không có bằng chứng tâm trạng thay đổi", **MOODS},
+            "instructions": prompts.render("post_render.mood", char_name=f"{cast[cid]['name']} [id: {cid}]")
+            + f" Trước lượt: {(state['entities'].get(cid) or {}).get('mood', 'normal')}. Chỉ xét bằng chứng trong câu trả lời mới nhất.",
         }
-        q["rel_shift"] = {
-            "type": "choice",
-            "criteria": REL_SHIFTS,
-            "instructions": prompts.render("post_render.rel_shift", char_name=cast[last_speaker]["name"], user=user),
-        }
+    relationship_checks = turn_state.relationship_checks(
+        pack, state, actor_ids, ch_participants,
+        render_prompt=lambda source, target: prompts.render("post_render.rel_shift", char_name=source, user=target),
+    )
+    q.update({key: question for key, (_, _, question) in relationship_checks.items()})
 
     # fact_reveal cho cac bi mat / su that chua lo het cho nguoi co mat / trong kenh (Case #14)
     vis_pool = set(ch_participants) | set(rpformat.co_located_npcs(pack, state))
@@ -2615,7 +2914,10 @@ def update_state(
             if cid != last_speaker and cid not in chain_said:
                 q[f"chen__{cid}"] = {
                     "type": "noul",
-                    "instructions": prompts.render("post_render.chen", char_name=cast[cid]["name"], char_short=cast[cid]["short"], user=user),
+                    "instructions": prompts.render(
+                        "post_render.chen", char_name=f"{cast[cid]['name']} [id: {cid}]",
+                        char_short=cast[cid]["short"], user=user,
+                    ),
                 }
 
     res = dp.ask({"noi_dung": st_text}, q)
@@ -2627,21 +2929,27 @@ def update_state(
     before_present = set(rpformat.co_located_npcs(pack, state))
 
     # 1. Clock Post-Render (+ Case #16: npc_chain khong cong don thoi gian)
-    dt_choice = (a.get("dialogue_time_delta") or {}).get("choice", "dialogue")
+    time_answer = a.get("dialogue_time_delta") or {}
+    dt_choice = time_answer.get("choice", "instant")
+    if dt_choice not in DIALOGUE_TIME_DELTAS or float(time_answer.get("confidence", 0)) < 0.55:
+        dt_choice = "instant"
     if len(chain_said) >= 2 and dt_choice in ("dialogue", "brief"):
         dt_choice = "instant"
     new_state["clock"] = rpformat.apply_time_delta(new_state["clock"], dt_choice)
 
     # 2. NPC co_mat (3-zone confidence band & hysteresis; chat 1-1 giu nguyen nhan vat chinh)
     if ch_type == "in_person" and not is_single_chat:
-        fallback_other = next((k for k in new_state["locations"] if k != user_loc), user_loc)
         for cid in cast:
-            p = float(a.get(f"co_mat__{cid}", {}).get("noul", 0))
+            answer = a.get(f"co_mat__{cid}") or {}
+            if "noul" not in answer:
+                continue
+            p = float(answer["noul"])
             if cid in before_present:
                 # Hysteresis: chi roi canh khi p <= CONF_LOW (0.25)
                 if p <= CONF_LOW and cid != last_speaker:
-                    old_loc = state["entities"][cid].get("location_id")
-                    new_state["entities"][cid]["location_id"] = fallback_other if old_loc == user_loc else old_loc
+                    # Presence does not establish a destination.
+                    new_state["entities"][cid]["location_id"] = None
+                    new_state["entities"][cid].pop("at_door", None)
             elif new_state["entities"][cid].get("at_door") == user_loc:
                 # Case #9: Van dung ngoai cua, khong keo vao trong phong qua co_mat neu cua chua mo
                 continue
@@ -2670,10 +2978,11 @@ def update_state(
     if new_state["scene_vibe"] != "relaxed":
         new_state["tension"] = max(score_tension, VIBE_TO_TENSION.get(new_state["scene_vibe"], score_tension))
 
-    if last_speaker in cast and f"mood__{last_speaker}" in a:
-        m_ans = a[f"mood__{last_speaker}"]
-        if float(m_ans.get("confidence", 0)) >= 0.60:
-            new_state["entities"][last_speaker]["mood"] = m_ans["choice"]
+    for cid in actor_ids:
+        mood_answer = a.get(f"mood__{cid}") or {}
+        mood = mood_answer.get("choice")
+        if mood in MOODS and float(mood_answer.get("confidence", 0)) >= 0.60:
+            new_state["entities"][cid]["mood"] = mood
     if last_speaker in cast and new_state["entities"][last_speaker].get("mood") == "happy":
         if new_state["tension"] >= 3:
             new_state["tension"] = 2
@@ -2687,14 +2996,7 @@ def update_state(
         elif cid in new_state["active_channel"]["participants"] or cid in new_present:
             ent["silence_turns"] = int(ent.get("silence_turns", 0)) + 1
 
-    # 4. Relationship shift
-    rel_ans = a.get("rel_shift") or {}
-    rel_choice = rel_ans.get("choice", "unchanged")
-    if last_speaker in cast and float(rel_ans.get("confidence", 0)) >= CONF_HIGH and rel_choice in ("warmer", "colder"):
-        delta = 5 if rel_choice == "warmer" else -5
-        edges = new_state.setdefault("relationships", {}).setdefault("edges", {})
-        if last_speaker in edges and "user" in edges[last_speaker]:
-            edges[last_speaker]["user"]["level"] = max(0, min(100, int(edges[last_speaker]["user"].get("level", 50)) + delta))
+    relationship_shifts = turn_state.apply_relationship_shifts(new_state, relationship_checks, a, CONF_HIGH)
 
     # 5. fact_reveal -> mo rong known_by (bao gom ca nguoi co mat tai cho khi dua man hinh xem - Case #14)
     revealed_ids = []
@@ -2714,7 +3016,7 @@ def update_state(
     mem_p = float((a.get("mem_worthy") or {}).get("noul", 0))
     added_fact = None
     extract_err = None
-    if mem_p >= 0.75 and api_key:
+    if mem_p >= 0.75 and _has_extract_auth(api_key, extract_model):
         try:
             sys_p = prompts.get_text("post_render.mem_extractor_sys")
             valid_ids = ", ".join(["user"] + list(cast.keys()))
@@ -2756,15 +3058,18 @@ def update_state(
     if disable_chain:
         chen, fresh, new_owed, owed_ok, nxt = {}, [], [], [], None
         new_state["owed"] = []
+        requested_pending = []
     else:
         chen = {cid: float(a[k]["noul"]) for cid in ch_npcs_now if (k := f"chen__{cid}") in a}
         fresh = [c for c in new_present if c not in before_present and c != last_speaker and c not in chain_said] if ch_type == "in_person" else []
-        new_owed = list(dict.fromkeys([c for c in owed if c in ch_npcs_now and c != last_speaker and c not in chain_said] + fresh))
+        eligible = {cid for cid in ch_npcs_now if cid != last_speaker and cid not in chain_said}
+        requested_pending = [cid for cid in (new_state.get("requested_replies") or []) if cid in eligible]
+        new_owed = list(dict.fromkeys(requested_pending + [cid for cid in owed if cid in eligible] + fresh))
         new_state["owed"] = new_owed
 
-        owed_ok = [c for c in new_owed if c not in chain_said and (c in fresh or chen.get(c, 0) >= OWED_THRESHOLD)]
+        owed_ok = [c for c in new_owed if c not in chain_said]
         if owed_ok:
-            nxt = max(owed_ok, key=lambda c: chen.get(c, 0))
+            nxt = owed_ok[0]
         elif chain_depth >= 2:
             nxt = None
         else:
@@ -2773,12 +3078,12 @@ def update_state(
             need = lambda c: quiet_th if int(new_state["entities"][c].get("silence_turns", 0)) >= QUIET_TURNS else base_th
             ok = [c for c in chen if c not in chain_said and chen[c] >= need(c)]
             nxt = max(ok, key=chen.get) if ok else None
+    new_state["requested_replies"] = requested_pending
 
     new_state = rpformat.sync_legacy_state(pack, new_state)
     th_5 = {
         "scene_vibe": "conf >= 0.50",
         "mem_worthy": ">= 0.75",
-        "rel_shift": f"conf >= {CONF_HIGH}",
     }
     eff_5 = {
         "dialogue_time_delta": f"Cộng {dt_choice}",
@@ -2792,10 +3097,13 @@ def update_state(
             th_5[k] = f"<= {CONF_LOW} rời | >= {ARRIVE_THRESHOLD if cid in arriving else CONF_HIGH} vào"
             eff_5[k] = "Có mặt" if cid in new_present else "Vắng mặt"
         elif k.startswith("mood__"):
+            cid = k.split("__", 1)[1]
             th_5[k] = "conf >= 0.60"
-            eff_5[k] = MOODS.get(new_state["entities"][last_speaker].get("mood", "normal"), "")
-        elif k == "rel_shift":
-            eff_5[k] = rel_choice
+            eff_5[k] = MOODS.get(new_state["entities"][cid].get("mood", "normal"), "")
+        elif k in relationship_checks:
+            th_5[k] = f"conf >= {CONF_HIGH}"
+            shift = relationship_shifts.get(k)
+            eff_5[k] = f"{shift['choice']} · mức {shift['level']}" if shift else "Không đổi"
         elif k.startswith("fact_reveal__"):
             fid = k.split("__", 1)[1]
             th_5[k] = ">= 0.75"
@@ -2809,9 +3117,10 @@ def update_state(
     detail = {
         "scene_vibe": new_state["scene_vibe"],
         "scene_vibe_label": SCENE_VIBES[new_state["scene_vibe"]],
-        "co_mat_p": {cast[c]["name"]: round(a[f"co_mat__{c}"]["noul"], 2) for c in cast if f"co_mat__{c}" in a},
-        "chen_p": {cast[c]["name"]: round(p, 2) for c, p in chen.items()},
+        "co_mat_p": {c: round(a[f"co_mat__{c}"]["noul"], 2) for c in cast if "noul" in a.get(f"co_mat__{c}", {})},
+        "chen_p": {c: round(p, 2) for c, p in chen.items()},
         "next_speaker": nxt,
+        "next_requested": nxt in requested_pending,
         "next_why": (
             ("vừa bước vào, chưa nói câu nào" if nxt in fresh else "chưa đáp lời người chơi")
             if owed_ok else (
@@ -2822,6 +3131,7 @@ def update_state(
         ) if nxt else None,
         "owed": [cast[c]["name"] for c in new_owed if c in cast],
         "dialogue_time_delta": dt_choice,
+        "relationship_shifts": list(relationship_shifts.values()),
         "mem_worthy_p": round(mem_p, 2),
         "added_fact": added_fact["text"] if added_fact else None,
         "revealed_facts": revealed_ids,

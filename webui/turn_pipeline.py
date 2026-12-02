@@ -1,0 +1,130 @@
+"""Shared routing and prompt preparation for live turns, preview and replay."""
+
+import group
+import lore
+import rpformat
+import translator
+
+
+def decision_models(options):
+    director = (options.get("director_model") or "").strip() or "microsoft/microsoft-decision-1"
+    ex_prov = (options.get("extract_provider") or "openrouter").strip().lower()
+    ex_model = (options.get("extract_model") or "").strip()
+    if ex_prov == "openrouter":
+        if not ex_model and options.get("provider") == "openrouter":
+            ex_model = options.get("model")
+        return director, ex_model or "deepseek/deepseek-v4.1-flash-1017"
+    fallback_default = "gpt-6-luna" if ex_prov == "agy_byom" else (options.get("model") or "")
+    return director, {
+        "provider": ex_prov,
+        "model": ex_model or fallback_default,
+        "base_url": options.get("extract_base_url") or "",
+        "api_key": options.get("extract_api_key") or "",
+        "agy_byom_url": options.get("agy_byom_url") or "",
+    }
+
+
+def _channel_candidates(pack, state, channel_type):
+    if channel_type == "in_person":
+        return rpformat.co_located_npcs(pack, state)
+    active = state.get("active_channel") or {}
+    if active.get("channel_type") != channel_type:
+        return []
+    cast = group.cast_by_id(pack)
+    return [cid for cid in active.get("participants", []) if cid in cast]
+
+
+def preview_speaker(pack, state, text, force_speaker, group_mode):
+    cast = group.cast_by_id(pack)
+    if force_speaker in cast or force_speaker in (group.NARRATOR, group.SCENE_SPEAKER):
+        return force_speaker
+    if group_mode == "scene" and len(cast) > 1:
+        return group.SCENE_SPEAKER
+    channel_type = (state.get("active_channel") or {}).get("channel_type", "in_person")
+    available = _channel_candidates(pack, state, channel_type)
+    resolved = group.resolve_addressees(pack, text)
+    targets = resolved["addressed"]
+    if targets:
+        return next((cid for cid in targets if cid in available), group.NARRATOR)
+    if resolved["ambiguous"]:
+        return group.NARRATOR
+    return next(iter(available), group.NARRATOR)
+
+
+def _fallback_decision(pack, state, history, source, channel_override, mode, force, reason, error):
+    active = state.get("active_channel") or {}
+    channel_type = channel_override if channel_override in group.CHANNEL_TYPES else active.get("channel_type", "in_person")
+    available = _channel_candidates(pack, state, channel_type)
+    text = history[-1]["content"] if history and history[-1]["speaker"] == "user" and source == "user" else ""
+    resolved = group.resolve_addressees(pack, text)
+    targets = [cid for cid in resolved["addressed"] if cid in available]
+    if group._requests_everyone_reply(text) and channel_type != "dm_text":
+        targets = available
+    if channel_type == "dm_text":
+        targets = targets[:1]
+    if force in available or force == group.NARRATOR:
+        speaker = force
+    elif mode == "scene" and len(available) > 1:
+        speaker = group.SCENE_SPEAKER
+    else:
+        speaker = next(iter(targets), group.NARRATOR)
+    owed = [cid for cid in targets if cid != speaker] if mode != "scene" else []
+    if source == "npc_chain":
+        owed = [cid for cid in (state.get("owed") or []) if cid in available and cid != speaker]
+    movement = group.detect_location_change(pack, state, text, channel_type) if text else None
+    return {
+        "turn_source": source, "group_mode": mode, "channel_type": channel_type,
+        "comm_medium": active.get("medium") if active.get("channel_type") == channel_type else None,
+        "speaker": speaker, "speaker_name": group.name_of(pack, speaker),
+        "speaker_why": reason if speaker == force and reason else f"định tuyến dự phòng ({error})",
+        "speaker_conf": 0, "speaker_probs": {},
+        "ambiguous_mentions": resolved["ambiguous"], "owed": owed,
+        "requested_replies": targets if channel_type != "dm_text" else [],
+        "addressee": targets[0] if targets else None,
+        "is_group_address": len(targets) > 1,
+        "arriving": [], "entering": False, "moving_companions": [],
+        "user_time_delta": "instant", "user_move_to": "stay",
+        "turn_type": "mo_ta", "turn_type_label": group.TURN_TYPES["mo_ta"],
+        "lore": [], "lore_used": [], "active_modules": [], "cost": 0, "secs": 0,
+        **(movement or {}),
+    }
+
+
+def route_turn(key, director, extractor, pack, state, history, *, source, channel_override, mode,
+               force=None, reason=None, new_user_turn=False):
+    """Run Phase 1 and apply the pre-render state transition on user turns."""
+    try:
+        decision = group.direct(
+            key, director, pack, state, history, force_speaker=force, force_reason=reason,
+            turn_source=source, channel_override=channel_override, group_mode=mode,
+        )
+    except Exception as error:
+        decision = _fallback_decision(pack, state, history, source, channel_override, mode, force, reason, error)
+
+    cost = decision.get("cost") or 0
+    if source == "user":
+        state, extraction_cost = group.apply_pre_render_updates(key, extractor, pack, state, history, decision)
+        cost += extraction_cost
+        if new_user_turn:
+            channel = state["active_channel"]
+            history[-1]["channel_type"] = channel["channel_type"]
+            history[-1]["witnesses"] = list(channel["participants"])
+    return decision, state, cost
+
+
+def compile_turn(pack, state, history, decision, lorebooks, options):
+    """Run Phase 2 with the same lore options in live, preview and replay."""
+    active_lore, entries, tokens = [], [], 0
+    if lorebooks:
+        active_lore, entries, tokens = lore.activate(
+            lorebooks, history,
+            scan_depth=int(options.get("lore_scan_depth", 4)),
+            recursive=bool(options.get("lore_recursive", True)),
+            budget=int(options.get("lore_budget", 6000)),
+            whole_words=bool(options.get("lore_whole_words", True)),
+        )
+    messages = group.compile_context_4zones(pack, state, history, decision, active_lore=active_lore)
+    use_translation = translator.is_enabled(options)
+    if use_translation:
+        messages = translator.apply_pivot_instruction(messages, pack, state, decision, options)
+    return messages, active_lore, entries, tokens, use_translation

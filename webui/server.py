@@ -1,14 +1,14 @@
-"""RP Lab — web UI nho de test raw API (OpenRouter / OpenAI-compatible / Google AI Studio / Vertex AI express).
+"""RP Lab — web UI nho de test raw API (OpenRouter / agy-byom / OpenAI-compatible / Google AI Studio / Vertex AI express).
 
   python rp/webui/server.py            -> http://127.0.0.1:7861
   python rp/webui/server.py --port 8000
 
-Chi chay o 127.0.0.1. Key doc tu .env cua project (OPENROUTER_API_KEY, GEMINI_API_KEY, VERTEX_API_KEY);
+Chi chay o 127.0.0.1. Key doc tu .env cua project (OPENROUTER_API_KEY, GEMINI_API_KEY, VERTEX_API_KEY, AGY_BYOM_URL);
 key khong bao gio gui ve trinh duyet. Rieng "OpenAI-compatible tuy chinh" nhan base URL + key tu giao dien.
 Ghep prompt tu character card giong SillyTavern (giong rp_chat.py): system_prompt + mo ta + tinh cach + boi canh
 + lorebook (constant + theo tu khoa) + vi du hoi thoai; first_mes + lich su; depth_prompt; post_history.
 """
-import argparse, base64, copy, difflib, json, os, struct, sys, threading, time, urllib.error, urllib.parse, urllib.request
+import argparse, base64, copy, json, os, struct, sys, threading, time, urllib.error, urllib.parse, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -20,12 +20,128 @@ import prompts  # noqa: E402
 import rpformat  # noqa: E402
 import translator  # noqa: E402
 import db  # noqa: E402
+import turn_pipeline  # noqa: E402
+import turn_writer  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ENV_PATHS = [os.path.join(HERE, "..", "..", ".env"), os.path.join(HERE, "..", ".env"), os.path.join(HERE, ".env")]
+DEFAULT_AGY_BYOM_URL = "http://127.0.0.1:24180"
 SCAN_DEPTH = 4
 SUMMARY_LOCK = threading.Lock()
 SUMMARY_JOBS = {}  # session_key -> {running, done, end, header, body_text, arc_text, cost, error}
+ERROR_LOG_LOCK = threading.Lock()
+
+
+def agy_byom_base_url(o=None):
+    """Resolve the local agy-byom gateway root URL cleanly."""
+    raw = (o or {}).get("agy_byom_url") or env("AGY_BYOM_URL") or DEFAULT_AGY_BYOM_URL
+    base = str(raw).strip().rstrip("/")
+    low = base.lower()
+    for suffix in ("/v1beta/models", "/v1beta", "/models"):
+        if low.endswith(suffix):
+            base = base[: -len(suffix)].rstrip("/")
+            break
+    return base or DEFAULT_AGY_BYOM_URL
+
+
+def is_gemini_provider(provider):
+    return (provider or "") in ("google", "vertex", "agy_byom")
+
+
+def stream_fn_for(provider):
+    return stream_gemini if is_gemini_provider(provider) else stream_openai
+
+
+class _InlineThoughtSplitter:
+    """Split leading <thought>...</thought> blocks streamed inside plain text parts."""
+
+    OPEN_TAG = "<thought>"
+    CLOSE_TAG = "</thought>"
+
+    def __init__(self):
+        self.state = "init"  # init -> in_thought -> prose (or init -> prose)
+        self.buf = ""
+
+    def feed(self, chunk):
+        if not chunk:
+            return []
+        if self.state == "prose":
+            return [("content", chunk)]
+        out = []
+        self.buf += chunk
+        while self.buf:
+            if self.state == "init":
+                stripped = self.buf.lstrip()
+                if not stripped:
+                    break
+                low = stripped.lower()
+                if low.startswith(self.OPEN_TAG):
+                    pos = self.buf.lower().find(self.OPEN_TAG) + len(self.OPEN_TAG)
+                    self.buf = self.buf[pos:].lstrip("\r\n")
+                    self.state = "in_thought"
+                    continue
+                if self.OPEN_TAG.startswith(low):
+                    break
+                self.state = "prose"
+                out.append(("content", self.buf))
+                self.buf = ""
+                break
+            if self.state == "in_thought":
+                idx = self.buf.lower().find(self.CLOSE_TAG)
+                if idx >= 0:
+                    if idx > 0:
+                        out.append(("reasoning", self.buf[:idx]))
+                    after = self.buf[idx + len(self.CLOSE_TAG):].lstrip("\r\n")
+                    self.buf = ""
+                    self.state = "prose"
+                    if after:
+                        out.append(("content", after))
+                    break
+                last_lt = self.buf.rfind("<")
+                if last_lt >= 0 and self.CLOSE_TAG.startswith(self.buf[last_lt:].lower()):
+                    safe = self.buf[:last_lt]
+                    if safe:
+                        out.append(("reasoning", safe))
+                    self.buf = self.buf[last_lt:]
+                else:
+                    out.append(("reasoning", self.buf))
+                    self.buf = ""
+                break
+        return out
+
+    def flush(self):
+        if not self.buf:
+            return []
+        ev_type = "reasoning" if self.state == "in_thought" else "content"
+        text = self.buf
+        self.buf = ""
+        return [(ev_type, text)]
+
+
+def _log_turn_error(session_id, endpoint, options, error_text, extra=None):
+    """Append failed-turn diagnostics to data/errors.log (JSONL) without secrets."""
+    o = options or {}
+    rec = {
+        "ts": time.strftime("%Y-%m-%dT%H:%M:%S"),
+        "session_id": session_id or "",
+        "endpoint": endpoint,
+        "provider": o.get("provider") or "",
+        "model": o.get("model") or "",
+        "safety": o.get("safety") or "",
+        "reasoning": o.get("reasoning") or "",
+        "error": str(error_text),
+    }
+    if extra:
+        rec["extra"] = extra
+    line = json.dumps(rec, ensure_ascii=False)
+    print(f"[rp-lab:error] {line}", file=sys.stderr, flush=True)
+    try:
+        os.makedirs(db.DATA_DIR, exist_ok=True)
+        with ERROR_LOG_LOCK:
+            with open(os.path.join(db.DATA_DIR, "errors.log"), "a", encoding="utf-8") as f:
+                f.write(line + "\n")
+    except Exception:
+        pass
 
 
 def env(name):
@@ -33,9 +149,10 @@ def env(name):
         return os.environ[name]
     for p in ENV_PATHS:
         if os.path.exists(p):
-            for line in open(p, encoding="utf-8"):
-                if line.strip().startswith(name + "="):
-                    return line.split("=", 1)[1].strip()
+            with open(p, encoding="utf-8") as env_file:
+                for line in env_file:
+                    if line.strip().startswith(name + "="):
+                        return line.split("=", 1)[1].strip()
     return ""
 
 
@@ -267,38 +384,68 @@ def to_gemini(msgs):
 
 def stream_gemini(msgs, o):
     sys_inst, contents = to_gemini(msgs)
-    model = o["model"]
-    is_25 = "gemini-2.5" in (model or "").lower()
+    prov = o.get("provider") or "google"
+    model = (o.get("model") or "").strip()
+    if model.startswith("models/"):
+        model = model.split("/", 1)[1]
+    is_byom = prov == "agy_byom"
+    is_25 = "gemini-2.5" in model.lower()
     r = o.get("reasoning", "off")
-    gen = {"temperature": float(o.get("temperature", 1.0)), "topP": float(o.get("top_p", 0.95)),
-           "maxOutputTokens": int(o.get("max_tokens", 1500)) + (0 if r == "off" else 8000)}
-    if r == "off":
-        gen["thinkingConfig"] = {"thinkingBudget": 0} if is_25 else {"thinkingLevel": "minimal"}
-    elif r != "auto":
-        if is_25:
-            budgets = {"minimal": 512, "low": 1024, "medium": 4096, "high": 8192, "max": 16384}
-            gen["thinkingConfig"] = {"thinkingBudget": budgets.get(r, 1024), "includeThoughts": True}
-        else:
-            gen["thinkingConfig"] = {"thinkingLevel": ("high" if r == "max" else r), "includeThoughts": True}
+    gen = {
+        "temperature": float(o.get("temperature", 1.0)),
+        "topP": float(o.get("top_p", 0.95)),
+        "maxOutputTokens": int(o.get("max_tokens", 1500)) + (8000 if (r not in ("off", "", None)) else 0),
+    }
+    if is_byom:
+        # agy-byom tra HTTP 400 neu thinkingConfig la 'minimal' hoac thinkingBudget=0; chi gui khi user chon muc ro rang
+        if r in ("low", "medium", "high", "xhigh", "max"):
+            gen["thinkingConfig"] = {"thinkingLevel": r, "includeThoughts": True}
     else:
-        gen["thinkingConfig"] = {"includeThoughts": True}
-    body = {"contents": contents, "generationConfig": gen,
-            "safetySettings": [{"category": c, "threshold": o.get("safety", "BLOCK_ONLY_HIGH")} for c in
-                               ("HARM_CATEGORY_HARASSMENT", "HARM_CATEGORY_HATE_SPEECH",
-                                "HARM_CATEGORY_SEXUALLY_EXPLICIT", "HARM_CATEGORY_DANGEROUS_CONTENT")]}
+        if r == "off":
+            gen["thinkingConfig"] = {"thinkingBudget": 0} if is_25 else {"thinkingLevel": "minimal"}
+        elif r != "auto":
+            if is_25:
+                budgets = {"minimal": 512, "low": 1024, "medium": 4096, "high": 8192, "max": 16384}
+                gen["thinkingConfig"] = {"thinkingBudget": budgets.get(r, 1024), "includeThoughts": True}
+            else:
+                gen["thinkingConfig"] = {"thinkingLevel": ("high" if r == "max" else r), "includeThoughts": True}
+        else:
+            gen["thinkingConfig"] = {"includeThoughts": True}
+    body = {"contents": contents, "generationConfig": gen}
+    if not is_byom:
+        body["safetySettings"] = [
+            {"category": c, "threshold": o.get("safety", "BLOCK_ONLY_HIGH")}
+            for c in ("HARM_CATEGORY_HARASSMENT", "HARM_CATEGORY_HATE_SPEECH",
+                      "HARM_CATEGORY_SEXUALLY_EXPLICIT", "HARM_CATEGORY_DANGEROUS_CONTENT")
+        ]
     if sys_inst:
         body["systemInstruction"] = {"parts": [{"text": sys_inst}]}
-    if o["provider"] == "vertex":
+    q_model = urllib.parse.quote(model, safe="/:")
+    if is_byom:
+        key = "byom"
+        url = f"{agy_byom_base_url(o)}/v1beta/models/{q_model}:streamGenerateContent?alt=sse"
+    elif prov == "vertex":
         key = env("VERTEX_API_KEY") or env("GEMINI_API_KEY")
-        url = f"https://aiplatform.googleapis.com/v1/publishers/google/models/{model}:streamGenerateContent?alt=sse"
+        url = f"https://aiplatform.googleapis.com/v1/publishers/google/models/{q_model}:streamGenerateContent?alt=sse"
     else:
         key = env("GEMINI_API_KEY")
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:streamGenerateContent?alt=sse"
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{q_model}:streamGenerateContent?alt=sse"
     if not key:
         raise RuntimeError("Thiếu GEMINI_API_KEY / VERTEX_API_KEY trong .env")
     yield {"type": "request", "url": url, "body": body}
-    resp = open_stream(url, body, {"x-goog-api-key": key})
+    try:
+        resp = open_stream(url, body, {"x-goog-api-key": key})
+    except RuntimeError as e:
+        if is_byom and "HTTP 400" in str(e) and "thinkingConfig" in body.get("generationConfig", {}):
+            retry_body = copy.deepcopy(body)
+            retry_body["generationConfig"].pop("thinkingConfig", None)
+            yield {"type": "request", "url": url, "body": retry_body}
+            resp = open_stream(url, retry_body, {"x-goog-api-key": key})
+        else:
+            raise
     usage, version = {}, model
+    had_content, had_thought, saw_notice = False, False, False
+    splitter = _InlineThoughtSplitter()
     for data in sse_lines(resp):
         try:
             j = json.loads(data)
@@ -310,93 +457,149 @@ def stream_gemini(msgs, o):
         for c in j.get("candidates") or []:
             for p in (c.get("content") or {}).get("parts", []):
                 if p.get("text"):
-                    yield {"type": "reasoning" if p.get("thought") else "content", "text": p["text"]}
-            if c.get("finishReason") == "MAX_TOKENS":
+                    if p.get("thought"):
+                        had_thought = True
+                        yield {"type": "reasoning", "text": p["text"]}
+                    else:
+                        for ev_type, ev_txt in splitter.feed(p["text"]):
+                            if ev_type == "reasoning":
+                                had_thought = True
+                            else:
+                                had_content = True
+                            yield {"type": ev_type, "text": ev_txt}
+            fr = c.get("finishReason")
+            if fr == "MAX_TOKENS":
+                saw_notice = True
                 yield {"type": "notice", "text": "Bị cắt vì chạm Max tokens — tăng Max tokens rồi tạo lại."}
-            elif c.get("finishReason") and c["finishReason"] != "STOP":
-                yield {"type": "notice", "text": f"finishReason: {c['finishReason']}"}
-        if j.get("promptFeedback", {}).get("blockReason"):
-            yield {"type": "notice", "text": "Bị chặn: " + j["promptFeedback"]["blockReason"]}
+            elif fr and fr != "STOP":
+                saw_notice = True
+                flagged = [
+                    f"{rt.get('category', '').replace('HARM_CATEGORY_', '')}:{rt.get('probability', '')}"
+                    + ("(blocked)" if rt.get("blocked") else "")
+                    for rt in (c.get("safetyRatings") or [])
+                    if rt.get("blocked") or rt.get("probability") not in (None, "NEGLIGIBLE", "LOW")
+                ]
+                extra_fr = f" ({', '.join(flagged)})" if flagged else ""
+                yield {"type": "notice", "text": f"finishReason: {fr}{extra_fr}"}
+        pf = j.get("promptFeedback") or {}
+        if pf.get("blockReason"):
+            saw_notice = True
+            msg = f" — {pf['blockReasonMessage']}" if pf.get("blockReasonMessage") else ""
+            yield {"type": "notice", "text": f"Bị chặn: {pf['blockReason']}{msg}"}
         if j.get("usageMetadata"):
             usage = j["usageMetadata"]
-    yield {"type": "usage", "provider": f"{o['provider']}/{version}", "prompt_tokens": usage.get("promptTokenCount"),
+    for ev_type, ev_txt in splitter.flush():
+        if ev_type == "reasoning":
+            had_thought = True
+        else:
+            had_content = True
+        yield {"type": ev_type, "text": ev_txt}
+    if not had_content and not saw_notice:
+        why_empty = "chỉ có thought, chưa xuất content" if had_thought else "stream không có candidate/text nào"
+        yield {"type": "notice", "text": f"Gemini kết thúc stream rỗng ({why_empty})"}
+    cost = 0.0 if (is_byom and str(version).startswith("chatgpt-sub/")) else None
+    yield {"type": "usage", "provider": f"{prov}/{version}", "prompt_tokens": usage.get("promptTokenCount"),
            "completion_tokens": usage.get("candidatesTokenCount"), "reasoning_tokens": usage.get("thoughtsTokenCount"),
-           "cost": None}
+           "cost": cost}
 
 
 # ----------------------------------------------------------------------------- models list
-def list_models(provider):
-    if provider == "openrouter":
+_DECISION_PINNED = [
+    "openai/gpt-6-luna-decisions",
+    "microsoft/microsoft-decision-1",
+    "microsoft/microsoft-decision-1.1",
+    "google/gemini-decision-1",
+    "typesafe/jev-1.14",
+    "perplexity/pplx-decider-v1.3:free",
+    "antdigital/lingdt-decision-fast-1.0:free",
+]
+
+
+def list_models_detailed(provider, base_url=""):
+    """Return both flat model IDs and display metadata for a provider."""
+    prov = (provider or "").strip().lower()
+    if prov == "agy_byom":
+        url = f"{agy_byom_base_url({'agy_byom_url': base_url})}/v1beta/models"
+        with urllib.request.urlopen(url, timeout=10) as r:
+            raw_models = json.loads(r.read()).get("models") or []
+        items = []
+        for m in raw_models:
+            name = m.get("name") or ""
+            mid = name.split("/", 1)[1] if name.startswith("models/") else name
+            if not mid:
+                continue
+            label = m.get("displayName") or mid
+            desc = m.get("description") or ""
+            is_sub = ("chatgpt subscription" in label.lower()) or ("chatgpt-sub" in desc.lower())
+            items.append((0 if is_sub else 1, mid.lower(), {"id": mid, "label": label, "description": desc}))
+        items.sort(key=lambda x: (x[0], x[1]))
+        return {"models": [x[2]["id"] for x in items], "items": [x[2] for x in items]}
+    if prov == "openrouter_decisions":
+        pin_idx = {mid: i for i, mid in enumerate(_DECISION_PINNED)}
+        try:
+            with urllib.request.urlopen("https://openrouter.ai/api/v1/models?output_modalities=decisions", timeout=20) as r:
+                raw_models = json.loads(r.read()).get("data") or []
+            items = []
+            for m in raw_models:
+                mid = m.get("id") or ""
+                if not mid:
+                    continue
+                items.append((pin_idx.get(mid, 999), mid.lower(), {"id": mid, "label": m.get("name") or mid, "description": ""}))
+            items.sort(key=lambda x: (x[0], x[1]))
+            return {"models": [x[2]["id"] for x in items], "items": [x[2] for x in items]}
+        except Exception:
+            fallback = list(judge.JUDGE_MODELS)
+            return {"models": fallback, "items": [{"id": m, "label": m, "description": ""} for m in fallback]}
+    if prov == "openrouter":
         with urllib.request.urlopen("https://openrouter.ai/api/v1/models", timeout=30) as r:
-            return sorted(m["id"] for m in json.loads(r.read())["data"])
-    if provider in ("google", "vertex"):
-        key = env("GEMINI_API_KEY")
+            raw_models = json.loads(r.read()).get("data") or []
+        items = sorted(
+            [{"id": m["id"], "label": m.get("name") or m["id"], "description": ""} for m in raw_models if m.get("id")],
+            key=lambda x: x["id"],
+        )
+        return {"models": [x["id"] for x in items], "items": items}
+    if prov in ("google", "vertex"):
+        key = (env("VERTEX_API_KEY") or env("GEMINI_API_KEY")) if prov == "vertex" else env("GEMINI_API_KEY")
         req = urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/models?pageSize=500",
                                      headers={"x-goog-api-key": key})
         with urllib.request.urlopen(req, timeout=30) as r:
-            return sorted(m["name"].split("/", 1)[1] for m in json.loads(r.read()).get("models", [])
-                          if "generateContent" in m.get("supportedGenerationMethods", []))
-    return []
+            raw_models = json.loads(r.read()).get("models", [])
+        items = sorted(
+            [
+                {"id": m["name"].split("/", 1)[1], "label": m.get("displayName") or m["name"].split("/", 1)[1], "description": ""}
+                for m in raw_models
+                if "generateContent" in m.get("supportedGenerationMethods", [])
+            ],
+            key=lambda x: x["id"],
+        )
+        return {"models": [x["id"] for x in items], "items": items}
+    return {"models": [], "items": []}
 
 
-def _resolve_turn_pronouns(pack, state, history, speaker_id, ch_parts):
-    if speaker_id == group.NARRATOR:
-        return {}, None
-    if speaker_id == group.SCENE_SPEAKER:
-        chars = pack.get("characters") or {}
-        scene_cids = [c for c in (ch_parts or []) if c in chars]
-        if not scene_cids:
-            scene_cids = [c for c in rpformat.co_located_npcs(pack, state) if c in chars]
-        lines = []
-        for cid in scene_cids[:6]:
-            pr_c = rpformat.resolve_pronouns(pack, state, cid, ch_parts, focus_id=group.focus_target(history, cid))
-            c_lines = pr_c.get("lines") or []
-            if c_lines:
-                lines.append(f"* {group.name_of(pack, cid)}:")
-                lines.extend(f"  {l}" for l in c_lines)
-        return {"lines": lines, "focus_rule_text": "", "focus_pair": None}, None
-    focus_id = group.focus_target(history, speaker_id)
-    return rpformat.resolve_pronouns(pack, state, speaker_id, ch_parts, focus_id=focus_id), focus_id
+def list_models(provider, base_url=""):
+    return list_models_detailed(provider, base_url=base_url)["models"]
 
 
-def _gate_inputs(pack, state, history, dec, turn_source):
-    """Chuan bi du lieu chung cho Pha 4 Gate (gom skip Case #28 va blind_turns Case #24)."""
-    is_narr = dec["speaker"] == group.NARRATOR
-    is_scene_all = dec["speaker"] == group.SCENE_SPEAKER
-    ch_parts = (state.get("active_channel") or {}).get("participants") or []
-    is_chain = (turn_source == "npc_chain")
-    is_continue = (not history or history[-1]["speaker"] != "user") and not is_chain
-    last_user_msg = next((m["content"] for m in reversed(history) if m["speaker"] == "user"), "")
-    if is_chain and history and history[-1]["speaker"] != "user":
-        prev_npc_name = group.name_of(pack, history[-1]["speaker"])
-        user_msg = (last_user_msg or "(chưa có)") + f"\n(Sau đó {prev_npc_name} vừa nói/làm: {history[-1]['content']})"
-    elif is_continue:
-        user_msg = "(người chơi không nói gì, muốn câu chuyện tự tiếp diễn)"
-    else:
-        user_msg = history[-1]["content"]
-    op_nar = (pack.get("opening") or {}).get("narration", "") if isinstance(pack.get("opening"), dict) else (pack.get("opening") or "")
-    if is_scene_all:
-        prev = next((m["content"] for m in reversed(history) if m["speaker"] != "user"), op_nar)
-    else:
-        prev = next((m["content"] for m in reversed(history) if m["speaker"] == dec["speaker"]), op_nar)
-    skip = (
-        ["tra_loi_dung", "mo_dien_bien_moi"] if (is_continue or is_chain)
-        else (["mo_dien_bien_moi"] if (dec.get("turn_type") == "chuyen_canh" or dec.get("user_pass_ball")) else [])
-    )
-    if is_scene_all:
-        for k_sk in ("viet_thoai_nv_khac", "sai_xung_ho", "metagaming_leak"):
-            if k_sk not in skip:
-                skip.append(k_sk)
-    other_chars_text = "" if is_scene_all else ", ".join(group.name_of(pack, c) for c in ch_parts if c not in ("user", dec["speaker"]))
-    blind_turns_text = "" if (is_narr or is_scene_all) else ", ".join(
-        f"#{m.get('turn_id', i + 1)}"
-        for i, m in enumerate(history[-5:])
-        if isinstance(m.get("witnesses"), list) and dec["speaker"] not in m["witnesses"] and m.get("speaker") != dec["speaker"]
-    )
-    return user_msg, prev, skip, other_chars_text, blind_turns_text
+def _attach_extract_env(extract_model, o=None):
+    if not isinstance(extract_model, dict):
+        return extract_model
+    return {
+        **extract_model,
+        "agy_byom_url": extract_model.get("agy_byom_url") or agy_byom_base_url(o),
+        "gemini_api_key": env("GEMINI_API_KEY"),
+        "vertex_api_key": env("VERTEX_API_KEY") or env("GEMINI_API_KEY"),
+    }
 
 
-# ----------------------------------------------------------------------------- HTTP
+def _writer_streams():
+    return {
+        "openai": stream_openai,
+        "gemini": stream_gemini,
+        "has_gemini_key": bool(env("GEMINI_API_KEY")),
+        "agy_byom_url": agy_byom_base_url(),
+    }
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         sys.stderr.write("[rp-lab] " + fmt % args + "\n")
@@ -420,26 +623,44 @@ class Handler(BaseHTTPRequestHandler):
             job_id = f"{session_key}_{end_override}_{int(time.time())}"
             SUMMARY_JOBS[session_key] = {"running": True, "done": False, "job_id": job_id, "end": end_override}
 
+        def _run_summary_call(msgs_in, max_tok, temp):
+            init_opts, fb_opts, _ = turn_writer.resolve_initial_options(o)
+            auto_fb = bool(o.get("fallback_enabled", True)) and fb_opts is not None
+            run_opts = {**init_opts, "reasoning": "off", "max_tokens": max_tok, "temperature": temp}
+            run_gen = gen if init_opts is o else stream_fn_for(init_opts.get("provider"))
+            buf, su_ev, notices_in, err_in = "", {}, [], ""
+            try:
+                for ev in run_gen(msgs_in, run_opts):
+                    if ev["type"] == "content":
+                        buf += ev["text"]
+                    elif ev["type"] == "notice":
+                        notices_in.append(ev.get("text") or "")
+                    elif ev["type"] == "usage":
+                        su_ev = ev
+            except Exception as exc:
+                if not (auto_fb and init_opts is o):
+                    raise
+                err_in = str(exc)
+            if auto_fb and init_opts is o and turn_writer.is_writer_blocked(buf, notices_in, err_in)[0]:
+                fb_run = {**fb_opts, "reasoning": "off", "max_tokens": max_tok, "temperature": temp}
+                buf, su_ev = "", {}
+                for ev in stream_fn_for(fb_opts.get("provider"))(msgs_in, fb_run):
+                    if ev["type"] == "content":
+                        buf += ev["text"]
+                    elif ev["type"] == "usage":
+                        su_ev = ev
+            return buf, su_ev
+
         def worker():
             try:
                 end, header, smsgs = group.summary_messages(pack, state, history, end_override=end_override)
-                summ, su = "", {}
-                for ev in gen(smsgs, {**o, "reasoning": "off", "max_tokens": 900, "temperature": 0.3}):
-                    if ev["type"] == "content":
-                        summ += ev["text"]
-                    elif ev["type"] == "usage":
-                        su = ev
+                summ, su = _run_summary_call(smsgs, 900, 0.3)
                 arc_text, su2 = None, {}
                 if summ.strip() and len(state.get("recent_scenes") or []) >= group.MAX_RECENT_SCENES:
                     dropped = state["recent_scenes"][0]
                     dropped_txt = dropped if isinstance(dropped, str) else dropped.get("text", "")
                     amsgs = group.arc_merge_messages(state.get("story_arc", ""), dropped_txt)
-                    abuf = ""
-                    for ev in gen(amsgs, {**o, "reasoning": "off", "max_tokens": 500, "temperature": 0.2}):
-                        if ev["type"] == "content":
-                            abuf += ev["text"]
-                        elif ev["type"] == "usage":
-                            su2 = ev
+                    abuf, su2 = _run_summary_call(amsgs, 500, 0.2)
                     if abuf.strip():
                         arc_text = abuf.strip()
                 cost = ((su.get("cost") or 0) + (su2.get("cost") or 0))
@@ -477,8 +698,8 @@ class Handler(BaseHTTPRequestHandler):
         session_key = req.get("session_id") or pack.get("id") or "default"
         turn_source = req.get("turn_source") or ("npc_chain" if (req.get("force_speaker") and "phản ứng dây chuyền" in (req.get("force_reason") or "")) else "user")
         channel_override = req.get("channel_override") or "auto"
-        extract_model = o.get("extract_model") or (o.get("model") if o.get("provider") == "openrouter" else "deepseek/deepseek-v4.1-flash-1017")
-        user_display = group.user_name_of(pack)
+        dmodel, extract_model = turn_pipeline.decision_models(o)
+        extract_model = _attach_extract_env(extract_model, o)
 
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream; charset=utf-8")
@@ -496,7 +717,6 @@ class Handler(BaseHTTPRequestHandler):
             with SUMMARY_LOCK:
                 job = SUMMARY_JOBS.get(session_key)
                 if job and job.get("done"):
-                    SUMMARY_JOBS.pop(session_key, None)
                     merged_job = job
             if merged_job and not merged_job.get("error") and merged_job.get("body_text"):
                 if int(merged_job.get("end", 0)) > int(state.get("summarized_upto", 0)):
@@ -512,354 +732,81 @@ class Handler(BaseHTTPRequestHandler):
             prev_day = (state.get("clock") or {}).get("day")
 
             emit({"type": "phase", "phase": "1", "label": "Pha 1: Đang phân tích & định tuyến..."})
-            dmodel = o.get("director_model") or "microsoft/microsoft-decision-1"
             group_mode = "scene" if o.get("group_mode") == "scene" else "single"
-            try:
-                dec = group.direct(
-                    key, dmodel, pack, state, history,
-                    force_speaker=req.get("force_speaker"),
-                    force_reason=req.get("force_reason"),
-                    turn_source=turn_source,
-                    channel_override=channel_override,
-                    group_mode=group_mode,
-                )
-            except Exception as e:
-                dec = {
-                    "turn_source": turn_source,
-                    "group_mode": group_mode,
-                    "channel_type": (state.get("active_channel") or {}).get("channel_type", "in_person"),
-                    "speaker": group.NARRATOR, "speaker_name": "Người dẫn truyện",
-                    "speaker_why": f"đạo diễn lỗi ({e})", "speaker_conf": 0, "speaker_probs": {},
-                    "arriving": [], "entering": False, "moving_companions": [],
-                    "user_time_delta": "instant", "user_move_to": "stay",
-                    "turn_type": "mo_ta", "turn_type_label": group.TURN_TYPES["mo_ta"],
-                    "lore": [], "lore_used": [], "active_modules": [], "cost": 0, "secs": 0,
-                }
-            extra_cost += dec.get("cost") or 0
-
-            # EX1 Pre-Render Update (Chi chay cho turn_source == "user")
+            dec, state, routing_cost = turn_pipeline.route_turn(
+                key, dmodel, extract_model, pack, state, history,
+                source=turn_source, channel_override=channel_override, mode=group_mode,
+                force=req.get("force_speaker"), reason=req.get("force_reason"),
+                new_user_turn=bool(user_input),
+            )
+            extra_cost += routing_cost
             if turn_source == "user":
-                state, ex_cost = group.apply_pre_render_updates(key, extract_model, pack, state, history, dec)
-                extra_cost += ex_cost
-                # Cap nhat witnesses & channel_type cho tin user vua gui
-                if user_input and history and history[-1]["speaker"] == "user":
-                    history[-1]["channel_type"] = state["active_channel"]["channel_type"]
-                    history[-1]["witnesses"] = list(state["active_channel"]["participants"])
                 emit({"type": "state", "state": state, "info": {"pre_render": True}})
 
             emit({"type": "director", **{k: v for k, v in dec.items() if k != "decision_trace"}})
 
             emit({"type": "phase", "phase": "2", "label": "Pha 2: Đang biên dịch ngữ cảnh 4 Zone..."})
-            active_lore, lore_log, lore_tokens = [], [], 0
+            msgs, active_lore, lore_log, lore_tokens, use_trans = turn_pipeline.compile_turn(
+                pack, state, history, dec, lorebooks, o,
+            )
             if lorebooks:
-                active_lore, lore_log, lore_tokens = lore.activate(
-                    lorebooks, history,
-                    scan_depth=int(o.get("lore_scan_depth", 4)),
-                    recursive=bool(o.get("lore_recursive", True)),
-                    budget=int(o.get("lore_budget", 6000)),
-                    whole_words=bool(o.get("lore_whole_words", True)),
-                )
                 emit({"type": "lore", "entries": lore_log, "tokens": lore_tokens})
-
-            msgs = group.compile_context_4zones(pack, state, history, dec, active_lore=active_lore)
-            use_trans = translator.is_enabled(o)
-            if use_trans:
-                msgs = translator.apply_pivot_instruction(msgs, pack, state, dec, o)
             zones_info = prompts.split_4zones(msgs)
-            gen = stream_gemini if o.get("provider") in ("google", "vertex") else stream_openai
-            usage, text = {}, ""
-            draft_text, draft_reasoning, final_reasoning = "", "", ""
-            req_pass1, req_pass2 = None, None
-            jr_out, jr2_out = None, None
-            trans_meta = None
+            gen = stream_fn_for(o.get("provider"))
             o = effective_writer_options(o)
-
-            ch_parts = (state.get("active_channel") or {}).get("participants") or []
-            is_narr = dec["speaker"] == group.NARRATOR
-            is_scene_all = dec["speaker"] == group.SCENE_SPEAKER
-            pr_info, focus_id = _resolve_turn_pronouns(pack, state, history, dec["speaker"], ch_parts)
-            pronoun_rule_text = pr_info.get("focus_rule_text", "")
-            focus_pair = pr_info.get("focus_pair")
-
-            stream_map = {"openai": stream_openai, "gemini": stream_gemini, "has_gemini_key": bool(env("GEMINI_API_KEY"))}
-
-            def _translate(raw_src, stream_to_content=False, extra_fix_note=""):
-                nonlocal extra_cost, trans_meta
-                if not (raw_src or "").strip():
-                    return ""
-                pv = translator.pivot_of(o)
-                lbl = (
-                    "Pha 3b: Đang viết văn từ dàn ý (OUTLINE → VI)..."
-                    if pv == "outline"
-                    else f"Pha 3b: Đang biên dịch ({pv.upper()} → VI)..."
-                )
-                emit({"type": "phase", "phase": "3b", "label": lbl})
-                vi_text, tmeta = translator.run_translate(
-                    raw_src, pack, state, history, dec, pr_info, o, stream_map,
-                    on_chunk=(lambda ch: emit({"type": "content", "text": ch})) if stream_to_content else None,
-                    extra_fix_note=extra_fix_note,
-                    on_reset=(lambda: emit({"type": "reset_content"})) if stream_to_content else None,
-                    active_lore=active_lore,
-                )
-                extra_cost += tmeta.get("cost") or 0
-                trans_meta = tmeta
-                emit({"type": "translation", **{k: v for k, v in tmeta.items() if k != "request_body"}})
-                return vi_text
-
-            emit({"type": "phase", "phase": "3", "label": "Pha 3: Đang viết..."})
-            raw_draft = ""
-            if o.get("gate"):
-                draft, cut = "", False
-                for ev in gen(msgs, o):
-                    if ev["type"] == "content":
-                        draft += ev["text"]
-                        emit({"type": "draft", "text": ev["text"]})
-                    elif ev["type"] == "reasoning":
-                        draft_reasoning += ev["text"]
-                        emit(ev)
-                    elif ev["type"] == "usage":
-                        usage = ev
-                    elif ev["type"] == "request":
-                        req_pass1 = ev.get("body")
-                        emit(ev)
-                    elif ev["type"] == "notice" and "Bị cắt" in ev.get("text", ""):
-                        cut = True
-                raw_draft = draft
-                if use_trans and raw_draft.strip():
-                    draft = _translate(raw_draft, stream_to_content=False)
-                draft_text = draft
-                user_msg, prev, skip, other_chars_text, blind_turns_text = _gate_inputs(pack, state, history, dec, turn_source)
-                jthresh = float(o.get("judge_threshold", 0.6))
-
-                emit({"type": "phase", "phase": "4", "label": "Pha 4: Đang rà soát cổng chấm..."})
-                slip = judge.detect_pronoun_slip(draft, pack, state, dec["speaker"], ch_parts, focus_id) if (not is_narr and not is_scene_all) else None
-                jr = judge.judge(
-                    key, o.get("judge_model") or judge.JUDGE_MODELS[0], prev, user_msg, draft,
-                    dec["speaker_name"], user_display, jthresh, skip=skip,
-                    other_chars_text=other_chars_text, pronoun_rule_text=pronoun_rule_text, is_narrator=is_narr,
-                    blind_turns_text=blind_turns_text,
-                )
-                jr["labels"] = {k: v["label"] for k, v in judge.CRITERIA.items()} | {"bi_cat": "bị cắt cụt"}
-                if slip and "sai_xung_ho" not in (jr.get("failed") or []):
-                    jr["passed"] = False
-                    jr["failed"] = list(jr.get("failed", [])) + ["sai_xung_ho"]
-                    jr.setdefault("probs", {})["sai_xung_ho"] = 1.0
-                    jr["regex_pronoun_slip"] = slip["slipped"]
-                    if jr.get("decision_trace"):
-                        jr["decision_trace"]["rows"].append({
-                            "key": "regex_pronoun_slip", "type": "regex",
-                            "question": "Hậu kiểm Regex 0ms trên lời thoại ngoặc kép",
-                            "answer": f"Phát hiện từ cấm: {slip['slipped']}", "threshold": "0ms",
-                            "effect": "Ép sửa phẫu thuật (sai_xung_ho)",
-                        })
-                if cut:
-                    jr["passed"] = False
-                    jr["failed"] = list(jr.get("failed", [])) + ["bi_cat"]
-                    jr["score"] = 0
-                jr_out = jr
-                emit({"type": "judge", **{k: v for k, v in jr.items() if k != "decision_trace"}})
-                extra_cost += jr.get("cost") or 0
-                if (jr.get("passed") and not cut) or not draft.strip():
-                    text = draft
-                    final_reasoning = draft_reasoning
-                    emit({"type": "content", "text": draft})
-                else:
-                    failed = [k for k in jr.get("failed", []) if k in judge.CRITERIA]
-                    if use_trans and failed == ["sai_xung_ho"] and not cut and raw_draft.strip():
-                        emit({"type": "phase", "phase": "4b", "label": "Pha 4: Đang sửa lại xưng hô ở bước biên dịch..."})
-                        fix_note = pronoun_rule_text or ""
-                        if slip:
-                            fix_note += f"\nTừ cấm vừa bị trượt: '{slip['slipped']}' — tuyệt đối không dùng."
-                        text = _translate(raw_draft, stream_to_content=True, extra_fix_note=fix_note)
-                        final_reasoning = draft_reasoning
-                    else:
-                        emit({"type": "phase", "phase": "4b", "label": "Pha 4: Đang viết lại sửa lỗi..."})
-                        fix = judge.fix_instruction(
-                            draft, failed, jr.get("probs", {}), dec["speaker_name"], user_display,
-                            other_chars_text=other_chars_text, pronoun_rule_text=pronoun_rule_text, focus_pair=focus_pair,
-                            blind_turns_text=blind_turns_text,
-                        )
-                        u1 = usage
-                        rw_reasoning = ""
-                        rw_raw = ""
-                        for ev in gen(msgs + [{"role": "system", "content": fix}], {**o, "max_tokens": int(o.get("max_tokens", 1500)) * 2}):
-                            if ev["type"] == "content":
-                                if use_trans:
-                                    rw_raw += ev["text"]
-                                else:
-                                    text += ev["text"]
-                                    emit(ev)
-                            elif ev["type"] == "request":
-                                req_pass2 = ev.get("body")
-                            elif ev["type"] == "usage":
-                                usage = {
-                                    **ev,
-                                    **{k: (ev.get(k) or 0) + (u1.get(k) or 0) for k in ("prompt_tokens", "completion_tokens", "reasoning_tokens", "cost")},
-                                }
-                            elif ev["type"] == "reasoning":
-                                rw_reasoning += ev["text"]
-                                emit(ev)
-                            elif ev["type"] == "notice":
-                                emit(ev)
-                        final_reasoning = rw_reasoning or draft_reasoning
-                        if use_trans and rw_raw.strip():
-                            text = _translate(rw_raw, stream_to_content=True)
-                    if text.strip():
-                        jr2 = judge.judge(
-                            key, o.get("judge_model") or judge.JUDGE_MODELS[0], prev, user_msg, text,
-                            dec["speaker_name"], user_display, jthresh, skip=skip,
-                            other_chars_text=other_chars_text, pronoun_rule_text=pronoun_rule_text, is_narrator=is_narr,
-                            blind_turns_text=blind_turns_text,
-                        )
-                        jr2_out = jr2
-                        extra_cost += jr2.get("cost") or 0
-                        keep_draft = not jr2.get("error") and jr2.get("score", 0) < jr.get("score", 0)
-                        emit({
-                            "type": "rejudge", "score_draft": jr.get("score"), "score_final": jr2.get("score"),
-                            "passed": jr2.get("passed"), "failed": jr2.get("failed"), "kept": "draft" if keep_draft else "final",
-                        })
-                        if keep_draft:
-                            text = draft
-                            final_reasoning = draft_reasoning
-                            emit({"type": "reset_content"})
-                            emit({"type": "content", "text": draft})
-            else:
-                if use_trans:
-                    for ev in gen(msgs, o):
-                        if ev["type"] == "content":
-                            raw_draft += ev["text"]
-                            emit({"type": "draft", "text": ev["text"]})
-                        elif ev["type"] == "reasoning":
-                            final_reasoning += ev["text"]
-                            emit(ev)
-                        elif ev["type"] == "request":
-                            req_pass1 = ev.get("body")
-                            emit(ev)
-                        elif ev["type"] == "usage":
-                            usage = ev
-                        else:
-                            emit(ev)
-                    draft_text = raw_draft
-                    if raw_draft.strip():
-                        text = _translate(raw_draft, stream_to_content=True)
-                else:
-                    for ev in gen(msgs, o):
-                        if ev["type"] == "content":
-                            text += ev["text"]
-                        elif ev["type"] == "reasoning":
-                            final_reasoning += ev["text"]
-                        elif ev["type"] == "request":
-                            req_pass1 = ev.get("body")
-                        if ev["type"] == "usage":
-                            usage = ev
-                        else:
-                            emit(ev)
-                slip = judge.detect_pronoun_slip(text, pack, state, dec["speaker"], ch_parts, focus_id) if (not is_narr and not is_scene_all and text.strip()) else None
-                if slip:
-                    emit({"type": "notice", "text": f"Phát hiện trượt đại từ '{slip['slipped']}' → đang sửa phẫu thuật..."})
-                    emit({"type": "reset_content"})
-                    if use_trans and raw_draft.strip():
-                        fix_note = (pronoun_rule_text or "") + f"\nTừ cấm vừa bị trượt: '{slip['slipped']}' — tuyệt đối không dùng."
-                        text = _translate(raw_draft, stream_to_content=True, extra_fix_note=fix_note)
-                    else:
-                        fix = judge.fix_instruction(
-                            text, ["sai_xung_ho"], {}, dec["speaker_name"], user_display,
-                            pronoun_rule_text=pronoun_rule_text, focus_pair=focus_pair,
-                        )
-                        text, u1 = "", usage
-                        for ev in gen(msgs + [{"role": "system", "content": fix}], {**o, "max_tokens": int(o.get("max_tokens", 1500)) * 2}):
-                            if ev["type"] == "content":
-                                text += ev["text"]
-                                emit(ev)
-                            elif ev["type"] == "request":
-                                req_pass2 = ev.get("body")
-                            elif ev["type"] == "usage":
-                                usage = {
-                                    **ev,
-                                    **{k: (ev.get(k) or 0) + (u1.get(k) or 0) for k in ("prompt_tokens", "completion_tokens", "reasoning_tokens", "cost")},
-                                }
-                            elif ev["type"] == "reasoning":
-                                final_reasoning += ev["text"]
-                                emit(ev)
-                            elif ev["type"] == "notice":
-                                emit(ev)
-
-            # Chong lap
-            prev_ai = next((m["content"] for m in reversed(history) if m["speaker"] != "user"), "")
-            if prev_ai and difflib.SequenceMatcher(None, prev_ai[:1500], text.strip()[:1500]).ratio() > 0.6:
-                emit({"type": "notice", "text": "Bản vừa viết lặp lại gần nguyên văn tin trước → viết lại."})
-                emit({"type": "reset_content"})
-                text, u1 = "", usage
-                anti = {
-                    "role": "system",
-                    "content": prompts.get_text("judge.anti_repeat"),
-                }
-                rw_anti = ""
-                for ev in gen(msgs + [anti], o):
-                    if ev["type"] == "content":
-                        if use_trans:
-                            rw_anti += ev["text"]
-                        else:
-                            text += ev["text"]
-                            emit(ev)
-                    elif ev["type"] == "request":
-                        req_pass2 = ev.get("body")
-                    elif ev["type"] == "reasoning":
-                        final_reasoning += ev["text"]
-                        emit(ev)
-                    elif ev["type"] == "usage":
-                        usage = {
-                            **ev,
-                            **{k: (ev.get(k) or 0) + (u1.get(k) or 0) for k in ("prompt_tokens", "completion_tokens", "reasoning_tokens", "cost")},
-                        }
-                if use_trans and rw_anti.strip():
-                    text = _translate(rw_anti, stream_to_content=True)
+            rendered = turn_writer.render_turn(
+                key, pack, state, history, dec, turn_source, o, gen, msgs, active_lore, use_trans, _writer_streams(), emit,
+            )
+            text = rendered["text"]
+            extra_cost += rendered["cost"]
 
             turn_ch = (state.get("active_channel") or {}).get("channel_type", "in_person")
             turn_witnesses = list((state.get("active_channel") or {}).get("participants") or [])
             ai_turn_id = len(history) + 1
-            history.append({
-                "turn_id": ai_turn_id,
-                "speaker": dec["speaker"],
-                "content": text.strip(),
-                "channel_type": turn_ch,
-                "witnesses": turn_witnesses,
-            })
-            emit({
-                "type": "turn",
+            turn_result = {
                 "turn_id": ai_turn_id,
                 "speaker": dec["speaker"],
                 "speaker_name": dec["speaker_name"],
+                "content": text.strip(),
                 "channel_type": turn_ch,
                 "witnesses": turn_witnesses,
                 "user_witnesses": turn_witnesses if user_input else None,
-            })
+                **({"writer_route": rendered["writer_route"]} if rendered.get("writer_route") else {}),
+            }
+            history.append({k: v for k, v in turn_result.items() if k not in ("speaker_name", "user_witnesses")})
+            emit({"type": "turn", **turn_result})
 
             emit({"type": "phase", "phase": "5", "label": "Pha 5: Đang cập nhật hệ quả & bộ nhớ..."})
-            final_state = state
-            sinfo_trace = None
             try:
                 new_state, sinfo = group.update_state(
                     key, dmodel, extract_model, pack, state, history,
                     owed=dec.get("owed", []), arriving=dec.get("arriving", []),
-                    skip_chain=(group_mode == "scene" or is_scene_all),
+                    skip_chain=(group_mode == "scene" or dec["speaker"] == group.SCENE_SPEAKER),
                 )
-                sinfo_trace = sinfo.pop("decision_trace", None)
-                extra_cost += sinfo.get("cost") or 0
+            except Exception as e:
+                raise RuntimeError(f"Không cập nhật được trạng thái: {e}") from e
+            sinfo_trace = sinfo.pop("decision_trace", None)
+            extra_cost += sinfo.get("cost") or 0
+            final_state = new_state
+            emit({"type": "state", "state": new_state, "info": sinfo})
+            emit({"type": "commit", "state": new_state, "info": sinfo, "turn": turn_result})
+            if merged_job:
+                with SUMMARY_LOCK:
+                    if SUMMARY_JOBS.get(session_key) is merged_job:
+                        SUMMARY_JOBS.pop(session_key, None)
+            try:
                 new_loc = (new_state.get("entities") or {}).get("user", {}).get("location_id")
                 new_day = (new_state.get("clock") or {}).get("day")
                 if group.summary_due(history, new_state, prev_loc=prev_loc, new_loc=new_loc, prev_day=prev_day, new_day=new_day):
                     upto, end = group.summary_range(history, new_state, prev_loc=prev_loc, new_loc=new_loc, prev_day=prev_day, new_day=new_day)
                     if end > upto:
-                        job_id = self._spawn_async_summary(session_key, pack, new_state, history, o, gen, end, prev_day=prev_day)
-                        if job_id:
-                            new_state["summary_sync"] = {"pending": True, "last_job_id": job_id}
-                            sinfo["async_summary_scheduled"] = end
-                final_state = new_state
-                emit({"type": "state", "state": new_state, "info": sinfo})
+                        self._spawn_async_summary(session_key, pack, new_state, history, o, gen, end, prev_day=prev_day)
             except Exception as e:
-                emit({"type": "notice", "text": f"Không cập nhật được trạng thái: {e}"})
+                print(f"Summary scheduling failed ({type(e).__name__}).", file=sys.stderr)
 
+            usage = rendered["usage"]
+            jr_out, jr2_out = rendered["judge"], rendered["rejudge"]
+            trans_meta = rendered["translation"]
             usage_out = {
                 **usage,
                 "secs": round(time.time() - t0, 1),
@@ -887,8 +834,8 @@ class Handler(BaseHTTPRequestHandler):
                 "decision_traces": dec_traces,
                 "state_diff": prompts.compute_state_diff(pack, state_before, final_state),
                 "requests": {
-                    "pass1": req_pass1,
-                    "pass2": req_pass2,
+                    "pass1": rendered["pass1"],
+                    "pass2": rendered["pass2"],
                     **({"translate": trans_meta.get("request_body")} if trans_meta and trans_meta.get("request_body") else {}),
                 },
                 "replay_ctx": {
@@ -901,22 +848,32 @@ class Handler(BaseHTTPRequestHandler):
                     "group_mode": group_mode,
                 },
                 "output": {
-                    "draft": draft_text,
+                    "draft": rendered["draft"],
                     "final": text.strip(),
-                    "reasoning": final_reasoning,
+                    "reasoning": rendered["reasoning"],
                     "usage": usage_out,
                     "judge": jr_clean,
+                    **({"writer_route": rendered["writer_route"]} if rendered.get("writer_route") else {}),
                     **({"translation": {k: v for k, v in trans_meta.items() if k != "request_body"}} if trans_meta else {}),
                 },
             }
-            z_meta = prompts.save_trace(session_key, trace_obj)
-            emit({"type": "xray", "turn_id": ai_turn_id, **z_meta})
+            try:
+                z_meta = prompts.save_trace(session_key, trace_obj)
+                emit({"type": "xray", "turn_id": ai_turn_id, **z_meta})
+            except (BrokenPipeError, ConnectionResetError):
+                raise
+            except Exception as e:
+                print(f"Trace save failed ({type(e).__name__}).", file=sys.stderr)
 
             emit({"type": "phase", "phase": "done", "label": ""})
             emit({**usage_out, "type": "usage"})
         except (BrokenPipeError, ConnectionResetError):
             return
         except Exception as e:
+            _log_turn_error(
+                session_key, "/api/group/turn", o, e,
+                {"turn_source": turn_source, "user_msg": user_input[:200]},
+            )
             try:
                 emit({"type": "error", "text": str(e)})
             except Exception:
@@ -950,22 +907,46 @@ class Handler(BaseHTTPRequestHandler):
                 emit({"type": "state", "state": res["mutated_state"], "info": {"from_command": True}})
             if res.get("needs_llm") and res.get("msgs"):
                 emit({"type": "phase", "phase": "cmd", "label": f"⌘ Đang chạy {res.get('cmd', '/command')}..."})
-                gen = stream_gemini if o.get("provider") in ("google", "vertex") else stream_openai
-                cmd_opts = {**o, **(res.get("llm_options") or {})}
-                usage = {}
-                for ev in gen(res["msgs"], cmd_opts):
-                    if ev["type"] == "content":
-                        emit(ev)
-                    elif ev["type"] == "usage":
-                        usage = ev
-                    elif ev["type"] == "notice":
-                        emit(ev)
+                base_cmd_opts = {**o, **(res.get("llm_options") or {})}
+                active_cmd, fb_cmd, _ = turn_writer.resolve_initial_options(base_cmd_opts)
+                auto_fb = bool(o.get("fallback_enabled", True)) and fb_cmd is not None
+                cmd_gen = stream_fn_for(active_cmd.get("provider"))
+                usage, cmd_txt, cmd_notices, cmd_err = {}, "", [], ""
+                try:
+                    for ev in cmd_gen(res["msgs"], active_cmd):
+                        if ev["type"] == "content":
+                            cmd_txt += ev["text"]
+                            emit(ev)
+                        elif ev["type"] == "usage":
+                            usage = ev
+                        elif ev["type"] == "notice":
+                            cmd_notices.append(ev.get("text") or "")
+                            emit(ev)
+                except Exception as exc:
+                    if not (auto_fb and active_cmd is base_cmd_opts):
+                        raise
+                    cmd_err = str(exc)
+                if auto_fb and active_cmd is base_cmd_opts and turn_writer.is_writer_blocked(cmd_txt, cmd_notices, cmd_err)[0]:
+                    emit({"type": "notice", "text": f"Lệnh chuyển sang model dự phòng ({fb_cmd.get('model')})..."})
+                    emit({"type": "reset_content"})
+                    usage = {}
+                    for ev in stream_fn_for(fb_cmd.get("provider"))(res["msgs"], fb_cmd):
+                        if ev["type"] == "content":
+                            emit(ev)
+                        elif ev["type"] == "usage":
+                            usage = ev
+                        elif ev["type"] == "notice":
+                            emit(ev)
                 if usage:
                     emit({**usage, "type": "usage", "secs": round(time.time() - t0, 1)})
             emit({"type": "phase", "phase": "done", "label": ""})
         except (BrokenPipeError, ConnectionResetError):
             return
         except Exception as e:
+            _log_turn_error(
+                req.get("session_id") or pack.get("id"), "/api/group/command", o, e,
+                {"command": req.get("command", "")[:120]},
+            )
             try:
                 emit({"type": "error", "text": str(e)})
             except Exception:
@@ -995,180 +976,30 @@ class Handler(BaseHTTPRequestHandler):
         o = req.get("options", {})
         lorebooks = [b for b in req.get("lorebooks", []) if b.get("enabled", True)]
         key = env("OPENROUTER_API_KEY")
-        dmodel = o.get("director_model") or "microsoft/microsoft-decision-1"
-        extract_model = o.get("extract_model") or (o.get("model") if o.get("provider") == "openrouter" else "deepseek/deepseek-v4.1-flash-1017")
-        user_display = group.user_name_of(pack)
+        dmodel, extract_model = turn_pipeline.decision_models(o)
+        extract_model = _attach_extract_env(extract_model, o)
         turn_source = rctx.get("turn_source") or "user"
         channel_override = rctx.get("channel_override") or "auto"
         group_mode = rctx.get("group_mode") or ("scene" if o.get("group_mode") == "scene" else "single")
 
-        t0, extra_cost = time.time(), 0.0
-        dec = group.direct(
-            key, dmodel, pack, state, history,
-            force_speaker=rctx.get("force_speaker"),
-            force_reason="A/B Replay",
-            turn_source=turn_source,
-            channel_override=channel_override,
-            group_mode=group_mode,
+        t0 = time.time()
+        dec, state, routing_cost = turn_pipeline.route_turn(
+            key, dmodel, extract_model, pack, state, history,
+            source=turn_source, channel_override=channel_override, mode=group_mode,
+            force=rctx.get("force_speaker"), reason="A/B Replay",
+            new_user_turn=bool(user_input),
         )
-        extra_cost += dec.get("cost") or 0
-        if turn_source == "user":
-            state, ex_cost = group.apply_pre_render_updates(key, extract_model, pack, state, history, dec)
-            extra_cost += ex_cost
-
-        active_lore = []
-        if lorebooks:
-            active_lore, _, _ = lore.activate(
-                lorebooks, history,
-                scan_depth=int(o.get("lore_scan_depth", 4)),
-                recursive=bool(o.get("lore_recursive", True)),
-                budget=int(o.get("lore_budget", 6000)),
-                whole_words=bool(o.get("lore_whole_words", True)),
-            )
-
-        msgs = group.compile_context_4zones(pack, state, history, dec, active_lore=active_lore)
-        use_trans = translator.is_enabled(o)
-        if use_trans:
-            msgs = translator.apply_pivot_instruction(msgs, pack, state, dec, o)
-        gen = stream_gemini if o.get("provider") in ("google", "vertex") else stream_openai
+        msgs, active_lore, _, _, use_trans = turn_pipeline.compile_turn(pack, state, history, dec, lorebooks, o)
+        gen = stream_fn_for(o.get("provider"))
         o = effective_writer_options(o)
-
-        ch_parts = (state.get("active_channel") or {}).get("participants") or []
-        is_narr = dec["speaker"] == group.NARRATOR
-        is_scene_all = dec["speaker"] == group.SCENE_SPEAKER
-        pr_info, focus_id = _resolve_turn_pronouns(pack, state, history, dec["speaker"], ch_parts)
-        pronoun_rule_text = pr_info.get("focus_rule_text", "")
-        focus_pair = pr_info.get("focus_pair")
-
-        stream_map = {"openai": stream_openai, "gemini": stream_gemini, "has_gemini_key": bool(env("GEMINI_API_KEY"))}
-        trans_meta = None
-
-        def _replay_translate(raw_src, extra_fix_note=""):
-            nonlocal extra_cost, trans_meta
-            if not (raw_src or "").strip():
-                return ""
-            vi_txt, tmeta = translator.run_translate(
-                raw_src, pack, state, history, dec, pr_info, o, stream_map,
-                extra_fix_note=extra_fix_note,
-                active_lore=active_lore,
-            )
-            extra_cost += tmeta.get("cost") or 0
-            trans_meta = tmeta
-            return vi_txt
-
-        draft_text, text, draft_reasoning, final_reasoning = "", "", "", ""
-        usage, req_pass1, req_pass2 = {}, None, None
-        jr_out, jr2_out = None, None
-        cut = False
-        for ev in gen(msgs, o):
-            if ev["type"] == "content":
-                draft_text += ev["text"]
-            elif ev["type"] == "reasoning":
-                draft_reasoning += ev["text"]
-            elif ev["type"] == "request":
-                req_pass1 = ev.get("body")
-            elif ev["type"] == "usage":
-                usage = ev
-            elif ev["type"] == "notice" and "Bị cắt" in ev.get("text", ""):
-                cut = True
-
-        raw_draft = draft_text
-        if use_trans and raw_draft.strip():
-            draft_text = _replay_translate(raw_draft)
-
-        if o.get("gate"):
-            user_msg, prev, skip, other_chars_text, blind_turns_text = _gate_inputs(pack, state, history, dec, turn_source)
-            jthresh = float(o.get("judge_threshold", 0.6))
-            slip = judge.detect_pronoun_slip(draft_text, pack, state, dec["speaker"], ch_parts, focus_id) if (not is_narr and not is_scene_all) else None
-            jr = judge.judge(
-                key, o.get("judge_model") or judge.JUDGE_MODELS[0], prev, user_msg, draft_text,
-                dec["speaker_name"], user_display, jthresh, skip=skip,
-                other_chars_text=other_chars_text, pronoun_rule_text=pronoun_rule_text, is_narrator=is_narr,
-                blind_turns_text=blind_turns_text,
-            )
-            jr["labels"] = {k: v["label"] for k, v in judge.CRITERIA.items()} | {"bi_cat": "bị cắt cụt"}
-            if slip and "sai_xung_ho" not in (jr.get("failed") or []):
-                jr["passed"] = False
-                jr["failed"] = list(jr.get("failed", [])) + ["sai_xung_ho"]
-                jr.setdefault("probs", {})["sai_xung_ho"] = 1.0
-                jr["regex_pronoun_slip"] = slip["slipped"]
-            if cut:
-                jr["passed"] = False
-                jr["failed"] = list(jr.get("failed", [])) + ["bi_cat"]
-                jr["score"] = 0
-            jr_out = jr
-            extra_cost += jr.get("cost") or 0
-            if (jr.get("passed") and not cut) or not draft_text.strip():
-                text, final_reasoning = draft_text, draft_reasoning
-            else:
-                failed = [k for k in jr.get("failed", []) if k in judge.CRITERIA]
-                if use_trans and failed == ["sai_xung_ho"] and not cut and raw_draft.strip():
-                    fix_note = pronoun_rule_text or ""
-                    if slip:
-                        fix_note += f"\nTừ cấm vừa bị trượt: '{slip['slipped']}' — tuyệt đối không dùng."
-                    text = _replay_translate(raw_draft, extra_fix_note=fix_note)
-                    final_reasoning = draft_reasoning
-                else:
-                    fix = judge.fix_instruction(
-                        draft_text, failed, jr.get("probs", {}), dec["speaker_name"], user_display,
-                        other_chars_text=other_chars_text, pronoun_rule_text=pronoun_rule_text, focus_pair=focus_pair,
-                        blind_turns_text=blind_turns_text,
-                    )
-                    u1, rw_reasoning, rw_raw = usage, "", ""
-                    for ev in gen(msgs + [{"role": "system", "content": fix}], {**o, "max_tokens": int(o.get("max_tokens", 1500)) * 2}):
-                        if ev["type"] == "content":
-                            if use_trans:
-                                rw_raw += ev["text"]
-                            else:
-                                text += ev["text"]
-                        elif ev["type"] == "reasoning":
-                            rw_reasoning += ev["text"]
-                        elif ev["type"] == "request":
-                            req_pass2 = ev.get("body")
-                        elif ev["type"] == "usage":
-                            usage = {
-                                **ev,
-                                **{k: (ev.get(k) or 0) + (u1.get(k) or 0) for k in ("prompt_tokens", "completion_tokens", "reasoning_tokens", "cost")},
-                            }
-                    final_reasoning = rw_reasoning or draft_reasoning
-                    if use_trans and rw_raw.strip():
-                        text = _replay_translate(rw_raw)
-                if text.strip():
-                    jr2 = judge.judge(
-                        key, o.get("judge_model") or judge.JUDGE_MODELS[0], prev, user_msg, text,
-                        dec["speaker_name"], user_display, jthresh, skip=skip,
-                        other_chars_text=other_chars_text, pronoun_rule_text=pronoun_rule_text, is_narrator=is_narr,
-                        blind_turns_text=blind_turns_text,
-                    )
-                    jr2_out = jr2
-                    extra_cost += jr2.get("cost") or 0
-                    if not jr2.get("error") and jr2.get("score", 0) < jr.get("score", 0):
-                        text, final_reasoning = draft_text, draft_reasoning
-        else:
-            text, final_reasoning = draft_text, draft_reasoning
-            slip = judge.detect_pronoun_slip(text, pack, state, dec["speaker"], ch_parts, focus_id) if (not is_narr and text.strip()) else None
-            if slip:
-                if use_trans and raw_draft.strip():
-                    fix_note = (pronoun_rule_text or "") + f"\nTừ cấm vừa bị trượt: '{slip['slipped']}' — tuyệt đối không dùng."
-                    text = _replay_translate(raw_draft, extra_fix_note=fix_note)
-                else:
-                    fix = judge.fix_instruction(
-                        text, ["sai_xung_ho"], {}, dec["speaker_name"], user_display,
-                        pronoun_rule_text=pronoun_rule_text, focus_pair=focus_pair,
-                    )
-                    text, u1 = "", usage
-                    for ev in gen(msgs + [{"role": "system", "content": fix}], {**o, "max_tokens": int(o.get("max_tokens", 1500)) * 2}):
-                        if ev["type"] == "content":
-                            text += ev["text"]
-                        elif ev["type"] == "reasoning":
-                            final_reasoning += ev["text"]
-                        elif ev["type"] == "request":
-                            req_pass2 = ev.get("body")
-                        elif ev["type"] == "usage":
-                            usage = {
-                                **ev,
-                                **{k: (ev.get(k) or 0) + (u1.get(k) or 0) for k in ("prompt_tokens", "completion_tokens", "reasoning_tokens", "cost")},
-                            }
+        rendered = turn_writer.render_turn(
+            key, pack, state, history, dec, turn_source, o, gen, msgs, active_lore, use_trans, _writer_streams(),
+            emit=lambda event: None,
+        )
+        extra_cost = routing_cost + rendered["cost"]
+        usage = rendered["usage"]
+        jr_out, jr2_out = rendered["judge"], rendered["rejudge"]
+        trans_meta = rendered["translation"]
 
         secs = round(time.time() - t0, 1)
         jr_clean = {k: v for k, v in jr_out.items() if k != "decision_trace"} if jr_out else None
@@ -1176,9 +1007,9 @@ class Handler(BaseHTTPRequestHandler):
             "original": (orig_trace or {}).get("output"),
             "original_zones": (orig_trace or {}).get("zones_info"),
             "replay": {
-                "text": text.strip(),
-                "draft": draft_text,
-                "reasoning": final_reasoning,
+                "text": rendered["text"],
+                "draft": rendered["draft"],
+                "reasoning": rendered["reasoning"],
                 "usage": {
                     **usage,
                     "secs": secs,
@@ -1186,9 +1017,10 @@ class Handler(BaseHTTPRequestHandler):
                     "cost": (usage.get("cost") or 0) + extra_cost if usage.get("cost") is not None else None,
                 },
                 "judge": jr_clean,
+                **({"writer_route": rendered["writer_route"]} if rendered.get("writer_route") else {}),
                 **({"translation": {k: v for k, v in trans_meta.items() if k != "request_body"}} if trans_meta else {}),
                 "zones_info": prompts.split_4zones(msgs),
-                "request_body": req_pass2 or req_pass1,
+                "request_body": rendered["pass2"] or rendered["pass1"],
                 "decision_traces": [
                     x for x in (
                         dec.get("decision_trace"),
@@ -1232,9 +1064,21 @@ class Handler(BaseHTTPRequestHandler):
                 self._json({"error": "Chưa có dữ liệu X-Ray cho lượt này (chỉ lưu với các lượt chạy từ bản cập nhật mới)."}, 404)
             else:
                 self._json(tr)
-        elif self.path == "/api/status":
-            self._json({"keys": {k: bool(env(k)) for k in ("OPENROUTER_API_KEY", "GEMINI_API_KEY", "VERTEX_API_KEY")}})
-        elif self.path.split("?", 1)[0] in ("/api/group/sample", "/api/group/sample_world"):
+        elif path_only == "/api/status":
+            byom_url = agy_byom_base_url()
+            byom_info = {"url": byom_url, "online": False, "models": 0}
+            try:
+                with urllib.request.urlopen(f"{byom_url}/v1beta/models", timeout=1.5) as r:
+                    bd = json.loads(r.read())
+                    byom_info["online"] = True
+                    byom_info["models"] = len(bd.get("models") or [])
+            except Exception:
+                pass
+            self._json({
+                "keys": {k: bool(env(k)) for k in ("OPENROUTER_API_KEY", "GEMINI_API_KEY", "VERTEX_API_KEY")},
+                "agy_byom": byom_info,
+            })
+        elif path_only in ("/api/group/sample", "/api/group/sample_world"):
             parsed = urllib.parse.urlparse(self.path)
             qs = urllib.parse.parse_qs(parsed.query)
             world_key = (qs.get("world") or ["hoa_phuong"])[0]
@@ -1248,9 +1092,12 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(out)
             else:
                 self._json(pack)
-        elif self.path.startswith("/api/models?provider="):
+        elif path_only == "/api/models":
+            qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            prov = (qs.get("provider") or [""])[0]
+            burl = (qs.get("base_url") or [""])[0]
             try:
-                self._json({"models": list_models(self.path.split("=", 1)[1])})
+                self._json(list_models_detailed(prov, base_url=burl))
             except Exception as e:
                 self._json({"error": str(e)}, 500)
         else:
@@ -1335,10 +1182,11 @@ class Handler(BaseHTTPRequestHandler):
                 force_refresh = bool(req.get("force_refresh", False))
                 if req.get("use_llm", True) and (force_refresh or (pack.get("relationships") or {}).get("auto_bootstrap", True)):
                     key = env("OPENROUTER_API_KEY")
-                    if key:
-                        o = req.get("options") or {}
-                        ex_model = o.get("extract_model") or (o.get("model") if o.get("provider") == "openrouter" else "deepseek/deepseek-v4.1-flash-1017")
-                        state, cost = group.bootstrap_relationships_llm(key, ex_model, pack, state, force_refresh=force_refresh)
+                    o = req.get("options") or {}
+                    _, ex_spec = turn_pipeline.decision_models(o)
+                    ex_spec = _attach_extract_env(ex_spec, o)
+                    if group._has_extract_auth(key, ex_spec):
+                        state, cost = group.bootstrap_relationships_llm(key, ex_spec, pack, state, force_refresh=force_refresh)
                 state = rpformat.sync_legacy_state(pack, state)
                 self._json({"pack": pack, "state": state, "cost": cost})
             except Exception as e:
@@ -1400,24 +1248,15 @@ class Handler(BaseHTTPRequestHandler):
                     history.append({"speaker": "user", "content": user_input, "turn_id": len(history) + 1})
                 o = req.get("options", {})
                 lorebooks = [b for b in req.get("lorebooks", []) if b.get("enabled", True)]
-                active_lore = []
-                if lorebooks:
-                    active_lore, _, _ = lore.activate(
-                        lorebooks, history,
-                        scan_depth=int(o.get("lore_scan_depth", 4)),
-                        recursive=bool(o.get("lore_recursive", True)),
-                        budget=int(o.get("lore_budget", 6000)),
-                        whole_words=bool(o.get("lore_whole_words", True)),
-                    )
-                cast_map = group.cast_by_id(pack)
-                sp = req.get("force_speaker")
-                if not sp or (sp not in cast_map and sp not in (group.NARRATOR, group.SCENE_SPEAKER)):
-                    if o.get("group_mode") == "scene" and len(cast_map) > 1:
-                        sp = group.SCENE_SPEAKER
-                    else:
-                        named = [cid for cid in rpformat.co_located_npcs(pack, state) if user_input and group.mentioned(cast_map[cid], user_input)]
-                        co = rpformat.co_located_npcs(pack, state)
-                        sp = named[0] if named else (co[0] if co else (next(iter(cast_map), group.NARRATOR)))
+                channel_type = req.get("channel_override")
+                if channel_type not in group.CHANNEL_TYPES:
+                    channel_type = (state.get("active_channel") or {}).get("channel_type", "in_person")
+                movement = group.detect_location_change(pack, state, user_input, channel_type) if user_input else None
+                if movement:
+                    state, _ = group.apply_pre_render_updates("", "", pack, state, history, {
+                        **movement, "channel_type": channel_type, "speaker": group.NARRATOR,
+                    })
+                sp = turn_pipeline.preview_speaker(pack, state, user_input, req.get("force_speaker"), o.get("group_mode"))
                 dec = {
                     "speaker": sp,
                     "speaker_name": group.name_of(pack, sp),
@@ -1425,12 +1264,11 @@ class Handler(BaseHTTPRequestHandler):
                     "lore_used": [],
                     "active_modules": [],
                 }
-                msgs = group.compile_context_4zones(pack, state, history, dec, active_lore=active_lore)
-                if translator.is_enabled(o):
-                    msgs = translator.apply_pivot_instruction(msgs, pack, state, dec, o)
+                msgs, _, _, _, _ = turn_pipeline.compile_turn(pack, state, history, dec, lorebooks, o)
                 zi = prompts.split_4zones(msgs)
+                o, _, _ = turn_writer.resolve_initial_options(o, dec, state)
                 o = effective_writer_options(o)
-                if o.get("provider") in ("google", "vertex"):
+                if is_gemini_provider(o.get("provider")):
                     req_preview = {
                         "model": o.get("model"),
                         "messages": msgs,
@@ -1476,7 +1314,7 @@ class Handler(BaseHTTPRequestHandler):
             t0 = time.time()
             try:
                 emit({"type": "lore", **lore_log})
-                gen = stream_gemini if o.get("provider") in ("google", "vertex") else stream_openai
+                gen = stream_fn_for(o.get("provider"))
                 first = None
                 if o.get("mode") in ("rewrite", "gate"):
                     # Luot 1: viet nhap (stream ve giao dien duoi dang "draft")
@@ -1553,6 +1391,7 @@ class Handler(BaseHTTPRequestHandler):
             except (BrokenPipeError, ConnectionResetError):
                 return
             except Exception as e:
+                _log_turn_error(req.get("session_id"), "/api/chat", o, e)
                 try:
                     emit({"type": "error", "text": str(e)})
                 except Exception:
@@ -1637,7 +1476,13 @@ def main():
     ap.add_argument("--host", default="127.0.0.1",
                     help="Dia chi bind. Mac dinh 127.0.0.1 (chi may nay); 0.0.0.0 = moi giao dien; hoac IP Tailscale")
     ap.add_argument("--listen", action="store_true", help="Tuong duong --host 0.0.0.0")
+    ap.add_argument("--env-file", metavar="PATH", help="Duong dan den file .env")
     a = ap.parse_args()
+    if a.env_file is not None:
+        env_path = os.path.abspath(os.path.expanduser(a.env_file))
+        if not os.path.isfile(env_path):
+            ap.error("--env-file phai tro den mot file hien co")
+        ENV_PATHS[:] = [env_path]
     host = "0.0.0.0" if a.listen else a.host
     db.init_db()
     srv = ThreadingHTTPServer((host, a.port), Handler)

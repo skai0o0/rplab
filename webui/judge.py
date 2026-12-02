@@ -15,8 +15,9 @@ import rpformat
 DECISIONS_URL = "https://openrouter.ai/api/alpha/decisions"
 JUDGE_MODELS = [
     "microsoft/microsoft-decision-1",
-    "google/gemini-decision-1",
+    "microsoft/microsoft-decision-1.1",
     "openai/gpt-6-luna-decisions",
+    "google/gemini-decision-1",
     "typesafe/jev-1.14",
     "heygen/heygen-decision-1-turbo",
 ]

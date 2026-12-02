@@ -34,6 +34,8 @@ button:hover{border-color:var(--accent)}button.primary{background:var(--accent);
 button.small{padding:3px 8px;font-size:12px;min-height:28px}
 button:disabled{opacity:.5;cursor:default}
 .hidden{display:none!important}
+.keys{font-size:12px;color:var(--muted);margin-top:4px}.keys b{color:var(--text)}
+.ok{color:#2e9e57}.no{color:var(--err)}
 .box{background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:13px}
 .sess-bar{background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin:8px 0 4px}
 .sess-head{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:5px}
@@ -109,6 +111,9 @@ dialog .db{padding:14px;max-height:74vh;overflow:auto}
 #composer button,#channelMode,#speakerMode{min-height:44px}
 #channelMode{width:132px;flex:0 0 auto}
 #speakerMode{width:155px;flex:0 0 auto}
+.route-btn{flex:0 0 auto;padding:0 10px;font-size:12.5px;font-weight:600;white-space:nowrap}
+.route-btn.fb{border-color:var(--warn);color:var(--warn);background:rgba(245,158,11,.14)}
+.route-pill{display:inline-block;margin-left:6px;padding:0 6px;border-radius:99px;font-size:10.5px;font-weight:600;border:1px solid var(--warn);color:var(--warn);background:rgba(245,158,11,.12);vertical-align:middle}
 #menuBtn,#closeDrawerBtn,#moreBtn{display:none}
 .topbar-actions{display:contents}
 .drawer-backdrop{display:none;position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:40}
@@ -140,9 +145,10 @@ dialog .db{padding:14px;max-height:74vh;overflow:auto}
   #composer .inner{flex-wrap:wrap;gap:6px;align-items:center}
   #composer textarea{order:1;flex:1 1 100%;width:100%;min-height:42px;max-height:120px;height:42px;padding:9px 12px;border-radius:14px;line-height:1.35;resize:none}
   #channelMode{order:2;flex:1 1 0;width:auto;min-width:82px;max-width:130px;min-height:36px;height:36px;padding:4px 6px;border-radius:10px}
-  #speakerMode{order:3;flex:1.15 1 0;width:auto;min-width:90px;max-width:160px;margin-right:auto;min-height:36px;height:36px;padding:4px 6px;border-radius:10px}
-  #contBtn{order:4;flex:0 0 auto;min-height:36px;height:36px;padding:0 9px;font-size:13px;border-radius:10px}
-  #sendBtn{order:5;flex:0 0 auto;min-height:36px;height:36px;padding:0 14px;font-size:13.5px;font-weight:600;border-radius:10px}
+  #speakerMode{order:3;flex:1.15 1 0;width:auto;min-width:86px;max-width:145px;margin-right:0;min-height:36px;height:36px;padding:4px 6px;border-radius:10px}
+  #routeToggleBtn{order:4;flex:0 0 auto;min-height:36px;height:36px;padding:0 8px;font-size:12px;border-radius:10px}
+  #contBtn{order:5;flex:0 0 auto;min-height:36px;height:36px;padding:0 9px;font-size:13px;border-radius:10px;margin-left:auto}
+  #sendBtn{order:6;flex:0 0 auto;min-height:36px;height:36px;padding:0 14px;font-size:13.5px;font-weight:600;border-radius:10px}
   #jumpBottomBtn{right:12px;bottom:108px}
 }
 details.side-sec{border:1px solid var(--line);border-radius:10px;background:var(--panel);margin-top:10px;overflow:hidden}
@@ -224,6 +230,7 @@ details.side-sec .sec-body>*:first-child{margin-top:0}
     <a href="/">← Chat đơn</a>
   </nav>
   <div style="font-size:12px;color:var(--muted)">Engine 5 pha: State Machine + Decision Sensors + Context 4 Zone + Hard Memory.</div>
+  <div class="keys" id="keys">Đang kiểm tra kết nối &amp; gateway…</div>
   <div class="sess-bar">
     <div class="sess-head">
       <label for="sessionSelect">Phiên lưu (SQLite)</label>
@@ -287,21 +294,74 @@ details.side-sec .sec-body>*:first-child{margin-top:0}
     <div class="sec-body">
       <div class="side-sub">Model viết (System 2)</div>
       <label>Nhà cung cấp</label>
-      <select id="provider"><option value="openrouter">OpenRouter</option><option value="custom">OpenAI-compatible (ModelArk / DeepSeek)</option><option value="google">Google AI Studio</option></select>
-      <label>Model</label><input id="model">
-      <div id="orBox" class="row">
-        <div><label>Provider OpenRouter</label><input id="or_providers" placeholder="Tự động (vd: Wafer, DeepInfra)"></div>
-        <div><label>Quantization</label><input id="or_quant" placeholder="Tự động (vd: fp8, fp4)"></div>
+      <select id="provider">
+        <option value="openrouter">OpenRouter</option>
+        <option value="agy_byom">agy-byom (ChatGPT Sub / Local)</option>
+        <option value="google">Google AI Studio</option>
+        <option value="vertex">Vertex AI (express, API key)</option>
+        <option value="custom">OpenAI-compatible (ModelArk / DeepSeek)</option>
+      </select>
+      <label>Model</label>
+      <div class="row"><input id="model" list="modelList" style="flex:1"><button type="button" id="loadModels" style="flex:0 0 38px" title="Tải danh sách model">⟳</button></div>
+      <datalist id="modelList"></datalist>
+      <div id="byomBox" class="hidden">
+        <label>Gateway agy-byom URL</label>
+        <input id="agy_byom_url" placeholder="http://127.0.0.1:24180">
+        <div id="byomStatus" style="font-size:11.5px;color:var(--muted);margin-top:3px"></div>
+      </div>
+      <div id="orBox">
+        <div class="row">
+          <div><label>Provider OpenRouter</label><input id="or_providers" placeholder="Tự động (vd: Wafer, DeepInfra)"></div>
+          <div><label>Quantization</label><input id="or_quant" placeholder="Tự động (vd: fp8, fp4)"></div>
+        </div>
+        <div class="check"><input type="checkbox" id="or_fallbacks"><span>Cho phép rơi sang provider khác</span></div>
       </div>
       <div id="customBox" class="row hidden">
         <div><label>Base URL (VD: https://ark.ap-southeast.bytepluses.com/api/v3)</label><input id="base_url" placeholder="https://api.deepseek.com/v1"></div>
         <div><label>API Key</label><input id="api_key" type="password" placeholder="sk-..."></div>
       </div>
+      <div id="safetyBox" class="hidden"><label>Ngưỡng an toàn của Gemini</label>
+        <select id="safety"><option value="OFF">OFF (tắt lọc an toàn nếu hỗ trợ)</option><option value="BLOCK_NONE">BLOCK_NONE (chỉ chặn nội dung cấm)</option><option>BLOCK_ONLY_HIGH</option><option>BLOCK_MEDIUM_AND_ABOVE</option><option>BLOCK_LOW_AND_ABOVE</option></select></div>
       <div class="grid2">
         <div class="span2"><label>Reasoning</label><select id="reasoning"><option value="off">Tắt (disabled)</option><option value="auto">Tự động (auto)</option><option value="low">low</option><option value="medium">medium</option><option value="high">high (khuyên dùng)</option><option value="xhigh">xhigh</option><option value="max">max (suy luận sâu tối đa)</option></select></div>
         <div><label>Temperature</label><input id="temperature" type="number" step="0.05"></div>
         <div><label>Max tokens</label><input id="max_tokens" type="number" step="100"></div>
       </div>
+
+      <hr class="side-hr">
+      <div class="side-sub">Dự phòng &amp; Chuyển nhanh (Fallback)</div>
+      <div class="check"><input type="checkbox" id="fallback_enabled"><span>Tự chuyển sang model dự phòng khi bị chặn / từ chối / lỗi</span></div>
+      <div class="check"><input type="checkbox" id="fallback_on_intimate"><span>Tự chuyển dự phòng khi cảnh ở Cao trào / NSFW (intimate)</span></div>
+      <label>Nhà cung cấp dự phòng</label>
+      <select id="fallback_provider">
+        <option value="openrouter">OpenRouter</option>
+        <option value="agy_byom">agy-byom (ChatGPT Sub / Local)</option>
+        <option value="google">Google AI Studio</option>
+        <option value="vertex">Vertex AI (express, API key)</option>
+        <option value="custom">OpenAI-compatible (tuỳ chỉnh)</option>
+      </select>
+      <label>Model dự phòng (để trống = tắt dự phòng Writer)</label>
+      <div class="row"><input id="fallback_model" list="fallbackModelList" style="flex:1" placeholder="deepseek/deepseek-v4.1-flash-1017"><button type="button" id="loadFallbackModels" style="flex:0 0 38px" title="Tải danh sách model dự phòng">⟳</button></div>
+      <datalist id="fallbackModelList"></datalist>
+      <div id="fallbackOrBox" class="row">
+        <div><label>Provider OR dự phòng</label><input id="fallback_or_providers" placeholder="Tự động"></div>
+        <div><label>Quantization dự phòng</label><input id="fallback_or_quant" placeholder="Tự động"></div>
+      </div>
+      <div id="fallbackCustomBox" class="row hidden">
+        <div><label>Base URL dự phòng</label><input id="fallback_base_url" placeholder="https://api.example.com/v1"></div>
+        <div><label>API Key dự phòng</label><input id="fallback_api_key" type="password" placeholder="sk-..."></div>
+      </div>
+      <label>Reasoning dự phòng</label>
+      <select id="fallback_reasoning">
+        <option value="">Theo model chính</option>
+        <option value="off">Tắt (disabled)</option>
+        <option value="auto">Tự động (auto)</option>
+        <option value="low">low</option>
+        <option value="medium">medium</option>
+        <option value="high">high</option>
+        <option value="xhigh">xhigh</option>
+        <option value="max">max</option>
+      </select>
 
       <hr class="side-hr">
       <div class="side-sub">Biên dịch &amp; Văn phong (Pipeline)</div>
@@ -321,19 +381,30 @@ details.side-sec .sec-body>*:first-child{margin-top:0}
         <label>Nhà cung cấp dịch</label>
         <select id="translate_provider">
           <option value="openrouter">OpenRouter</option>
+          <option value="agy_byom">agy-byom (ChatGPT Sub / Local)</option>
           <option value="google">Google AI Studio</option>
           <option value="vertex">Vertex AI (express, API key)</option>
           <option value="custom">OpenAI-compatible (tuỳ chỉnh)</option>
         </select>
         <label>Model dịch</label>
-        <input id="translate_model" list="modelList" placeholder="google/gemini-2.5-flash-lite">
-        <datalist id="modelList"></datalist>
+        <div class="row"><input id="translate_model" list="translateModelList" style="flex:1" placeholder="google/gemini-2.5-flash-lite"><button type="button" id="loadTranslateModels" style="flex:0 0 38px" title="Tải danh sách model dịch">⟳</button></div>
+        <datalist id="translateModelList"></datalist>
         <div id="translateCustomBox" class="row hidden">
           <div><label>Base URL</label><input id="translate_base_url" placeholder="https://api.example.com/v1"></div>
           <div><label>API Key</label><input id="translate_api_key" type="password"></div>
         </div>
+        <label>Nhà cung cấp dịch dự phòng</label>
+        <select id="translate_fallback_provider">
+          <option value="">Tự động</option>
+          <option value="openrouter">OpenRouter</option>
+          <option value="agy_byom">agy-byom (ChatGPT Sub / Local)</option>
+          <option value="google">Google AI Studio</option>
+          <option value="vertex">Vertex AI</option>
+          <option value="custom">OpenAI-compatible</option>
+        </select>
         <label>Model dự phòng khi bị chặn NSFW / lỗi</label>
-        <input id="translate_fallback_model" placeholder="Để trống = dùng chính Model viết">
+        <div class="row"><input id="translate_fallback_model" list="translateFallbackModelList" style="flex:1" placeholder="Để trống = dùng Model viết / dự phòng"><button type="button" id="loadTranslateFallbackModels" style="flex:0 0 38px" title="Tải danh sách model dịch dự phòng">⟳</button></div>
+        <datalist id="translateFallbackModelList"></datalist>
         <div class="row">
           <div><label>Temp dịch</label><input id="translate_temperature" type="number" step="0.05" min="0" max="2"></div>
           <div><label>Provider OR (tuỳ chọn)</label><input id="translate_or_providers" placeholder="Tự động"></div>
@@ -351,25 +422,41 @@ details.side-sec .sec-body>*:first-child{margin-top:0}
         <button type="button" data-gmode="scene">Tất cả (1 lần gọi)</button>
       </div>
       <div class="hint" id="groupModeHint">1 NV / lượt: Đạo diễn chọn từng nhân vật nói nối tiếp (tốn nhiều lượt gọi hơn). Tất cả (1 lần gọi): 1 lượt viết toàn bộ nhân vật trong cảnh (tiết kiệm, nhanh).</div>
-      <label>Model đạo diễn (Decisions)</label>
-      <select id="director_model">
-        <option value="microsoft/microsoft-decision-1">Microsoft-Decision-1</option>
-        <option value="google/gemini-decision-1">Google Gemini Decision 1</option>
-        <option value="openai/gpt-6-luna-decisions">OpenAI GPT-6 Luna Decisions</option>
-        <option value="typesafe/jev-1.14">TypeSafe Jev 1.14</option>
+      <label>Model đạo diễn (Decisions — chọn hoặc nhập tự do)</label>
+      <div class="row"><input id="director_model" list="decisionModelList" style="flex:1" placeholder="openai/gpt-6-luna-decisions"><button type="button" id="loadDecisionModels" style="flex:0 0 38px" title="Tải toàn bộ model Decisions từ OpenRouter">⟳</button></div>
+      <datalist id="decisionModelList">
+        <option value="openai/gpt-6-luna-decisions" label="OpenAI: GPT-6 Luna Decisions">
+        <option value="microsoft/microsoft-decision-1" label="Microsoft-Decision-1">
+        <option value="microsoft/microsoft-decision-1.1" label="Microsoft-Decision-1.1">
+        <option value="google/gemini-decision-1" label="Google Gemini Decision 1">
+        <option value="typesafe/jev-1.14" label="TypeSafe Jev 1.14">
+        <option value="perplexity/pplx-decider-v1.3:free" label="Perplexity Decider V1.3 (free)">
+        <option value="antdigital/lingdt-decision-fast-1.0:free" label="Ant Digital LingDT Decision Fast (free)">
+      </datalist>
+      <div style="font-size:11px;color:var(--muted);margin-top:2px">Bấm ⟳ tải 46 model Decisions (có <code>openai/gpt-6-luna-decisions</code>); xoá ô để lọc hoặc nhập bất kỳ.</div>
+      <label>Nhà cung cấp Extractor JSON (Tầng 3)</label>
+      <select id="extract_provider">
+        <option value="openrouter">OpenRouter</option>
+        <option value="agy_byom">agy-byom (ChatGPT Sub / Local)</option>
+        <option value="google">Google AI Studio</option>
+        <option value="vertex">Vertex AI (express, API key)</option>
+        <option value="custom">OpenAI-compatible (tuỳ chỉnh)</option>
       </select>
-      <label>Extractor JSON (Tầng 3 — chỉ gọi khi cần)</label>
-      <input id="extract_model" placeholder="deepseek/deepseek-v4.1-flash-1017">
+      <label>Model Extractor JSON (tự do chọn/nhập)</label>
+      <div class="row"><input id="extract_model" list="extractModelList" style="flex:1" placeholder="deepseek/deepseek-v4.1-flash-1017"><button type="button" id="loadExtractModels" style="flex:0 0 38px" title="Tải danh sách model Extractor">⟳</button></div>
+      <datalist id="extractModelList"></datalist>
+      <div id="extractCustomBox" class="row hidden">
+        <div><label>Base URL Extractor</label><input id="extract_base_url" placeholder="https://api.example.com/v1"></div>
+        <div><label>API Key Extractor</label><input id="extract_api_key" type="password" placeholder="sk-..."></div>
+      </div>
       <div class="check"><input type="checkbox" id="gate"><span>Bật cổng chấm (đạt thì xuất thẳng, trượt thì sửa)</span></div>
       <div id="chainMaxWrap">
-        <label>Phản ứng dây chuyền: số lượt tự chen vào sau mỗi lượt (0 = tắt)</label>
+        <label>Số lượt tự chen lời (0 = tắt toàn bộ phản ứng dây chuyền)</label>
         <input id="chain_max" type="number" min="0" max="4" step="1">
       </div>
       <div class="row">
-        <div><label>Model chấm</label><select id="judge_model">
-          <option value="microsoft/microsoft-decision-1">Microsoft</option><option value="google/gemini-decision-1">Gemini</option>
-          <option value="openai/gpt-6-luna-decisions">GPT-6 Luna</option></select></div>
-        <div><label>Ngưỡng</label><input id="judge_threshold" type="number" step="0.05" min="0.5" max="0.99"></div>
+        <div><label>Model chấm (Decisions)</label><input id="judge_model" list="decisionModelList" placeholder="openai/gpt-6-luna-decisions"></div>
+        <div style="flex:0 0 88px"><label>Ngưỡng</label><input id="judge_threshold" type="number" step="0.05" min="0.5" max="0.99"></div>
       </div>
     </div>
   </details>
@@ -403,6 +490,7 @@ details.side-sec .sec-body>*:first-child{margin-top:0}
     <select id="speakerMode" title="Chọn nhân vật lên tiếng lượt này (tự đặt lại về Tự động sau khi gửi)">
       <option value="auto">Gọi: Tự động</option>
     </select>
+    <button type="button" id="routeToggleBtn" class="route-btn" title="Chuyển nhanh giữa Model chính và Model dự phòng">⚡ Chính</button>
     <textarea id="input" placeholder="Bạn nói, nhắn tin, gõ /state @Tên hoặc làm gì… (Enter gửi, Shift+Enter xuống dòng; để trống bấm ▶ Tiếp diễn)"></textarea>
     <button id="contBtn" title="Không nói gì, để các nhân vật tiếp diễn">▶ Tiếp diễn</button>
     <button id="sendBtn" class="primary">Gửi</button>
@@ -444,15 +532,21 @@ const store = {
   set(k, v) { try { localStorage.setItem('rplabg.' + k, JSON.stringify(v)); } catch {} },
 };
 const DEF = {
-  provider: 'openrouter', base_url: '', api_key: '', model: 'deepseek/deepseek-v4.1-flash-1017', or_providers: '', or_quant: '',
-  or_fallbacks: true, reasoning: 'high', temperature: 1.0, max_tokens: 4096,
+  provider: 'openrouter', agy_byom_url: 'http://127.0.0.1:24180', base_url: '', api_key: '',
+  model: 'deepseek/deepseek-v4.1-flash-1017', or_providers: '', or_quant: '',
+  or_fallbacks: true, safety: 'BLOCK_ONLY_HIGH', reasoning: 'high', temperature: 1.0, max_tokens: 4096,
+  writer_route_mode: 'primary', fallback_enabled: true, fallback_on_intimate: false,
+  fallback_provider: 'openrouter', fallback_model: 'deepseek/deepseek-v4.1-flash-1017',
+  fallback_base_url: '', fallback_api_key: '', fallback_or_providers: '', fallback_or_quant: '', fallback_reasoning: '',
   translate_enabled: false, translate_mode: 'outline', translate_pivot: 'zh', translate_provider: 'openrouter',
   translate_model: 'google/gemini-2.5-flash-lite', translate_base_url: '', translate_api_key: '',
-  translate_fallback_model: '', translate_temperature: 0.7, translate_or_providers: '',
+  translate_fallback_provider: '', translate_fallback_model: '', translate_temperature: 0.7, translate_or_providers: '',
   director_model: 'microsoft/microsoft-decision-1',
-  extract_model: 'deepseek/deepseek-v4.1-flash-1017', gate: true, judge_model: 'microsoft/microsoft-decision-1',
+  extract_provider: 'openrouter', extract_model: 'deepseek/deepseek-v4.1-flash-1017', extract_base_url: '', extract_api_key: '',
+  gate: true, judge_model: 'microsoft/microsoft-decision-1',
   judge_threshold: 0.6, chain_max: 2, group_mode: 'single', lore_recursive: true, lore_whole_words: true, lore_scan_depth: 4, lore_budget: 6000,
 };
+const MODEL_DEFAULT = { openrouter: 'deepseek/deepseek-v4.1-flash-1017', agy_byom: 'gpt-6.2-sol', google: 'gemini-3.8-flash', vertex: 'gemini-3.8-flash', custom: '' };
 let S = Object.assign({}, DEF, store.get('settings', {}));
 if (S.translate_pivot === 'outline') { S.translate_pivot = 'zh'; S.translate_mode = 'outline'; store.set('settings', S); }
 if (S.translate_mode !== 'classic' && S.translate_mode !== 'outline') S.translate_mode = 'outline';
@@ -568,7 +662,14 @@ for (const k of Object.keys(DEF)) {
 }
 function syncUI() {
   $('orBox').classList.toggle('hidden', S.provider !== 'openrouter');
+  if ($('byomBox')) $('byomBox').classList.toggle('hidden', S.provider !== 'agy_byom');
   if ($('customBox')) $('customBox').classList.toggle('hidden', S.provider !== 'custom');
+  if ($('safetyBox')) $('safetyBox').classList.toggle('hidden', !(S.provider === 'google' || S.provider === 'vertex'));
+  const fbProv = $('fallback_provider') ? $('fallback_provider').value : S.fallback_provider;
+  if ($('fallbackOrBox')) $('fallbackOrBox').classList.toggle('hidden', fbProv !== 'openrouter');
+  if ($('fallbackCustomBox')) $('fallbackCustomBox').classList.toggle('hidden', fbProv !== 'custom');
+  const exProv = $('extract_provider') ? $('extract_provider').value : S.extract_provider;
+  if ($('extractCustomBox')) $('extractCustomBox').classList.toggle('hidden', exProv !== 'custom');
   if ($('translateBox')) $('translateBox').classList.toggle('hidden', !S.translate_enabled);
   if ($('translateCustomBox')) $('translateCustomBox').classList.toggle('hidden', ($('translate_provider') ? $('translate_provider').value : S.translate_provider) !== 'custom');
   document.querySelectorAll('#translateModeToggle button[data-tmode]').forEach(btn => {
@@ -581,8 +682,111 @@ function syncUI() {
   });
   if ($('chainMaxWrap')) $('chainMaxWrap').style.opacity = gmode === 'scene' ? '0.45' : '1';
   if ($('chain_max')) $('chain_max').disabled = (gmode === 'scene');
+  const rtBtn = $('routeToggleBtn');
+  if (rtBtn) {
+    const isFb = S.writer_route_mode === 'fallback' && !!(S.fallback_model || '').trim();
+    rtBtn.classList.toggle('fb', isFb);
+    rtBtn.textContent = isFb ? '🔑 Dự phòng' : (S.provider === 'agy_byom' ? '⚡ Sub' : '⚡ Chính');
+    const shortMain = `${S.provider}/${String(S.model || '').split('/').pop() || '?'}`;
+    const shortFb = `${S.fallback_provider || 'openrouter'}/${String(S.fallback_model || '').split('/').pop() || '(chưa đặt)'}`;
+    rtBtn.title = isFb ? `Đang ép dùng Model dự phòng: ${shortFb} (bấm để quay về ${shortMain})` : `Đang dùng Model chính: ${shortMain} (bấm để chuyển sang dự phòng: ${shortFb})`;
+  }
   if (typeof updateSidebarMeta === 'function') updateSidebarMeta();
 }
+async function loadDatalistFor(prov, listId, opts = {}) {
+  const dl = $(listId);
+  if (!dl || !prov || prov === 'custom') return;
+  if (opts.btn) opts.btn.disabled = true;
+  try {
+    const qs = new URLSearchParams({ provider: prov });
+    if (prov === 'agy_byom' && (S.agy_byom_url || '').trim()) qs.set('base_url', S.agy_byom_url.trim());
+    const r = await fetch('/api/models?' + qs.toString());
+    const j = await r.json();
+    if (j.error) throw new Error(j.error);
+    const items = Array.isArray(j.items) && j.items.length
+      ? j.items
+      : (j.models || []).map(id => ({ id, label: id }));
+    if (items.length) {
+      dl.innerHTML = items.map(it => `<option value="${esc(it.id)}" label="${esc(it.label || it.id)}">`).join('');
+    }
+    if (opts.focusEl) opts.focusEl.focus();
+  } catch (e) {
+    if (!opts.silent) alert('Không tải được danh sách model: ' + e.message);
+  } finally {
+    if (opts.btn) opts.btn.disabled = false;
+  }
+}
+function refreshStatusBanner() {
+  fetch('/api/status').then(r => r.json()).then(j => {
+    const keyHtml = Object.entries(j.keys || {}).map(([k, v]) => `<b>${esc(k.replace('_API_KEY', ''))}</b> <span class="${v ? 'ok' : 'no'}">${v ? '✓' : '✗'}</span>`).join(' · ');
+    const by = j.agy_byom || {};
+    const byHtml = `<b>agy-byom</b> <span class="${by.online ? 'ok' : 'no'}" title="${esc(by.url || '')}">${by.online ? `✓ ${by.models || 0} models` : '✗ offline'}</span>`;
+    if ($('keys')) $('keys').innerHTML = keyHtml + ' · ' + byHtml;
+    if ($('byomStatus')) $('byomStatus').innerHTML = by.online
+      ? `<span class="ok">✓ Kết nối gateway (${by.models || 0} models)</span>`
+      : `<span class="no">✗ Không kết nối được ${esc(by.url || '127.0.0.1:24180')}</span>`;
+  }).catch(() => {
+    if ($('keys')) $('keys').textContent = 'Không kết nối được server.';
+  });
+}
+if ($('provider')) $('provider').addEventListener('change', () => {
+  const p = $('provider').value;
+  $('model').value = store.get('model.' + p, MODEL_DEFAULT[p] || S.model);
+  S.model = $('model').value;
+  store.set('settings', S); syncUI(); syncSettingsToDB();
+  if ($('modelList')) $('modelList').innerHTML = '';
+  loadDatalistFor(p, 'modelList', { silent: true });
+});
+if ($('model')) $('model').addEventListener('change', () => { store.set('model.' + $('provider').value, $('model').value); });
+if ($('loadModels')) $('loadModels').onclick = () => {
+  const p = $('provider').value;
+  if (p === 'custom') { alert('Với OpenAI-compatible tuỳ chỉnh, hãy nhập tên model bằng tay.'); return; }
+  loadDatalistFor(p, 'modelList', { btn: $('loadModels'), focusEl: $('model') });
+};
+if ($('fallback_provider')) $('fallback_provider').addEventListener('change', () => {
+  const p = $('fallback_provider').value;
+  loadDatalistFor(p, 'fallbackModelList', { silent: true });
+});
+if ($('loadFallbackModels')) $('loadFallbackModels').onclick = () => {
+  const p = $('fallback_provider').value;
+  if (p === 'custom') { alert('Hãy nhập tên model dự phòng bằng tay.'); return; }
+  loadDatalistFor(p, 'fallbackModelList', { btn: $('loadFallbackModels'), focusEl: $('fallback_model') });
+};
+if ($('extract_provider')) $('extract_provider').addEventListener('change', () => {
+  const p = $('extract_provider').value;
+  if (p === 'agy_byom' && (!$('extract_model').value || $('extract_model').value.includes('/'))) {
+    $('extract_model').value = 'gpt-6-luna'; S.extract_model = 'gpt-6-luna'; store.set('settings', S); syncSettingsToDB();
+  } else if (p === 'openrouter' && $('extract_model').value === 'gpt-6-luna') {
+    $('extract_model').value = 'deepseek/deepseek-v4.1-flash-1017'; S.extract_model = 'deepseek/deepseek-v4.1-flash-1017'; store.set('settings', S); syncSettingsToDB();
+  }
+  loadDatalistFor(p, 'extractModelList', { silent: true });
+});
+if ($('loadExtractModels')) $('loadExtractModels').onclick = () => {
+  const p = $('extract_provider').value;
+  if (p === 'custom') { alert('Hãy nhập tên model Extractor bằng tay.'); return; }
+  loadDatalistFor(p, 'extractModelList', { btn: $('loadExtractModels'), focusEl: $('extract_model') });
+};
+if ($('translate_provider')) $('translate_provider').addEventListener('change', () => {
+  loadDatalistFor($('translate_provider').value, 'translateModelList', { silent: true });
+});
+if ($('loadTranslateModels')) $('loadTranslateModels').onclick = () => {
+  const p = $('translate_provider').value;
+  if (p === 'custom') { alert('Hãy nhập tên model dịch bằng tay.'); return; }
+  loadDatalistFor(p, 'translateModelList', { btn: $('loadTranslateModels'), focusEl: $('translate_model') });
+};
+if ($('loadTranslateFallbackModels')) $('loadTranslateFallbackModels').onclick = () => {
+  const p = ($('translate_fallback_provider') && $('translate_fallback_provider').value) || $('translate_provider').value || 'openrouter';
+  if (p === 'custom') { alert('Hãy nhập tên model dịch dự phòng bằng tay.'); return; }
+  loadDatalistFor(p, 'translateFallbackModelList', { btn: $('loadTranslateFallbackModels'), focusEl: $('translate_fallback_model') });
+};
+if ($('loadDecisionModels')) $('loadDecisionModels').onclick = () => {
+  loadDatalistFor('openrouter_decisions', 'decisionModelList', { btn: $('loadDecisionModels'), focusEl: $('director_model') });
+};
+refreshStatusBanner();
+loadDatalistFor('openrouter_decisions', 'decisionModelList', { silent: true });
+if (S.provider !== 'custom') loadDatalistFor(S.provider, 'modelList', { silent: true });
+if (S.fallback_provider && S.fallback_provider !== 'custom') loadDatalistFor(S.fallback_provider, 'fallbackModelList', { silent: true });
+if (S.extract_provider && S.extract_provider !== 'custom') loadDatalistFor(S.extract_provider, 'extractModelList', { silent: true });
 document.querySelectorAll('#translateModeToggle button[data-tmode]').forEach(btn => {
   btn.addEventListener('click', () => {
     S.translate_mode = btn.dataset.tmode;
@@ -827,6 +1031,12 @@ function fillUser(t) {
   return String(t ?? '').replace(/\{\{user\}\}|<USER>/gi, u);
 }
 
+function speakerLabel(cid) {
+  const name = nameOf(cid);
+  const duplicates = castList().filter(c => c.name.toLowerCase() === name.toLowerCase());
+  return duplicates.length > 1 && duplicates.some(c => c.id === cid) ? `${name} (@${cid})` : name;
+}
+
 function renderSpeakerOptions() {
   const sel = $('speakerMode'); if (!sel) return;
   const cur = sel.value || 'auto';
@@ -834,7 +1044,7 @@ function renderSpeakerOptions() {
   let html = '<option value="auto">Gọi: Tự động</option>';
   if (pack) {
     const sorted = castList().slice().sort((a, b) => (coMat.includes(b.id) ? 1 : 0) - (coMat.includes(a.id) ? 1 : 0));
-    html += sorted.map(c => `<option value="${esc(c.id)}">${coMat.includes(c.id) ? '● ' : '○ '}${esc(c.name)}</option>`).join('');
+    html += sorted.map(c => `<option value="${esc(c.id)}">${coMat.includes(c.id) ? '● ' : '○ '}${esc(speakerLabel(c.id))}</option>`).join('');
     html += '<option value="nguoi_dan_truyen">Người dẫn truyện</option>';
   }
   sel.innerHTML = html;
@@ -875,8 +1085,9 @@ function updateSidebarMeta() {
     lm.textContent = `${en}/${(books || []).length} bộ`;
   }
   if (mm) {
-    const shortModel = String((S && S.model) || '').split('/').pop() || '?';
-    mm.textContent = shortModel + (S && S.translate_enabled ? ' +Dịch' : '');
+    const isFb = S && S.writer_route_mode === 'fallback' && !!(S.fallback_model || '').trim();
+    const mName = String((S && (isFb ? S.fallback_model : S.model)) || '').split('/').pop() || '?';
+    mm.textContent = (isFb ? '🔑 ' : '') + mName + (S && S.translate_enabled ? ' +Dịch' : '');
   }
   if (dm) {
     const gmLabel = (S && S.group_mode === 'scene') ? 'Toàn cảnh' : `1 NV/lượt · Chain ${(S && S.chain_max) ?? 0}`;
@@ -897,19 +1108,26 @@ function renderState() {
   const curVibe = (state.scene_vibe && SCENE_VIBES[state.scene_vibe]) ? state.scene_vibe : (TENSION_TO_VIBE[tensionIdx] || 'lively');
   const vibeOpts = Object.entries(SCENE_VIBES).map(([k, v]) => `<option value="${k}"${k === curVibe ? ' selected' : ''}>${esc(v)}</option>`).join('');
   const userLoc = (state.entities && state.entities.user && state.entities.user.location_id) || state.dia_diem;
-  const locs = Object.keys(state.locations || (pack && pack.locations) || {});
-  const otherLoc = locs.find(k => k !== userLoc) || (userLoc ? '' : 'ngoai_canh');
   const coMat = state.co_mat || [];
   const ch = state.active_channel || { channel_type: 'in_person', participants: ['user', ...coMat] };
   const loreCount = (pack.lore || pack.lorebook || []).length;
+  const edges = (state.relationships && state.relationships.edges) || {};
+  const relationRows = ['user', ...castList().map(c => c.id)].flatMap(src =>
+    Object.entries(edges[src] || {}).map(([tgt, edge]) => {
+      const level = edge.level == null ? '' : ` · ${esc(edge.level)}/100`;
+      const tag = edge.tag ? ` · ${esc(edge.tag)}` : '';
+      return `<div>${esc(nameOf(src))} (${esc(src)}) → ${esc(nameOf(tgt))} (${esc(tgt)})${tag}${level}${edge.is_fallback ? ' · chưa xác định' : ''}</div>`;
+    })
+  ).join('');
 
   $('stateBox').innerHTML =
     `<div><b>Đồng hồ:</b> ${esc(formatClock(state.clock))}</div>`
     + `<div><b>Địa điểm:</b> ${esc(locBreadcrumb(userLoc))}</div>`
     + `<div><b>Kênh:</b> <span class="chip ch">${esc(CH_LABELS[ch.channel_type] || ch.channel_type)}</span> ${esc((ch.participants || []).map(nameOf).join(', '))}</div>`
     + `<div><b>Độ căng:</b> <select id="vibeSelect" style="width:auto;padding:2px 6px;font-size:12px">${vibeOpts}</select></div>`
+    + (relationRows ? `<details><summary>Quan hệ</summary>${relationRows}</details>` : '')
     + (loreCount ? `<div><b>Lore thế giới:</b> ${loreCount} mục</div>` : '')
-    + `<div class="chips">${castList().map(c => `<span class="chip pick ${coMat.includes(c.id) ? 'on' : ''}" data-cid="${esc(c.id)}" title="Bấm để gọi ${esc(c.name)} nói lượt tiếp theo">${esc(c.name)}${coMat.includes(c.id) ? ' ●' : ''}</span>`).join('')}</div>`;
+    + `<div class="chips">${castList().map(c => `<span class="chip pick ${coMat.includes(c.id) ? 'on' : ''}" data-cid="${esc(c.id)}" title="Bấm để gọi ${esc(speakerLabel(c.id))} nói lượt tiếp theo">${esc(speakerLabel(c.id))}${coMat.includes(c.id) ? ' ●' : ''}</span>`).join('')}</div>`;
   $('stateBox').querySelectorAll('.chip[data-cid]').forEach(chip => {
     chip.onclick = () => {
       if ($('speakerMode')) $('speakerMode').value = chip.dataset.cid;
@@ -930,12 +1148,14 @@ function renderState() {
 
   $('castBox').innerHTML = castList().map(c => {
     const ent = (state.entities && state.entities[c.id]) || {};
-    const locName = ent.location_id ? locBreadcrumb(ent.location_id).split(' > ')[0] : '';
+    const locName = ent.location_id ? locBreadcrumb(ent.location_id).split(' > ')[0] : 'Chưa rõ vị trí';
     const mood = ent.mood && ent.mood !== 'normal' ? ` · ${MOOD_LABELS[ent.mood] || ent.mood}` : '';
+    const activity = ent.activity ? ` · ${ent.activity}` : '';
+    const outfit = ent.outfit ? ` · trang phục: ${ent.outfit}` : '';
     const sil = ent.silence_turns ? ` · im ${ent.silence_turns} lượt` : '';
     const here = coMat.includes(c.id);
-    return `<div class="cast-row"><div class="cast-info"><b style="color:${colorOf(c.id)}">${esc(c.name)}</b> `
-      + `<span style="color:var(--muted)">(${esc(locName || '?')}${esc(mood)}${esc(sil)})</span> — ${esc(fillUser(c.short))}</div>`
+    return `<div class="cast-row"><div class="cast-info"><b style="color:${colorOf(c.id)}">${esc(speakerLabel(c.id))}</b> `
+      + `<span style="color:var(--muted)">(${esc(locName || '?')}${esc(mood)}${esc(activity)}${esc(outfit)}${esc(sil)})</span> — ${esc(fillUser(c.short))}</div>`
       + `<span class="cast-acts">`
       + `<button type="button" data-act="toggle" data-cid="${esc(c.id)}" title="${here ? 'Cho tạm rời khỏi cảnh hiện tại' : 'Đưa có mặt tại cảnh hiện tại'}">${here ? '●' : '○'}</button>`
       + `<button type="button" data-act="del" data-cid="${esc(c.id)}" title="Gỡ ${esc(c.name)} khỏi ván này">✕</button>`
@@ -950,7 +1170,7 @@ function renderState() {
         state.entities[cid] = state.entities[cid] || { location_id: userLoc, mood: 'normal', outfit: 'default', activity: '', silence_turns: 0, entered_turn: history.length };
         const here = (state.co_mat || []).includes(cid);
         if (here) {
-          state.entities[cid].location_id = otherLoc && otherLoc !== userLoc ? otherLoc : 'ngoai_canh';
+          state.entities[cid].location_id = null;
           state.co_mat = (state.co_mat || []).filter(x => x !== cid);
           if (state.active_channel && (state.active_channel.channel_type || 'in_person') === 'in_person') {
             state.active_channel.participants = (state.active_channel.participants || ['user']).filter(x => x !== cid);
@@ -1044,6 +1264,11 @@ function metaHtml(m) {
       + (tr.raw_draft ? `<div style="white-space:pre-wrap">Bản gốc (${esc(pv)}):\n${esc(tr.raw_draft)}</div>` : '')
       + `</details>`;
   }
+  const wr = m.writer_route;
+  if (wr && wr.used === 'fallback') {
+    h += `<details class="meta"><summary>Định tuyến Writer: ${wr.auto ? 'Tự fallback' : 'Chuyển tay'} → ${esc(wr.active_provider || '')}/${esc(wr.active_model || '')}</summary>`
+      + `<div>Model chính: ${esc(wr.primary_provider || '')}/${esc(wr.primary_model || '')} · Lý do: ${esc(wr.reason || '—')}</div></details>`;
+  }
   if (m.stateInfo && !m.stateInfo.pre_render) {
     const i = m.stateInfo;
     h += `<details class="meta"><summary>Trạng thái sau lượt: ${esc(i.after || '')}</summary>`
@@ -1119,18 +1344,28 @@ function msgEl(m) {
   const cachePill = cs === 'hit' ? '<span class="meta-pill hit" title="Zone 1–2 giữ nguyên Prefix Cache">Cache ✓</span>'
     : (cs === 'miss' ? '<span class="meta-pill miss" title="Zone 1–2 đã đổi so với lượt trước">Cache ⚠</span>'
     : (cs === 'first' ? '<span class="meta-pill first" title="Lượt đầu ghi Prefix Cache">Cache mới</span>' : ''));
-  const hasXray = ai && (m.turn_id != null || m.xray || m.director || m.usage);
-  div.innerHTML = `<div class="who" style="color:${colorOf(m.speaker)}"><span>${esc(nameOf(m.speaker))}${chBadge}${cachePill}</span><span class="acts">`
+  const wr = m.writer_route;
+  const wrPill = (ai && wr && wr.used === 'fallback')
+    ? `<span class="route-pill" title="${esc('Chuyển dự phòng (' + (wr.reason || 'thủ công') + '): ' + (wr.active_provider || '') + '/' + (wr.active_model || ''))}">🔑 Dự phòng: ${esc(String(wr.active_model || '').split('/').pop() || 'fallback')}</span>`
+    : '';
+  const hasFb = !!(S.fallback_model || '').trim();
+  const hasXray = i >= 0 && ai && (m.turn_id != null || m.xray || m.director || m.usage);
+  div.innerHTML = `<div class="who" style="color:${colorOf(m.speaker)}"><span>${esc(speakerLabel(m.speaker))}${chBadge}${wrPill}${cachePill}</span><span class="acts">`
     + (hasXray ? `<button data-a="xray" title="Soi X-Ray (Prompt 4 Zone, Decision Traces, State Diff, Raw JSON)">🔍 X-Ray</button>` : '')
-    + (ai ? `<button data-a="regen" title="${(m.speaker === 'nguoi_dan_truyen' || m.speaker === 'toan_canh') ? 'Tạo lại lượt này' : `Tạo lại câu này, vẫn do ${esc(nameOf(m.speaker))} nói`}">↻ tạo lại</button>` : '')
-    + `<button data-a="edit">sửa</button><button data-a="del">xoá</button></span></div><div class="body">${fmt(m.content || '')}</div>`
+    + (i >= 0 && ai && hasFb ? `<button data-a="regen_fb" title="Tạo lại lượt này bằng Model dự phòng (${esc(S.fallback_model)})">🔑 dự phòng</button>` : '')
+    + (i >= 0 && ai ? `<button data-a="regen" title="${(m.speaker === 'nguoi_dan_truyen' || m.speaker === 'toan_canh') ? 'Tạo lại lượt này' : `Tạo lại câu này, vẫn do ${esc(nameOf(m.speaker))} nói`}">↻ tạo lại</button>` : '')
+    + (i >= 0 ? `<button data-a="edit">sửa</button><button data-a="del">xoá</button>` : '') + `</span></div><div class="body">${fmt(m.content || '')}</div>`
     + (m.error ? `<div class="err">${esc(m.error)}</div>` : '') + `<div class="metas">${metaHtml(m)}</div>`;
   const xrayBtn = div.querySelector('[data-a=xray]');
   if (xrayBtn) xrayBtn.onclick = () => openTurnXRay(m);
   if (i >= 0) {
     div.querySelector('[data-a=edit]').onclick = () => editMsg(div, i);
     div.querySelector('[data-a=del]').onclick = () => delMsg(i);
-    if (ai) div.querySelector('[data-a=regen]').onclick = () => regenMsg(i);
+    if (ai) {
+      div.querySelector('[data-a=regen]').onclick = () => regenMsg(i);
+      const rfb = div.querySelector('[data-a=regen_fb]');
+      if (rfb) rfb.onclick = () => regenMsg(i, 'fallback');
+    }
   }
   return div;
 }
@@ -1212,14 +1447,14 @@ function delMsg(i) {
   }
   history.splice(i, 1); saveAll(); renderState(); render({ preserveScroll: true });
 }
-function regenMsg(i) {
+function regenMsg(i, routeOverride) {
   if (busy) return;
   const m = history[i], after = history.length - 1 - i;
   if (after && !confirm(`Tạo lại câu này sẽ xoá ${after} tin phía sau. Tiếp tục?`)) return;
   if (m.stateBefore) { state = m.stateBefore; ensureCastInState(); }
   history = history.slice(0, i); saveAll(); renderState(); render();
   const keepSpeaker = m.speaker && m.speaker !== 'nguoi_dan_truyen' && m.speaker !== 'toan_canh';
-  turn('', keepSpeaker ? m.speaker : null, 0, keepSpeaker ? 'tạo lại (giữ người nói)' : null);
+  turn('', keepSpeaker ? m.speaker : null, 0, keepSpeaker ? 'tạo lại (giữ người nói)' : null, routeOverride);
 }
 function render(opts = {}) {
   const c = $('chat');
@@ -1262,7 +1497,13 @@ function setPhase(label) {
 
 function syncRelToPack() {
   if (!pack || !state || !state.relationships) return;
-  const copyEdges = JSON.parse(JSON.stringify(state.relationships.edges || {}));
+  const copyEdges = JSON.parse(JSON.stringify((pack.relationships && pack.relationships.edges) || {}));
+  for (const [src, targets] of Object.entries(state.relationships.edges || {})) {
+    for (const [tgt, edge] of Object.entries(targets || {})) {
+      if (edge.is_fallback && !edge.lock) continue;
+      (copyEdges[src] ||= {})[tgt] = JSON.parse(JSON.stringify(edge));
+    }
+  }
   pack.relationships = Object.assign({}, pack.relationships, { edges: copyEdges });
   if (pack.state) {
     pack.state.relationships = Object.assign({}, pack.state.relationships, { edges: JSON.parse(JSON.stringify(copyEdges)) });
@@ -1292,7 +1533,7 @@ function openRelModal(statusMsg) {
       const row = document.createElement('div'); row.className = 'rel-row';
       row.innerHTML = `<div style="display:flex;gap:8px;align-items:center"><b>${esc(nameOf(src))} → ${esc(nameOf(tgt))}</b>`
         + `<input data-f="tag" value="${esc(e.tag || '')}" placeholder="Quan hệ (tag)" style="flex:2">`
-        + `<input data-f="level" type="number" min="0" max="100" value="${e.level ?? 50}" style="width:72px;flex:0 0 auto" title="Mức thân thiết (0-100)">`
+        + `<input data-f="level" type="number" min="0" max="100" value="${e.level ?? ''}" style="width:72px;flex:0 0 auto" title="Mức thân thiết (0-100)">`
         + `<button type="button" class="small" data-f="lock_btn" style="flex:0 0 auto"></button></div>`
         + `<div class="rel-grid">`
         + `<div><label>Mặc định (xưng - gọi)</label><input data-f="d_self" value="${esc((e.default || {}).self || '')}" placeholder="xưng"><input data-f="d_call" value="${esc((e.default || {}).call || '')}" placeholder="gọi" style="margin-top:3px"></div>`
@@ -1311,13 +1552,9 @@ function openRelModal(statusMsg) {
       lockBtn.onclick = () => {
         if (e.lock) {
           e.lock = null;
-          if ((src === 'user' || tgt === 'user') && edges[tgt] && edges[tgt][src]) {
-            edges[tgt][src].lock = null;
-            const revBtn = body.querySelector(`[data-lock="${CSS.escape(tgt + '->' + src)}"]`);
-            if (revBtn) setLockBtnUI(revBtn, null);
-          }
         } else {
           e.lock = 'manual';
+          e.is_fallback = false;
         }
         renderLockBtn();
         syncRelToPack();
@@ -1325,7 +1562,8 @@ function openRelModal(statusMsg) {
       };
       const bind = () => {
         e.tag = row.querySelector('[data-f=tag]').value;
-        e.level = +row.querySelector('[data-f=level]').value || 50;
+        const level = row.querySelector('[data-f=level]').value;
+        if (level !== '') e.level = Math.max(0, Math.min(100, Number(level)));
         e.default = Object.assign({}, e.default, { self: row.querySelector('[data-f=d_self]').value, call: row.querySelector('[data-f=d_call]').value });
         e.overrides = e.overrides || {};
         const setOv = (k, s, c) => { if (s || c) e.overrides[k] = { self: s, call: c }; else delete e.overrides[k]; };
@@ -1333,6 +1571,7 @@ function openRelModal(statusMsg) {
         setOv('public_formal', row.querySelector('[data-f=f_self]').value.trim(), row.querySelector('[data-f=f_call]').value.trim());
         setOv('tense', row.querySelector('[data-f=t_self]').value.trim(), row.querySelector('[data-f=t_call]').value.trim());
         e.lock = 'manual';
+        e.is_fallback = false;
         renderLockBtn();
         syncRelToPack();
         $('relStatus').textContent = '✓ Đã tự lưu';
@@ -1360,7 +1599,7 @@ $('relBootstrapBtn').onclick = async () => {
   $('relBootstrapBtn').disabled = true; $('relBootstrapBtn').textContent = 'Đang sinh...';
   $('relStatus').textContent = 'Đang gọi AI...';
   try {
-    const r = await fetch('/api/group/bootstrap', { method: 'POST', body: JSON.stringify({ pack, state, force_refresh: true, use_llm: true, options: { provider: S.provider, model: S.model, extract_model: S.extract_model } }) });
+    const r = await fetch('/api/group/bootstrap', { method: 'POST', body: JSON.stringify({ pack, state, force_refresh: true, use_llm: true, options: collectOptions() }) });
     const j = await r.json();
     if (j.error) throw new Error(j.error);
     state = j.state; syncRelToPack(); renderState(); openRelModal('✓ Đã sinh & tự động lưu vào phiên chơi + gói thế giới');
@@ -1462,30 +1701,40 @@ $('packFile').onchange = async e => {
 
 function collectOptions() {
   return {
-    provider: S.provider, base_url: S.base_url, api_key: S.api_key, model: S.model, or_providers: S.or_providers, or_quant: S.or_quant, or_fallbacks: S.or_fallbacks !== false,
-    reasoning: S.reasoning, temperature: S.temperature, top_p: 0.95, max_tokens: S.max_tokens,
+    provider: S.provider, agy_byom_url: S.agy_byom_url || 'http://127.0.0.1:24180', base_url: S.base_url, api_key: S.api_key,
+    model: S.model, or_providers: S.or_providers, or_quant: S.or_quant, or_fallbacks: S.or_fallbacks !== false,
+    safety: S.safety || 'BLOCK_ONLY_HIGH', reasoning: S.reasoning, temperature: S.temperature, top_p: 0.95, max_tokens: S.max_tokens,
+    writer_route_mode: S.writer_route_mode || 'primary', fallback_enabled: S.fallback_enabled !== false,
+    fallback_on_intimate: !!S.fallback_on_intimate, fallback_provider: S.fallback_provider || 'openrouter',
+    fallback_model: S.fallback_model || '', fallback_base_url: S.fallback_base_url || '', fallback_api_key: S.fallback_api_key || '',
+    fallback_or_providers: S.fallback_or_providers || '', fallback_or_quant: S.fallback_or_quant || '', fallback_reasoning: S.fallback_reasoning || '',
     translate_enabled: !!S.translate_enabled, translate_pivot: S.translate_mode === 'outline' ? 'outline' : (S.translate_pivot || 'zh'),
     translate_provider: S.translate_provider || 'openrouter', translate_model: S.translate_model || '',
     translate_base_url: S.translate_base_url || '', translate_api_key: S.translate_api_key || '',
-    translate_fallback_model: S.translate_fallback_model || '',
+    translate_fallback_provider: S.translate_fallback_provider || '', translate_fallback_model: S.translate_fallback_model || '',
     translate_temperature: S.translate_temperature ?? 0.7, translate_or_providers: S.translate_or_providers || '',
-    director_model: S.director_model, extract_model: S.extract_model, gate: S.gate,
-    judge_model: S.judge_model, judge_threshold: S.judge_threshold, group_mode: S.group_mode || 'single',
+    director_model: S.director_model, extract_provider: S.extract_provider || 'openrouter', extract_model: S.extract_model,
+    extract_base_url: S.extract_base_url || '', extract_api_key: S.extract_api_key || '',
+    gate: S.gate, judge_model: S.judge_model, judge_threshold: S.judge_threshold, group_mode: S.group_mode || 'single',
     lore_recursive: S.lore_recursive, lore_whole_words: S.lore_whole_words, lore_scan_depth: S.lore_scan_depth, lore_budget: S.lore_budget,
   };
 }
 
-async function turn(userMsg, forceSpeaker, depth, forceReason) {
+async function turn(userMsg, forceSpeaker, depth, forceReason, routeOverride) {
   depth = depth || 0;
   if (busy || !pack) return;
   busy = true; $('sendBtn').disabled = $('contBtn').disabled = true;
   if (depth === 0) { autoScroll = true; }
   updateJumpBtn();
   const snapshot = JSON.parse(JSON.stringify(state));
+  const turnSessionId = sessionId, turnPack = pack, turnHistory = history, turnState = state;
+  const turnBaseline = JSON.stringify({ pack, state, history });
+  let committed = false, streamError = '', streamNotices = [], fatalError = false;
   const turnSource = depth > 0 ? 'npc_chain' : 'user';
   const chOverride = depth > 0 ? 'auto' : $('channelMode').value;
   const rpHist = history.filter(x => x.in_context !== false && x.speaker !== 'command');
   const isFirstRpTurn = rpHist.length === 0;
+  const turnOpts = Object.assign(collectOptions(), routeOverride ? { writer_route_mode: routeOverride } : {});
   const body = {
     session_id: sessionId,
     pack,
@@ -1496,24 +1745,23 @@ async function turn(userMsg, forceSpeaker, depth, forceReason) {
     channel_override: chOverride,
     force_speaker: forceSpeaker || null,
     force_reason: forceReason || null,
-    options: collectOptions(),
+    options: turnOpts,
     lorebooks: books.filter(b => b.enabled),
   };
   const chat = $('chat');
+  chat.querySelectorAll('.turn-error').forEach(node => node.remove());
   const emptyTip = chat.querySelector('.empty-tip');
   if (emptyTip) emptyTip.remove();
   if (!chat.querySelector('.msg.opening') && openingText()) {
     const op = document.createElement('div'); op.className = 'msg opening'; op.innerHTML = `<div class="body">${fmt(openingText())}</div>`; chat.append(op);
   }
-  let userEntry = null;
+  let userEntry = null, userEl = null;
   let nextTid = rpHist.length + 1;
   if (userMsg) {
     userEntry = { turn_id: nextTid++, speaker: 'user', content: userMsg, stateBefore: snapshot };
-    history.push(userEntry);
-    chat.append(msgEl(userEntry));
+    userEl = msgEl(userEntry); chat.append(userEl);
   }
   const m = { turn_id: nextTid, speaker: 'nguoi_dan_truyen', content: '', draft: '', reasoning: '', stateBefore: snapshot };
-  history.push(m);
   let el = msgEl(m);
   el.classList.add('streaming');
   chat.append(el);
@@ -1572,6 +1820,7 @@ async function turn(userMsg, forceSpeaker, depth, forceReason) {
 
   try {
     const r = await fetch('/api/group/turn', { method: 'POST', body: JSON.stringify(body) });
+    if (!r.ok || !r.body) throw new Error('HTTP ' + r.status);
     const reader = r.body.getReader(), dec = new TextDecoder(); let buf = '';
     while (true) {
       const { value, done } = await reader.read(); if (done) break;
@@ -1597,13 +1846,14 @@ async function turn(userMsg, forceSpeaker, depth, forceReason) {
         else if (ev.type === 'judge') { m.judge = ev; refresh(); }
         else if (ev.type === 'rejudge') { m.rejudge = ev; refresh(); }
         else if (ev.type === 'translation') { m.translation = ev; refresh(); }
+        else if (ev.type === 'writer_route') { m.writer_route = ev; refresh(); }
         else if (ev.type === 'content') {
           m.content += ev.text;
           _draftMode = false;
           _dirtyBody = true;
           schedulePaint();
         }
-        else if (ev.type === 'reset_content') { m.content = ''; _draftMode = false; _dirtyBody = true; schedulePaint(); }
+        else if (ev.type === 'reset_content') { m.content = ''; if (_draftMode) m.draft = ''; _draftMode = false; _dirtyBody = true; schedulePaint(); }
         else if (ev.type === 'turn') {
           m.turn_id = ev.turn_id || m.turn_id;
           m.channel_type = ev.channel_type || m.channel_type;
@@ -1613,22 +1863,59 @@ async function turn(userMsg, forceSpeaker, depth, forceReason) {
             userEntry.witnesses = ev.user_witnesses;
           }
         }
-        else if (ev.type === 'state') {
-          state = ev.state;
-          const userLoc = (state.entities && state.entities.user && state.entities.user.location_id) || state.dia_diem;
-          if (!ev.info || (!ev.info.pre_render && !ev.info.merged_async_summary)) {
-            m.stateInfo = Object.assign({}, ev.info, { after: locBreadcrumb(userLoc).split(' > ')[0] + ' · ' + formatClock(state.clock) });
+        else if (ev.type === 'commit') {
+          if (committed) continue;
+          if (streamError) throw new Error(streamError);
+          if (sessionId !== turnSessionId || pack !== turnPack || history !== turnHistory || state !== turnState || JSON.stringify({ pack, state, history }) !== turnBaseline) {
+            throw new Error('Ván đã thay đổi trong khi tạo lượt.');
           }
-          renderState(); refresh();
+          if (!ev.turn || !ev.turn.content || !ev.state) throw new Error('Kết quả lượt không hợp lệ.');
+          Object.assign(m, ev.turn);
+          if (userEntry) {
+            userEntry.channel_type = ev.turn.channel_type;
+            userEntry.witnesses = ev.turn.user_witnesses || [];
+            history.push(userEntry);
+            userEl.replaceWith(msgEl(userEntry));
+          }
+          history.push(m);
+          state = ev.state;
+          committed = true;
+          const userLoc = (state.entities && state.entities.user && state.entities.user.location_id) || state.dia_diem;
+          m.stateInfo = Object.assign({}, ev.info, { after: locBreadcrumb(userLoc).split(' > ')[0] + ' · ' + formatClock(state.clock) });
+          renderState(); refresh(); saveAll();
         }
         else if (ev.type === 'usage') { m.usage = ev; refresh(); }
         else if (ev.type === 'xray') { m.xray = ev; refresh(); }
-        else if (ev.type === 'notice' || ev.type === 'error') { m.error = (m.error ? m.error + '\n' : '') + ev.text; refresh(); }
+        else if (ev.type === 'notice' || ev.type === 'error') {
+          if (ev.type === 'notice' && ev.text && !streamNotices.includes(ev.text)) streamNotices.push(ev.text);
+          if (ev.type === 'error') {
+            fatalError = true;
+            if (!committed) streamError = ev.text;
+          }
+          m.error = (m.error ? m.error + '\n' : '') + ev.text; refresh();
+        }
       }
     }
-  } catch (e) { m.error = 'Lỗi kết nối: ' + e.message; }
+  } catch (e) { fatalError = true; if (!committed) streamError = e.message; else m.error = 'Lỗi kết nối: ' + e.message; }
   setPhase('');
-  if (!m.content && !m.error) m.error = 'Không có nội dung trả về.';
+  if (committed && (sessionId !== turnSessionId || pack !== turnPack || history !== turnHistory)) {
+    busy = false; $('sendBtn').disabled = $('contBtn').disabled = false;
+    return;
+  }
+  if (!committed) {
+    const sameSession = sessionId === turnSessionId && pack === turnPack && history === turnHistory && state === turnState;
+    if (sameSession) {
+      renderState(); render();
+      const err = document.createElement('div'); err.className = 'err turn-error';
+      const extraNotes = streamNotices.filter(n => !streamError.includes(n));
+      err.textContent = [streamError || 'Lượt chưa hoàn tất. Vui lòng thử lại.', ...extraNotes].join('\n');
+      chat.append(err);
+      if (userMsg && !$('input').value) { $('input').value = userMsg; autoResizeInput(); }
+    }
+    busy = false; $('sendBtn').disabled = $('contBtn').disabled = false;
+    updateJumpBtn();
+    return;
+  }
   busy = false; $('sendBtn').disabled = $('contBtn').disabled = false;
   refresh(true);
   saveAll();
@@ -1637,7 +1924,8 @@ async function turn(userMsg, forceSpeaker, depth, forceReason) {
     S.translate_mode = 'classic'; store.set('settings', S); syncUI();
   }
   const nxt = m.stateInfo && m.stateInfo.next_speaker;
-  if (!m.error && S.group_mode !== 'scene' && nxt && depth < (+S.chain_max || 0)) {
+  const chainLimit = +S.chain_max || 0;
+  if (!fatalError && S.group_mode !== 'scene' && nxt && chainLimit > 0 && (m.stateInfo.next_requested || depth < chainLimit)) {
     turn('', nxt, depth + 1, 'phản ứng dây chuyền: ' + (m.stateInfo.next_why || 'chen vào sau lượt trước'));
   }
 }
@@ -1691,7 +1979,7 @@ async function runCommand(rawCmd) {
       body: JSON.stringify({
         pack, state, command: rawCmd,
         history: rpHist.map(x => ({ turn_id: x.turn_id, speaker: x.speaker, content: x.content, channel_type: x.channel_type, witnesses: x.witnesses })),
-        options: { provider: S.provider, model: S.model, or_providers: S.or_providers, or_quant: S.or_quant, or_fallbacks: S.or_fallbacks !== false, temperature: 0.4, max_tokens: 600 },
+        options: Object.assign(collectOptions(), { temperature: 0.4, max_tokens: 600 }),
       }),
     });
     const reader = r.body.getReader(), dec = new TextDecoder(); let buf = '';
@@ -1717,6 +2005,7 @@ async function runCommand(rawCmd) {
           m.content += ev.text;
           if (el.querySelector('.body')) { _dirtyBody = true; scheduleCmdPaint(); } else refresh();
         }
+        else if (ev.type === 'reset_content') { m.content = ''; if (el.querySelector('.body')) { _dirtyBody = true; scheduleCmdPaint(); } else refresh(); }
         else if (ev.type === 'usage') { m.usage = ev; refresh(); }
         else if (ev.type === 'notice' || ev.type === 'error') { m.error = (m.error ? m.error + '\n' : '') + ev.text; refresh(); }
       }
@@ -1765,12 +2054,9 @@ function updateSuggest() {
       return !q || c.id.toLowerCase().includes(q) || c.name.toLowerCase().includes(q) || shortN.includes(q);
     });
     if (!hits.length) { hideSuggest(); return; }
-    const lastCounts = {};
-    list.forEach(c => { const sn = c.name.split(/\s+/).pop(); lastCounts[sn] = (lastCounts[sn] || 0) + 1; });
     box.innerHTML = '';
     hits.forEach(c => {
-      const sn = c.name.split(/\s+/).pop();
-      const insertTok = lastCounts[sn] > 1 ? c.name.split(/\s+/).slice(-2).join('_') : sn;
+      const insertTok = c.id;
       const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'cmd-chip';
       btn.innerHTML = `${coMat.includes(c.id) ? '🟢' : '⚪'} <b>@${esc(insertTok)}</b> <span style="color:var(--muted)">${esc(c.name)}</span>`;
       btn.onclick = () => {
@@ -1799,6 +2085,20 @@ function autoResizeInput() {
 }
 syncMobileInput();
 window.addEventListener('resize', () => { syncMobileInput(); autoResizeInput(); });
+
+if ($('routeToggleBtn')) $('routeToggleBtn').onclick = () => {
+  if (S.writer_route_mode !== 'fallback' && !(S.fallback_model || '').trim()) {
+    if ($('secModel')) $('secModel').open = true;
+    setDrawer(true);
+    setTimeout(() => $('fallback_model')?.focus(), 80);
+    alert('Hãy nhập Model dự phòng trong mục "Model & Biên dịch" trước.');
+    return;
+  }
+  S.writer_route_mode = S.writer_route_mode === 'fallback' ? 'primary' : 'fallback';
+  store.set('settings', S);
+  syncUI();
+  syncSettingsToDB();
+};
 
 $('sendBtn').onclick = () => {
   const t = $('input').value.trim(); if (!t) return;
@@ -2063,6 +2363,7 @@ $('previewBtn').onclick = async () => {
         state,
         history: rpHist.map(m => ({ turn_id: m.turn_id, speaker: m.speaker, content: m.content, channel_type: m.channel_type, witnesses: m.witnesses })),
         user_msg: userMsg,
+        channel_override: $('channelMode').value,
         options: collectOptions(),
         lorebooks: books.filter(b => b.enabled),
       }),
