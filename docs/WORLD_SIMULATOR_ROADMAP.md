@@ -2,6 +2,56 @@
 
 Mốc đối chiếu V2 là `ec10a6f`. Xem [kiến trúc WebUI](ARCHITECTURE_CURRENT.md), [hành vi nhập vai cần giữ](ROLEPLAY_BEHAVIORAL_CORE.md) và [kế hoạch đánh giá Chronicle](MERGE_READINESS.md).
 
+## P3 · Lịch hẹn theo từng nhân vật tại `2ab7c92` và thử tìm theo nghĩa tại `b4d06f0`
+
+### Theo dõi một lời hẹn
+
+Trong **phiên mô phỏng**, mở **Ký ức nhân vật → Lịch hẹn và dự định**. Chọn một NPC để xem tối đa 20 mục gần nhất, kể cả các lần dời và hủy. Ô tìm kiếm phía trên lọc ký ức, còn lịch luôn hiển thị theo nhân vật đang chọn.
+
+1. Khi Vy và Tuấn đều có mặt, gửi `Hẹn gặp ở thư viện lúc 8 giờ ngày mai.` Cả hai biết giờ hẹn. Người chơi vẫn ở chỗ cũ.
+2. Gửi `Tôi ghé tai Vy nói nhỏ “Dời hẹn ở thư viện sang 9 giờ ngày mai.”` Vy thấy giờ mới và dấu đã dời trên lời hẹn cũ. Tuấn vẫn biết giờ cũ. Góc nhìn chung bỏ qua các mục mà hai người biết khác nhau.
+3. Gửi `Tôi ghé tai Vy nói nhỏ “Hủy hẹn ở thư viện.”` Lịch của Vy ghi lại lần hủy. Lịch của Tuấn vẫn giữ giờ ban đầu.
+
+[Engine](../iso_engine/agenda.py) dựng lại lịch từ sự kiện người chơi đã lưu trong tối đa 10.000 tin gần nhất của phiên. Mỗi lần dời hoặc hủy phải khớp duy nhất một lời hẹn đang chờ trong góc nhìn đó. Bộ nhận diện dùng mẫu câu tiếng Việt. Khi thiếu ngày hoặc giờ rõ ràng, hoặc khi đồng hồ không theo ngày, mục lịch không có hạn cụ thể. Đến giờ hay quá giờ chỉ phản ánh đồng hồ trong truyện. Việc NPC tự đến nơi và xử lý hậu quả trễ hẹn thuộc P6.
+
+Gửi `include_agenda: true` cùng `session_id` và `viewer` tới `POST /api/group/memories` để nhận thêm mảng `agenda`. Các client cũ vẫn nhận riêng `memories`. Mỗi mục lịch có lượt và chỉ số sự kiện gốc. Mục thay đổi có thêm `replaces` để lần về lời hẹn trước. Writer nhận tối đa 5 mục, mỗi mục tối đa 320 ký tự nội dung. Giao diện giữ nguyên lời gốc. Phiên cũ không cần đổi schema.
+
+### Chạy thử tìm theo nghĩa trên CPU
+
+Mặc định ứng dụng tìm theo từ khóa. Để thử embedding, chuẩn bị môi trường Python có `numpy`, `onnxruntime` và `tokenizers`. Đặt [tokenizer.json](https://huggingface.co/Xenova/paraphrase-multilingual-MiniLM-L12-v2/blob/2c4055b12046f11709e9df2c122e59ffbdc2f900/tokenizer.json) và [model_quantized.onnx](https://huggingface.co/Xenova/paraphrase-multilingual-MiniLM-L12-v2/blob/2c4055b12046f11709e9df2c122e59ffbdc2f900/onnx/model_quantized.onnx) cạnh nhau trong một thư mục riêng. Ví dụ trên PowerShell, trong cửa sổ dùng để chạy bộ đo hoặc khởi động WebUI
+
+```powershell
+$env:RPLAB_EMBEDDING_DIR = Join-Path $HOME '.cache/rplab/paraphrase-multilingual-MiniLM-L12-v2'
+python -B -m iso_engine.tests.eval_semantic_memory
+python -B -m webui.tests.eval_memory_restart
+```
+
+Khi bộ đo in ra `"semantic_backend": "active"`, model đã chạy được. Ứng dụng không tự tải model. Khi không cấu hình, thiếu thư viện, không mở được model hoặc suy luận lỗi, truy xuất tiếp tục bằng từ khóa. Để tắt thử nghiệm, bỏ biến môi trường bằng `Remove-Item Env:RPLAB_EMBEDDING_DIR` rồi khởi động lại WebUI. Model và tokenizer nằm ngoài Git.
+
+[Truy xuất](../iso_engine/event_memory.py) giữ thứ tự kết quả từ khóa. Nếu còn chỗ, [MiniLM](../iso_engine/semantic_memory.py) xét tối đa 160 nội dung khác nhau sau khi lọc quyền, trạng thái và chủ đề. Với Writer, những tin đang có trong cửa sổ hội thoại gần cũng đã được loại khỏi phần truy xuất. Mỗi nội dung được cắt ở 128 token. Model chạy trên CPU, mỗi lô tối đa 16 mục. Không lưu vector hay văn bản vào chỉ mục dùng chung. Ký ức quá cũ không trùng từ khóa có thể nằm ngoài 160 mục được xét.
+
+### Kết quả đo
+
+[Bộ đo nhiều đáp án](../iso_engine/tests/eval_semantic_memory.py) có 6 câu hỏi về 3 chủ đề. Mỗi câu có 3 mục đúng, 7 mục gây nhiễu và 110 tin đệm đánh số khác nhau. Lần đầu cộng thẳng điểm tương đồng vào xếp hạng làm số mục đúng trong 5 kết quả đầu giảm từ 14 xuống 9 trên 18. Sau khi giữ nguyên các kết quả từ khóa và chỉ thêm mục khi còn chỗ, kết quả như sau.
+
+| Cấu hình | Mục đúng / 18 | Mục sai | Precision@5 | Recall@5 | Lượt trái quyền có lời riêng |
+| --- | --- | --- | --- | --- | --- |
+| Từ khóa | 14 | 8 | 46,7% | 77,8% | 0/12 |
+| Từ khóa rồi bổ sung bằng MiniLM | 14 | 9 | 46,7% | 77,8% | 0/12 |
+
+Precision@5 chia số mục đúng cho 30 vị trí, kể cả vị trí trống. Vì vậy hai cách tìm có cùng điểm dù cách thứ hai trả thêm một mục sai. Bộ này đã dùng để phát hiện và sửa lỗi xếp hạng.
+
+QA chuẩn bị [5 câu khác](../webui/tests/eval_memory_restart.py) trước khi chạy bản đã chốt. Cả 5 câu đều không còn từ khóa trùng với hai lời riêng cần tìm sau bước chuẩn hóa. Mỗi phiên SQLite tạm có thêm 7 mục gây nhiễu và 110 tin đệm. Một tiến trình Python mới mở lại phiên, tra ký ức của Vy và Tuấn qua endpoint, rồi kiểm tra góc nhìn chung qua engine.
+
+| Tra cứu sau khi mở lại phiên | Mục đúng / 10 | Số mục trả về | Mục sai | Lượt trái quyền có lời riêng |
+| --- | --- | --- | --- | --- |
+| Từ khóa | 0 | 7 | 7 | 0/10 |
+| Từ khóa rồi bổ sung bằng MiniLM | 4 | 13 | 9 | 0/10 |
+
+MiniLM tìm được cả hai lời về nơi cất đồ đi mưa, một lời về cách bình tĩnh lại và một lời về thực phẩm. Câu hỏi về cách học và mã tủ thư vẫn không tìm được mục đúng nào. Sau khi tắt model và khởi động lại, kết quả từ khóa trùng với lần chạy đầu. Với lượng nhiễu hiện tại, embedding vẫn chỉ dùng khi chủ động bật.
+
+Ngày 13/12/2026, 90 test engine, 95 test WebUI và 3 bài kiểm tra Chrome đều đạt. Bộ đo từ khóa trước đây vẫn tìm đúng 20/20 câu và không lộ lời riêng trong 40 lượt thử trái quyền. Trong phiên SQLite tạm sau hơn 100 lượt, Vy thấy lịch đã dời sang 09:00, Tuấn vẫn thấy 08:00. Câu `Tôi đi đến sân trường và hẹn Vy ngày mai.` đưa người chơi đến sân, đồng hồ chỉ tăng 5 phút di chuyển dù Decision đề nghị tua sang hôm sau. Đợt này dùng model embedding thật trên CPU, còn các bước gọi LLM trong hội thoại được giả lập.
+
 ## P3 · Niềm tin khi các nguồn kể khác nhau tại `34d4ee8`
 
 Một lời nói có thể đi từ người chơi đến Vy, rồi từ Vy đến Tuấn và từ Tuấn đến Khánh. Mỗi người kể phải từng nhận được đoạn trích trước khi nhắc lại nguyên văn. Khánh thấy Tuấn là người kể cho mình. Engine giữ mốc gốc để tránh tính lời truyền vòng như bằng chứng mới và để xử lý đính chính theo từng người nghe. Các lượt kể vẫn còn trong lịch sử.
@@ -106,8 +156,9 @@ Người chơi xem được toàn bộ tin của mình. Để thử **Quan sát*
 Các kiểm tra hồi quy dùng model giả lập và SQLite tạm. Từ thư mục dự án có thể chạy lại bằng các lệnh sau.
 
 ```powershell
-python -B -m unittest iso_engine.tests.test_mvp_engine iso_engine.tests.test_perception iso_engine.tests.test_event_memory
+python -B -m unittest iso_engine.tests.test_mvp_engine iso_engine.tests.test_perception iso_engine.tests.test_event_memory iso_engine.tests.test_agenda iso_engine.tests.test_semantic_memory
 python -B -m iso_engine.tests.eval_memory_recall
+python -B -m iso_engine.tests.eval_semantic_memory
 python -B -m unittest discover -s webui/tests
 $env:CHROME_BIN = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
 node webui/tests/check_group_simulation.mjs
@@ -239,4 +290,4 @@ Khi mở lại phiên, mọi nhân vật vẫn giữ đúng những gì từng n
 
 Agent chính chốt schema, quyền sở hữu state và tiêu chí nghiệm thu trước mỗi chặng. `webui_dev` phụ trách giao diện, endpoint, pipeline WebUI và test đi kèm. `engine_dev` phụ trách phần engine độc lập và persistence thuộc phạm vi ISO khi được chọn tái sử dụng. Xem xét cơ chế nghe trong `iso_engine/engine.py` và checkpoint trước khi quyết định dùng chung. `qa` kiểm tra độc lập bằng dữ liệu tạm, đối chiếu lỗi với baseline. Mỗi tệp chỉ có một người sửa trong cùng đợt.
 
-**Đợt tiếp theo** mở rộng bộ câu hỏi độc lập với nhiều ký ức đúng cho mỗi câu. Thử tìm theo nghĩa bằng embedding cục bộ và giữ đường tìm từ khóa khi thiếu chỉ mục. Hoàn thiện vòng đời của lời hẹn và dự định trước khi chuyển trọng tâm sang P4. Dùng lại cảnh Bến Nghé để so giọng, xưng hô và nhịp với V2. Đo lại số request trên toàn lượt trước khi kết luận về ngân sách P5. Giữ nguyên Writer mặc định trong lúc đánh giá.
+**Đợt tiếp theo** bổ sung lý do truy xuất ngay trong bảng ký ức, ưu tiên lịch sắp đến hạn khi có nhiều kế hoạch và kiểm tra trường hợp lời hẹn cũ xuất hiện lại sau khi dời hoặc hủy. Đo độ nhiễu và độ trễ trên thêm các đoạn hội thoại tiếng Việt trước khi cân nhắc bật embedding mặc định. Khi sang P4, thử cho NPC chọn trả lời, hỏi lại hoặc im lặng theo điều họ biết và mục tiêu cá nhân. Dùng lại cảnh Bến Nghé để so giọng, xưng hô và nhịp với V2. Đo lại số request trên toàn lượt trước khi kết luận về ngân sách P5. Giữ nguyên Writer mặc định trong lúc đánh giá.
