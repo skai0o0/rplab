@@ -2,6 +2,18 @@
 
 Mốc đối chiếu V2 là `ec10a6f`. Xem [kiến trúc WebUI](ARCHITECTURE_CURRENT.md), [hành vi nhập vai cần giữ](ROLEPLAY_BEHAVIORAL_CORE.md) và [kế hoạch đánh giá Chronicle](MERGE_READINESS.md).
 
+## P8 · Bản chơi thử tổng hợp · 13/12/2026
+
+Mở [hướng dẫn chơi thử](../CHOI_THU.md) và chạy [Choi_thu_RPLab.bat](../Choi_thu_RPLab.bat) trên Windows. Trình khởi chạy dùng cổng 7878 trên máy cá nhân và SQLite riêng. [Bộ đánh giá offline](../gate_eval/eval_playtest.py) ghi lại mã băm của các tệp tạo prompt, loại fixture và thống kê độ trễ p50/p95, token và chi phí giả lập.
+
+| Phép thử | Kết quả offline |
+| --- | --- |
+| Truy xuất và phản ứng | 15 câu hỏi cho hai người, mỗi người có ba mục tiêu phản ứng. Trong 90 cặp prompt, dấu bí mật xuất hiện trong 45 lượt Writer của người ngoài cuộc ở đối chứng V2, 0 lượt ở mô phỏng. Một số tình huống mô phỏng kết thúc bằng im lặng, không gửi Writer. |
+| Độ bền | 100 lượt, 180 tin nhắn, 220 lần gửi HTTP giả lập. Đọc lại SQLite và gửi lại mã yêu cầu sau mỗi lượt. Không mất tin, không ghi trùng, không vượt 3 lần gọi. |
+| Lỗi và phục hồi | Phân biệt lỗi provider, từ chối và nội dung không hợp lệ. Kiểm tra bản sao V2, tạo nhánh trước tiết lộ, phục hồi lịch và tri thức, khởi động lại không ghi đè phiên thử. |
+
+**Phạm vi phát hành**. Đã có bản chơi thử cục bộ. Tiếp tục giữ V2 mặc định. Các biến thể câu hỏi ở cùng một bối cảnh chưa thay thế bộ 30 cảnh độc lập trên model thật. Chưa chấm ẩn tên, đo độ trễ, phí hoặc tỷ lệ từ chối nhầm trên provider thật cho bản này. Cần kết quả đó trước khi chuyển mặc định.
+
 ## P7 · Vai trò và nhánh thời gian · 13/12/2026
 
 Trong **Trạng thái & Dàn nhân vật** của phiên mô phỏng, chọn góc nhìn phù hợp.

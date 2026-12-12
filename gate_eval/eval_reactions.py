@@ -10,7 +10,7 @@ from unittest.mock import patch
 from webui.tests.test_group_turn_commit import server
 
 
-def run(pack, speaker, goal, simulation):
+def run(pack, speaker, goal, simulation, *, question="có nhớ mã đó không?"):
     state = server.rpformat.bootstrap_session(pack)
     state["simulation_enabled"] = simulation
     for cid, entity in state["entities"].items():
@@ -25,7 +25,7 @@ def run(pack, speaker, goal, simulation):
     history = [{"turn_id": 1, "speaker": "user", "content": secret, "witnesses": ["user", "vy"],
                 "events": [{"actor_id": "user", "kind": "whisper", "target_id": "vy", "text": secret,
                             "witnesses": ["user", "vy"], "observers": ["khanh"]}]},
-               {"turn_id": 2, "speaker": "user", "content": "@" + speaker + " có nhớ mã đó không?"}]
+               {"turn_id": 2, "speaker": "user", "content": "@" + speaker + " " + question}]
     payloads = []
 
     class Director:
