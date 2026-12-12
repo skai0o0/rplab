@@ -35,7 +35,8 @@ class SimulationTurnTests(unittest.TestCase):
 
     def run_turn(self, text, history=None, force=None, *, real_db=False, request_id="request-1",
                  writer_text="Chào bạn.", inject_fact=False, real_update=False, channel_override="auto",
-                 decision_answers=None, decision_questions=None, decision_payloads=None, api_key=""):
+                 decision_answers=None, decision_questions=None, decision_payloads=None, api_key="", trace_store=None,
+                 turn_source=None):
         handler = object.__new__(server.Handler)
         handler.wfile = io.BytesIO()
         handler.send_response = lambda *_: None
@@ -71,6 +72,8 @@ class SimulationTurnTests(unittest.TestCase):
         request = {"session_id": "simulation-test", "request_id": request_id, "pack": self.pack,
                    "state": self.state, "history": history or [], "user_msg": text,
                    "force_speaker": force, "channel_override": channel_override, "options": {}}
+        if turn_source:
+            request["turn_source"] = turn_source
         with patch.object(server, "env", return_value=api_key), \
              patch.object(server, "_log_turn_error"), \
              (nullcontext() if real_db else patch.object(server.db, "check_simulation_turn", return_value=None, create=True)), \
@@ -79,10 +82,179 @@ class SimulationTurnTests(unittest.TestCase):
              patch.object(server.turn_writer, "render_turn", side_effect=writer), \
              (nullcontext() if real_update else patch.object(server.group, "update_state", side_effect=update)), \
              patch.object(server.group, "DecisionProvider", return_value=FakeDecision()), \
+             patch.object(server.prompts, "save_non_writer_trace", side_effect=(lambda sid, trace: trace_store.update({trace["turn_id"]: copy.deepcopy(trace)}) or {}) if trace_store is not None else None, return_value={}), \
              patch.object(server.prompts, "save_trace", return_value={}):
             server.Handler._group_turn(handler, request)
         events = [json.loads(line[6:]) for line in handler.wfile.getvalue().decode().splitlines() if line.startswith("data: ")]
         return events, captured
+
+    def test_silent_turn_commits_once_without_writer_or_update_and_survives_reload(self):
+        self.state["entities"][self.vy]["reaction_goal"] = "observe"
+        self.state["entities"][self.tuan]["reaction_goal"] = "protect"
+        # Make the observing NPC the only listener of the user's whisper.
+        with tempfile.TemporaryDirectory() as temporary, patch.object(server.db, "DB_PATH", str(Path(temporary) / "sim.db")):
+            server.db.upsert_session("simulation-test", "group", "Test", self.pack, self.state, [])
+            events, captured = self.run_turn('Tôi nói nhỏ với Vy “Chào Vy”.', real_db=True)
+            self.assertFalse(any(event["type"] == "error" for event in events), events)
+            commit = next(event for event in events if event["type"] == "commit")
+            self.assertEqual(commit["turn"]["reaction_action"], "silent")
+            self.assertEqual((commit["turn"]["content"], commit["turn"]["events"]), ("", []))
+            self.assertEqual(captured, {})
+            saved = server.db.get_session("simulation-test")
+            self.assertEqual(saved["history"][-1]["reaction_action"], "silent")
+            self.assertEqual(saved["history"][-1]["events"], [])
+            self.assertEqual(saved["state"]["entities"][self.tuan]["reaction_goal"], "protect")
+            self.assertIsNone(commit["info"]["next_speaker"])
+            retry, _ = self.run_turn('Tôi nói nhỏ với Vy “Chào Vy”.', real_db=True)
+            self.assertEqual(next(event for event in retry if event["type"] == "commit"), commit)
+            self.assertEqual(len(server.db.get_session("simulation-test")["history"]), 2)
+
+    def test_writer_receives_only_its_reaction_goal_and_preserves_other_goals(self):
+        self.state["entities"][self.vy]["reaction_goal"] = "verify"
+        self.state["entities"][self.tuan]["reaction_goal"] = "protect"
+        self.state["relationships"]["edges"].setdefault(self.vy, {}).setdefault("user", {}).update(trust=20, level=80)
+        events, captured = self.run_turn("Vy ơi, chuyện này là sao?", force=self.vy)
+        self.assertFalse(any(event["type"] == "error" for event in events), events)
+        prompt = json.dumps(captured["writer"]["messages"], ensure_ascii=False)
+        self.assertIn("muốn kiểm chứng", prompt)
+        self.assertIn("Mức tin tưởng 20/100, mức thân thiết 80/100", prompt)
+        self.assertNotIn('"reaction_goal": "protect"', json.dumps(captured["writer"], ensure_ascii=False))
+        director = next(event for event in events if event["type"] == "director")
+        self.assertEqual(director["reaction_action"], "ask")
+        self.assertNotIn("_reaction", director)
+        commit = next(event for event in events if event["type"] == "commit")
+        self.assertEqual(commit["state"]["entities"][self.tuan]["reaction_goal"], "protect")
+
+    def test_silent_preview_and_replay_do_not_invoke_writer(self):
+        self.state["entities"][self.vy]["reaction_goal"] = "observe"
+        text = 'Tôi nói nhỏ với Vy “Chào Vy”.'
+        request = {"pack": self.pack, "state": self.state, "history": [], "user_msg": text, "options": {}}
+        handler = object.__new__(server.Handler)
+        handler.path = "/api/group/preview"
+        handler._body = lambda: json.dumps(request, ensure_ascii=False).encode()
+        result = {}
+        handler._json = lambda body, code=200: result.update(body=body, code=code)
+        with patch.object(server.turn_writer, "render_turn", side_effect=AssertionError("Writer called")), \
+             patch.object(server, "env", return_value=""):
+            handler.do_POST()
+            self.assertEqual(result["code"], 200)
+            self.assertEqual(result["body"]["reaction_action"], "silent")
+            self.assertIsNone(result["body"]["request_preview"])
+            replay = handler._group_replay({**request, "replay_ctx": {"state_before": self.state,
+                                           "history_before": [], "user_msg": text}})
+        self.assertEqual(replay["replay"]["reaction_action"], "silent")
+        self.assertEqual(replay["replay"]["text"], "")
+
+    def test_silent_live_trace_replays_without_forcing_observer(self):
+        self.state["entities"][self.vy]["reaction_goal"] = "observe"
+        traces = {}
+        events, _ = self.run_turn('Tôi nói nhỏ với Vy “Chào Vy”.', trace_store=traces)
+        commit = next(event for event in events if event["type"] == "commit")
+        trace = traces[commit["turn"]["turn_id"]]
+        self.assertEqual(trace["output"]["reaction_action"], "silent")
+        self.assertIsNone(trace["replay_ctx"]["force_speaker"])
+        self.assertNotIn("_reaction", json.dumps(trace, ensure_ascii=False))
+        handler = object.__new__(server.Handler)
+        with patch.object(server.prompts, "load_trace", return_value=trace), \
+             patch.object(server, "env", return_value=""), \
+             patch.object(server.turn_writer, "render_turn", side_effect=AssertionError("Writer called")):
+            replay = handler._group_replay({"pack": self.pack, "session_id": "simulation-test",
+                                            "turn_id": commit["turn"]["turn_id"], "options": {}})
+        self.assertEqual(replay["replay"]["reaction_action"], "silent")
+
+    def test_non_writer_trace_preserves_last_writer_prefix(self):
+        with tempfile.TemporaryDirectory() as temporary, \
+             patch.object(server.db, "DB_PATH", str(Path(temporary) / "sim.db")), \
+             patch.dict(server.prompts._LAST_PREFIX, {}, clear=True), \
+             patch.dict(server.prompts._TRACE_MEM, {}, clear=True):
+            server.prompts.save_trace("prefix-test", {"turn_id": 1, "zones_info": {"prefix_hash": "writer-hash"}})
+            server.prompts.save_non_writer_trace("prefix-test", {"turn_id": 2, "output": {"reaction_action": "silent"}})
+            self.assertEqual(server.db.get_last_prefix_hash("prefix-test"), "writer-hash")
+            self.assertEqual(server.prompts._LAST_PREFIX["prefix-test"], "writer-hash")
+            self.assertEqual(server.prompts.load_trace("prefix-test", 2)["output"]["reaction_action"], "silent")
+
+    def test_no_npc_hears_thought_and_empty_location_keeps_narrator(self):
+        events, captured = self.run_turn("Tôi nghĩ thầm: “Mã là HOA-17”.")
+        commit = next(event for event in events if event["type"] == "commit")
+        self.assertEqual(commit["turn"]["reaction_action"], "silent")
+        self.assertEqual(captured, {})
+        self.state["entities"][self.vy]["location_id"] = "yard"
+        self.state["entities"][self.tuan]["location_id"] = "yard"
+        self.state["entities"][self.khanh]["location_id"] = "yard"
+        events, captured = self.run_turn("Tôi nhìn quanh trạm xe buýt.")
+        commit = next(event for event in events if event["type"] == "commit")
+        self.assertEqual(commit["turn"]["speaker"], server.group.NARRATOR)
+        self.assertIn("writer", captured)
+
+    def test_relationship_shift_requires_direct_interaction_and_respects_lock(self):
+        self.pack.setdefault("relationships", {}).setdefault("edges", {})[self.vy] = {}
+        edges = self.state["relationships"]["edges"].setdefault(self.vy, {})
+        edges["user"] = {"level": 50, "tag": "quen biết", "lock": None, "is_fallback": True}
+        edges[self.tuan] = {"level": 50, "tag": "quen biết", "lock": None, "is_fallback": True}
+        answers = {key: {"choice": "warmer", "confidence": 1.0}
+                   for key in ("rel_shift", "rel_shift__vy__user", "rel_shift__vy__tuan")}
+        questions = []
+        events, _ = self.run_turn("Vy ơi, cảm ơn bạn đã giúp mình.", force=self.vy,
+                                  real_update=True, decision_answers=answers, decision_questions=questions,
+                                  writer_text="Vy mỉm cười đáp: Không có gì đâu.")
+        self.assertFalse(any(event["type"] == "error" for event in events), events)
+        post_questions = questions[-1]
+        self.assertIn("rel_shift__vy__user", post_questions)
+        self.assertNotIn("rel_shift__vy__tuan", post_questions)
+        commit = next(event for event in events if event["type"] == "commit")
+        self.assertEqual(commit["state"]["relationships"]["edges"][self.vy]["user"]["level"], 55)
+        self.assertEqual(commit["state"]["relationships"]["edges"][self.vy][self.tuan]["level"], 50)
+        edges["user"]["lock"] = "manual"
+        events, _ = self.run_turn("Vy ơi, cảm ơn bạn.", force=self.vy, real_update=True,
+                                  decision_answers=answers, writer_text="Vy mỉm cười đáp: Không có gì đâu.")
+        commit = next(event for event in events if event["type"] == "commit")
+        self.assertEqual(commit["state"]["relationships"]["edges"][self.vy]["user"]["level"], 50)
+
+    def test_silent_user_can_prompt_npc_to_address_previous_npc(self):
+        self.state["entities"][self.vy]["reaction_goal"] = "engage"
+        previous = [{"speaker": self.tuan, "turn_id": 1, "content": "Mình đang tìm cuốn sách.",
+                     "witnesses": ["user", self.vy, self.tuan],
+                     "events": [{"actor_id": self.tuan, "kind": "speech", "text": "Mình đang tìm cuốn sách.",
+                                 "witnesses": ["user", self.vy, self.tuan]}]}]
+        events, captured = self.run_turn("Tôi im lặng.", history=previous)
+        director = next(event for event in events if event["type"] == "director")
+        self.assertEqual((director["speaker"], director["reaction_toward"]), (self.vy, self.tuan))
+        messages = captured["writer"]["messages"]
+        self.assertIn("Với Tuấn", messages[-1]["content"])
+        expected = server.rpformat.resolve_pronouns(self.pack, captured["writer"]["state"], self.vy,
+                   captured["writer"]["state"]["active_channel"]["participants"], focus_id=self.tuan)
+        for line in expected["lines"]:
+            self.assertIn(line, messages[-1]["content"])
+
+    def test_chain_does_not_repeat_or_invite_npc_who_did_not_hear(self):
+        self.state["entities"][self.vy]["reaction_goal"] = "engage"
+        self.state["entities"][self.tuan]["reaction_goal"] = "engage"
+        history = [{"speaker": "user", "content": "Chào mọi người", "turn_id": 1},
+                   {"speaker": self.vy, "content": "Chào Tuấn.", "turn_id": 2,
+                    "events": [{"actor_id": self.vy, "kind": "speech", "text": "Chào Tuấn.",
+                                "witnesses": ["user", self.vy, self.tuan]}]}]
+        events, captured = self.run_turn("", history=history, force=self.tuan, turn_source="npc_chain")
+        director = next(event for event in events if event["type"] == "director")
+        self.assertEqual((director["speaker"], director["reaction_toward"]), (self.tuan, self.vy))
+        self.assertIn("writer", captured)
+        private = copy.deepcopy(history)
+        private[-1]["events"][0]["witnesses"] = ["user", self.vy]
+        events, captured = self.run_turn("", history=private, force=self.tuan, turn_source="npc_chain")
+        commit = next(event for event in events if event["type"] == "commit")
+        self.assertEqual(commit["turn"]["reaction_action"], "silent")
+        self.assertEqual(captured, {})
+        self.assertIsNone(commit["info"]["next_speaker"])
+
+    def test_chain_next_speaker_cannot_repeat_earlier_speaker(self):
+        history = [{"speaker": "user", "content": "Chào mọi người", "turn_id": 1},
+                   {"speaker": self.tuan, "content": "Chào Vy.", "turn_id": 2,
+                    "events": [{"actor_id": self.tuan, "kind": "speech", "text": "Chào Vy.",
+                                "witnesses": ["user", self.vy, self.tuan]}]}]
+        self.state["owed"] = [self.tuan]
+        events, _ = self.run_turn("", history=history, force=self.vy, turn_source="npc_chain",
+                                  real_update=True, decision_answers={"chen__tuan": {"noul": 1.0}})
+        commit = next(event for event in events if event["type"] == "commit")
+        self.assertIsNone(commit["info"]["next_speaker"])
 
     def test_split_turn_does_not_give_khanh_the_whisper(self):
         text = "Tôi ghé tai Vy nói nhỏ “Mã là HOA-17”, rồi đi đến sân trường và chào Khánh."

@@ -68,6 +68,9 @@ def _visible_entry(entry, viewers):
 
 def scoped_pack(pack, viewers):
     result = copy.deepcopy(pack)
+    for entry in result.get("cast") or []:
+        if isinstance(entry, dict) and (len(viewers) != 1 or entry.get("char_id") not in viewers):
+            entry.pop("goal", None)
     result["lore"] = [entry for entry in result.get("lore") or [] if _visible_entry(entry, viewers)]
     opening = result.get("opening")
     if isinstance(opening, dict):
@@ -183,6 +186,9 @@ def context(pack, state, history, decision, viewers=None, *, recall=False):
     viewers = audience(pack, state, decision) if viewers is None else viewers
     visible = visible_history(history, viewers)
     snapshot = copy.deepcopy(state)
+    for cid, entity in (snapshot.get("entities") or {}).items():
+        if (len(viewers) != 1 or cid not in viewers) and isinstance(entity, dict):
+            entity.pop("reaction_goal", None)
     snapshot.pop("_simulation_recall", None)
     snapshot.pop("_simulation_recent_beliefs", None)
     snapshot.pop("_simulation_agenda", None)
@@ -228,6 +234,13 @@ def context(pack, state, history, decision, viewers=None, *, recall=False):
 def merge_state(full_state, scoped_after, private_witnesses=None):
     """Retain facts and summaries omitted from the model's state snapshot."""
     result = copy.deepcopy(scoped_after)
+    for cid, original in (full_state.get("entities") or {}).items():
+        entity = (result.get("entities") or {}).get(cid)
+        if isinstance(original, dict) and isinstance(entity, dict):
+            if "reaction_goal" in original:
+                entity["reaction_goal"] = copy.deepcopy(original["reaction_goal"])
+            else:
+                entity.pop("reaction_goal", None)
     result.pop("_simulation_recall", None)
     result.pop("_simulation_recent_beliefs", None)
     result.pop("_simulation_agenda", None)

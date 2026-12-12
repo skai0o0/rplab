@@ -417,6 +417,17 @@ def _last_prefix_from_disk(path):
     return None
 
 
+def save_non_writer_trace(session_id, trace_obj):
+    """Save replay metadata without changing the last Writer prompt prefix."""
+    sid = _safe_sid(session_id)
+    tid = int(trace_obj.get("turn_id") or 0)
+    with _TRACE_LOCK:
+        prefix = _LAST_PREFIX.get(sid) or db.get_last_prefix_hash(sid) or ""
+        db.save_trace(sid, tid, trace_obj, prefix_hash=prefix)
+        _TRACE_MEM[(sid, tid)] = trace_obj
+    return {"cache_status": "unchanged", "prefix_hash": prefix, "prefix_tokens": 0, "total_tokens": 0}
+
+
 def save_trace(session_id, trace_obj):
     """Luu ban ghi Turn X-Ray vao SQLite va tra ve metadata ngan gon."""
     sid = _safe_sid(session_id)

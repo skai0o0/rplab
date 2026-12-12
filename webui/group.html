@@ -168,6 +168,9 @@ details.side-sec .sec-body>*:first-child{margin-top:0}
 .cast-row{display:flex;align-items:flex-start;gap:6px;padding:5px 0;border-bottom:1px dashed var(--line);font-size:12.5px}
 .cast-row:last-child{border-bottom:none}
 .cast-row .cast-info{flex:1;min-width:0}
+.reaction-goal-label{display:block;margin-top:4px;color:var(--muted)}
+.reaction-goal-label select{display:block;width:100%;margin-top:2px;padding:3px 6px;font-size:12px}
+.reaction-meta{font-size:12px;color:var(--muted);margin-top:4px}
 .cast-row .cast-acts{display:flex;gap:4px;flex:0 0 auto}
 .cast-row .cast-acts button{padding:1px 6px;font-size:11.5px;min-height:24px}
 .import-note{font-size:12px;margin-top:6px;padding:6px 8px;border-radius:6px;background:var(--soft);border:1px solid var(--line);color:var(--muted)}
@@ -1360,13 +1363,30 @@ function renderState({ normalize = true } = {}) {
     const outfit = ent.outfit ? ` · trang phục: ${ent.outfit}` : '';
     const sil = ent.silence_turns ? ` · im ${ent.silence_turns} lượt` : '';
     const here = coMat.includes(c.id);
+    const goals = {auto:'Theo hồ sơ và tình huống', protect:'Giữ kín', verify:'Xác minh',
+      engage:'Chủ động trò chuyện', observe:'Quan sát, im lặng'};
+    const goal = Object.hasOwn(goals, ent.reaction_goal) ? ent.reaction_goal : 'auto';
     return `<div class="cast-row"><div class="cast-info"><b style="color:${colorOf(c.id)}">${esc(speakerLabel(c.id))}</b> `
-      + `<span style="color:var(--muted)">(${esc(locName || '?')}${esc(mood)}${esc(activity)}${esc(outfit)}${esc(sil)})</span> — ${esc(fillUser(c.short))}</div>`
+      + `<span style="color:var(--muted)">(${esc(locName || '?')}${esc(mood)}${esc(activity)}${esc(outfit)}${esc(sil)})</span> — ${esc(fillUser(c.short))}`
+      + (sim ? `<label class="reaction-goal-label">Mục tiêu phản ứng
+          <select class="reaction-goal" data-cid="${esc(c.id)}" aria-label="Mục tiêu phản ứng của ${esc(speakerLabel(c.id))}"${readOnly || busy ? ' disabled' : ''}>
+            ${Object.entries(goals).map(([id, label]) => `<option value="${id}"${id === goal ? ' selected' : ''}>${esc(label)}</option>`).join('')}
+          </select></label>` : '') + '</div>'
       + `<span class="cast-acts">`
       + `<button type="button" data-act="toggle" data-cid="${esc(c.id)}"${readOnly ? ' disabled' : ''} title="${here ? 'Cho tạm rời khỏi cảnh hiện tại' : 'Đưa có mặt tại cảnh hiện tại'}">${here ? '●' : '○'}</button>`
       + `<button type="button" data-act="del" data-cid="${esc(c.id)}"${readOnly ? ' disabled' : ''} title="Gỡ ${esc(c.name)} khỏi ván này">✕</button>`
       + `</span></div>`;
   }).join('');
+  $('castBox').querySelectorAll('.reaction-goal').forEach(select => {
+    select.onchange = async () => {
+      if (sidebarPreviewState || busy || !state?.simulation_enabled) return;
+      const cid = select.dataset.cid;
+      if (!state.entities?.[cid]) return;
+      state.entities[cid].reaction_goal = select.value;
+      saveAll();
+      if (!(await syncSessionToDB(true))) alert('Không lưu được mục tiêu phản ứng. Kiểm tra phiên và thử lưu lại.');
+    };
+  });
   $('castBox').querySelectorAll('button[data-act]:not(:disabled)').forEach(btn => {
     const cid = btn.dataset.cid;
     if (btn.dataset.act === 'toggle') {
@@ -1452,6 +1472,8 @@ function metaHtml(m) {
     const lore = (d.lore || []).map(l => `${l.title} ${l.p}${(d.lore_used || []).includes(l.id) ? ' ✓' : ''}`).join(' · ');
     h += `<details class="meta"><summary>Đạo diễn (${esc(d.turn_source || 'user')} · ${esc(CH_LABELS[d.channel_type] || d.channel_type || '')}): ${esc(d.speaker_name)} (${esc(d.speaker_why)}) · ${esc(d.turn_type_label)}${d.scene_vibe_label ? ' · ' + esc(d.scene_vibe_label) : ''} · ${d.secs}s</summary>`
       + `<div>Ai nói: ${esc(probs || '—')}</div>`
+      + (Object.hasOwn({reply:1, ask:1, silent:1}, d.reaction_action)
+        ? `<div>Dự định phản ứng: ${esc({reply:'Trả lời', ask:'Hỏi lại', silent:'Im lặng'}[d.reaction_action])}${d.reaction_toward ? ' · Hướng tới: ' + esc(nameOf(d.reaction_toward)) : ''}</div>` : '')
       + (d.user_move_to && d.user_move_to !== 'stay' ? `<div>Di chuyển trước lượt: ${esc(d.user_move_to)} (${d.user_move_conf}) · đi cùng: ${esc((d.moving_companions || []).map(nameOf).join(', ') || 'không')}</div>` : '')
       + (d.user_time_delta && d.user_time_delta !== 'instant' ? `<div>Tua thời gian trước lượt: ${esc(d.user_time_delta)}</div>` : '')
       + (d.address_probs && Object.keys(d.address_probs).length ? `<div>Người chơi đang nói với: ${esc(Object.entries(d.address_probs).map(([k, v]) => k + ' ' + v).join(' · '))}</div>` : '')
@@ -1575,11 +1597,16 @@ function msgEl(m) {
         return `<div>${esc(SIM_EVENT_LABELS[event.kind] || 'Sự kiện')} · ${esc(formatClock(event.clock))} · ${esc(place + destination + target)}<br>Tiếp nhận: ${esc(heard)} · Quan sát: ${esc(saw)}</div>`;
       }).join('')}</details>`
     : '';
+  const reactionAction = m.reaction_action || m.director?.reaction_action;
+  const reactionTarget = m.reaction_toward || m.director?.reaction_toward;
+  const reactionLabels = {reply:'Trả lời', ask:'Hỏi lại', silent:'Im lặng'};
+  const reaction = Object.hasOwn(reactionLabels, reactionAction)
+    ? `<div class="reaction-meta">Dự định: ${esc(reactionLabels[reactionAction])}${reactionTarget && reactionAction !== 'silent' ? ' · Hướng tới: ' + esc(nameOf(reactionTarget)) : ''}</div>` : '';
   div.innerHTML = `<div class="who" style="color:${colorOf(m.speaker)}"><span>${esc(speakerLabel(m.speaker))}${chBadge}${wrPill}${cachePill}</span><span class="acts">`
     + (hasXray ? `<button data-a="xray" title="Soi X-Ray (Prompt 4 Zone, Decision Traces, State Diff, Raw JSON)">🔍 X-Ray</button>` : '')
     + (simEditable && i >= 0 && ai && hasFb ? `<button data-a="regen_fb" title="Tạo lại lượt này bằng Model dự phòng (${esc(S.fallback_model)})">🔑 dự phòng</button>` : '')
     + (simEditable && i >= 0 && ai ? `<button data-a="regen" title="${(m.speaker === 'nguoi_dan_truyen' || m.speaker === 'toan_canh') ? 'Tạo lại lượt này' : `Tạo lại câu này, vẫn do ${esc(nameOf(m.speaker))} nói`}">↻ tạo lại</button>` : '')
-    + (simEditable && i >= 0 ? `<button data-a="edit">sửa</button><button data-a="del">xoá</button>` : '') + `</span></div><div class="body">${fmt(m.content || '')}</div>` + eventDetails
+    + (simEditable && i >= 0 ? `<button data-a="edit">sửa</button><button data-a="del">xoá</button>` : '') + `</span></div>` + reaction + `<div class="body">${m.reaction_action === 'silent' && !m.content ? '<em>Im lặng quan sát.</em>' : fmt(m.content || '')}</div>` + eventDetails
     + (m.error ? `<div class="err">${esc(m.error)}</div>` : '') + `<div class="metas">${metaHtml(m)}</div>`;
   const xrayBtn = div.querySelector('[data-a=xray]');
   if (xrayBtn) xrayBtn.onclick = () => openTurnXRay(m);
@@ -2001,10 +2028,11 @@ async function turn(userMsg, forceSpeaker, depth, forceReason, routeOverride) {
   depth = depth || 0;
   if (busy || !pack) return;
   busy = true; $('sendBtn').disabled = $('contBtn').disabled = true;
+  $('castBox').querySelectorAll('.reaction-goal').forEach(select => { select.disabled = true; });
   if (state?.simulation_enabled) {
     if (!(await syncSessionToDB(true))) {
       alert('Không lưu được phiên mô phỏng. Hãy tải lại phiên trước khi gửi.');
-      busy = false; $('sendBtn').disabled = $('contBtn').disabled = false;
+      busy = false; $('sendBtn').disabled = $('contBtn').disabled = false; renderState({ normalize: false });
       return;
     }
   }
@@ -2031,7 +2059,7 @@ async function turn(userMsg, forceSpeaker, depth, forceReason, routeOverride) {
     session_id: sessionId,
     pack,
     state,
-    history: rpHist.map(m => ({ turn_id: m.turn_id, speaker: m.speaker, content: m.content, channel_type: m.channel_type, witnesses: m.witnesses, events: m.events })),
+    history: rpHist.map(m => ({ turn_id: m.turn_id, speaker: m.speaker, content: m.content, channel_type: m.channel_type, witnesses: m.witnesses, events: m.events, reaction_action: m.reaction_action })),
     user_msg: userMsg,
     turn_source: turnSource,
     channel_override: chOverride,
@@ -2177,7 +2205,7 @@ async function turn(userMsg, forceSpeaker, depth, forceReason, routeOverride) {
           if (!baselineMatches()) {
             throw new Error('Ván đã thay đổi trong khi tạo lượt.');
           }
-          if (!ev.turn || !ev.turn.content || !ev.state) throw new Error('Kết quả lượt không hợp lệ.');
+          if (!ev.turn || typeof ev.turn.content !== 'string' || (!ev.turn.content && ev.turn.reaction_action !== 'silent') || !ev.state) throw new Error('Kết quả lượt không hợp lệ.');
           Object.assign(m, ev.turn);
           delete m.user_events;
           if (userEntry) {
@@ -2214,7 +2242,7 @@ async function turn(userMsg, forceSpeaker, depth, forceReason, routeOverride) {
   } catch (e) { fatalError = true; if (!committed) streamError = e.message; else m.error = 'Lỗi kết nối: ' + e.message; }
   if (isTurnSession()) setPhase('');
   if (committed && !isTurnSession()) {
-    busy = false; $('sendBtn').disabled = $('contBtn').disabled = false;
+    busy = false; $('sendBtn').disabled = $('contBtn').disabled = false; renderState({ normalize: false });
     return;
   }
   if (!committed) {
@@ -2228,11 +2256,11 @@ async function turn(userMsg, forceSpeaker, depth, forceReason, routeOverride) {
       chat.append(err);
       if (userMsg && !$('input').value) { $('input').value = userMsg; autoResizeInput(); }
     }
-    busy = false; $('sendBtn').disabled = $('contBtn').disabled = false;
+    busy = false; $('sendBtn').disabled = $('contBtn').disabled = false; renderState({ normalize: false });
     updateJumpBtn();
     return;
   }
-  busy = false; $('sendBtn').disabled = $('contBtn').disabled = false;
+  busy = false; $('sendBtn').disabled = $('contBtn').disabled = false; renderState({ normalize: false });
   refresh(true);
   saveAll({ sync: !state?.simulation_enabled });
   updateJumpBtn();
@@ -2241,7 +2269,7 @@ async function turn(userMsg, forceSpeaker, depth, forceReason, routeOverride) {
   }
   const nxt = m.stateInfo && m.stateInfo.next_speaker;
   const chainLimit = +S.chain_max || 0;
-  if (!fatalError && S.group_mode !== 'scene' && nxt && chainLimit > 0 && (m.stateInfo.next_requested || depth < chainLimit)) {
+  if (!fatalError && m.reaction_action !== 'silent' && S.group_mode !== 'scene' && nxt && chainLimit > 0 && (m.stateInfo.next_requested || depth < chainLimit)) {
     turn('', nxt, depth + 1, 'phản ứng dây chuyền: ' + (m.stateInfo.next_why || 'chen vào sau lượt trước'));
   }
 }
@@ -2249,6 +2277,7 @@ async function turn(userMsg, forceSpeaker, depth, forceReason, routeOverride) {
 async function runCommand(rawCmd) {
   if (busy || !pack) return;
   busy = true; $('sendBtn').disabled = $('contBtn').disabled = true;
+  $('castBox').querySelectorAll('.reaction-goal').forEach(select => { select.disabled = true; });
   autoScroll = true; updateJumpBtn();
   const snapshot = JSON.parse(JSON.stringify(state));
   const rpHist = history.filter(x => x.in_context !== false && x.speaker !== 'command');
@@ -2328,7 +2357,7 @@ async function runCommand(rawCmd) {
     }
   } catch (e) { m.error = 'Lỗi chạy lệnh: ' + e.message; }
   setPhase('');
-  busy = false; $('sendBtn').disabled = $('contBtn').disabled = false;
+  busy = false; $('sendBtn').disabled = $('contBtn').disabled = false; renderState({ normalize: false });
   refresh(true);
   saveAll();
   updateJumpBtn();
@@ -2595,14 +2624,14 @@ function renderABBoxHtml(ab) {
   const fmtJudge = j => !j ? '' : `Gate: ${j.passed ? 'ĐẠT' : 'TRƯỢT'} (${j.secs ?? '?'}s)`;
   const col = (title, obj) => `<div class="ab-col"><h4>${esc(title)}</h4>`
     + (obj.judge ? `<div style="font-size:11.5px;color:var(--muted);margin-bottom:4px">${esc(fmtJudge(obj.judge))}</div>` : '')
-    + `<div class="ab-txt">${fmt(obj.final ?? obj.text ?? '')}</div>`
+    + `<div class="ab-txt">${obj.reaction_action === 'silent' ? '<em>Im lặng. Không gửi yêu cầu tới Writer.</em>' : fmt(obj.final ?? obj.text ?? '')}</div>`
     + (obj.reasoning ? `<details class="meta" style="margin-top:6px"><summary>Suy nghĩ (reasoning)</summary><div style="white-space:pre-wrap">${esc(obj.reasoning)}</div></details>` : '')
     + (obj.usage ? `<div class="meta" style="margin-top:6px">${esc(fmtUsage(obj.usage))}</div>` : '')
     + `</div>`;
   return `<div class="trace-card" style="border-color:#2563eb;margin-bottom:12px">`
     + `<h4><span>⚡ So sánh A/B (Lượt #${ab.turn_id} · Replay ${rep.secs ?? '?'}s · không đổi state thật)</span><button type="button" class="small" id="closeAbBtn">Ẩn so sánh</button></h4>`
     + `<div class="ab-grid">${col('A · Bản gốc đã lưu', orig)}${col('B · Chạy thử với Prompt hiện tại', rep)}</div>`
-    + (rep.zones_info ? `<details style="margin-top:8px"><summary style="cursor:pointer;font-size:12px">Soi 4 Zone & Decision của bản Replay</summary><div style="margin-top:6px">${renderZonesHtml(rep.zones_info, true)}${renderDecisionsHtml(rep.decision_traces, false)}</div></details>` : '')
+    + (rep.zones_info && rep.reaction_action !== 'silent' ? `<details style="margin-top:8px"><summary style="cursor:pointer;font-size:12px">Soi 4 Zone & Decision của bản Replay</summary><div style="margin-top:6px">${renderZonesHtml(rep.zones_info, true)}${renderDecisionsHtml(rep.decision_traces, false)}</div></details>` : '')
     + `</div>`;
 }
 
@@ -2612,6 +2641,8 @@ function renderXRayBody() {
   let main = '';
   if (!data) {
     main = '<div style="color:var(--muted)">Đang tải dữ liệu...</div>';
+  } else if ((preview ? data.reaction_action : data.output?.reaction_action) === 'silent' && (tab === 'zones' || tab === 'raw')) {
+    main = `<div style="color:var(--muted)">${preview ? 'Dự định: Im lặng. Lượt này không gửi yêu cầu tới Writer.' : 'Lượt này đã im lặng và không gửi yêu cầu tới Writer.'}</div>`;
   } else if (tab === 'zones') {
     main = renderZonesHtml(data.zones_info, preview);
   } else if (tab === 'decisions') {
@@ -2686,7 +2717,7 @@ $('previewBtn').onclick = async () => {
     });
     const j = await r.json();
     if (!r.ok || j.error) throw new Error(j.error || ('HTTP ' + r.status));
-    $('xrayTitle').textContent = `👁 Xem trước Prompt · Dự kiến: ${j.speaker_name || nameOf(j.speaker)}`;
+    $('xrayTitle').textContent = `👁 Xem trước · Dự kiến: ${j.speaker_name || nameOf(j.speaker)}${j.reaction_action === 'silent' ? ' · Im lặng' : ''}`;
     _xrayState.data = j;
     renderXRayBody();
   } catch (err) {

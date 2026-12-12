@@ -9,12 +9,20 @@ import { tmpdir } from 'node:os';
 function mockFetch() {
   const harness = window.harness = { rawFetch: window.fetch.bind(window), writes: [], sessions: {}, request: null };
   window.fetch = async (url, opts) => {
+    if (url === '/api/group/preview') {
+      return Response.json(harness.preview || {speaker:'npc',speaker_name:'Vy',reaction_action:'silent',
+        zones_info:[],messages:[],request_preview:null});
+    }
+    if (url.startsWith('/api/group/trace?')) {
+      return Response.json({output:{reaction_action:'silent'},zones_info:null,requests:{}});
+    }
     if (url === '/api/group/turn') {
       harness.request = JSON.parse(opts.body);
       return new Response(new ReadableStream({ start(c) { harness.stream = c; } }));
     }
     if (url === '/api/db/session' && opts?.method === 'POST') {
       const data = JSON.parse(opts.body); harness.writes.push(structuredClone(data));
+      if (harness.failSave) return Response.json({error:'save failed'}, {status:500});
       const old = harness.sessions[data.id];
       const rev = old ? old.state.simulation_revision + 1 : 0;
       if (old && old.state.simulation_revision !== data.state.simulation_revision)
@@ -43,6 +51,7 @@ async function testPage() {
     pack={name:'Fixture',cast:[{id:'npc',name:'Vy'}],state:structuredClone(state)};
     history=[{turn_id:1,speaker:'npc',content:'Trước'}];sessionId='original';
     renderState();render();
+    check(!document.querySelector('.reaction-goal'), 'V2 has no reaction controls');
     await $('simulationCopyBtn').onclick();
     const simId=sessionId;
     check(simId.startsWith('sim_') && simId!=='original','copy new session ID');
@@ -117,7 +126,68 @@ async function testPage() {
     check(state.simulation_revision===3 && simulationDirty, 'stale save preserves unsaved state');
     check($('dbBadge').textContent.includes('Lỗi'), 'stale save shows error');
     simulationDirty = false;
-    await h.rawFetch('/report',{method:'POST',body:JSON.stringify({passed:['copy, CAS, turn commit and events, retry, reload']})});
+    await loadSessionById(simId);
+    let select = document.querySelector('.reaction-goal[data-cid=npc]');
+    check(select && select.value === 'auto', 'simulation default goal');
+    select.value='verify';select.dispatchEvent(new Event('change'));
+    await simulationSave;
+    check(h.sessions[simId].state.entities.npc.reaction_goal === 'verify', 'goal saved to simulation session');
+    await loadSessionById(simId);
+    check(document.querySelector('.reaction-goal').value === 'verify', 'goal survives session reload');
+    h.failSave = true;
+    window.alert = () => {};
+    select = document.querySelector('.reaction-goal'); select.value='observe';select.dispatchEvent(new Event('change'));
+    await simulationSave; await tick();
+    check(simulationDirty && $('dbBadge').textContent.includes('Lỗi'), 'failed goal save stays dirty and shows error');
+    h.failSave = false;
+    check(await syncSessionToDB(true), 'failed goal save can retry');
+    h.request=null; h.stream=null;
+    S.group_mode='single'; S.chain_max=2;
+    const silentTurn = turn('Chúng ta cùng chờ.',null,0);
+    for(let i=0;i<20 && !h.stream;i++) await tick();
+    const silentRequest = h.request;
+    check(document.querySelector('.reaction-goal').disabled, 'goal control disabled while sending');
+    const silentState={...structuredClone(state),simulation_revision:state.simulation_revision+1};
+    const silentResult={turn_id:5,speaker:'npc',content:'',reaction_action:'silent',events:[],channel_type:'in_person',witnesses:['user','npc']};
+    h.sessions[simId]={...h.sessions[simId],state:silentState,
+      history:[...history,{turn_id:4,speaker:'user',content:'Chúng ta cùng chờ.'},silentResult]};
+    h.stream.enqueue(new TextEncoder().encode('data: '+JSON.stringify({type:'director',speaker:'npc',speaker_name:'Vy',reaction_action:'silent',reaction_toward:'user'})+'\n\n'));
+    h.stream.enqueue(new TextEncoder().encode('data: '+JSON.stringify({type:'commit',state:silentState,turn:silentResult,info:{next_speaker:'npc',next_requested:true}})+'\n\n'));
+    h.stream.close();await silentTurn;
+    await tick();
+    check(h.request === silentRequest, 'silent action does not trigger another turn');
+    check(history.at(-1).content === '' && history.at(-1).reaction_action === 'silent', 'silent content stays empty');
+    check($('chat').textContent.includes('Im lặng quan sát.') && $('chat').textContent.includes('Dự định: Im lặng'), 'silent action displayed');
+    check(!document.querySelector('.reaction-goal').disabled, 'goal control enabled after commit');
+    await loadSessionById(simId);
+    check(history.at(-1).content === '' && $('chat').textContent.includes('Im lặng quan sát.'), 'silent action remains visible after reload');
+    const askView=msgEl({speaker:'npc',content:'Cậu có biết không?',reaction_action:'ask',reaction_toward:'user'});
+    check(askView.querySelector('.reaction-meta').textContent.includes('Hỏi lại') &&
+      askView.querySelector('.reaction-meta').textContent.includes('Hướng tới'), 'question and addressee shown outside debug');
+    await $('previewBtn').onclick();
+    check($('xrayTitle').textContent.includes('Im lặng') && $('xrayBody').textContent.includes('không gửi yêu cầu tới Writer') &&
+      !$('xrayBody').querySelector('.zone-box, .cache-bar'), 'silent preview explains Writer is not called');
+    document.querySelector('[data-tab=raw]').click();
+    check($('xrayBody').textContent.includes('không gửi yêu cầu tới Writer') &&
+      !$('xrayBody').textContent.includes('Request Body dự kiến'), 'silent preview has no fake raw request');
+    $('xrayDlg').close();
+    await openTurnXRay(history.at(-1));
+    check($('xrayBody').textContent.includes('đã im lặng') &&
+      $('xrayBody').textContent.includes('không gửi yêu cầu tới Writer') &&
+      !$('xrayBody').querySelector('.zone-box, .cache-bar'), 'saved silent trace has no zones');
+    document.querySelector('[data-tab=raw]').click();
+    check($('xrayBody').textContent.includes('đã im lặng') &&
+      !$('xrayBody').textContent.includes('Pass 1'), 'saved silent trace has no Writer request');
+    $('xrayDlg').close();
+    const abSilent=renderABBoxHtml({turn_id:5,original:{text:'Trước'},replay:{reaction_action:'silent',zones_info:[],text:''}});
+    check(abSilent.includes('Im lặng. Không gửi yêu cầu tới Writer.') &&
+      !abSilent.includes('Soi 4 Zone'), 'silent replay shows no Writer request');
+    h.preview={speaker:'npc',speaker_name:'Vy',zones_info:{z1:{label:'Hồ sơ',text:'fixture',tokens:1},prefix_tokens:1,total_tokens:1},messages:[{role:'system',content:'fixture'}]};
+    await $('previewBtn').onclick();
+    check($('xrayBody').textContent.includes('Hồ sơ') && $('xrayBody').querySelector('.zone-box'),
+      'ordinary preview still shows zones');
+    $('xrayDlg').close();
+    await h.rawFetch('/report',{method:'POST',body:JSON.stringify({passed:['copy, CAS, goal save and errors, silent turn, retry, reload']})});
   } catch(e) {
     await h.rawFetch('/report',{method:'POST',body:JSON.stringify({error:e.message+'\n'+e.stack})});
   }

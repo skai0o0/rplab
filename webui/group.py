@@ -1316,6 +1316,10 @@ def direct(
             "boi_canh": state_text(pack, state, identify=True),
             "dien_bien_gan_day": transcript(history, pack, 6, identify=True) or (pack.get("opening") or {}).get("narration", ""),
         }
+        if state.get("simulation_enabled") is True:
+            for cid in eligible:
+                q[f"reaction__{cid}"] = {"type": "choice", "criteria": {"reply": "Đáp lời", "ask": "Hỏi lại", "silent": "Im lặng"},
+                    "instructions": f"Dựa trên bối cảnh chung, {name_of(pack, cid)} nên phản ứng thế nào?"}
         res = dp.ask(st, q)
         a = res["answers"]
         chain_turn_type = (a.get("turn_type") or {}).get("choice", "thoai")
@@ -1375,6 +1379,7 @@ def direct(
             "lore_used": lore_used,
             "active_modules": active_mods,
             "decision_trace": dec_trace_1b,
+            **({"_reaction_suggestions": {cid: (a.get(f"reaction__{cid}") or {}).get("choice") for cid in eligible}} if state.get("simulation_enabled") is True else {}),
             "cost": res["cost"],
             "secs": res["secs"],
             "model": res["model"],
@@ -1584,6 +1589,10 @@ def direct(
     if last_is_user:
         st["tin_cuoi_cua_nguoi_choi"] = f"{user}: {last_user}"
 
+    if state.get("simulation_enabled") is True:
+        for cid in candidates:
+            q[f"reaction__{cid}"] = {"type": "choice", "criteria": {"reply": "Đáp lời", "ask": "Hỏi lại", "silent": "Im lặng"},
+                "instructions": f"Dựa trên bối cảnh chung, {name_of(pack, cid)} nên phản ứng thế nào?"}
     res = dp.ask(st, q)
     a = res["answers"]
 
@@ -1987,6 +1996,7 @@ def direct(
         "user_pronoun_conf": eff_conf,
         "pronoun_lock_target": locked_target,
         "decision_trace": dec_trace_1a,
+        **({"_reaction_suggestions": {cid: (a.get(f"reaction__{cid}") or {}).get("choice") for cid in candidates}} if state.get("simulation_enabled") is True else {}),
         "cost": res["cost"],
         "secs": res["secs"],
         "model": res["model"],
@@ -2729,7 +2739,10 @@ def compile_context_4zones(pack, state, history, dec, active_lore=None):
 
     # 4. Pronouns & Relationships
     if sp in chars:
-        pr = rpformat.resolve_pronouns(pack, state, sp, ch_participants, focus_id=focus_target(history, sp))
+        target_focus = dec.get("reaction_toward") if state.get("simulation_enabled") is True else None
+        if target_focus not in ch_participants or target_focus == sp:
+            target_focus = focus_target(history, sp)
+        pr = rpformat.resolve_pronouns(pack, state, sp, ch_participants, focus_id=target_focus)
         z4_pronouns = "[XƯNG HÔ LƯỢT NÀY]\n" + ("\n".join(pr["lines"]) or "- Dùng xưng hô tự nhiên theo vai.")
     elif is_scene_all and scene_cids:
         sc_pr_lines = []
@@ -3013,6 +3026,7 @@ def update_state(
     decision_provider=None,
     skip_chain=False,
     turn_source=None,
+    interaction_targets=None,
 ):
     """Pha 5: He qua Post-Render, Hard Memory (known_by & fact_reveal), Graph & Chain."""
     history = rp_history(history)
@@ -3098,6 +3112,13 @@ def update_state(
         pack, state, actor_ids, ch_participants,
         render_prompt=lambda source, target: prompts.render("post_render.rel_shift", char_name=source, user=target),
     )
+    if state.get("simulation_enabled") is True:
+        # Being in the same channel alone does not prove a relationship interaction.
+        addressed = set(resolve_addressees(pack, passage).get("addressed") or [])
+        heard_directly = set(interaction_targets or ())
+        relationship_checks = {key: value for key, value in relationship_checks.items()
+                               if (value[1] in addressed if value[1] != "user"
+                                   else value[0] in heard_directly)}
     q.update({key: question for key, (_, _, question) in relationship_checks.items()})
 
     # fact_reveal cho cac bi mat / su that chua lo het cho nguoi co mat / trong kenh (Case #14)

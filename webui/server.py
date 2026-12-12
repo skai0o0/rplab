@@ -767,7 +767,48 @@ class Handler(BaseHTTPRequestHandler):
             if turn_source == "user":
                 emit({"type": "state", "state": state, "info": {"pre_render": True}})
 
-            emit({"type": "director", **{k: v for k, v in dec.items() if k != "decision_trace"}})
+            emit({"type": "director", **{k: v for k, v in dec.items() if k != "decision_trace" and not k.startswith("_")}})
+
+            if sim and dec.get("reaction_action") == "silent":
+                state["owed"] = []
+                state["requested_replies"] = []
+                for cid in (state.get("active_channel") or {}).get("participants") or []:
+                    entity = (state.get("entities") or {}).get(cid)
+                    if cid != "user" and isinstance(entity, dict):
+                        entity["silence_turns"] = int(entity.get("silence_turns", 0)) + 1
+                state = rpformat.sync_legacy_state(pack, state)
+                turn_result = {"turn_id": len(history) + 1, "speaker": dec["speaker"],
+                               "speaker_name": dec["speaker_name"], "content": "", "reaction_action": "silent",
+                               "reaction_toward": dec.get("reaction_toward", "user"),
+                               "channel_type": (state.get("active_channel") or {}).get("channel_type", "in_person"),
+                               "witnesses": [], "events": [],
+                               "user_witnesses": history[-1].get("witnesses", []) if user_input else None,
+                               **({"user_events": history[-1].get("events", [])} if user_input else {})}
+                sinfo = {"next_speaker": None}
+                commit = {"type": "commit", "state": state, "info": sinfo, "turn": turn_result}
+                commit = db.commit_simulation_turn(session_key, req["request_id"], state_before["simulation_revision"], commit, user_input)
+                emit({"type": "turn", **turn_result})
+                emit(commit)
+                trace_obj = {"session_id": session_key, "turn_id": turn_result["turn_id"], "ts": int(time.time()),
+                             "speaker": dec["speaker"], "speaker_name": dec["speaker_name"],
+                             "channel_type": turn_result["channel_type"], "user_msg": user_input,
+                             "zones_info": {}, "decision_traces": [], "requests": {},
+                             "replay_ctx": {"state_before": state_before, "history_before": history_before,
+                                            "user_msg": user_input, "force_speaker": req.get("force_speaker"),
+                                            "turn_source": turn_source, "channel_override": channel_override,
+                                            "group_mode": group_mode},
+                             "output": {"final": "", "draft": "", "reasoning": "", "reaction_action": "silent"}}
+                try:
+                    z_meta = prompts.save_non_writer_trace(session_key, trace_obj)
+                    emit({"type": "xray", "turn_id": turn_result["turn_id"], **z_meta})
+                except (BrokenPipeError, ConnectionResetError):
+                    raise
+                except Exception as error:
+                    print(f"Trace save failed ({type(error).__name__}).", file=sys.stderr)
+                emit({"type": "phase", "phase": "done", "label": ""})
+                emit({"type": "usage", "secs": round(time.time() - t0, 1), "extra_cost": round(extra_cost, 7), "cost": extra_cost})
+                emit({"type": "done"})
+                return
 
             emit({"type": "phase", "phase": "2", "label": "Pha 2: Đang biên dịch ngữ cảnh 4 Zone..."})
             scoped_state, scoped_history = simulation.context(pack, state, history, dec, recall=True) if sim else (state, history)
@@ -801,6 +842,8 @@ class Handler(BaseHTTPRequestHandler):
                 "user_witnesses": (history[-1].get("witnesses", []) if sim else turn_witnesses) if user_input else None,
                 **({"user_events": history[-1].get("events", [])} if sim and user_input else {}),
                 **({"writer_route": rendered["writer_route"]} if rendered.get("writer_route") else {}),
+                **({"reaction_action": dec["reaction_action"]} if sim and dec.get("reaction_action") else {}),
+                **({"reaction_toward": dec["reaction_toward"]} if sim and dec.get("reaction_toward") else {}),
             }
             if sim:
                 output_witnesses = simulation.output_witnesses(pack, state, dec["speaker"], text, history)
@@ -823,11 +866,19 @@ class Handler(BaseHTTPRequestHandler):
                 if sim and not update_viewers:
                     update_history.append({"speaker": dec["speaker"], "content": text.strip()})
                 update_pack = simulation.scoped_pack(pack, update_viewers) if sim else pack
+                interaction_targets = set()
+                if sim and user_input:
+                    for event in (history[-2].get("events") or []):
+                        if (event.get("kind") in ("speech", "whisper", "message")
+                                and event.get("target_id") in update_viewers
+                                and event.get("target_id") in (event.get("witnesses") or [])):
+                            interaction_targets.add(event["target_id"])
                 new_state, sinfo = group.update_state(
                     key, dmodel, extract_model, update_pack, update_state, update_history,
                     owed=dec.get("owed", []), arriving=dec.get("arriving", []),
                     skip_chain=(group_mode == "scene" or dec["speaker"] == group.SCENE_SPEAKER),
                     turn_source=turn_source,
+                    **({"interaction_targets": interaction_targets} if sim else {}),
                 )
                 if sim:
                     new_state = simulation.merge_state(state, new_state, private_witnesses)
@@ -836,6 +887,11 @@ class Handler(BaseHTTPRequestHandler):
                             new_state[field] = [cid for cid in new_state.get(field) or [] if cid in private_witnesses]
                         if sinfo.get("next_speaker") not in private_witnesses:
                             sinfo["next_speaker"] = None
+                    next_speaker = sinfo.get("next_speaker")
+                    chain_spoken = set(group.recent_chain_speakers(history))
+                    if (next_speaker not in turn_result["witnesses"] or next_speaker in chain_spoken
+                            or next_speaker not in (new_state.get("active_channel") or {}).get("participants", [])):
+                        sinfo["next_speaker"] = None
             except Exception as e:
                 raise RuntimeError(f"Không cập nhật được trạng thái: {e}") from e
             sinfo_trace = sinfo.pop("decision_trace", None)
@@ -1055,6 +1111,11 @@ class Handler(BaseHTTPRequestHandler):
             force=rctx.get("force_speaker"), reason="A/B Replay",
             new_user_turn=bool(user_input),
         )
+        if simulation.enabled(state) and dec.get("reaction_action") == "silent":
+            return {"original": (orig_trace or {}).get("output"), "original_zones": (orig_trace or {}).get("zones_info"),
+                    "replay": {"text": "", "draft": "", "reasoning": "", "reaction_action": "silent",
+                               "usage": {"secs": 0, "extra_cost": routing_cost}, "judge": None,
+                               "zones_info": [], "request_body": None, "decision_traces": [], "secs": 0}}
         scoped_state, scoped_history = simulation.context(pack, state, history, dec, recall=True) if simulation.enabled(state) else (state, history)
         viewers = simulation.audience(pack, state, dec) if simulation.enabled(state) else []
         scoped_pack = simulation.scoped_pack(pack, viewers) if simulation.enabled(state) else pack
@@ -1366,6 +1427,10 @@ class Handler(BaseHTTPRequestHandler):
                     )
                     sp = dec["speaker"]
                     scoped_state, scoped_history = simulation.context(pack, state, history, dec, recall=True)
+                    if dec.get("reaction_action") == "silent":
+                        self._json({"speaker": sp, "speaker_name": dec["speaker_name"],
+                                    "reaction_action": "silent", "zones_info": [], "messages": [], "request_preview": None})
+                        return
                 else:
                     scoped_state = scoped_history = None
                 channel_type = req.get("channel_override")

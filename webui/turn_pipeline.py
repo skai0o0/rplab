@@ -211,8 +211,28 @@ def _route_simulation(key, director, pack, state, history, source, channel_overr
         events = simulation.perception.build_events(pack, before, state, history[-1]["content"], decision)
         history[-1]["events"] = events
     directed_speaker = directed.get("speaker")
-    speaker = force if force in available else target or (directed_speaker if directed_speaker in available else None)
-    speaker = speaker or (available[0] if available else group.NARRATOR)
+    eligible = available
+    if source == "npc_chain":
+        already_spoken = set(group.recent_chain_speakers(history))
+        last_events = history[-1].get("events") or [] if history else []
+        listeners = {cid for event in last_events if event.get("kind") in ("speech", "whisper", "message")
+                     for cid in event.get("witnesses") or []}
+        eligible = [cid for cid in available if cid not in already_spoken and cid in listeners]
+    if new_user_turn and events and all(event.get("kind") in ("whisper", "message", "thought") for event in events):
+        eligible = [cid for cid in available if any(event.get("kind") in ("whisper", "message")
+                    and cid in (event.get("witnesses") or []) for event in events)]
+    from iso_engine import reactions
+    chain_target = force if source == "npc_chain" and force in eligible else target
+    reaction = reactions.choose(pack, state, history, eligible, target=chain_target, force=force if source != "npc_chain" else None,
+                                suggested=directed_speaker, new_user_turn=new_user_turn,
+                                co_present=available,
+                                suggested_action=({cid: value for cid, value in (directed.get("_reaction_suggestions") or {}).items()
+                                                   if cid in eligible and value in ("reply", "ask", "silent")}
+                                                  if mode != "scene" or target or force else {}))
+    speaker = force if force in eligible else target if target in eligible else (directed_speaker if directed_speaker in eligible else None)
+    speaker = speaker or (eligible[0] if eligible else group.NARRATOR)
+    if reaction:
+        speaker = reaction["speaker"]
     common_history = simulation.visible_history(history, available)
     asymmetric = any(simulation.visible_history(history, [cid]) != common_history for cid in available)
     asymmetric = asymmetric or any(
@@ -221,17 +241,32 @@ def _route_simulation(key, director, pack, state, history, source, channel_overr
         and not all(cid in (fact.get("known_by") or []) for cid in available)
         for fact in state.get("hard_memory") or []
     )
-    if mode == "scene" and not force and not target and len(available) > 1 and not asymmetric:
+    if mode == "scene" and not reaction and not force and not target and len(available) > 1 and not asymmetric and eligible == available:
         speaker = group.SCENE_SPEAKER
     if mode == "scene" and speaker != group.SCENE_SPEAKER:
         mode = "single"
     decision.update({"speaker": speaker, "speaker_name": group.name_of(pack, speaker),
                      "speaker_why": "Định tuyến theo phạm vi tiếp nhận", "group_mode": mode,
                      "addressee": target, "ambiguous_mentions": []})
+    if reaction:
+        reasons = {"forced": "Người chơi chọn nhân vật", "addressed": "Nhân vật được gọi hoặc đến lượt phản ứng",
+                   "owed": "Nhân vật còn lượt đáp", "urgent": "Nhân vật nghe tình huống khẩn cấp",
+                   "goal": "Nhân vật chủ động theo mục tiêu"}
+        decision["speaker_why"] = reasons.get(reaction.get("reason"), "Định tuyến theo phạm vi tiếp nhận")
+        toward = reaction.get("toward")
+        decision["reaction_action"] = reaction["action"]
+        decision["reaction_toward"] = toward if toward == "user" or toward in available else "user"
+        decision["_reaction"] = reaction
+    elif (new_user_turn and available and not eligible and events) or (source == "npc_chain" and not eligible):
+        decision["reaction_action"] = "silent"
+        decision["reaction_toward"] = "user"
     owed_source = state.get("owed") if source == "npc_chain" else directed.get("owed")
     decision["owed"] = [cid for cid in (owed_source or []) if cid in available and cid != speaker]
     decision["requested_replies"] = [cid for cid in (directed.get("requested_replies") or [])
                                      if cid in available and cid != speaker]
+    if decision.get("reaction_action") == "silent":
+        decision["owed"] = []
+        decision["requested_replies"] = []
     state["owed"] = list(decision["owed"])
     state["requested_replies"] = list(decision["requested_replies"])
     for name in ("turn_type", "turn_type_label", "scene_vibe", "speaker_conf", "speaker_probs", "active_modules", "lore_used"):
@@ -257,4 +292,15 @@ def compile_turn(pack, state, history, decision, lorebooks, options):
         messages = translator.apply_pivot_instruction(messages, pack, state, decision, options)
     if simulation.enabled(state):
         messages[-1]["content"] += "\n\n" + simulation.writer_boundary(pack, state, decision)
+        reaction = decision.get("_reaction")
+        if reaction and reaction.get("speaker") == decision.get("speaker"):
+            goal = {"protect": "thận trọng bảo vệ điều riêng tư", "verify": "muốn kiểm chứng trước khi tin",
+                    "engage": "muốn chủ động trò chuyện", "observe": "ưu tiên quan sát", "auto": "phản ứng tự nhiên"}.get(reaction.get("goal"), "phản ứng tự nhiên")
+            act = "hỏi lại để làm rõ" if reaction.get("action") == "ask" else "đáp lại"
+            target = group.name_of(pack, decision.get("reaction_toward")) if decision.get("reaction_toward") != "user" else "người chơi"
+            messages[-1]["content"] += (f"\n\n[Ý ĐỊNH CỦA NGƯỜI NÓI]\n- Với {target}, {act}, {goal}. "
+                f"Mức tin tưởng {reaction.get('trust', 50)}/100, mức thân thiết {reaction.get('level', 50)}/100. "
+                "Hai mức này độc lập. Thể hiện tự nhiên, chỉ dựa vào thông tin nhân vật được biết.")
+            if reaction.get("cue") == "protect_private":
+                messages[-1]["content"] += "\n- Nếu được hỏi công khai về điều riêng, tránh tiết lộ và phản ứng tự nhiên."
     return messages, active_lore, entries, tokens, use_translation

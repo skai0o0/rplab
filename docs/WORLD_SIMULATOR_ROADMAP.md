@@ -2,6 +2,36 @@
 
 Mốc đối chiếu V2 là `ec10a6f`. Xem [kiến trúc WebUI](ARCHITECTURE_CURRENT.md), [hành vi nhập vai cần giữ](ROLEPLAY_BEHAVIORAL_CORE.md) và [kế hoạch đánh giá Chronicle](MERGE_READINESS.md).
 
+## P4 · Phản ứng của từng NPC trong phiên mô phỏng · 13/12/2026
+
+Mở **Trạng thái & Dàn nhân vật → Mục tiêu phản ứng**. Chọn mục tiêu cho từng NPC rồi gửi tin hoặc bấm **Tiếp tục**. Lựa chọn được lưu theo phiên trong `state.entities[cid].reaction_goal`. Chọn lại **Theo hồ sơ và tình huống** để bỏ ưu tiên riêng. Phiên cũ không cần chuyển đổi dữ liệu, hồ sơ và mục tiêu gốc của tác giả được giữ nguyên.
+
+| Lựa chọn | Cách thử |
+| --- | --- |
+| Theo hồ sơ và tình huống | Engine nhận diện một số cụm rõ nghĩa như “giữ bí mật” hoặc “kiểm chứng” trong mục tiêu tác giả. Với mục tiêu chưa nhận diện được, hệ thống có thể dùng gợi ý của Decision. |
+| Giữ kín | Nói nhỏ với Vy rồi hỏi trước nhóm. Nếu Vy từng nghe thông tin riêng, Writer nhận lời nhắc giữ kín. |
+| Xác minh | Trong **Quan hệ & Xưng hô**, đặt Vy → người chơi có độ thân thiết cao và mức tin tưởng thấp. Vy có thể hỏi lại. Lúc bình tĩnh và tin tưởng từ 75/100, Vy có thể đáp thẳng. Lúc lo âu hoặc tức giận, Vy vẫn muốn xác minh. |
+| Chủ động trò chuyện | Cho Tuấn lên tiếng trước, rồi nhập “Tôi im lặng.” hoặc bấm **Tiếp tục**. Nếu Vy đã nghe, Vy có thể hướng câu trả lời tới Tuấn và dùng cách xưng hô của cặp này. |
+| Quan sát, im lặng | Đặt cả nhóm ở chế độ này rồi hỏi công khai. Lượt được lưu với nội dung rỗng, không có sự kiện phát ngôn và dừng chuỗi tự động. X-Ray giải thích vì sao không có yêu cầu Writer. |
+
+### Cách chọn và ghi nhận phản ứng
+
+[Engine](../iso_engine/reactions.py) xét người đủ điều kiện trên kênh, nhân chứng của từng phát ngôn, người được gọi, lượt còn nợ, tín hiệu khẩn cấp, số lượt im lặng và người vừa nói. Trong chuỗi tự động, người đã nói trong cùng nhịp hoặc chưa nghe lượt trước không được chọn lại. Bấm chọn ép một NPC hợp lệ nói có thể vượt ưu tiên quan sát. Nhắc tên không tự đưa người ở xa vào cảnh.
+
+Decision gợi ý hành động dựa trên bối cảnh chung trong cùng lần gọi chọn người. Engine chốt hành động. Giao diện hiển thị dự định từ `reaction_action` và người được hướng tới từ `reaction_toward`. Với `reply` hoặc `ask`, Writer vẫn quyết định câu chữ. Với `silent`, server bỏ qua Writer và bước cập nhật bằng model, lưu qua cùng giao dịch SQLite và mã chống ghi trùng. Decision vẫn có thể phát sinh chi phí. Nhãn im lặng chỉ để hiển thị.
+
+Mức thân thiết và tin tưởng được đọc theo chiều người nói → người đối thoại. Quan hệ có khóa được giữ nguyên. Chỉ đứng chung phòng không đủ để xét thay đổi mức thân thiết. Trong cảnh có mục tiêu riêng, mô phỏng ưu tiên một góc nhìn mỗi lần. Khi mọi người dùng chế độ tự động và cùng biết thông tin, chế độ toàn cảnh vẫn có thể hoạt động.
+
+### Đối chiếu Bến Nghé
+
+Chạy `python -B -m gate_eval.eval_reactions` từ thư mục gốc. [Bài đo](../gate_eval/eval_reactions.py) đặt Vy và Khánh ở trạm xe buýt, chỉ Vy nghe mã `HOA-17`. Hỏi từng người cùng một câu rồi đổi mục tiêu. Hai lượt V2 làm đối chứng. Sáu lượt mô phỏng lần lượt chọn đáp lời, hỏi lại và im lặng cho cả hai người. Mỗi lượt gọi Decision giả lập một lần ở bước định tuyến.
+
+Trong mô phỏng, mã vắng mặt ở cả 6 đầu vào Decision và ở mọi prompt của Khánh. Trong bản V2 đối chứng, lịch sử ngắn vẫn mang mã vào prompt của Khánh. Bốn prompt có lời đáp trong mô phỏng giữ dòng mô tả giọng, chế độ thoại và quy tắc xưng hô tương ứng với V2. Vy dùng “tui – ông”, Khánh dùng “mình – bạn” với Nem trong cảnh này.
+
+QA đạt 113 test engine, 108 test WebUI và 3 bài Chrome. Các ca dùng SQLite tạm và model giả lập kiểm tra lưu, gửi lại và mở lại lượt im lặng, X-Ray và phát lại, ngăn phản ứng lặp, bảo toàn mục tiêu riêng và quan hệ bị khóa. Các bài Chrome kiểm tra cả lỗi lưu và thao tác thử lại.
+
+Phép đo kiểm tra quyết định và nội dung đưa vào model. Chất lượng diễn vai, nhịp hội thoại, khả năng Writer thực sự giữ kín khi được phép biết bí mật và chi phí toàn lượt cần được đo tiếp với model thật.
+
 ## P3 · Lý do truy xuất và lịch ưu tiên cho Writer · 13/12/2026
 
 Trong **Ký ức nhân vật**, mỗi kết quả giải thích vì sao nó xuất hiện. Ví dụ, khi Vy từng nghe cả “Mã là CAM” và “Mã là TÍM”, tìm `CAM` có thể trả cả hai. Câu đầu khớp từ khóa, câu sau giúp đối chiếu hai lời về cùng chủ đề. Mức tin tưởng nguồn vẫn có lý do riêng.
@@ -320,4 +350,4 @@ Khi mở lại phiên, mọi nhân vật vẫn giữ đúng những gì từng n
 
 Agent chính chốt schema, quyền sở hữu state và tiêu chí nghiệm thu trước mỗi chặng. `webui_dev` phụ trách giao diện, endpoint, pipeline WebUI và test đi kèm. `engine_dev` phụ trách phần engine độc lập và persistence thuộc phạm vi ISO khi được chọn tái sử dụng. Xem xét cơ chế nghe trong `iso_engine/engine.py` và checkpoint trước khi quyết định dùng chung. `qa` kiểm tra độc lập bằng dữ liệu tạm, đối chiếu lỗi với baseline. Mỗi tệp chỉ có một người sửa trong cùng đợt.
 
-**Đợt tiếp theo · Thử nghiệm P4** dùng lại [cảnh Bến Nghé](WORLD_SIMULATOR_LIVE_TEST.md). Với cùng câu hỏi về mã, cho Vy mục tiêu giữ kín và Khánh mục tiêu xác minh. Thử ba lựa chọn trả lời, hỏi lại hoặc im lặng trên dữ liệu từng người được phép biết. Đổi mục tiêu rồi chạy lại để tách ảnh hưởng của mục tiêu khỏi ảnh hưởng của quyền biết. Khánh không được nhận mã khi chưa có nguồn hợp lệ. Gọi tên không tự đưa NPC sang địa điểm khác. So giọng, xưng hô và nhịp với V2, giữ Writer mặc định và đo số request trên toàn lượt trước khi kết luận về ngân sách P5.
+**Đợt tiếp theo · Đánh giá P4** dùng [cảnh Bến Nghé](WORLD_SIMULATOR_LIVE_TEST.md) kiểm tra lời đáp thực tế sau khi đổi mục tiêu và đổi người nghe. So giọng, hàm ý, xưng hô và nhịp hội thoại NPC–NPC với V2. Đo mức bám sát ý định hỏi lại, khả năng giữ bí mật và độ bền cảm xúc qua nhiều lượt. Tiếp tục giữ Writer mặc định và đo số request trên toàn lượt trước khi kết luận về ngân sách P5.

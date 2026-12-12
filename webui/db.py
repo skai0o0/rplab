@@ -296,7 +296,8 @@ def commit_simulation_turn(session_id: str, request_id: str, revision: int,
         turn = commit.get("turn")
         new_state = commit.get("state")
         if (not isinstance(turn, dict) or not isinstance(turn.get("content"), str)
-                or not turn["content"].strip() or not isinstance(new_state, dict)
+                or (not turn["content"].strip() and not (turn.get("reaction_action") == "silent" and turn.get("events") == []))
+                or not isinstance(new_state, dict)
                 or new_state.get("simulation_enabled") is not True):
             raise ValueError("Kết quả lượt mô phỏng không hợp lệ.")
         history = _loads(row["history_json"], [])
