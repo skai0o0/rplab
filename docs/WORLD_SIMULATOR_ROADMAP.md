@@ -1,6 +1,22 @@
 # Lộ trình phát triển RP Lab thành world simulator
 
-Bản kế hoạch dựa trên `ec10a6f`. Mỗi chặng dưới đây là công việc dự kiến. Điểm xuất phát là pipeline chat đơn và nhóm đang chạy trong [WebUI](ARCHITECTURE_CURRENT.md). Các cơ chế cần giữ được mô tả trong [Behavioral core](ROLEPLAY_BEHAVIORAL_CORE.md). Việc tích hợp Chronicle có [kế hoạch đánh giá riêng](MERGE_READINESS.md).
+Mốc đối chiếu V2 là `ec10a6f`. Xem [kiến trúc WebUI](ARCHITECTURE_CURRENT.md), [hành vi nhập vai cần giữ](ROLEPLAY_BEHAVIORAL_CORE.md) và [kế hoạch đánh giá Chronicle](MERGE_READINESS.md).
+
+## Tiến độ ngày 13/12/2026
+
+**P0–P2 đã có bản chơi thử theo phiên.** Commit `52def39` bổ sung nhật ký sự kiện, lọc người nhận và lưu lượt vào SQLite. Commit `525e94d` sửa cách nhận diện di chuyển kèm lời thoại và ngăn lời kể tự thay đổi vị trí NPC. V2 vẫn là mặc định.
+
+Đã chạy [kịch bản Bến Nghé bốn lượt với API thật](WORLD_SIMULATOR_LIVE_TEST.md) bằng DeepSeek V4.1 Flash 1017 cho Logic, Microsoft Decision 1 cho Decision và Gemma 4 26B A4B cho Writer. Đây là cấu hình tham chiếu để so sánh các lần chạy sau.
+
+| Chặng | Đã kiểm chứng | Việc cần làm tiếp |
+| --- | --- | --- |
+| P0 · Hồi quy | 78 test WebUI và 25 test ISO MVP cùng perception đều đạt. | Bổ sung replay dài và so chất lượng bám vai với V2 trên cùng cảnh. |
+| P1 · Thời gian và vị trí | Sau bốn lượt và các lần tải lại, Vy vẫn ở trạm, Khánh vẫn ở sân. Gửi lại lượt đầu không phát sinh request hoặc bản ghi mới. | Kiểm thử hành trình nhiều chặng, qua nửa đêm và đồng bộ nhiều tab. |
+| P2 · Quyền biết | Vy nhắc đúng `HOA-17`. Cả ba lượt Khánh trả lời đều không chứa mã trong bất kỳ request nào. | Kiểm tra toàn bộ prompt khi nhắn từ xa, kể cả vị trí và người đứng gần. Bổ sung ca người quan sát chỉ thấy hành động. |
+| P3 · Ký ức | Vy nhớ nhờ lịch sử ngắn. Chưa có bằng chứng truy xuất được mã từ ký ức dài hạn. | Lưu người nói, nguồn sự kiện và người nhận. Kiểm tra khi sự kiện đã rời cửa sổ hội thoại. |
+| P5 · Ngân sách API | Lần chạy cuối dùng 3, 3, 4 và 3 request, tổng 42,81 giây chờ API và 0,001438 USD. | Gộp hai lần gọi Decision, tính cả cập nhật sau lời đáp và kiểm tra trần ba request cho toàn lượt. |
+
+**Ưu tiên trước khi mở rộng RAG** là phân biệt dữ kiện có bằng chứng với chi tiết Writer tự thêm. Trong bài thử, Khánh kể đã đứng cùng Vy và Vy tự gán mục đích cho mã. Ca nghiệm thu tiếp theo phải chứng minh các chi tiết này không trở thành sự thật chung khi lưu, tải lại và truy xuất ký ức.
 
 ## Bản thử trong chat nhóm
 
@@ -24,7 +40,7 @@ Người chơi xem được toàn bộ tin của mình. Khi tạo lời đáp ch
 Các kiểm tra hồi quy dùng model giả lập và SQLite tạm. Từ thư mục dự án có thể chạy lại bằng các lệnh sau.
 
 ```powershell
-python -B -m unittest iso_engine.tests.test_perception
+python -B -m unittest iso_engine.tests.test_mvp_engine iso_engine.tests.test_perception
 python -B -m unittest discover -s webui/tests
 $env:CHROME_BIN = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
 node webui/tests/check_group_simulation.mjs
@@ -154,4 +170,4 @@ Khi mở lại phiên, mọi nhân vật vẫn giữ đúng những gì từng n
 
 Agent chính chốt schema, quyền sở hữu state và tiêu chí nghiệm thu trước mỗi chặng. `webui_dev` phụ trách giao diện, endpoint, pipeline WebUI và test đi kèm. `engine_dev` phụ trách phần engine độc lập và persistence thuộc phạm vi ISO khi được chọn tái sử dụng. Xem xét cơ chế nghe trong `iso_engine/engine.py` và checkpoint trước khi quyết định dùng chung. `qa` kiểm tra độc lập bằng dữ liệu tạm, đối chiếu lỗi với baseline. Mỗi tệp chỉ có một người sửa trong cùng đợt.
 
-**Đợt triển khai đầu tiên** gồm P0 và một luồng xuyên suốt P1–P2 với Vy ở trạm xe buýt, Khánh ở sân trường, câu nói riêng, hành trình, lời chào và thao tác tải lại phiên. Hoàn thành luồng này trước khi mở rộng RAG, số chiều tâm lý hoặc thay đổi Writer mặc định.
+**Đợt tiếp theo** giữ kịch bản Bến Nghé làm ca hồi quy, hoàn thiện các tiêu chí P0–P2 còn mở rồi nối sự kiện đã kiểm chứng với ký ức cá nhân ở P3. Giữ nguyên Writer mặc định trong lúc đánh giá.
