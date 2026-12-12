@@ -1,13 +1,64 @@
 """Phases 3 and 4 shared by streaming turns and A/B replay."""
 
 import difflib
+import os
 import re
+import sys
+
+ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if ROOT_DIR not in sys.path:
+    sys.path.insert(0, ROOT_DIR)
 
 import group
 import judge
 import prompts
 import rpformat
 import translator
+from sim_v3 import request_budget as rb
+
+
+class BudgetWriterError(ValueError):
+    def __init__(self, kind, message):
+        super().__init__(message)
+        self.kind = kind
+
+
+def render_budget_turn(pack, state, dec, o, gen, msgs, stream_map, emit):
+    """Run one Writer request with no automatic retries or secondary models."""
+    options, _, route = resolve_initial_options({**o, "fallback_on_intimate": False}, dec, state)
+    text, reasoning, usage, request, notices = "", "", {}, None, []
+    fn = _stream_for(options, o, gen, stream_map)
+    with rb.role("writer"):
+        for event in fn(msgs, options):
+            kind = event.get("type")
+            if kind == "content":
+                if event.get("text"):
+                    rb.first_token()
+                text += event.get("text", "")
+                emit(event)
+            elif kind == "reasoning":
+                reasoning += event.get("text", "")
+                emit(event)
+            elif kind == "usage":
+                usage = event
+                rb.record_usage(event)
+            elif kind == "request":
+                request = event.get("body")
+                emit(event)
+            elif kind == "notice":
+                notices.append(event.get("text", ""))
+                emit(event)
+    if any("Bị cắt" in notice for notice in notices):
+        raise BudgetWriterError("invalid_output", "Model trả kết quả bị cắt.")
+    blocked, why = is_writer_blocked(text, notices)
+    if blocked:
+        kind = "invalid_output" if why == "empty_response" else "refusal"
+        raise BudgetWriterError(kind, "Model từ chối nội dung." if kind == "refusal" else "Model không trả về nội dung.")
+    return {
+        "text": text.strip(), "draft": "", "reasoning": reasoning, "usage": usage,
+        "cost": 0, "pass1": request, "pass2": None, "judge": None, "rejudge": None,
+        "translation": None, "writer_route": route,
+    }
 
 
 _WRITER_BLOCK_NOTICE_RE = re.compile(

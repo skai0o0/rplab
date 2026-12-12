@@ -1,0 +1,702 @@
+"""Domain 7: Responder Role Classification, Scoring, Exposure Detection, and Turn Handoff."""
+
+from __future__ import annotations
+
+import copy
+import re
+from typing import Any
+
+from . import continuity, pools, presence
+
+_QUOTED_RE = re.compile(r'“[^”]*”|"[^"]*"|‘[^’]*’|\'[^\']*\'')
+_OBSERVATION_RE = re.compile(
+    r"\b(?:nhìn\s+(?:sang|về\s+phía|thấy|chằm\s+chằm)|liếc\s+(?:sang|nhìn)|"
+    r"để\s+ý\s+thấy|quan\s+sát|thấy\s+[\w\s]{1,25}\bđang)\b",
+    re.I,
+)
+_INTERACTION_RE = re.compile(
+    r"\b(?:đang\s+(?:đưa|nói|trò\s+chuyện|bàn|cãi|nhìn|chỉ|giúp|rót|chuyền|cười|ngồi|đứng)|"
+    r"đưa\s+[\w\s]{1,20}\s+cho|chuyền\s+[\w\s]{1,20}\s+cho|cùng\s+với)\b",
+    re.I,
+)
+_DISRUPTION_RE = re.compile(
+    r"\b(?:đổ\s+nước|làm\s+rơi|vỡ\s+cốc|hét\s+lên|quát\s+lớn|đập\s+bàn|"
+    r"đứng\s+bật\s+dậy|xông\s+vào|sững\s+người|giật\s+mình)\b",
+    re.I,
+)
+_PERFORMANCE_AUDIENCE_RE = re.compile(
+    r"\b(?:làm\s+trò|làm\s+mặt|diễn|giả\s+vờ|trêu|chọc|nhử|khiêu\s+khích|"
+    r"cho\s+[\w\s]{1,25}\s+(?:coi|xem|thấy|nghe|biết|tức|ghen)|"
+    r"trước\s+mặt\s+[\w\s]{1,25})\b",
+    re.I,
+)
+_AUDIENCE_TARGET_CLAUSES_RE = re.compile(
+    r"(?:(?:để\s+)?(?:cho|trước\s+mặt)\s+([^.!?\n]{1,40}?)\s+(?:coi|xem|thấy|nghe|biết|tức|ghen|chú\s*ý)"
+    r"|\b(?:trêu|chọc|nhử|chọc\s+tức)\s+([^.!?\n]{1,30}))",
+    re.I,
+)
+_GROUP_CUE_RE = re.compile(r"\b(?:mọi\s+người|cả\s+nhóm|cả\s+phòng|các\s+bạn|các\s+cậu|cả\s+nhà|ai\s+trong)\b", re.I)
+
+_NPC_THOUGHT_RE = re.compile(r"\b(?:nghĩ\s+thầm|thầm\s+nghĩ|tự\s+nhủ|trong\s+đầu)\b", re.I)
+_NPC_PRIVATE_ACT_RE = re.compile(
+    r"\b(?:thì\s+thầm|nói\s+(?:rất\s+)?nhỏ|nói\s+khẽ|nói\s+thầm|nói\s+riêng|ghé\s+tai|kề\s+tai|rỉ\s+tai|lí\s+nhí|"
+    r"nhắn\s+lại|nhắn\s+tin|gửi\s+tin|trả\s+lời\s+tin|gõ\s+màn\s+hình|gõ\s+điện\s+thoại|bấm\s+máy|bấm\s+điện\s+thoại)\b",
+    re.I,
+)
+_NPC_PUBLIC_ACT_RE = re.compile(
+    r"\b(?:đứng\s+dậy|đứng\s+lên|bước\s+(?:ra|tới|lại)|ngẩng\s+(?:lên|mặt)|quay\s+(?:sang|lại|người)|"
+    r"vẫy\s+tay|giơ\s+tay|làm\s+trò|làm\s+mặt|múa|nhảy|phá\s+lên\s+cười|cười\s+(?:lớn|vang|to)|"
+    r"vỗ\s+tay|gọi\s+lớn|nói\s+(?:to|lớn)|hỏi\s+(?:to|lớn|vọng)|hét\s+(?:lên|to)|"
+    r"cất\s+điện\s+thoại|bỏ\s+điện\s+thoại\s+xuống|đặt\s+điện\s+thoại\s+xuống|chìa\s+mặt)\b",
+    re.I,
+)
+
+
+def _name(pack: dict, cid: str | None) -> str:
+    if not cid:
+        return ""
+    if cid == "user":
+        return str((pack.get("user") or {}).get("name") or "Người chơi")
+    return str((((pack.get("characters") or {}).get(cid) or {}).get("meta") or {}).get("name") or cid)
+
+
+def _strip_quotes(text: str) -> str:
+    return _QUOTED_RE.sub(" ", str(text or ""))
+
+
+def _find_audience_targets(
+    pack: dict,
+    text: str,
+    candidate_ids: list[str],
+    *,
+    exclude: set[str],
+) -> list[str]:
+    """Extract co-located NPCs explicitly named as indirect audience (e.g. `cho Hiển coi`)."""
+    pool = [cid for cid in candidate_ids if cid not in exclude]
+    if not pool:
+        return []
+    hits: list[str] = []
+    for match in _AUDIENCE_TARGET_CLAUSES_RE.finditer(str(text or "")):
+        segment = (match.group(1) or match.group(2) or "").strip()
+        if segment:
+            hits.extend(continuity._find_names(pack, segment, pool))
+    if not hits and _PERFORMANCE_AUDIENCE_RE.search(_strip_quotes(text)):
+        hits.extend(continuity._find_names(pack, _strip_quotes(text), pool))
+    return list(dict.fromkeys(hits))
+
+
+def infer_participant_roles(
+    pack: dict,
+    state: dict,
+    user_text: str,
+    events: list[dict],
+    active_frame: dict,
+    vocatives: list[str] | None = None,
+    *,
+    proposed_trigger: str | None = None,
+    proposed_roles: list[dict] | None = None,
+) -> tuple[str, list[dict]]:
+    """Classify participants into RESPONDER_ROLE_POOL roles and pick RESPONDER_TRIGGER_POOL trigger."""
+    chars = pack.get("characters") or {}
+    present = presence.co_located_npcs(pack, state)
+    unquoted = _strip_quotes(user_text)
+
+    beat1_witnesses = list(dict.fromkeys(
+        cid
+        for ev in (events or [])
+        if ev.get("delivery_state") != "inner_thought"
+        for cid in (ev.get("witnesses") or [])
+        if cid in chars
+    ))
+    witness_set = set(beat1_witnesses)
+    explicit_targets = list(dict.fromkeys(
+        cid
+        for ev in (events or [])
+        for cid in (ev.get("target_ids") or ([ev["target_id"]] if ev.get("target_id") else []))
+        if cid in witness_set
+    ))
+    last_ev = events[-1] if events else {"delivery_state": active_frame.get("state_id", "public_room")}
+    dstate = last_ev.get("delivery_state") or "public_room"
+    voc_list = [cid for cid in (vocatives or []) if cid in witness_set]
+
+    # Use valid Stage 1 Logic LLM roles when provided and structurally sound
+    if proposed_trigger in pools.RESPONDER_TRIGGER_POOL and proposed_roles:
+        normalized_roles: list[dict] = []
+        seen: set[str] = set()
+        for row in proposed_roles:
+            if not isinstance(row, dict):
+                continue
+            cid = row.get("id")
+            role = row.get("role")
+            if cid not in chars or cid in seen or role not in pools.RESPONDER_ROLE_POOL:
+                continue
+            if cid not in witness_set and pools.RESPONDER_ROLE_POOL[role].get("beat1_allowed"):
+                role = "intended_audience" if cid in present else "mentioned_only"
+            seen.add(cid)
+            normalized_roles.append({
+                "id": cid,
+                "role": role,
+                "priority": int(row.get("priority", len(normalized_roles) + 1) or (len(normalized_roles) + 1)),
+                "reason": str(row.get("reason") or "stage1_logic"),
+            })
+        for cid in beat1_witnesses:
+            if cid not in seen:
+                normalized_roles.append({
+                    "id": cid,
+                    "role": "bystander_witness",
+                    "priority": len(normalized_roles) + 1,
+                    "reason": "witness_default",
+                })
+        if normalized_roles:
+            return proposed_trigger, normalized_roles
+
+    # Structural & linguistic inference (works cleanly with or without Logic LLM)
+    role_entries: list[dict] = []
+    assigned: set[str] = set()
+
+    def _add(cid: str, role: str, reason: str) -> None:
+        if cid in chars and cid not in assigned:
+            assigned.add(cid)
+            role_entries.append({
+                "id": cid,
+                "role": role,
+                "priority": len(role_entries) + 1,
+                "reason": reason,
+            })
+
+    private_states = ("remote_dm", "private_whisper", "written_note", "nonverbal_signal", "voice_call")
+    audience_npcs = _find_audience_targets(pack, user_text, present, exclude=witness_set) if dstate in private_states else []
+
+    if dstate in private_states and audience_npcs:
+        trigger_id = "private_directive_to_public_act"
+        for cid in (explicit_targets or beat1_witnesses):
+            _add(cid, "direct_addressee", f"nhận chỉ dẫn kín qua {dstate}")
+        for cid in audience_npcs:
+            _add(cid, "intended_audience", "khán giả mục tiêu chờ NPC #1 diễn công khai")
+    elif dstate == "public_room" and _OBSERVATION_RE.search(unquoted):
+        mentioned_witnesses = continuity._find_names(pack, unquoted, beat1_witnesses)
+        dyad_pool = list(dict.fromkeys([*explicit_targets, *mentioned_witnesses]))
+        if len(dyad_pool) >= 2 and (_INTERACTION_RE.search(unquoted) or len(mentioned_witnesses) >= 2):
+            trigger_id = "observed_dyad_interaction"
+            for cid in dyad_pool:
+                _add(cid, "scene_co_actor", "đồng chủ thể đang tương tác được user quan sát")
+        elif len(dyad_pool) == 1:
+            trigger_id = "direct_address_single"
+            _add(dyad_pool[0], "scene_co_actor", "nhân vật trong tiêu điểm quan sát")
+        else:
+            trigger_id = "open_group_prompt"
+    elif dstate in private_states or dstate == "intimate_secluded":
+        trigger_id = "sticky_private_turn"
+        for cid in (explicit_targets or beat1_witnesses):
+            role = "direct_addressee" if cid in explicit_targets else "frame_partner"
+            _add(cid, role, f"đối tác trong khung kín ({dstate})")
+    elif dstate == "public_room" and _DISRUPTION_RE.search(unquoted):
+        trigger_id = "social_disruption_or_shock"
+        for cid in (explicit_targets or continuity._find_names(pack, unquoted, beat1_witnesses)):
+            _add(cid, "action_target", "chịu tác động trực tiếp từ sự cố công khai")
+    elif len(explicit_targets) >= 2 or len(voc_list) >= 2:
+        trigger_id = "direct_address_multi"
+        for cid in (explicit_targets or voc_list):
+            _add(cid, "direct_addressee", "được gọi/hỏi trực tiếp cùng lúc")
+    elif len(explicit_targets) == 1 or len(voc_list) == 1:
+        trigger_id = "direct_address_single"
+        for cid in (explicit_targets or voc_list):
+            _add(cid, "direct_addressee", "được gọi/nhắn trực tiếp")
+    else:
+        trigger_id = "open_group_prompt"
+
+    # Override trigger if Stage 1 Logic LLM chose another valid trigger matching the witness set
+    if proposed_trigger in pools.RESPONDER_TRIGGER_POOL and not audience_npcs:
+        trigger_id = proposed_trigger
+
+    for cid in beat1_witnesses:
+        _add(cid, "bystander_witness", "chứng kiến công khai trong phòng/kênh")
+
+    # Any present NPC explicitly mentioned in text outside Beat 1 witnesses who isn't intended_audience
+    for cid in continuity._find_names(pack, user_text, list(chars.keys())):
+        _add(cid, "mentioned_only", "chỉ nhắc tên hoặc ngoài phạm vi tiếp nhận")
+
+    return trigger_id, role_entries
+
+
+def parse_directed_probs(pack: dict, speaker_probs: dict | None) -> dict[str, float]:
+    """Parse group.direct() speaker_probs (`Name [cid]` or `cid`) back into `{cid: prob}`."""
+    if not isinstance(speaker_probs, dict) or not speaker_probs:
+        return {}
+    chars = pack.get("characters") or {}
+    by_name = {
+        str((c.get("meta") or {}).get("name") or cid).strip().casefold(): cid
+        for cid, c in chars.items()
+    }
+    parsed: dict[str, float] = {}
+    for raw_k, raw_v in speaker_probs.items():
+        try:
+            prob = float(raw_v)
+        except (TypeError, ValueError):
+            continue
+        k = str(raw_k or "").strip()
+        cid = None
+        if k in chars:
+            cid = k
+        else:
+            m = re.search(r"\[([a-zA-Z0-9_.-]+)\]\s*$", k)
+            if m and m.group(1) in chars:
+                cid = m.group(1)
+            elif k.casefold() in by_name:
+                cid = by_name[k.casefold()]
+        if cid:
+            parsed[cid] = max(parsed.get(cid, 0.0), prob)
+    return parsed
+
+
+def select_responders(
+    pack: dict,
+    state: dict,
+    history: list[dict],
+    stage1_result: dict,
+    *,
+    directed_speaker: str | None = None,
+    directed_probs: dict[str, float] | None = None,
+    suggested_actions: dict[str, str] | None = None,
+    force: str | None = None,
+    chain_max: int = 2,
+    source: str = "user",
+) -> dict[str, Any]:
+    """Select Beat 1 responder and build a validated Beat 2+ handoff queue / deferred audience."""
+    st = presence.ensure_v3_state(pack, state)
+    events = stage1_result.get("events") or []
+    active_frame = stage1_result.get("active_frame") or continuity.get_active_frame(pack, st)
+    chars = pack.get("characters") or {}
+
+    eligible = list(dict.fromkeys(
+        cid
+        for ev in events
+        if ev.get("delivery_state") != "inner_thought"
+        for cid in (ev.get("witnesses") or [])
+        if cid in chars
+    ))
+    if not eligible:
+        return {
+            "speaker": None,
+            "action": "silent",
+            "reason": "no_witnesses",
+            "is_group_question": False,
+            "trigger_id": "sticky_private_turn",
+            "participant_roles": [],
+            "queue": [],
+            "deferred_audience": [],
+            "candidates_debug": [],
+        }
+
+    last_user_text = next((str(ev.get("text") or "") for ev in events if ev.get("actor_id") == "user"), "")
+    if not last_user_text:
+        last_user_text = next((str(m.get("content") or "") for m in reversed(history or []) if m.get("speaker") == "user"), "")
+
+    vocatives = stage1_result.get("vocatives")
+    if vocatives is None:
+        vocatives = continuity.resolve_vocative_addressees(pack, last_user_text, eligible)
+
+    trigger_id, participant_roles = infer_participant_roles(
+        pack,
+        st,
+        last_user_text,
+        events,
+        active_frame,
+        vocatives,
+        proposed_trigger=stage1_result.get("responder_trigger"),
+        proposed_roles=stage1_result.get("participant_roles"),
+    )
+    trigger_spec = pools.RESPONDER_TRIGGER_POOL.get(trigger_id) or pools.RESPONDER_TRIGGER_POOL["open_group_prompt"]
+    role_by_cid = {row["id"]: row for row in participant_roles}
+
+    if force and force in eligible:
+        forced_debug = [
+            {
+                "id": row["id"],
+                "name": _name(pack, row["id"]),
+                "role": row["role"],
+                "score": 999.0 if row["id"] == force else 0.0,
+                "decision_prob": round(float((directed_probs or {}).get(row["id"], 0.0)), 3),
+                "status": "selected" if row["id"] == force else ("deferred_audience" if row["role"] == "intended_audience" else "skipped"),
+                "reason": "forced" if row["id"] == force else row["reason"],
+            }
+            for row in participant_roles
+        ]
+        deferred = [r for r in participant_roles if r["role"] == "intended_audience"]
+        return {
+            "speaker": force,
+            "action": "reply",
+            "reason": "forced",
+            "is_group_question": False,
+            "eligible": eligible,
+            "trigger_id": trigger_id,
+            "participant_roles": participant_roles,
+            "queue": [],
+            "deferred_audience": deferred,
+            "candidates_debug": forced_debug,
+        }
+
+    prior_npc = next((m.get("speaker") for m in reversed(history or []) if m.get("speaker") in chars), None)
+    prior_was_1on1 = False
+    if prior_npc and history:
+        for m in reversed(history):
+            if m.get("speaker") == prior_npc:
+                w = [cid for cid in (m.get("witnesses") or []) if cid in chars]
+                if not w and isinstance(m.get("events"), list):
+                    w = [cid for ev in m["events"] for cid in (ev.get("witnesses") or []) if cid in chars]
+                prior_was_1on1 = (w == [prior_npc])
+                break
+
+    frame_state = active_frame.get("state_id", "public_room")
+    frame_npcs = [cid for cid in (active_frame.get("participants") or []) if cid in eligible]
+    explicit_targets = [
+        r["id"] for r in participant_roles
+        if r["role"] in ("direct_addressee", "scene_co_actor", "action_target") and r["id"] in eligible
+    ]
+    is_public_question = (
+        frame_state == "public_room"
+        and trigger_id == "open_group_prompt"
+        and any("?" in str(ev.get("text") or "") for ev in events if ev.get("delivery_state") == "public_room")
+        and not (stage1_result.get("continuity_action") == "continue" and prior_was_1on1)
+    )
+
+    entities = st.get("entities") or {}
+    edges = ((st.get("relationships") or {}).get("edges") or {})
+    probs = directed_probs or {}
+    scored: list[tuple[float, int, str, str, str]] = []
+    score_map: dict[str, tuple[float, str, str, float]] = {}
+
+    for idx, cid in enumerate(eligible):
+        rinfo = role_by_cid.get(cid) or {"role": "bystander_witness", "priority": idx + 1, "reason": "eligible"}
+        role = rinfo["role"]
+        rspec = pools.RESPONDER_ROLE_POOL.get(role) or pools.RESPONDER_ROLE_POOL["bystander_witness"]
+        if not rspec.get("beat1_allowed"):
+            continue
+
+        score = float(rspec["base_weight"])
+        # Preserve textual / interaction priority lightly inside equal roles
+        score -= float(max(0, int(rinfo.get("priority", idx + 1)) - 1)) * 0.5
+        reason = role
+
+        if stage1_result.get("continuity_action") == "continue" and cid in frame_npcs and len(frame_npcs) <= 2:
+            if role in ("frame_partner", "direct_addressee", "bystander_witness"):
+                score += 50.0 if role == "bystander_witness" else 20.0
+                if role == "bystander_witness":
+                    reason = "frame_continuity"
+
+        if cid == prior_npc and prior_was_1on1 and not is_public_question:
+            score += 20.0
+            if reason == "bystander_witness":
+                reason = "prior_1on1"
+
+        dprob = float(probs.get(cid, 0.0) or 0.0)
+        if probs:
+            score += dprob * 25.0
+        elif cid == directed_speaker:
+            score += 18.0
+            dprob = 1.0
+        if cid == directed_speaker and reason == "bystander_witness":
+            reason = "decision"
+
+        ent = entities.get(cid) or {}
+        goal = ent.get("reaction_goal", "auto")
+        if goal == "observe" and role != "direct_addressee":
+            score -= 4.0
+        elif goal == "avoid" and role != "direct_addressee":
+            score -= 6.0
+        elif goal == "engage":
+            score += 4.0
+        elif goal in ("protect", "verify"):
+            score += 2.0
+
+        silence = int(ent.get("silence_turns") or 0)
+        score += min(2.0, max(0.0, silence * 0.5))
+
+        rel_user = (edges.get(cid) or {}).get("user") or {}
+        score += (float(rel_user.get("level", 50)) - 50.0) * 0.01
+
+        scored.append((score, -idx, cid, reason, role))
+        score_map[cid] = (score, role, rinfo.get("reason") or reason, dprob)
+
+    if not scored:
+        return {
+            "speaker": None,
+            "action": "silent",
+            "reason": "no_beat1_eligible",
+            "is_group_question": False,
+            "trigger_id": trigger_id,
+            "participant_roles": participant_roles,
+            "queue": [],
+            "deferred_audience": [r for r in participant_roles if r["role"] == "intended_audience"],
+            "candidates_debug": [],
+        }
+
+    scored.sort(key=lambda row: (-row[0], -row[1]))
+    best_score, _, winner, reason, winner_role = scored[0]
+    action = "reply"
+    if isinstance(suggested_actions, dict) and suggested_actions.get(winner) in ("reply", "ask", "silent"):
+        action = suggested_actions[winner]
+    if is_public_question and action == "silent":
+        action = "ask"
+
+    # Build Beat 2+ follow-up queue & deferred audience list (respecting chain_max)
+    queue: list[dict] = []
+    deferred_audience: list[dict] = [
+        copy.deepcopy(r) for r in participant_roles if r["role"] == "intended_audience"
+    ]
+    queued_cids: set[str] = set()
+    max_followups = max(0, int(chain_max))
+
+    if source == "user" and trigger_spec.get("allows_chain") and max_followups > 0:
+        primary_roles_count = sum(
+            1 for r in participant_roles if r["role"] in ("direct_addressee", "scene_co_actor", "action_target")
+        )
+        max_total = max(int(trigger_spec.get("max_responders", 1)), primary_roles_count)
+        cap = min(max_followups, max(0, max_total - 1))
+
+        for sc, _, cid, _, role in scored[1:]:
+            if len(queue) >= cap:
+                break
+            rspec = pools.RESPONDER_ROLE_POOL.get(role) or pools.RESPONDER_ROLE_POOL["bystander_witness"]
+            if not rspec.get("chain_allowed") or rspec.get("requires_public_exposure"):
+                continue
+            dprob = score_map[cid][3]
+            if role in ("scene_co_actor", "direct_addressee", "action_target"):
+                queue.append({
+                    "id": cid,
+                    "role": role,
+                    "score": round(sc, 3),
+                    "reason": f"{trigger_id}: {role} nối tiếp sau {_name(pack, winner)}",
+                })
+                queued_cids.add(cid)
+            elif role == "bystander_witness" and trigger_id in ("open_group_prompt", "social_disruption_or_shock"):
+                # Bystanders join only on open/disruption triggers when Decision confidence clears threshold
+                if probs and dprob >= float(rspec["decision_threshold"]):
+                    queue.append({
+                        "id": cid,
+                        "role": role,
+                        "score": round(sc, 3),
+                        "reason": f"{trigger_id}: phản ứng phụ ({dprob:.2f})",
+                    })
+                    queued_cids.add(cid)
+
+    candidates_debug: list[dict] = []
+    for row in participant_roles:
+        cid = row["id"]
+        role = row["role"]
+        sc_info = score_map.get(cid)
+        if cid == winner:
+            status = "selected"
+        elif cid in queued_cids:
+            status = "queued"
+        elif role == "intended_audience":
+            status = "deferred_audience"
+        elif role == "mentioned_only" or cid not in eligible:
+            status = "blocked"
+        else:
+            status = "skipped"
+        candidates_debug.append({
+            "id": cid,
+            "name": _name(pack, cid),
+            "role": role,
+            "score": round(sc_info[0], 2) if sc_info else 0.0,
+            "decision_prob": round(sc_info[3], 3) if sc_info else 0.0,
+            "status": status,
+            "reason": row.get("reason") or "",
+        })
+
+    return {
+        "speaker": winner,
+        "action": action,
+        "reason": reason,
+        "score": round(best_score, 3),
+        "is_group_question": is_public_question,
+        "eligible": eligible,
+        "trigger_id": trigger_id,
+        "participant_roles": participant_roles,
+        "queue": queue,
+        "deferred_audience": deferred_audience,
+        "candidates_debug": candidates_debug,
+    }
+
+
+def detect_npc_reply_delivery(
+    pack: dict,
+    state: dict,
+    speaker_id: str,
+    text: str,
+    active_frame: dict,
+) -> tuple[str, list[str]]:
+    """Determine actual delivery_state + targets for an NPC's reply.
+
+    Crucially separates:
+      - Private reply (DM text / whisper back) -> keeps private frame (witnesses isolated).
+      - Public physical/vocal act triggered by a private directive -> upgrades reply to `public_room`
+        so everyone present in the room witnesses the act, without exposing User's earlier DM.
+    """
+    st = presence.ensure_v3_state(pack, state)
+    chars = pack.get("characters") or {}
+    present = presence.co_located_npcs(pack, st)
+    raw = str(text or "").strip()
+    unquoted = _strip_quotes(raw)
+    has_quotes = bool(_QUOTED_RE.search(raw))
+    frame_state = active_frame.get("state_id", "public_room")
+
+    if _NPC_THOUGHT_RE.search(unquoted) and not has_quotes and not _NPC_PUBLIC_ACT_RE.search(unquoted):
+        return "inner_thought", []
+
+    private_frames = ("private_whisper", "remote_dm", "written_note", "nonverbal_signal", "voice_call")
+    if frame_state in private_frames:
+        other_present = [cid for cid in present if cid != speaker_id]
+        mentions_other_present = bool(continuity._find_names(pack, raw, other_present)) if other_present else False
+        has_public_act = bool(_NPC_PUBLIC_ACT_RE.search(unquoted))
+        has_explicit_private = bool(_NPC_PRIVATE_ACT_RE.search(unquoted))
+
+        # Only keep private frame when NOT performing an overt public act / addressing another room NPC
+        if speaker_id in present and (has_public_act or (mentions_other_present and not has_explicit_private)):
+            return "public_room", []
+
+        targets = [cid for cid in (active_frame.get("participants") or []) if cid != speaker_id]
+        if "user" not in targets:
+            targets = ["user"] + targets
+        return frame_state, targets
+
+    if frame_state in ("subgroup_aside", "remote_group", "speakerphone_call", "video_call", "intimate_secluded", "door_barrier"):
+        targets = [cid for cid in (active_frame.get("participants") or []) if cid != speaker_id]
+        if "user" not in targets:
+            targets = ["user"] + targets
+        return frame_state, targets
+
+    if _NPC_PRIVATE_ACT_RE.search(unquoted) and re.search(r"\b(?:thì\s+thầm|nói\s+nhỏ|nói\s+khẽ|ghé\s+tai|kề\s+tai)\b", unquoted, re.I):
+        return "private_whisper", ["user"]
+
+    return "public_room", []
+
+
+def evaluate_post_reply_handoff(
+    pack: dict,
+    state: dict,
+    history_with_reply: list[dict],
+    decision: dict,
+    reply_events: list[dict],
+    *,
+    chain_max: int = 2,
+) -> dict[str, Any]:
+    """Evaluate zero-LLM post-reply turn handoff (intended_audience exposure, dyad queue, pass-ball)."""
+    chars = pack.get("characters") or {}
+    present = set(presence.co_located_npcs(pack, state))
+    speaker_id = decision.get("speaker")
+    q_state = state.setdefault("v3_turn_queue", {"pending_responders": [], "deferred_audience": [], "trigger_id": None})
+
+    # Count consecutive NPC turns since the last User turn (including just-committed reply)
+    chain_speakers: list[str] = []
+    for msg in reversed(history_with_reply or []):
+        if not isinstance(msg, dict) or msg.get("in_context") is False:
+            continue
+        sp = msg.get("speaker")
+        if sp == "user":
+            break
+        if sp in chars:
+            chain_speakers.append(sp)
+    if speaker_id in chars and (not chain_speakers or chain_speakers[0] != speaker_id):
+        chain_speakers.insert(0, speaker_id)
+
+    already_spoken = set(chain_speakers)
+    followups_done = max(0, len(chain_speakers) - 1)
+    max_followups = max(0, int(chain_max))
+
+    if max_followups <= 0 or followups_done >= max_followups:
+        q_state["pending_responders"] = []
+        q_state["deferred_audience"] = []
+        return {
+            "next_speaker": None,
+            "next_why": None,
+            "next_requested": False,
+            "stop_reason": "chain_disabled" if max_followups <= 0 else "chain_limit_reached",
+            "pending_responders": [],
+        }
+
+    # 1. Deferred intended_audience -> promote ONLY if reply produced a visible/audible public event they witnessed
+    deferred = [r for r in (q_state.get("deferred_audience") or []) if isinstance(r, dict) and r.get("id") in chars]
+    public_witnesses: set[str] = set()
+    for ev in reply_events or []:
+        if ev.get("delivery_state") in ("public_room", "speakerphone_call", "door_barrier"):
+            public_witnesses.update(w for w in (ev.get("witnesses") or []) if w in chars)
+
+    if deferred:
+        promoted_idx = None
+        for idx, item in enumerate(deferred):
+            cid = item["id"]
+            if cid in already_spoken or cid not in present:
+                continue
+            if cid in public_witnesses:
+                promoted_idx = idx
+                break
+        if promoted_idx is not None:
+            chosen = deferred.pop(promoted_idx)
+            q_state["deferred_audience"] = deferred
+            rem = [p["id"] for p in (q_state.get("pending_responders") or []) if isinstance(p, dict) and p.get("id")]
+            return {
+                "next_speaker": chosen["id"],
+                "next_why": f"intended_audience → exposed_reactor (chứng kiến hành động công khai từ {_name(pack, speaker_id)})",
+                "next_requested": True,
+                "stop_reason": None,
+                "pending_responders": rem,
+            }
+        # NPC #1 kept reply private or refused -> audience stays blind -> stop cleanly!
+        q_state["deferred_audience"] = []
+        if not q_state.get("pending_responders"):
+            return {
+                "next_speaker": None,
+                "next_why": None,
+                "next_requested": False,
+                "stop_reason": "no_public_exposure",
+                "pending_responders": [],
+            }
+
+    # 2. Queued co-responders (observed_dyad_interaction, direct_address_multi, open/disruption)
+    pending = [p for p in (q_state.get("pending_responders") or []) if isinstance(p, dict) and p.get("id") in chars]
+    while pending:
+        nxt = pending.pop(0)
+        cid = nxt["id"]
+        if cid in already_spoken:
+            continue
+        # Ensure NPC can actually act on this turn (in room or in channel participants)
+        ch_parts = set((state.get("active_channel") or {}).get("participants") or [])
+        if cid not in present and cid not in ch_parts:
+            continue
+        q_state["pending_responders"] = pending
+        return {
+            "next_speaker": cid,
+            "next_why": str(nxt.get("reason") or "nối tiếp đồng chủ thể"),
+            "next_requested": True,
+            "stop_reason": None,
+            "pending_responders": [p["id"] for p in pending],
+        }
+    q_state["pending_responders"] = []
+
+    # 3. NPC passes the ball (`npc_passes_ball`) on public/group replies
+    if q_state.get("trigger_id") != "sticky_private_turn":
+        for ev in reply_events or []:
+            if ev.get("delivery_state") not in ("public_room", "subgroup_aside", "remote_group"):
+                continue
+            pool = [w for w in (ev.get("witnesses") or []) if w in chars and w != speaker_id and w not in already_spoken]
+            if not pool:
+                continue
+            called = continuity.resolve_vocative_addressees(pack, ev.get("text") or "", pool)
+            if called:
+                return {
+                    "next_speaker": called[0],
+                    "next_why": f"npc_passes_ball: {_name(pack, speaker_id)} vừa quay sang/gọi {_name(pack, called[0])}",
+                    "next_requested": False,
+                    "stop_reason": None,
+                    "pending_responders": [],
+                }
+
+    return {
+        "next_speaker": None,
+        "next_why": None,
+        "next_requested": False,
+        "stop_reason": "queue_complete",
+        "pending_responders": [],
+    }

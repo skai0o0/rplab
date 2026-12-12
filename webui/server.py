@@ -8,10 +8,17 @@ key khong bao gio gui ve trinh duyet. Rieng "OpenAI-compatible tuy chinh" nhan b
 Ghep prompt tu character card giong SillyTavern (giong rp_chat.py): system_prompt + mo ta + tinh cach + boi canh
 + lorebook (constant + theo tu khoa) + vi du hoi thoai; first_mes + lich su; depth_prompt; post_history.
 """
-import argparse, base64, copy, json, os, struct, sys, threading, time, urllib.error, urllib.parse, urllib.request
+import argparse, base64, copy, json, os, struct, sys, threading, time, urllib.error, urllib.parse, urllib.request, uuid
+from contextlib import nullcontext
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT_DIR = os.path.dirname(HERE)
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+if ROOT_DIR not in sys.path:
+    sys.path.insert(0, ROOT_DIR)
+
 import lore  # noqa: E402
 import judge  # noqa: E402
 import group  # noqa: E402
@@ -22,6 +29,16 @@ import translator  # noqa: E402
 import db  # noqa: E402
 import turn_pipeline  # noqa: E402
 import turn_writer  # noqa: E402
+from sim_v3 import (  # noqa: E402
+    embeddings as v3_embeddings,
+    living_world as v3_living,
+    memory as v3_memory,
+    pipeline as v3_pipeline,
+    presence as v3_presence,
+    request_budget as rb,
+    stage1_logic as v3_stage1,
+    timeline as v3_timeline,
+)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ENV_PATHS = [os.path.join(HERE, "..", "..", ".env"), os.path.join(HERE, "..", ".env"), os.path.join(HERE, ".env")]
@@ -260,6 +277,7 @@ def sse_lines(resp):
 
 
 def open_stream(url, body, headers):
+    rb.before_send()
     req = urllib.request.Request(url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json", **headers})
     try:
         return urllib.request.urlopen(req, timeout=300)
@@ -676,12 +694,29 @@ class Handler(BaseHTTPRequestHandler):
         t.start()
         return job_id
 
-    def _group_turn(self, req):
-        """1 luot group chat v2 (5 Pha): Pha 1 -> EX1 -> Pha 2 -> Pha 3 -> Pha 4 -> Pha 5 + Async Summary. Stream SSE."""
+    def _group_turn(self, req, *, emit_callback=None):
+        """1 luot group chat (V2 hoac V3 simulation). Stream SSE hoac tra ve qua emit_callback."""
         raw_pack = req["pack"]
         pack = raw_pack if raw_pack.get("format") == "world-v2" else rpformat.load_world(raw_pack)[0]
         state = group._ensure_v2_state(pack, dict(req.get("state") or {}))
+        sim = state.get("simulation_enabled") is True
+        if sim:
+            state = v3_presence.ensure_v3_state(pack, state)
+        session_id = (req.get("session_id") or "").strip()
+        request_id = (req.get("request_id") or "").strip()
+        session_row = db.get_session(session_id) if (sim and session_id) else None
+        if sim and session_row:
+            db_state = session_row.get("state") or {}
+            if db_state.get("simulation_enabled") is True:
+                state["three_request_mode"] = db_state.get("three_request_mode") is True if "three_request_mode" not in (req.get("state") or {}) else state.get("three_request_mode") is True
+
         o = req.get("options", {})
+        budget_on = sim and (state.get("three_request_mode") is True)
+        if budget_on:
+            o = {
+                **o, "gate": False, "translate_enabled": False, "fallback_enabled": False,
+                "fallback_on_intimate": False, "or_fallbacks": False,
+            }
         lorebooks = [b for b in req.get("lorebooks", []) if b.get("enabled", True)]
         history = group.rp_history(req.get("history", []))
         history_before = copy.deepcopy(history)
@@ -691,182 +726,318 @@ class Handler(BaseHTTPRequestHandler):
             self._group_command({**req, "command": commands.normalize_ooc_input(user_input)})
             return
         if user_input:
-            history.append({"speaker": "user", "content": user_input, "turn_id": len(history) + 1})
+            next_tid = (max([int(m.get("turn_id") or 0) for m in history] + [0]) + 1) if history else 1
+            history.append({"speaker": "user", "content": user_input, "turn_id": next_tid})
 
         key = env("OPENROUTER_API_KEY")
-        session_key = req.get("session_id") or pack.get("id") or "default"
+        session_key = session_id or pack.get("id") or "default"
         turn_source = req.get("turn_source") or ("npc_chain" if (req.get("force_speaker") and "phản ứng dây chuyền" in (req.get("force_reason") or "")) else "user")
         channel_override = req.get("channel_override") or "auto"
         dmodel, extract_model = turn_pipeline.decision_models(o)
         extract_model = _attach_extract_env(extract_model, o)
 
-        self.send_response(200)
-        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
-        self.send_header("Cache-Control", "no-cache")
-        self.end_headers()
+        if emit_callback is None:
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+            self.send_header("Cache-Control", "no-cache")
+            self.end_headers()
 
         def emit(ev):
+            if emit_callback is not None:
+                emit_callback(ev)
+                return
             self.wfile.write(("data: " + json.dumps(ev, ensure_ascii=False) + "\n\n").encode())
             self.wfile.flush()
 
+        # Idempotent replay check for committed V3 simulation turns
+        if sim and session_row and request_id:
+            revision = state.get("simulation_revision")
+            if isinstance(revision, int) and not isinstance(revision, bool):
+                try:
+                    cached_commit = db.check_simulation_turn(session_id, request_id, revision)
+                    if cached_commit is not None:
+                        emit({**cached_commit, "type": "commit"})
+                        emit({"type": "done"})
+                        return
+                except ValueError as conflict_err:
+                    emit({"type": "error", "text": str(conflict_err), "error_kind": "conflict"})
+                    emit({"type": "done"})
+                    return
+
         t0, extra_cost = time.time(), 0.0
         try:
-            # Dau luot: hop nhat Async Scene Summary tu bo dem cho (neu da xong duoi SUMMARY_LOCK)
-            merged_job = None
-            with SUMMARY_LOCK:
-                job = SUMMARY_JOBS.get(session_key)
-                if job and job.get("done"):
-                    merged_job = job
-            if merged_job and not merged_job.get("error") and merged_job.get("body_text"):
-                if int(merged_job.get("end", 0)) > int(state.get("summarized_upto", 0)):
-                    state, _ = group.apply_scene_summary(
-                        pack, state, merged_job["header"], merged_job["body_text"],
-                        merged_job["end"], arc_text=merged_job.get("arc_text"),
-                    )
-                    state["summary_sync"] = {"pending": False, "last_job_id": merged_job.get("job_id")}
-                    extra_cost += merged_job.get("cost") or 0
-                    emit({"type": "state", "state": state, "info": {"merged_async_summary": True, "summarized_upto": merged_job["end"]}})
+            with (rb.turn() if budget_on else nullcontext()):
+                budget = rb.current()
+                merged_job = None
+                if not sim:
+                    with SUMMARY_LOCK:
+                        job = SUMMARY_JOBS.get(session_key)
+                        if job and job.get("done"):
+                            merged_job = job
+                    if merged_job and not merged_job.get("error") and merged_job.get("body_text"):
+                        if int(merged_job.get("end", 0)) > int(state.get("summarized_upto", 0)):
+                            state, _ = group.apply_scene_summary(
+                                pack, state, merged_job["header"], merged_job["body_text"],
+                                merged_job["end"], arc_text=merged_job.get("arc_text"),
+                            )
+                            state["summary_sync"] = {"pending": False, "last_job_id": merged_job.get("job_id")}
+                            extra_cost += merged_job.get("cost") or 0
+                            emit({"type": "state", "state": state, "info": {"merged_async_summary": True, "summarized_upto": merged_job["end"]}})
 
-            prev_loc = (state.get("entities") or {}).get("user", {}).get("location_id")
-            prev_day = (state.get("clock") or {}).get("day")
+                prev_loc = (state.get("entities") or {}).get("user", {}).get("location_id")
+                prev_day = (state.get("clock") or {}).get("day")
 
-            emit({"type": "phase", "phase": "1", "label": "Pha 1: Đang phân tích & định tuyến..."})
-            group_mode = "scene" if o.get("group_mode") == "scene" else "single"
-            dec, state, routing_cost = turn_pipeline.route_turn(
-                key, dmodel, extract_model, pack, state, history,
-                source=turn_source, channel_override=channel_override, mode=group_mode,
-                force=req.get("force_speaker"), reason=req.get("force_reason"),
-                new_user_turn=bool(user_input),
-            )
-            extra_cost += routing_cost
-            if turn_source == "user":
-                emit({"type": "state", "state": state, "info": {"pre_render": True}})
-
-            emit({"type": "director", **{k: v for k, v in dec.items() if k != "decision_trace"}})
-
-            emit({"type": "phase", "phase": "2", "label": "Pha 2: Đang biên dịch ngữ cảnh 4 Zone..."})
-            msgs, active_lore, lore_log, lore_tokens, use_trans = turn_pipeline.compile_turn(
-                pack, state, history, dec, lorebooks, o,
-            )
-            if lorebooks:
-                emit({"type": "lore", "entries": lore_log, "tokens": lore_tokens})
-            zones_info = prompts.split_4zones(msgs)
-            gen = stream_fn_for(o.get("provider"))
-            o = effective_writer_options(o)
-            rendered = turn_writer.render_turn(
-                key, pack, state, history, dec, turn_source, o, gen, msgs, active_lore, use_trans, _writer_streams(), emit,
-            )
-            text = rendered["text"]
-            extra_cost += rendered["cost"]
-
-            turn_ch = (state.get("active_channel") or {}).get("channel_type", "in_person")
-            turn_witnesses = list((state.get("active_channel") or {}).get("participants") or [])
-            ai_turn_id = len(history) + 1
-            turn_result = {
-                "turn_id": ai_turn_id,
-                "speaker": dec["speaker"],
-                "speaker_name": dec["speaker_name"],
-                "content": text.strip(),
-                "channel_type": turn_ch,
-                "witnesses": turn_witnesses,
-                "user_witnesses": turn_witnesses if user_input else None,
-                **({"writer_route": rendered["writer_route"]} if rendered.get("writer_route") else {}),
-            }
-            history.append({k: v for k, v in turn_result.items() if k not in ("speaker_name", "user_witnesses")})
-            emit({"type": "turn", **turn_result})
-
-            emit({"type": "phase", "phase": "5", "label": "Pha 5: Đang cập nhật hệ quả & bộ nhớ..."})
-            try:
-                new_state, sinfo = group.update_state(
+                emit({"type": "phase", "phase": "1", "label": "Pha 1: Đang phân tích & định tuyến..."})
+                group_mode = "scene" if (not sim and o.get("group_mode") == "scene") else "single"
+                embedder = v3_pipeline.make_embedder(key, o, db_path=db.DB_PATH) if sim else None
+                dec, state, routing_cost = turn_pipeline.route_turn(
                     key, dmodel, extract_model, pack, state, history,
-                    owed=dec.get("owed", []), arriving=dec.get("arriving", []),
-                    skip_chain=(group_mode == "scene" or dec["speaker"] == group.SCENE_SPEAKER),
-                    turn_source=turn_source,
+                    source=turn_source, channel_override=channel_override, mode=group_mode,
+                    force=req.get("force_speaker"), reason=req.get("force_reason"),
+                    new_user_turn=bool(user_input),
+                    **({"options": o, "session_id": session_key, "db_path": db.DB_PATH, "embedder": embedder} if sim else {}),
                 )
-            except Exception as e:
-                raise RuntimeError(f"Không cập nhật được trạng thái: {e}") from e
-            sinfo_trace = sinfo.pop("decision_trace", None)
-            extra_cost += sinfo.get("cost") or 0
-            final_state = new_state
-            emit({"type": "state", "state": new_state, "info": sinfo})
-            emit({"type": "commit", "state": new_state, "info": sinfo, "turn": turn_result})
-            if merged_job:
-                with SUMMARY_LOCK:
-                    if SUMMARY_JOBS.get(session_key) is merged_job:
-                        SUMMARY_JOBS.pop(session_key, None)
-            try:
-                new_loc = (new_state.get("entities") or {}).get("user", {}).get("location_id")
-                new_day = (new_state.get("clock") or {}).get("day")
-                if group.summary_due(history, new_state, prev_loc=prev_loc, new_loc=new_loc, prev_day=prev_day, new_day=new_day):
-                    upto, end = group.summary_range(history, new_state, prev_loc=prev_loc, new_loc=new_loc, prev_day=prev_day, new_day=new_day)
-                    if end > upto:
-                        self._spawn_async_summary(session_key, pack, new_state, history, o, gen, end, prev_day=prev_day)
-            except Exception as e:
-                print(f"Summary scheduling failed ({type(e).__name__}).", file=sys.stderr)
+                extra_cost += routing_cost
+                embed_cost_counted = float((((dec.get("v3_meta") or {}).get("costs") or {}).get("embed")) or 0.0) if sim else 0.0
+                if turn_source == "user":
+                    emit({"type": "state", "state": state, "info": {"pre_render": True}})
 
-            usage = rendered["usage"]
-            jr_out, jr2_out = rendered["judge"], rendered["rejudge"]
-            trans_meta = rendered["translation"]
-            usage_out = {
-                **usage,
-                "secs": round(time.time() - t0, 1),
-                "extra_cost": round(extra_cost, 7),
-                "cost": (usage.get("cost") or 0) + extra_cost if usage.get("cost") is not None else None,
-            }
-            jr_clean = {k: v for k, v in jr_out.items() if k != "decision_trace"} if jr_out else None
-            dec_traces = [
-                x for x in (
-                    dec.get("decision_trace"),
-                    jr_out.get("decision_trace") if jr_out else None,
-                    jr2_out.get("decision_trace") if jr2_out else None,
-                    sinfo_trace,
-                ) if x
-            ]
-            trace_obj = {
-                "session_id": session_key,
-                "turn_id": ai_turn_id,
-                "ts": int(time.time()),
-                "speaker": dec["speaker"],
-                "speaker_name": dec["speaker_name"],
-                "channel_type": turn_ch,
-                "user_msg": user_input,
-                "zones_info": zones_info,
-                "decision_traces": dec_traces,
-                "state_diff": prompts.compute_state_diff(pack, state_before, final_state),
-                "requests": {
-                    "pass1": rendered["pass1"],
-                    "pass2": rendered["pass2"],
-                    **({"translate": trans_meta.get("request_body")} if trans_meta and trans_meta.get("request_body") else {}),
-                },
-                "replay_ctx": {
-                    "state_before": state_before,
-                    "history_before": history_before,
+                dec_public = {k: v for k, v in dec.items() if k not in ("decision_trace", "_v3_query_vec")}
+                emit({"type": "director", **dec_public})
+
+                if sim and dec.get("reaction_action") == "silent":
+                    turn_result, final_state = v3_pipeline.commit_v3_npc_reply(
+                        pack, state, history, dec, "", session_id=session_key, embedder=None,
+                    )
+                    embed_total = float(getattr(embedder, "total_cost", 0.0) or 0.0) if embedder is not None else 0.0
+                    extra_cost += max(0.0, embed_total - embed_cost_counted)
+                    vm_costs = ((dec.get("v3_meta") or {}).get("costs") or {})
+                    cost_breakdown = {
+                        "logic": round(float(vm_costs.get("logic") or 0.0), 7),
+                        "decision": round(float(vm_costs.get("decision") or 0.0), 7),
+                        "embed": round(embed_total, 7),
+                        "writer": 0.0,
+                        "gate": 0.0,
+                        "translate": 0.0,
+                    }
+                    if isinstance(dec.get("v3_meta"), dict):
+                        dec["v3_meta"]["costs"] = cost_breakdown
+                        dec["v3_meta"]["embedding"] = embedder.usage_summary() if embedder is not None else None
+                    if budget:
+                        turn_result["request_budget"] = budget.report()
+                    history.append({k: v for k, v in turn_result.items() if k != "speaker_name"})
+                    emit({"type": "turn", **turn_result})
+                    sinfo = {"next_speaker": None, "silent": True}
+                    commit_payload = {"type": "commit", "state": final_state, "info": sinfo, "turn": turn_result}
+                    if session_row and request_id:
+                        rev = int(state_before.get("simulation_revision") or 0)
+                        commit_payload = db.commit_simulation_turn(
+                            session_id, request_id, rev, commit_payload, user_input,
+                        )
+                        final_state = commit_payload["state"]
+                    emit({"type": "state", "state": final_state, "info": sinfo})
+                    emit({**commit_payload, "type": "commit"})
+                    emit({"type": "phase", "phase": "done", "label": ""})
+                    emit({
+                        "secs": round(time.time() - t0, 1),
+                        "extra_cost": round(extra_cost, 7),
+                        "cost": round(extra_cost, 7),
+                        "cost_breakdown": cost_breakdown,
+                        **({"embedding": embedder.usage_summary()} if embedder is not None else {}),
+                        "type": "usage",
+                        **({"request_budget": budget.report()} if budget else {}),
+                    })
+                    emit({"type": "done"})
+                    return
+
+                emit({"type": "phase", "phase": "2", "label": "Pha 2: Đang biên dịch ngữ cảnh 4 Zone..."})
+                msgs, active_lore, lore_log, lore_tokens, use_trans = turn_pipeline.compile_turn(
+                    pack, state, history, dec, lorebooks, o,
+                    **({"session_id": session_key, "embedder": embedder} if sim else {}),
+                )
+                if lorebooks:
+                    emit({"type": "lore", "entries": lore_log, "tokens": lore_tokens})
+                zones_info = prompts.split_4zones(msgs)
+                gen = stream_fn_for(o.get("provider"))
+                o = effective_writer_options(o)
+                if budget:
+                    rendered = turn_writer.render_budget_turn(pack, state, dec, o, gen, msgs, _writer_streams(), emit)
+                else:
+                    rendered = turn_writer.render_turn(
+                        key, pack, state, history, dec, turn_source, o, gen, msgs, active_lore, use_trans, _writer_streams(), emit,
+                    )
+                text = rendered["text"]
+                extra_cost += rendered["cost"]
+
+                if sim:
+                    chain_max = int(o.get("chain_max", 2)) if o.get("chain_max") is not None else 2
+                    turn_result, final_state = v3_pipeline.commit_v3_npc_reply(
+                        pack, state, history, dec, text, session_id=session_key, embedder=embedder, chain_max=chain_max,
+                    )
+                    embed_total = float(getattr(embedder, "total_cost", 0.0) or 0.0) if embedder is not None else 0.0
+                    extra_cost += max(0.0, embed_total - embed_cost_counted)
+                    if rendered.get("writer_route"):
+                        turn_result["writer_route"] = rendered["writer_route"]
+                    if user_input and history:
+                        turn_result["user_witnesses"] = list(history[-1].get("witnesses") or [])
+                        turn_result["user_events"] = list(history[-1].get("events") or [])
+                    if budget:
+                        turn_result["request_budget"] = budget.report()
+                    history.append({k: v for k, v in turn_result.items() if k not in ("speaker_name", "user_witnesses", "user_events")})
+                    emit({"type": "turn", **turn_result})
+                    handoff = turn_result.get("handoff") or {}
+                    sinfo = {
+                        "engine": "v3",
+                        "next_speaker": handoff.get("next_speaker"),
+                        "next_why": handoff.get("next_why"),
+                        "next_requested": bool(handoff.get("next_requested")),
+                        "stop_reason": handoff.get("stop_reason"),
+                        "pending_responders": handoff.get("pending_responders") or [],
+                    }
+                    sinfo_trace = None
+                    commit_payload = {"type": "commit", "state": final_state, "info": sinfo, "turn": turn_result}
+                    if session_row and request_id:
+                        rev = int(state_before.get("simulation_revision") or 0)
+                        commit_payload = db.commit_simulation_turn(
+                            session_id, request_id, rev, commit_payload, user_input,
+                        )
+                        final_state = commit_payload["state"]
+                    emit({"type": "state", "state": final_state, "info": sinfo})
+                    emit({**commit_payload, "type": "commit"})
+                else:
+                    turn_ch = (state.get("active_channel") or {}).get("channel_type", "in_person")
+                    turn_witnesses = list((state.get("active_channel") or {}).get("participants") or [])
+                    ai_turn_id = len(history) + 1
+                    turn_result = {
+                        "turn_id": ai_turn_id,
+                        "speaker": dec["speaker"],
+                        "speaker_name": dec["speaker_name"],
+                        "content": text.strip(),
+                        "channel_type": turn_ch,
+                        "witnesses": turn_witnesses,
+                        "user_witnesses": turn_witnesses if user_input else None,
+                        **({"writer_route": rendered["writer_route"]} if rendered.get("writer_route") else {}),
+                    }
+                    history.append({k: v for k, v in turn_result.items() if k not in ("speaker_name", "user_witnesses")})
+                    emit({"type": "turn", **turn_result})
+
+                    emit({"type": "phase", "phase": "5", "label": "Pha 5: Đang cập nhật hệ quả & bộ nhớ..."})
+                    try:
+                        new_state, sinfo = group.update_state(
+                            key, dmodel, extract_model, pack, state, history,
+                            owed=dec.get("owed", []), arriving=dec.get("arriving", []),
+                            skip_chain=(group_mode == "scene" or dec["speaker"] == group.SCENE_SPEAKER),
+                            turn_source=turn_source,
+                        )
+                    except Exception as e:
+                        raise RuntimeError(f"Không cập nhật được trạng thái: {e}") from e
+                    sinfo_trace = sinfo.pop("decision_trace", None)
+                    extra_cost += sinfo.get("cost") or 0
+                    final_state = new_state
+                    emit({"type": "state", "state": new_state, "info": sinfo})
+                    emit({"type": "commit", "state": new_state, "info": sinfo, "turn": turn_result})
+                    if merged_job:
+                        with SUMMARY_LOCK:
+                            if SUMMARY_JOBS.get(session_key) is merged_job:
+                                SUMMARY_JOBS.pop(session_key, None)
+                    try:
+                        new_loc = (new_state.get("entities") or {}).get("user", {}).get("location_id")
+                        new_day = (new_state.get("clock") or {}).get("day")
+                        if group.summary_due(history, new_state, prev_loc=prev_loc, new_loc=new_loc, prev_day=prev_day, new_day=new_day):
+                            upto, end = group.summary_range(history, new_state, prev_loc=prev_loc, new_loc=new_loc, prev_day=prev_day, new_day=new_day)
+                            if end > upto:
+                                self._spawn_async_summary(session_key, pack, new_state, history, o, gen, end, prev_day=prev_day)
+                    except Exception as e:
+                        print(f"Summary scheduling failed ({type(e).__name__}).", file=sys.stderr)
+
+                ai_turn_id = turn_result["turn_id"]
+                turn_ch = turn_result["channel_type"]
+                usage = rendered["usage"]
+                jr_out, jr2_out = rendered["judge"], rendered["rejudge"]
+                trans_meta = rendered["translation"]
+                writer_cost = float(usage.get("cost")) if usage.get("cost") is not None else None
+                cost_breakdown = None
+                if sim:
+                    vm_costs = ((dec.get("v3_meta") or {}).get("costs") or {})
+                    embed_total = float(getattr(embedder, "total_cost", 0.0) or 0.0) if embedder is not None else 0.0
+                    gate_cost = round(float((jr_out or {}).get("cost") or 0.0) + float((jr2_out or {}).get("cost") or 0.0), 7)
+                    translate_cost = round(float((trans_meta or {}).get("cost") or 0.0), 7)
+                    cost_breakdown = {
+                        "logic": round(float(vm_costs.get("logic") or 0.0), 7),
+                        "decision": round(float(vm_costs.get("decision") or 0.0), 7),
+                        "embed": round(embed_total, 7),
+                        "writer": round(writer_cost, 7) if writer_cost is not None else None,
+                        "gate": gate_cost,
+                        "translate": translate_cost,
+                    }
+                    if isinstance(dec.get("v3_meta"), dict):
+                        dec["v3_meta"]["costs"] = cost_breakdown
+                        dec["v3_meta"]["embedding"] = embedder.usage_summary() if embedder is not None else None
+                total_turn_cost = round((writer_cost or 0.0) + extra_cost, 7) if (writer_cost is not None or extra_cost > 0) else None
+                usage_out = {
+                    **usage,
+                    "secs": round(time.time() - t0, 1),
+                    "extra_cost": round(extra_cost, 7),
+                    "cost": total_turn_cost,
+                    **({"cost_breakdown": cost_breakdown} if cost_breakdown is not None else {}),
+                    **({"embedding": embedder.usage_summary()} if sim and embedder is not None else {}),
+                    **({"request_budget": budget.report()} if budget else {}),
+                }
+                jr_clean = {k: v for k, v in jr_out.items() if k != "decision_trace"} if jr_out else None
+                dec_traces = [
+                    x for x in (
+                        dec.get("decision_trace"),
+                        jr_out.get("decision_trace") if jr_out else None,
+                        jr2_out.get("decision_trace") if jr2_out else None,
+                        sinfo_trace,
+                    ) if x
+                ]
+                trace_obj = {
+                    "session_id": session_key,
+                    "turn_id": ai_turn_id,
+                    "ts": int(time.time()),
+                    "speaker": dec["speaker"],
+                    "speaker_name": dec["speaker_name"],
+                    "channel_type": turn_ch,
                     "user_msg": user_input,
-                    "force_speaker": dec["speaker"],
-                    "turn_source": turn_source,
-                    "channel_override": channel_override,
-                    "group_mode": group_mode,
-                },
-                "output": {
-                    "draft": rendered["draft"],
-                    "final": text.strip(),
-                    "reasoning": rendered["reasoning"],
-                    "usage": usage_out,
-                    "judge": jr_clean,
-                    **({"writer_route": rendered["writer_route"]} if rendered.get("writer_route") else {}),
-                    **({"translation": {k: v for k, v in trans_meta.items() if k != "request_body"}} if trans_meta else {}),
-                },
-            }
-            try:
-                z_meta = prompts.save_trace(session_key, trace_obj)
-                emit({"type": "xray", "turn_id": ai_turn_id, **z_meta})
-            except (BrokenPipeError, ConnectionResetError):
-                raise
-            except Exception as e:
-                print(f"Trace save failed ({type(e).__name__}).", file=sys.stderr)
+                    "zones_info": zones_info,
+                    "decision_traces": dec_traces,
+                    **({"v3_meta": dec.get("v3_meta")} if sim and dec.get("v3_meta") else {}),
+                    "state_diff": prompts.compute_state_diff(pack, state_before, final_state),
+                    "requests": {
+                        "pass1": rendered["pass1"],
+                        "pass2": rendered["pass2"],
+                        **({"translate": trans_meta.get("request_body")} if trans_meta and trans_meta.get("request_body") else {}),
+                    },
+                    "replay_ctx": {
+                        "state_before": state_before,
+                        "history_before": history_before,
+                        "user_msg": user_input,
+                        "force_speaker": dec["speaker"],
+                        "turn_source": turn_source,
+                        "channel_override": channel_override,
+                        "group_mode": group_mode,
+                    },
+                    "output": {
+                        "draft": rendered["draft"],
+                        "final": text.strip(),
+                        "reasoning": rendered["reasoning"],
+                        "usage": usage_out,
+                        "judge": jr_clean,
+                        **({"writer_route": rendered["writer_route"]} if rendered.get("writer_route") else {}),
+                        **({"translation": {k: v for k, v in trans_meta.items() if k != "request_body"}} if trans_meta else {}),
+                    },
+                }
+                try:
+                    z_meta = prompts.save_trace(session_key, trace_obj)
+                    emit({"type": "xray", "turn_id": ai_turn_id, **z_meta})
+                except (BrokenPipeError, ConnectionResetError):
+                    raise
+                except Exception as e:
+                    print(f"Trace save failed ({type(e).__name__}).", file=sys.stderr)
 
-            emit({"type": "phase", "phase": "done", "label": ""})
-            emit({**usage_out, "type": "usage"})
+                emit({"type": "phase", "phase": "done", "label": ""})
+                emit({**usage_out, "type": "usage"})
         except (BrokenPipeError, ConnectionResetError):
             return
         except Exception as e:
@@ -874,8 +1045,9 @@ class Handler(BaseHTTPRequestHandler):
                 session_key, "/api/group/turn", o, e,
                 {"turn_source": turn_source, "user_msg": user_input[:200]},
             )
+            kind = "budget" if isinstance(e, rb.BudgetExceeded) else (e.kind if isinstance(e, turn_writer.BudgetWriterError) else "technical")
             try:
-                emit({"type": "error", "text": str(e)})
+                emit({"type": "error", "text": str(e), "error_kind": kind})
             except Exception:
                 return
         try:
@@ -1034,19 +1206,39 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path_only = self.path.split("?", 1)[0]
-        if path_only in ("/", "/index.html", "/group", "/group.html", "/editor", "/editor.html", "/prompts", "/prompts.html"):
+        if path_only in (
+            "/", "/index.html", "/group", "/group.html", "/editor", "/editor.html",
+            "/prompts", "/prompts.html", "/player", "/player.html", "/quality", "/quality.html",
+        ):
             page = (
                 "group.html" if path_only.startswith("/group")
                 else "editor.html" if path_only.startswith("/editor")
                 else "prompts.html" if path_only.startswith("/prompts")
+                else "player.html" if path_only.startswith("/player")
+                else "quality.html" if path_only.startswith("/quality")
                 else "index.html"
             )
-            b = open(os.path.join(HERE, page), "rb").read()
+            with open(os.path.join(HERE, page), "rb") as fh:
+                b = fh.read()
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(b)))
             self.end_headers()
             self.wfile.write(b)
+        elif path_only == "/api/group/quality-scenes":
+            try:
+                with open(os.path.join(HERE, "..", "gate_eval", "quality_scenes.json"), encoding="utf-8") as source:
+                    self._json(json.load(source))
+            except (OSError, ValueError):
+                self._json({"error": "Không tải được danh sách cảnh."}, 404)
+        elif path_only == "/api/group/player":
+            qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            sid = (qs.get("session") or qs.get("session_id") or [""])[0]
+            sess = db.get_session(sid) if sid else None
+            if not sess or sess.get("mode") != "group" or (sess.get("state") or {}).get("simulation_enabled") is not True:
+                self._json({"error": "Không tìm thấy phiên mô phỏng."}, 404)
+            else:
+                self._json(v3_timeline.player_view(sess))
         elif path_only == "/api/prompts":
             self._json(prompts.get_studio_payload())
         elif path_only.startswith("/api/db/"):
@@ -1291,6 +1483,166 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/api/group/replay":
             try:
                 self._json(self._group_replay(json.loads(self._body().decode("utf-8-sig"))))
+            except Exception as e:
+                self._json({"error": str(e)}, 400)
+            return
+        if self.path == "/api/group/simulation/create":
+            try:
+                req = json.loads(self._body().decode("utf-8-sig") or "{}")
+                raw_pack = req.get("pack") or {}
+                pack = raw_pack if raw_pack.get("format") == "world-v2" else rpformat.load_world(raw_pack)[0]
+                base_state = group._ensure_v2_state(pack, copy.deepcopy(req.get("state") or {}))
+                v3_state = v3_presence.ensure_v3_state(pack, base_state)
+                v3_state["simulation_enabled"] = True
+                v3_state["engine_version"] = "v3"
+                v3_state["simulation_revision"] = 0
+                v3_state["three_request_mode"] = bool(req.get("three_request_mode", False))
+                v3_living.ensure_living_world(v3_state)["enabled"] = bool(req.get("living_world_enabled", False))
+                v3_state = v3_pipeline.sync_legacy_fields(pack, v3_state)
+                sid = (req.get("session_id") or f"simv3_{uuid.uuid4().hex[:10]}").strip()
+                title = (req.get("title") or ((pack.get("meta") or {}).get("name") or "Phiên mô phỏng V3")).strip()
+                history = group.rp_history(req.get("history") or [])
+                db.upsert_session(sid, "group", title, pack, v3_state, history)
+                self._json({"ok": True, "session_id": sid, "title": title, "pack": pack, "state": v3_state, "history": history})
+            except Exception as e:
+                self._json({"error": str(e)}, 400)
+            return
+        if self.path == "/api/group/simulation/edit":
+            try:
+                req = json.loads(self._body().decode("utf-8-sig"))
+                res = db.edit_simulation_message(
+                    req.get("session_id"), req.get("simulation_revision"),
+                    req.get("index"), req.get("content"),
+                    req.get("trace_session_id") or req.get("session_id"),
+                )
+                self._json({"ok": True, "state": res["state"], "history": res["history"]})
+            except db.DeleteRevisionConflict as e:
+                self._json({"error": str(e)}, 409)
+            except db.DeleteSessionNotFound as e:
+                self._json({"error": str(e)}, 404)
+            except Exception as e:
+                self._json({"error": str(e)}, 400)
+            return
+        if self.path == "/api/group/simulation/delete":
+            try:
+                req = json.loads(self._body().decode("utf-8-sig"))
+                res = db.delete_simulation_message(
+                    req.get("session_id"), req.get("simulation_revision"),
+                    req.get("index"), req.get("trace_session_id") or req.get("session_id"),
+                )
+                self._json({"ok": True, "state": res["state"], "history": res["history"]})
+            except db.DeleteRevisionConflict as e:
+                self._json({"error": str(e)}, 409)
+            except db.DeleteSessionNotFound as e:
+                self._json({"error": str(e)}, 404)
+            except Exception as e:
+                self._json({"error": str(e)}, 400)
+            return
+        if self.path == "/api/group/timeline":
+            try:
+                req = json.loads(self._body().decode("utf-8-sig"))
+                res = db.timeline_action(
+                    req.get("session_id"),
+                    req.get("simulation_revision", 0),
+                    req.get("action"),
+                    label=req.get("label"),
+                    checkpoint_id=req.get("checkpoint_id"),
+                    changes=req.get("changes"),
+                    editor=v3_timeline.apply_god_edit,
+                    trace_sid=req.get("trace_session_id") or req.get("session_id"),
+                )
+                self._json(res)
+            except db.DeleteRevisionConflict as e:
+                self._json({"error": str(e)}, 409)
+            except db.DeleteSessionNotFound as e:
+                self._json({"error": str(e)}, 404)
+            except ValueError as e:
+                self._json({"error": str(e)}, 400)
+            except Exception as e:
+                self._json({"error": str(e)}, 500)
+            return
+        if self.path == "/api/group/memories":
+            try:
+                req = json.loads(self._body().decode("utf-8-sig"))
+                sid = (req.get("session_id") or "").strip()
+                viewer = (req.get("viewer") or "").strip()
+                session = db.get_session(sid) if sid else None
+                if not session or session.get("mode") != "group" or (session.get("state") or {}).get("simulation_enabled") is not True:
+                    self._json({"error": "Không tìm thấy phiên mô phỏng."}, 404)
+                    return
+                opts = req.get("options") or db.get_settings("group") or {}
+                embedder = v3_pipeline.make_embedder(env("OPENROUTER_API_KEY"), opts, db_path=db.DB_PATH)
+                res = v3_memory.inspect_character_memory(
+                    session["pack"], session["state"], session["history"],
+                    viewer, req.get("query") or "", session_id=sid, embedder=embedder,
+                )
+                self._json(res)
+            except ValueError as e:
+                self._json({"error": str(e)}, 400)
+            except Exception as e:
+                self._json({"error": str(e)}, 500)
+            return
+        if self.path == "/api/group/living_world/tick":
+            try:
+                req = json.loads(self._body().decode("utf-8-sig"))
+                sid = (req.get("session_id") or "").strip()
+                mins = req.get("minutes", 15)
+                if isinstance(mins, bool) or not isinstance(mins, int) or not (1 <= mins <= 1440):
+                    raise ValueError("Số phút tua phải trong khoảng 1..1440.")
+                session = db.get_session(sid) if sid else None
+                if not session or session.get("mode") != "group" or (session.get("state") or {}).get("simulation_enabled") is not True:
+                    self._json({"error": "Không tìm thấy phiên mô phỏng."}, 404)
+                    return
+                st = v3_presence.ensure_v3_state(session["pack"], copy.deepcopy(session["state"]))
+                v3_living.ensure_living_world(st)["enabled"] = True
+                new_clock = v3_stage1.advance_clock(st.get("clock"), mins)
+                events = v3_living.tick(session["pack"], st, new_clock=new_clock)
+                st = v3_pipeline.sync_legacy_fields(session["pack"], st)
+                rev = req.get("simulation_revision", st.get("simulation_revision", 0))
+                updated_state = db.update_background_state(sid, rev, st)
+                self._json({"ok": True, "state": updated_state, "events": events})
+            except db.DeleteRevisionConflict as e:
+                self._json({"error": str(e)}, 409)
+            except db.DeleteSessionNotFound as e:
+                self._json({"error": str(e)}, 404)
+            except Exception as e:
+                self._json({"error": str(e)}, 400)
+            return
+        if self.path == "/api/group/player":
+            try:
+                req = json.loads(self._body().decode("utf-8-sig"))
+                sid, action = req.get("session_id"), req.get("action")
+                if not isinstance(sid, str) or not sid.strip() or action not in ("view", "turn"):
+                    raise ValueError("Yêu cầu không hợp lệ.")
+                session = db.get_session(sid)
+                if not session or session.get("mode") != "group" or (session.get("state") or {}).get("simulation_enabled") is not True:
+                    self._json({"error": "Không tìm thấy phiên mô phỏng."}, 404)
+                    return
+                if action == "view":
+                    self._json(v3_timeline.player_view(session))
+                    return
+                events_out = []
+                state = copy.deepcopy(session["state"])
+                if req.get("simulation_revision") is not None:
+                    state["simulation_revision"] = req["simulation_revision"]
+                opts = db.get_settings("group") or {}
+                self._group_turn({
+                    "session_id": sid,
+                    "request_id": req.get("request_id") or uuid.uuid4().hex,
+                    "pack": session["pack"],
+                    "state": state,
+                    "history": session["history"],
+                    "user_msg": req.get("user_msg") or "",
+                    "channel_override": req.get("channel_override") or "auto",
+                    "options": opts,
+                }, emit_callback=events_out.append)
+                err_ev = next((ev for ev in events_out if ev.get("type") == "error"), None)
+                if err_ev:
+                    code = 409 if err_ev.get("error_kind") == "conflict" else 400
+                    self._json({"error": err_ev["text"], "error_kind": err_ev.get("error_kind")}, code)
+                    return
+                fresh = db.get_session(sid)
+                self._json(v3_timeline.player_view(fresh))
             except Exception as e:
                 self._json({"error": str(e)}, 400)
             return

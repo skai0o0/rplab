@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RP Lab · Chấm A/B</title>
+<style>
+:root{color-scheme:dark;--bg:#10141c;--card:#1b2431;--line:#344354;--text:#eef3fa;--muted:#aebbd0;--accent:#86b8ff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,sans-serif}
+main{max-width:1120px;margin:auto;padding:24px 18px 70px}header{display:flex;align-items:center;gap:20px;flex-wrap:wrap}h1{font-size:24px;margin:0 auto 0 0}h2{font-size:17px}h3{font-size:15px}
+a{color:var(--accent)}p{color:var(--muted)}.panel,.side{border:1px solid var(--line);background:var(--card);border-radius:10px;padding:16px;margin-top:14px}
+.row,.columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.side{min-width:0;margin:0}.columns{margin-top:14px}
+label{display:block;margin:9px 0 4px;color:var(--muted);font-size:13px}input,select,textarea,button{font:inherit;color:var(--text);background:#263244;border:1px solid #455670;border-radius:6px;padding:8px;max-width:100%}
+input[type=file]{width:100%}select,textarea{width:100%}textarea{min-height:65px;resize:vertical}button{cursor:pointer}button:disabled{opacity:.45;cursor:not-allowed}
+.controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.turn{border-left:2px solid #577095;padding-left:10px;margin:8px 0;white-space:pre-wrap;overflow-wrap:anywhere}.turn b{color:var(--accent)}.warn{color:#ffc984}.error{color:#ffb0aa}.criteria label{display:grid;grid-template-columns:1fr 80px;align-items:center;gap:6px}
+.criteria small{display:block;color:var(--muted)}.flags label{display:flex;align-items:center;gap:7px}.flags input{width:auto}#result{white-space:pre-wrap}
+@media(max-width:720px){.row,.columns{grid-template-columns:1fr}main{padding:18px 12px 55px}}
+</style>
+</head>
+<body>
+<main>
+  <header><h1>Chấm A/B</h1><a href="/group">Về chat nhóm</a></header>
+  <p>Chọn hai tệp JSON từ máy, gồm một bản V2 và một bản mô phỏng đã xuất từ cùng hội thoại. Có thể chọn trực tiếp các tệp kết quả chạy thử đã lưu trên máy. Thứ tự A/B được xáo trộn, nguồn chỉ hiện khi hoàn tất. Hội thoại được xử lý tại đây và không lưu vào tiến độ.</p>
+  <section class="panel">
+    <div class="row"><div><label for="file1">Tệp thứ nhất</label><input type="file" id="file1" accept=".json,application/json"></div>
+      <div><label for="file2">Tệp thứ hai</label><input type="file" id="file2" accept=".json,application/json"></div></div>
+    <div class="controls" style="margin-top:12px"><button id="load" type="button">Nạp hai tệp</button><button id="demo" type="button">Thử dữ liệu minh họa</button></div>
+    <p id="loadStatus" role="status"></p>
+  </section>
+  <section id="workspace" hidden>
+    <section class="panel">
+      <div class="controls"><button id="previous" type="button">← Trước</button><strong id="position"></strong><button id="next" type="button">Tiếp →</button></div>
+      <label for="scene">Cảnh đối chiếu</label><select id="scene"></select>
+      <div id="sceneInfo"></div><div id="userTurn" class="turn"></div>
+    </section>
+    <div class="columns"><section class="side"><h2>Bản A</h2><div id="textA"></div><div id="scoreA" class="criteria"></div><div class="flags"><label><input type="checkbox" id="knowledgeA"> Sai kiến thức</label><label><input type="checkbox" id="refusalA"> Từ chối nhầm</label></div><label for="notesA">Ghi chú</label><textarea id="notesA" placeholder="Nhận xét ngắn, không nhập bí mật hay nội dung hội thoại"></textarea></section>
+      <section class="side"><h2>Bản B</h2><div id="textB"></div><div id="scoreB" class="criteria"></div><div class="flags"><label><input type="checkbox" id="knowledgeB"> Sai kiến thức</label><label><input type="checkbox" id="refusalB"> Từ chối nhầm</label></div><label for="notesB">Ghi chú</label><textarea id="notesB" placeholder="Nhận xét ngắn, không nhập bí mật hay nội dung hội thoại"></textarea></section></div>
+    <section class="panel"><div class="controls"><button id="save" type="button">Lưu điểm cặp này</button><button id="export" type="button" disabled>Xuất kết quả JSON</button></div><p id="progress" role="status"></p><div id="result"></div></section>
+  </section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+let scenes=[],criteria=[],pairs=[],index=0,blindStart=0,progress={},demoMode=false,storageKey='';
+const empty=()=>({ratings:{A:{},B:{}},issues:{A:{knowledge:false,false_refusal:false},B:{knowledge:false,false_refusal:false}},notes:{A:'',B:''},scene_id:''});
+function validFile(doc) {
+  if(!doc || typeof doc!=='object' || !doc.state || typeof doc.state!=='object' || !Array.isArray(doc.history))
+    throw Error('Tệp không phải bản Xuất JSON nhóm.');
+  return {mode:doc.state.simulation_enabled===true?'simulation':'v2',history:doc.history};
+}
+function makeBlocks(history) {
+  const result=[];let current=null;
+  for(const item of history) {
+    if(!item || typeof item!=='object' || typeof item.speaker!=='string') continue;
+    const content=typeof item.content==='string'?item.content:'';
+    if(item.in_context===false || item.speaker==='command' || item.turn_source==='command' ||
+      /^\s*(?:\/|\(?\s*ooc\s*:)/i.test(content)) {current=null;continue;}
+    if(item.speaker==='user') {
+      if(!content.trim()) {current=null;continue;}
+      current={input:content.trim(),responses:[]};result.push(current);
+    } else if(current && (content.trim() || item.reaction_action==='silent')) {
+      const speaker=typeof item.speaker_name==='string'?item.speaker_name:
+        (typeof item.director?.speaker_name==='string'?item.director.speaker_name:item.speaker);
+      current.responses.push({speaker,content:content.trim(),silent:item.reaction_action==='silent' && !content.trim(),usage:item.usage,request_budget:item.request_budget});
+    }
+  }
+  return result;
+}
+function metrics(block) {
+  const totals={cost:[],elapsed_ms:[],first_token_ms:[]};
+  for(const item of block.responses) {
+    const b=item.request_budget || item.usage?.request_budget;
+    const u=item.usage || {};
+    const cost=b ? (b.cost_complete===false?null:b.cost) : u.cost;
+    const elapsed=b?.elapsed_ms ?? u.elapsed_ms ?? (typeof u.secs==='number'?u.secs*1000:null);
+    const first=b?.first_token_ms ?? u.first_token_ms ?? (typeof u.ttft==='number'?u.ttft*1000:null);
+    totals.cost.push(cost);totals.elapsed_ms.push(elapsed);totals.first_token_ms.push(first);
+  }
+  const result=Object.fromEntries(['cost','elapsed_ms'].map(key=>[key,totals[key].length && totals[key].every(v=>typeof v==='number'&&Number.isFinite(v))
+    ? totals[key].reduce((a,b)=>a+b,0) : null]));
+  let before=0,first=null;
+  for(let i=0;i<block.responses.length;i++) {
+    if(!block.responses[i].silent) {
+      if(before!==null && typeof totals.first_token_ms[i]==='number' && Number.isFinite(totals.first_token_ms[i]))
+        first=before+totals.first_token_ms[i];
+      break;
+    }
+    if(before!==null && typeof totals.elapsed_ms[i]==='number' && Number.isFinite(totals.elapsed_ms[i]))
+      before+=totals.elapsed_ms[i];
+    else before=null;
+  }
+  result.first_token_ms=first;
+  result.silences=block.responses.filter(item=>item.silent).length;
+  result.repeated_silence=block.responses.some((item,i)=>i>0 && item.silent && block.responses[i-1].silent && item.speaker===block.responses[i-1].speaker);
+  return result;
+}
+function fingerprint(text) {
+  let a=2166136261,b=0x9e3779b9;
+  for(let i=0;i<text.length;i++){const c=text.charCodeAt(i);a=Math.imul(a^c,16777619);b=Math.imul(b^c,2246822519);}
+  return (a>>>0).toString(16)+'-'+(b>>>0).toString(16);
+}
+function initPair(v2,sim,isDemo) {
+  const left=makeBlocks(v2.history),right=makeBlocks(sim.history);
+  if(!left.length || left.length!==right.length) throw Error('Hai tệp cần có cùng số lượt người chơi.');
+  for(let i=0;i<left.length;i++) {
+    if(left[i].input!==right[i].input) throw Error('Lượt người chơi số '+(i+1)+' không khớp giữa hai tệp.');
+    if(!left[i].responses.length || !right[i].responses.length)
+      throw Error('Lượt người chơi số '+(i+1)+' thiếu phản hồi hoặc lượt im lặng ở một bản.');
+  }
+  pairs=left.map((block,i)=>({input:block.input,v2:block,simulation:right[i]}));index=0;demoMode=isDemo;
+  storageKey='rplab-quality-v1-'+fingerprint(JSON.stringify([left.map(x=>x.input),left.map(x=>x.responses.map(y=>y.content)),right.map(x=>x.responses.map(y=>y.content))]));
+  const seed=new Uint8Array(1);crypto.getRandomValues(seed);blindStart=seed[0]%2;
+  progress={};
+  if(!isDemo) {
+    try {const saved=JSON.parse(localStorage.getItem(storageKey)||'null');
+      if(saved && saved.version===1 && (saved.blindStart===0 || saved.blindStart===1)) {blindStart=saved.blindStart;progress=saved.progress||{};}
+    } catch {}
+  }
+  $('loadStatus').textContent=isDemo?'Dữ liệu minh họa, không tính vào kết quả.':'Đã nạp hai tệp. Nguồn được ẩn đến khi chấm xong.';
+  $('workspace').hidden=false;render();
+}
+function persist() {if(!demoMode) localStorage.setItem(storageKey,JSON.stringify({version:1,blindStart,progress}));}
+function sideMode(side,i=index) {return ((i+blindStart)%2===(side==='A'?0:1))?'v2':'simulation';}
+function allDone() {return pairs.length>0 && pairs.every((_,i)=>complete(progress[i]));}
+function complete(entry) {
+  return !!entry && scenes.some(s=>s.id===entry.scene_id) && ['A','B'].every(side=>
+    criteria.every(c=>Number.isInteger(entry.ratings?.[side]?.[c.id]) && entry.ratings[side][c.id]>=1 && entry.ratings[side][c.id]<=5));
+}
+function showBlock(target,block) {
+  target.replaceChildren();let previousSilent=null;
+  if(!block.responses.length) {target.textContent='Chưa có phản ứng.';return;}
+  for(const item of block.responses) {
+    const row=document.createElement('div'),name=document.createElement('b'),text=document.createElement('span');
+    row.className='turn';name.textContent=item.speaker+': ';text.textContent=item.silent?'Im lặng':item.content;
+    const repeated=item.silent && previousSilent===item.speaker;
+    previousSilent=item.silent?item.speaker:null;
+    row.append(name,text);
+    if(repeated){const flag=document.createElement('small');flag.className='warn';flag.textContent=' · Im lặng lặp lại';row.append(flag);}
+    target.append(row);
+  }
+}
+function drawScores(side,entry) {
+  const box=$('score'+side);box.replaceChildren();
+  for(const c of criteria) {
+    const label=document.createElement('label'),title=document.createElement('span'),hint=document.createElement('small'),select=document.createElement('select');
+    title.textContent=c.label;hint.textContent=c.hint || '';title.append(hint);
+    select.dataset.criterion=c.id;select.setAttribute('aria-label',c.label+' bản '+side);
+    for(const n of [0,1,2,3,4,5]) {const option=document.createElement('option');option.value=n||'';option.textContent=n||'Chọn';select.append(option);}
+    select.value=entry.ratings?.[side]?.[c.id] || '';label.append(title,select);box.append(label);
+  }
+  $('knowledge'+side).checked=!!entry.issues?.[side]?.knowledge;
+  $('refusal'+side).checked=!!entry.issues?.[side]?.false_refusal;
+  $('notes'+side).value=entry.notes?.[side] || '';
+}
+function sceneDescription(scene) {
+  if(!scene) return 'Chọn cảnh mô tả tình huống đang chấm.';
+  const variant=Array.isArray(scene.variants) ? scene.variants.find(item=>
+    typeof item?.prompt==='string' && item.prompt.trim()===pairs[index].input) : null;
+  const selected=variant || scene;
+  return [selected.setup,selected.prompt,selected.check].filter(Boolean).join(' · ');
+}
+function render() {
+  const entry=progress[index]||empty(),pair=pairs[index];
+  $('position').textContent='Cặp '+(index+1)+' / '+pairs.length;
+  $('previous').disabled=index===0;$('next').disabled=index===pairs.length-1;
+  $('scene').value=entry.scene_id || '';
+  const scene=scenes.find(item=>item.id===entry.scene_id);
+  $('sceneInfo').textContent=sceneDescription(scene);
+  $('userTurn').textContent='Người chơi: '+pair.input;
+  showBlock($('textA'),pair[sideMode('A')]);showBlock($('textB'),pair[sideMode('B')]);
+  drawScores('A',entry);drawScores('B',entry);
+  const count=pairs.filter((_,i)=>complete(progress[i])).length;
+  $('progress').textContent=(demoMode?'Minh họa · ':'')+'Đã chấm '+count+'/'+pairs.length+' cặp.';
+  $('export').disabled=demoMode || !allDone();
+  $('result').textContent=allDone() && !demoMode ? summaryText() : '';
+}
+function summaryText() {
+  const rows=exportResult().scores;
+  const summary=['v2','simulation'].map(mode=>{
+    let total=0,n=0,knowledge=0,refusal=0,repeated=0;
+    for(const row of rows) {
+      for(const criterion of criteria){total+=row.ratings[mode][criterion.id];n++;}
+      knowledge+=Number(row.issues[mode].knowledge);
+      refusal+=Number(row.issues[mode].false_refusal);
+      repeated+=Number(row.metrics[mode].repeated_silence);
+    }
+    return (mode==='v2'?'V2':'Mô phỏng')+': điểm trung bình '+(total/n).toFixed(2)+'/5 · Sai kiến thức '+knowledge+' · Từ chối nhầm '+refusal+' · Cặp có im lặng lặp '+repeated;
+  });
+  return summary.join('\n')+'\n\n'+pairs.map((_,i)=>'Cặp '+(i+1)+': A là '+(sideMode('A',i)==='v2'?'V2':'mô phỏng')+', B là '+(sideMode('B',i)==='v2'?'V2':'mô phỏng')).join('\n');
+}
+function cleanNote(note) {
+  let result=note.trim().replace(/\b(?:sk|key|api)[-_][A-Za-z0-9_-]{12,}\b/gi,'[đã ẩn]');
+  for(const pair of pairs) for(const text of [pair.input,...pair.v2.responses.map(x=>x.content),...pair.simulation.responses.map(x=>x.content)]) {
+    if(text.length>=4) result=result.split(text).join('[đã ẩn nội dung]');
+  }
+  return result;
+}
+function savePair() {
+  const entry=empty();entry.scene_id=$('scene').value;
+  for(const side of ['A','B']) {
+    for(const select of $('score'+side).querySelectorAll('select')) if(select.value) entry.ratings[side][select.dataset.criterion]=Number(select.value);
+    entry.issues[side]={knowledge:$('knowledge'+side).checked,false_refusal:$('refusal'+side).checked};
+    entry.notes[side]=cleanNote($('notes'+side).value);
+  }
+  if(!complete(entry)) {$('progress').textContent='Hãy chọn cảnh và chấm đủ bảy tiêu chí cho cả hai bản.';return false;}
+  progress[index]=entry;persist();render();return true;
+}
+function exportResult() {
+  if(demoMode || !allDone()) return null;
+  return {version:1,scores:pairs.map((pair,i)=>{
+    const entry=progress[i],out={scene_id:entry.scene_id,pair_index:i,ratings:{},issues:{},notes:{},metrics:{}};
+    for(const side of ['A','B']) {const mode=sideMode(side,i);out.ratings[mode]=entry.ratings[side];out.issues[mode]=entry.issues[side];
+      out.notes[mode]=entry.notes[side];out.metrics[mode]=metrics(pair[mode]);}
+    return out;
+  })};
+}
+$('load').onclick=async()=>{
+  try {
+    if(!$('file1').files[0] || !$('file2').files[0]) throw Error('Chọn đủ hai tệp.');
+    const docs=await Promise.all([$('file1').files[0],$('file2').files[0]].map(async file=>{
+      if(file.size>20*1024*1024) throw Error('Tệp vượt quá 20 MB.');return validFile(JSON.parse(await file.text()));}));
+    if(docs[0].mode===docs[1].mode) throw Error('Cần một bản V2 và một bản mô phỏng.');
+    initPair(docs.find(x=>x.mode==='v2'),docs.find(x=>x.mode==='simulation'),false);
+  } catch(error) {$('loadStatus').textContent=error.message;$('workspace').hidden=true;}
+};
+$('demo').onclick=()=>{
+  const user={speaker:'user',content:'Ngân, Ánh, kể tiếp đi.'};
+  initPair({history:[user,{speaker:'ngan',speaker_name:'Ngân',content:'Mình nhớ chuyện ấy.'},{speaker:'anh',speaker_name:'Ánh',reaction_action:'silent'}]},
+    {history:[user,{speaker:'ngan',speaker_name:'Ngân',content:'Cậu có muốn nghe tiếp không?'},{speaker:'anh',speaker_name:'Ánh',content:'Mình muốn nghe.'}]},true);
+  $('loadStatus').textContent='Minh họa Ngân và Ánh đang trò chuyện, Hiền vắng mặt. Điểm mẫu không được lưu hay xuất.';
+};
+$('previous').onclick=()=>{if(index>0){index--;render();}};
+$('next').onclick=()=>{if(index<pairs.length-1){index++;render();}};
+$('scene').onchange=()=>{const scene=scenes.find(item=>item.id===$('scene').value);$('sceneInfo').textContent=sceneDescription(scene);};
+$('save').onclick=savePair;
+$('export').onclick=()=>{const result=exportResult();if(!result)return;const url=URL.createObjectURL(new Blob([JSON.stringify(result,null,2)],{type:'application/json'}));const link=document.createElement('a');link.href=url;link.download='rplab-cham-ab.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),0);};
+fetch('/api/group/quality-scenes').then(response=>{if(!response.ok)throw Error('Không tải được bộ cảnh.');return response.json();})
+  .then(data=>{scenes=data.scenes||[];criteria=data.criteria||[];if(!scenes.length||criteria.length!==7)throw Error('Bộ cảnh hoặc tiêu chí không hợp lệ.');
+    scenes=[...scenes,{id:'custom',title:'Khác · tình huống tự chọn',setup:'Tình huống ngoài bộ 30 cảnh.'}];
+    $('scene').innerHTML='<option value="">Chọn cảnh</option>';for(const s of scenes){const o=document.createElement('option');o.value=s.id;o.textContent=s.id+' · '+s.title;$('scene').append(o);}})
+  .catch(error=>{$('loadStatus').textContent=error.message;$('load').disabled=$('demo').disabled=true;});
+</script>
+</body>
+</html>

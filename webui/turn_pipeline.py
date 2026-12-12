@@ -1,9 +1,17 @@
 """Shared routing and prompt preparation for live turns, preview and replay."""
 
+import os
+import sys
+
+ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if ROOT_DIR not in sys.path:
+    sys.path.insert(0, ROOT_DIR)
+
 import group
 import lore
 import rpformat
 import translator
+from sim_v3 import epistemic as v3_epistemic, pipeline as v3_pipeline
 
 
 def decision_models(options):
@@ -91,8 +99,25 @@ def _fallback_decision(pack, state, history, source, channel_override, mode, for
 
 
 def route_turn(key, director, extractor, pack, state, history, *, source, channel_override, mode,
-               force=None, reason=None, new_user_turn=False):
+               force=None, reason=None, new_user_turn=False, options=None, session_id="", db_path=None,
+               extract_fn=None, direct_fn=None, embedder=None):
     """Run Phase 1 and apply the pre-render state transition on user turns."""
+    if state.get("simulation_enabled") is True:
+        if extract_fn is None and group._has_extract_auth(key, extractor):
+            extract_fn = lambda sys_p, u_txt: group.extract_json(key, extractor, sys_p, u_txt, max_tokens=900)
+        if direct_fn is None and key:
+            direct_fn = lambda s2_pack, s2_state, s2_hist: group.direct(
+                key, director, s2_pack, s2_state, s2_hist,
+                force_speaker=force if force in (s2_pack.get("characters") or {}) else None,
+                force_reason=reason, turn_source=source, channel_override=channel_override, group_mode="single",
+            )
+        return v3_pipeline.route_v3_turn(
+            key, director, extractor, pack, state, history,
+            source=source, channel_override=channel_override, mode=mode,
+            force=force, new_user_turn=new_user_turn, options=options,
+            session_id=session_id, db_path=db_path,
+            extract_fn=extract_fn, direct_fn=direct_fn, embedder=embedder,
+        )
     try:
         decision = group.direct(
             key, director, pack, state, history, force_speaker=force, force_reason=reason,
@@ -112,19 +137,38 @@ def route_turn(key, director, extractor, pack, state, history, *, source, channe
     return decision, state, cost
 
 
-def compile_turn(pack, state, history, decision, lorebooks, options):
+def compile_turn(pack, state, history, decision, lorebooks, options, *, session_id="", embedder=None):
     """Run Phase 2 with the same lore options in live, preview and replay."""
+    sim = state.get("simulation_enabled") is True
+    if sim:
+        speaker = decision.get("speaker")
+        viewers = [speaker] if speaker in (pack.get("characters") or {}) else ["user"]
+        c_pack = v3_pipeline.scoped_pack(pack, viewers)
+        c_state = v3_pipeline.scoped_state_for_viewers(pack, state, viewers)
+        c_history = v3_epistemic.project_history(history, viewers, perspective="witness")
+        c_lorebooks = v3_pipeline.scoped_lorebooks(lorebooks, viewers)
+    else:
+        c_pack, c_state, c_history, c_lorebooks = pack, state, history, lorebooks
+
     active_lore, entries, tokens = [], [], 0
-    if lorebooks:
+    if c_lorebooks:
         active_lore, entries, tokens = lore.activate(
-            lorebooks, history,
+            c_lorebooks, c_history,
             scan_depth=int(options.get("lore_scan_depth", 4)),
             recursive=bool(options.get("lore_recursive", True)),
             budget=int(options.get("lore_budget", 6000)),
             whole_words=bool(options.get("lore_whole_words", True)),
         )
-    messages = group.compile_context_4zones(pack, state, history, decision, active_lore=active_lore)
+    messages = group.compile_context_4zones(c_pack, c_state, c_history, decision, active_lore=active_lore)
     use_translation = translator.is_enabled(options)
     if use_translation:
-        messages = translator.apply_pivot_instruction(messages, pack, state, decision, options)
+        messages = translator.apply_pivot_instruction(messages, c_pack, c_state, decision, options)
+    if sim and messages:
+        micro = v3_pipeline.build_micro_context_pack(
+            pack, state, history, decision,
+            session_id=session_id,
+            embedder=embedder,
+            query_vec=decision.get("_v3_query_vec"),
+        )
+        messages[-1]["content"] = (messages[-1].get("content") or "") + "\n\n" + micro
     return messages, active_lore, entries, tokens, use_translation

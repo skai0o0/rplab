@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 from contextlib import closing, contextmanager
+import copy
 import json
 import os
 import sqlite3
 import threading
 import time
+import uuid
 from typing import Any
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -104,6 +106,42 @@ def init_db(db_path: str | None = None) -> str:
                     );
                     CREATE INDEX IF NOT EXISTS idx_traces_sid_turn
                         ON traces(session_id, turn_id DESC);
+
+                    CREATE TABLE IF NOT EXISTS trace_invalidations (
+                        session_id TEXT PRIMARY KEY,
+                        first_invalid_turn INTEGER NOT NULL
+                    );
+
+                    CREATE TABLE IF NOT EXISTS timeline_checkpoints (
+                        id TEXT PRIMARY KEY,
+                        session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+                        label TEXT NOT NULL,
+                        pack_json TEXT NOT NULL,
+                        state_json TEXT NOT NULL,
+                        history_json TEXT NOT NULL,
+                        created_at REAL NOT NULL
+                    );
+                    CREATE INDEX IF NOT EXISTS idx_timeline_session ON timeline_checkpoints(session_id, created_at, id);
+
+                    CREATE TABLE IF NOT EXISTS simulation_commits (
+                        session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
+                        request_id TEXT NOT NULL,
+                        source_revision INTEGER NOT NULL,
+                        response_json TEXT NOT NULL
+                    );
+
+                    CREATE TABLE IF NOT EXISTS embedding_cache (
+                        model_id TEXT NOT NULL,
+                        scope TEXT NOT NULL,
+                        item_key TEXT NOT NULL,
+                        text_hash TEXT NOT NULL,
+                        vector_json TEXT NOT NULL,
+                        dim INTEGER NOT NULL,
+                        created_at REAL NOT NULL,
+                        PRIMARY KEY (model_id, scope, item_key)
+                    );
+                    CREATE INDEX IF NOT EXISTS idx_embedding_scope
+                        ON embedding_cache(model_id, scope);
                     """
                 )
         _INITIALIZED_PATHS.add(path)
@@ -181,10 +219,28 @@ def upsert_session(
         raise ValueError("session_id is required")
     m = (mode or "single").strip()
     hist_list = history if isinstance(history, list) else []
+    stored_state = copy.deepcopy(state if isinstance(state, dict) else {})
+    simulation = stored_state.get("simulation_enabled") is True
     now = time.time()
     clean_title = (title or "").strip() or ("Cuộc trò chuyện mới" if m == "single" else "Ván group mới")
     with _LOCK, _db(db_path) as conn:
-        row = conn.execute("SELECT created_at FROM sessions WHERE id = ?", (sid,)).fetchone()
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute("SELECT created_at, state_json FROM sessions WHERE id = ?", (sid,)).fetchone()
+        existing = _loads(row["state_json"], {}) if row else {}
+        existing_simulation = isinstance(existing, dict) and existing.get("simulation_enabled") is True
+        if simulation or existing_simulation:
+            if simulation != existing_simulation and row:
+                raise ValueError("Không thể ghi đè phiên khác bằng phiên mô phỏng.")
+            revision = stored_state.get("simulation_revision")
+            if isinstance(revision, bool) or not isinstance(revision, int) or revision < 0:
+                raise ValueError("Revision phiên mô phỏng không hợp lệ.")
+            if row:
+                if revision != existing.get("simulation_revision"):
+                    raise ValueError("Phiên đã thay đổi. Hãy tải lại trước khi lưu.")
+                revision += 1
+            elif revision != 0:
+                raise ValueError("Phiên mô phỏng mới phải bắt đầu ở revision 0.")
+            stored_state["simulation_revision"] = revision
         created_at = float(row["created_at"]) if row else now
         conn.execute(
             """
@@ -204,14 +260,14 @@ def upsert_session(
                 m,
                 clean_title,
                 _dumps(pack),
-                _dumps(state if state is not None else {}),
+                _dumps(stored_state if simulation else (state if state is not None else {})),
                 _dumps(hist_list),
                 len(hist_list),
                 created_at,
                 now,
             ),
         )
-    return {
+    result = {
         "ok": True,
         "id": sid,
         "mode": m,
@@ -220,6 +276,363 @@ def upsert_session(
         "created_at": created_at,
         "updated_at": now,
     }
+    if simulation:
+        result["simulation_revision"] = stored_state["simulation_revision"]
+    return result
+
+
+def _simulation_row(conn: sqlite3.Connection, session_id: str, request_id: str, revision: int):
+    if not isinstance(session_id, str) or not session_id.strip():
+        raise ValueError("Thiếu mã phiên mô phỏng.")
+    if not isinstance(request_id, str) or not request_id.strip() or len(request_id) > 200:
+        raise ValueError("Mã yêu cầu không hợp lệ.")
+    if isinstance(revision, bool) or not isinstance(revision, int) or revision < 0:
+        raise ValueError("Revision phiên mô phỏng không hợp lệ.")
+    row = conn.execute("SELECT * FROM sessions WHERE id = ?", (session_id,)).fetchone()
+    state = _loads(row["state_json"], {}) if row else {}
+    if not isinstance(state, dict) or state.get("simulation_enabled") is not True:
+        raise ValueError("Không tìm thấy phiên mô phỏng. Hãy tạo hoặc tải lại phiên.")
+    prior = conn.execute(
+        "SELECT request_id, source_revision, response_json FROM simulation_commits WHERE session_id = ?",
+        (session_id,),
+    ).fetchone()
+    current = state.get("simulation_revision")
+    if prior and prior["request_id"] == request_id:
+        if prior["source_revision"] == revision and current == revision + 1:
+            return row, state, _loads(prior["response_json"], None)
+        raise ValueError("Yêu cầu này thuộc phiên bản phiên đã thay đổi. Hãy tải lại.")
+    if current != revision:
+        raise ValueError("Phiên đã thay đổi. Hãy tải lại trước khi tiếp tục.")
+    return row, state, None
+
+
+def check_simulation_turn(session_id: str, request_id: str, revision: int, *, db_path: str | None = None):
+    """Return an already committed response or reject a stale starting revision."""
+    with _LOCK, _db(db_path) as conn:
+        _, _, response = _simulation_row(conn, session_id, request_id, revision)
+        return response
+
+
+def update_background_state(session_id, revision, state, *, db_path=None):
+    """CAS an existing simulation state without replacing its history or pack."""
+    with _LOCK, _db(db_path) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute("SELECT mode, state_json FROM sessions WHERE id = ?", (session_id,)).fetchone()
+        current = _loads(row["state_json"], {}) if row else {}
+        if not row or row["mode"] != "group" or current.get("simulation_enabled") is not True:
+            raise DeleteSessionNotFound("Không tìm thấy phiên mô phỏng nhóm.")
+        if current.get("simulation_revision") != revision:
+            raise DeleteRevisionConflict("Phiên đã thay đổi. Hãy tải lại trước khi tiếp tục.")
+        updated = copy.deepcopy(state)
+        updated["simulation_revision"] = revision + 1
+        conn.execute("UPDATE sessions SET state_json = ?, updated_at = ? WHERE id = ?",
+                     (_dumps(updated), time.time(), session_id))
+        return updated
+
+
+class DeleteSessionNotFound(ValueError):
+    pass
+
+
+class DeleteRevisionConflict(ValueError):
+    pass
+
+
+def _invalidate_message_traces(conn, trace_sid, history, index):
+    suffix = history[index:]
+    ids = [entry.get("turn_id") for entry in suffix if isinstance(entry, dict)
+           and isinstance(entry.get("turn_id"), int) and not isinstance(entry.get("turn_id"), bool)
+           and entry.get("turn_id") >= 0]
+    cutoff = min(ids) if ids and len(ids) == len(suffix) else 0
+    conn.execute("DELETE FROM traces WHERE session_id=? AND turn_id>=?", (trace_sid, cutoff))
+    conn.execute("INSERT INTO trace_invalidations(session_id, first_invalid_turn) VALUES (?, ?) "
+                 "ON CONFLICT(session_id) DO UPDATE SET first_invalid_turn=MIN(first_invalid_turn, excluded.first_invalid_turn)",
+                 (trace_sid, cutoff))
+    return cutoff
+
+
+def _invalidate_session_embeddings(conn, session_id, turn_ids=None):
+    scope = f"session:{session_id}"
+    if turn_ids is None:
+        conn.execute("DELETE FROM embedding_cache WHERE scope = ?", (scope,))
+        return
+    for tid in turn_ids:
+        if isinstance(tid, int) and not isinstance(tid, bool):
+            conn.execute("DELETE FROM embedding_cache WHERE scope = ? AND item_key LIKE ?", (scope, f"turn:{tid}:%"))
+
+
+def edit_simulation_message(session_id, revision, index, content, trace_sid, *, db_path=None):
+    if (not isinstance(session_id, str) or not session_id.strip() or isinstance(revision, bool)
+            or not isinstance(revision, int) or revision < 0 or isinstance(index, bool)
+            or not isinstance(index, int) or index < 0 or not isinstance(content, str) or not content.strip()
+            or len(content) > 20000):
+        raise ValueError("Phiên, revision, vị trí hoặc nội dung không hợp lệ.")
+    with _LOCK, _db(db_path) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute("SELECT * FROM sessions WHERE id=?", (session_id,)).fetchone()
+        state = _loads(row["state_json"], {}) if row else {}
+        if not row or row["mode"] != "group" or not isinstance(state, dict) or state.get("simulation_enabled") is not True:
+            raise DeleteSessionNotFound("Không tìm thấy phiên mô phỏng nhóm.")
+        if state.get("simulation_revision") != revision:
+            raise DeleteRevisionConflict("Phiên đã thay đổi. Hãy tải lại.")
+        history = _loads(row["history_json"], [])
+        if not isinstance(history, list) or index >= len(history) or not isinstance(history[index], dict):
+            raise ValueError("Không tìm thấy tin cần sửa.")
+        message = history[index]
+        speaker, old = message.get("speaker"), message.get("content")
+        if (not isinstance(speaker, str) or speaker == "command" or message.get("in_context") is False
+                or not isinstance(old, str) or message.get("reaction_action") == "silent"):
+            raise ValueError("Tin này không hỗ trợ chỉnh sửa.")
+        events = message.get("events")
+        if events is not None and not isinstance(events, list):
+            raise ValueError("Dữ liệu sự kiện của tin không hợp lệ.")
+        if events:
+            editable = [(i, event) for i, event in enumerate(events) if isinstance(event, dict)
+                        and event.get("actor_id") == speaker and event.get("kind") != "move"
+                        and isinstance(event.get("text"), str) and event["text"]]
+            if len(events) == 1 and len(editable) == 1:
+                events[editable[0][0]]["text"] = content
+            else:
+                candidates = []
+                for pos, event in editable:
+                    piece = event["text"]
+                    if old.count(piece) != 1:
+                        continue
+                    start = old.index(piece)
+                    prefix, suffix = old[:start], old[start + len(piece):]
+                    if (content.startswith(prefix) and content.endswith(suffix)
+                            and len(content) >= len(prefix) + len(suffix)):
+                        replacement = content[len(prefix):len(content) - len(suffix) if suffix else None]
+                        if replacement and replacement != piece:
+                            candidates.append((pos, replacement))
+                if len(candidates) != 1:
+                    raise ValueError("Tin có nhiều sự kiện. Hãy chỉ sửa một đoạn có thể xác định rõ mỗi lần.")
+                pos, replacement = candidates[0]
+                events[pos]["text"] = replacement
+        cutoff = _invalidate_message_traces(conn, trace_sid, history, index)
+        _invalidate_session_embeddings(conn, session_id, [message.get("turn_id")])
+        message["content"] = content
+        for field in ("draft", "reasoning", "usage", "judge", "rejudge", "translation", "writer_route", "xray", "error",
+                      "director", "reaction_action", "reaction_toward", "request_budget"):
+            message.pop(field, None)
+        state["simulation_revision"] = revision + 1
+        conn.execute("UPDATE sessions SET state_json=?, history_json=?, updated_at=? WHERE id=?",
+                     (_dumps(state), _dumps(history), time.time(), session_id))
+        conn.execute("DELETE FROM simulation_commits WHERE session_id=?", (session_id,))
+        return {"state": state, "history": history, "_trace_cutoff": cutoff}
+
+
+def commit_regenerated_turn(session_id, request_id, revision, index, commit, snapshot, trace_sid, *, db_path=None):
+    """Atomically replace one assistant turn and its suffix after successful generation."""
+    with _LOCK, _db(db_path) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            row, _, cached = _simulation_row(conn, session_id, request_id, revision)
+        except ValueError as error:
+            raise DeleteRevisionConflict("Phiên đã thay đổi. Hãy tải lại trước khi tạo lại.") from error
+        if cached is not None:
+            if cached.get("regenerated_index") != index:
+                raise DeleteRevisionConflict("Mã yêu cầu đã dùng cho lượt khác.")
+            return cached, None
+        history = _loads(row["history_json"], [])
+        if not isinstance(history, list) or not 0 <= index < len(history):
+            raise ValueError("Không tìm thấy lượt cần tạo lại.")
+        original, turn, new_state = history[index], commit.get("turn"), commit.get("state")
+        if (not isinstance(original, dict) or not isinstance(turn, dict) or not isinstance(new_state, dict)
+                or original.get("speaker") != turn.get("speaker") or not isinstance(turn.get("content"), str)
+                or not turn["content"].strip() or new_state.get("simulation_enabled") is not True):
+            raise ValueError("Không thể tạo lại đúng nhân vật hoặc nội dung rỗng.")
+        cutoff = _invalidate_message_traces(conn, trace_sid, history, index)
+        _invalidate_session_embeddings(
+            conn,
+            session_id,
+            [entry.get("turn_id") for entry in history[index:] if isinstance(entry, dict)],
+        )
+        replacement = {k: copy.deepcopy(v) for k, v in turn.items() if k not in ("user_witnesses", "user_events")}
+        replacement["turn_id"] = turn.get("turn_id")
+        replacement["stateBefore"] = copy.deepcopy(snapshot)
+        updated_history = history[:index] + [replacement]
+        updated_state = copy.deepcopy(new_state)
+        updated_state["simulation_revision"] = revision + 1
+        response = {**copy.deepcopy(commit), "state": updated_state, "turn": replacement,
+                    "history": updated_history, "regenerated_index": index}
+        conn.execute("UPDATE sessions SET state_json=?, history_json=?, turn_count=?, updated_at=? WHERE id=?",
+                     (_dumps(updated_state), _dumps(updated_history), len(updated_history), time.time(), session_id))
+        conn.execute("INSERT INTO simulation_commits(session_id, request_id, source_revision, response_json) VALUES (?, ?, ?, ?) "
+                     "ON CONFLICT(session_id) DO UPDATE SET request_id=excluded.request_id, source_revision=excluded.source_revision, response_json=excluded.response_json",
+                     (session_id, request_id, revision, _dumps(response)))
+        return response, cutoff
+
+
+def timeline_action(session_id, revision, action, *, label=None, checkpoint_id=None, changes=None, editor=None, trace_sid=None, db_path=None):
+    """Perform one timeline operation against an existing session under a revision CAS."""
+    if (not isinstance(session_id, str) or not session_id.strip() or isinstance(revision, bool)
+            or not isinstance(revision, int) or revision < 0 or action not in ("list", "checkpoint", "branch", "restore", "preview", "apply")):
+        raise ValueError("Yêu cầu timeline không hợp lệ.")
+    if label is not None and (not isinstance(label, str) or len(label) > 120):
+        raise ValueError("Tên checkpoint hoặc nhánh không hợp lệ.")
+    with _LOCK, _db(db_path) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute("SELECT * FROM sessions WHERE id = ?", (session_id,)).fetchone()
+        state = _loads(row["state_json"], {}) if row else {}
+        if not row or row["mode"] != "group" or not isinstance(state, dict) or state.get("simulation_enabled") is not True:
+            raise DeleteSessionNotFound("Không tìm thấy phiên mô phỏng nhóm.")
+        if state.get("simulation_revision") != revision:
+            raise DeleteRevisionConflict("Phiên đã thay đổi. Hãy tải lại.")
+        pack, history = _loads(row["pack_json"], {}), _loads(row["history_json"], [])
+        if not isinstance(pack, dict) or not isinstance(history, list):
+            raise ValueError("Dữ liệu phiên không hợp lệ.")
+
+        def create_checkpoint(checkpoint_label):
+            cid = uuid.uuid4().hex
+            conn.execute("INSERT INTO timeline_checkpoints VALUES (?, ?, ?, ?, ?, ?, ?)",
+                         (cid, session_id, checkpoint_label, _dumps(pack), _dumps(state), _dumps(history), time.time()))
+            return cid
+
+        target = None
+        if action in ("branch", "restore"):
+            if not isinstance(checkpoint_id, str) or not checkpoint_id.strip():
+                raise ValueError("Thiếu checkpoint.")
+            target = conn.execute("SELECT * FROM timeline_checkpoints WHERE id = ? AND session_id = ?", (checkpoint_id, session_id)).fetchone()
+            if not target:
+                raise DeleteSessionNotFound("Không tìm thấy checkpoint trong phiên này.")
+        result = {}
+        if action == "checkpoint":
+            create_checkpoint((label or "Checkpoint").strip() or "Checkpoint")
+        elif action == "branch":
+            branch_id = uuid.uuid4().hex
+            branch_state = _loads(target["state_json"], {})
+            branch_state["simulation_revision"] = 0
+            branch_history = _loads(target["history_json"], [])
+            now = time.time()
+            conn.execute("INSERT INTO sessions VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                         (branch_id, "group", (label or target["label"]).strip() or "Nhánh mới", target["pack_json"],
+                          _dumps(branch_state), _dumps(branch_history), len(branch_history), now, now))
+            result["branch_id"] = branch_id
+        elif action in ("preview", "apply"):
+            if not callable(editor) or not isinstance(changes, dict):
+                raise ValueError("Thay đổi không hợp lệ.")
+            new_state, diff = editor(pack, copy.deepcopy(state), changes)
+            if not isinstance(new_state, dict) or not isinstance(diff, list):
+                raise ValueError("Kết quả chỉnh trạng thái không hợp lệ.")
+            result["diff"] = diff
+            if action == "apply":
+                create_checkpoint("Trước khi chỉnh")
+                new_state["simulation_revision"] = revision + 1
+                conn.execute("UPDATE sessions SET state_json=?, updated_at=? WHERE id=?", (_dumps(new_state), time.time(), session_id))
+                conn.execute("DELETE FROM simulation_commits WHERE session_id=?", (session_id,))
+                result.update(state=new_state, history=history, pack=pack)
+        elif action == "restore":
+            create_checkpoint("Trước khi khôi phục")
+            restored = _loads(target["state_json"], {})
+            restored_history = _loads(target["history_json"], [])
+            restored_pack = _loads(target["pack_json"], {})
+            restored["simulation_revision"] = revision + 1
+            conn.execute("UPDATE sessions SET pack_json=?, state_json=?, history_json=?, turn_count=?, updated_at=? WHERE id=?",
+                         (_dumps(restored_pack), _dumps(restored), _dumps(restored_history), len(restored_history), time.time(), session_id))
+            conn.execute("DELETE FROM simulation_commits WHERE session_id=?", (session_id,))
+            conn.execute("DELETE FROM traces WHERE session_id=?", (trace_sid,))
+            conn.execute("INSERT INTO trace_invalidations(session_id, first_invalid_turn) VALUES (?, 0) "
+                         "ON CONFLICT(session_id) DO UPDATE SET first_invalid_turn=0", (trace_sid,))
+            result.update(state=restored, history=restored_history, pack=restored_pack, _invalidate_traces=True)
+        result["checkpoints"] = [{"id": item["id"], "label": item["label"]} for item in conn.execute(
+            "SELECT id,label FROM timeline_checkpoints WHERE session_id=? ORDER BY created_at, id", (session_id,)).fetchall()]
+        return result
+
+
+def delete_simulation_message(session_id, revision, index, trace_sid, *, db_path=None):
+    """Delete one message and invalidate derived data in the same CAS transaction."""
+    if (not isinstance(session_id, str) or not session_id.strip() or isinstance(revision, bool)
+            or not isinstance(revision, int) or revision < 0 or isinstance(index, bool)
+            or not isinstance(index, int) or index < 0):
+        raise ValueError("Phiên, revision hoặc chỉ số tin không hợp lệ.")
+    with _LOCK, _db(db_path) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute("SELECT mode, state_json, history_json FROM sessions WHERE id = ?", (session_id,)).fetchone()
+        state = _loads(row["state_json"], {}) if row else {}
+        if not row or row["mode"] != "group" or not isinstance(state, dict) or state.get("simulation_enabled") is not True:
+            raise DeleteSessionNotFound("Không tìm thấy phiên mô phỏng nhóm.")
+        if state.get("simulation_revision") != revision:
+            raise DeleteRevisionConflict("Phiên đã thay đổi. Hãy tải lại trước khi xóa.")
+        history = _loads(row["history_json"], [])
+        if not isinstance(history, list) or index >= len(history):
+            raise ValueError("Không tìm thấy tin tại vị trí này.")
+        message = history[index]
+        if not isinstance(message, dict):
+            raise ValueError("Tin cần xóa không hợp lệ.")
+        cutoff = _invalidate_message_traces(conn, trace_sid, history, index)
+        _invalidate_session_embeddings(conn, session_id, [message.get("turn_id")])
+        last_user = next((i for i in range(len(history) - 1, -1, -1)
+                          if isinstance(history[i], dict) and history[i].get("speaker") == "user"), len(history) - 1)
+        if index >= last_user:
+            state["owed"] = []
+            state["requested_replies"] = []
+        del history[index]
+        state["simulation_revision"] = revision + 1
+        conn.execute("UPDATE sessions SET state_json = ?, history_json = ?, turn_count = ?, updated_at = ? WHERE id = ?",
+                     (_dumps(state), _dumps(history), len(history), time.time(), session_id))
+        conn.execute("DELETE FROM simulation_commits WHERE session_id = ?", (session_id,))
+        return {"state": state, "history": history, "_trace_cutoff": cutoff}
+
+
+def legacy_trace_invalidated(session_id, turn_id, *, db_path=None):
+    with _LOCK, _db(db_path) as conn:
+        row = conn.execute("SELECT first_invalid_turn FROM trace_invalidations WHERE session_id = ?", (session_id,)).fetchone()
+    return bool(row and turn_id >= row["first_invalid_turn"])
+
+
+def commit_simulation_turn(session_id: str, request_id: str, revision: int,
+                           commit: dict, user_input: str, *, db_path: str | None = None) -> dict:
+    """Atomically save the turn and its response before publishing its commit event."""
+    with _LOCK, _db(db_path) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row, original_state, cached = _simulation_row(conn, session_id, request_id, revision)
+        if cached is not None:
+            return cached
+        if not isinstance(commit, dict) or commit.get("type") != "commit":
+            raise ValueError("Kết quả lượt mô phỏng không hợp lệ.")
+        turn = commit.get("turn")
+        new_state = commit.get("state")
+        if (not isinstance(turn, dict) or not isinstance(turn.get("content"), str)
+                or (not turn["content"].strip() and not (turn.get("reaction_action") == "silent" and turn.get("events") == []))
+                or not isinstance(new_state, dict)
+                or new_state.get("simulation_enabled") is not True):
+            raise ValueError("Kết quả lượt mô phỏng không hợp lệ.")
+        history = _loads(row["history_json"], [])
+        if not isinstance(history, list):
+            raise ValueError("Lịch sử phiên mô phỏng không hợp lệ.")
+        response = copy.deepcopy(commit)
+        response["state"]["simulation_revision"] = revision + 1
+        if user_input:
+            history.append({
+                "turn_id": turn.get("turn_id", len(history) + 2) - 1,
+                "speaker": "user",
+                "content": user_input,
+                "channel_type": turn.get("channel_type"),
+                "witnesses": copy.deepcopy(turn.get("user_witnesses") or []),
+                "events": copy.deepcopy(turn.get("user_events") or []),
+                "stateBefore": copy.deepcopy(original_state),
+            })
+        assistant_turn = {k: copy.deepcopy(v) for k, v in turn.items()
+                          if k not in ("user_witnesses", "user_events")}
+        assistant_turn["stateBefore"] = copy.deepcopy(original_state)
+        history.append(assistant_turn)
+        for old in history[:-18]:
+            if isinstance(old, dict):
+                old.pop("stateBefore", None)
+        conn.execute(
+            "UPDATE sessions SET state_json = ?, history_json = ?, turn_count = ?, updated_at = ? WHERE id = ?",
+            (_dumps(response["state"]), _dumps(history), len(history), time.time(), session_id),
+        )
+        conn.execute(
+            """INSERT INTO simulation_commits (session_id, request_id, source_revision, response_json)
+               VALUES (?, ?, ?, ?)
+               ON CONFLICT(session_id) DO UPDATE SET
+                 request_id=excluded.request_id, source_revision=excluded.source_revision,
+                 response_json=excluded.response_json""",
+            (session_id, request_id, revision, _dumps(response)),
+        )
+        return response
 
 
 def rename_session(session_id: str, title: str, *, db_path: str | None = None) -> dict | None:
@@ -246,6 +659,7 @@ def delete_session(session_id: str, *, db_path: str | None = None) -> bool:
         return False
     with _LOCK, _db(db_path) as conn:
         conn.execute("DELETE FROM traces WHERE session_id = ?", (sid,))
+        conn.execute("DELETE FROM embedding_cache WHERE scope = ?", (f"session:{sid}",))
         cur = conn.execute("DELETE FROM sessions WHERE id = ?", (sid,))
         return cur.rowcount > 0
 
@@ -408,3 +822,88 @@ def get_last_prefix_hash(session_id: str, *, db_path: str | None = None) -> str:
             (sid,),
         ).fetchone()
     return str(row["prefix_hash"]) if row and row["prefix_hash"] else ""
+
+
+def get_cached_embeddings(
+    model_id: str,
+    scope: str,
+    item_keys: list[str] | tuple[str, ...],
+    *,
+    db_path: str | None = None,
+) -> dict[str, tuple[str, list[float]]]:
+    """Fetch cached embedding vectors keyed by item_key -> (text_hash, vector)."""
+    keys = [str(k) for k in (item_keys or []) if isinstance(k, str) and k]
+    if not model_id or not scope or not keys:
+        return {}
+    out: dict[str, tuple[str, list[float]]] = {}
+    with _LOCK, _db(db_path) as conn:
+        for start in range(0, len(keys), 500):
+            batch = keys[start:start + 500]
+            placeholders = ",".join("?" for _ in batch)
+            rows = conn.execute(
+                f"SELECT item_key, text_hash, vector_json FROM embedding_cache "
+                f"WHERE model_id = ? AND scope = ? AND item_key IN ({placeholders})",
+                [model_id, scope, *batch],
+            ).fetchall()
+            for row in rows:
+                vec = _loads(row["vector_json"], None)
+                if isinstance(vec, list) and vec and all(isinstance(v, (int, float)) for v in vec):
+                    out[row["item_key"]] = (row["text_hash"], [float(v) for v in vec])
+    return out
+
+
+def put_cached_embeddings(
+    model_id: str,
+    scope: str,
+    entries: list[tuple[str, str, list[float]]] | tuple[tuple[str, str, list[float]], ...],
+    *,
+    db_path: str | None = None,
+) -> int:
+    """Upsert (item_key, text_hash, vector) rows into embedding_cache."""
+    if not model_id or not scope or not entries:
+        return 0
+    now = time.time()
+    rows = []
+    for item_key, text_hash, vector in entries:
+        if not item_key or not text_hash or not isinstance(vector, list) or not vector:
+            continue
+        rows.append((model_id, scope, str(item_key), str(text_hash), _dumps([float(v) for v in vector]), len(vector), now))
+    if not rows:
+        return 0
+    with _LOCK, _db(db_path) as conn:
+        conn.executemany(
+            """
+            INSERT INTO embedding_cache (model_id, scope, item_key, text_hash, vector_json, dim, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(model_id, scope, item_key) DO UPDATE SET
+                text_hash = excluded.text_hash,
+                vector_json = excluded.vector_json,
+                dim = excluded.dim,
+                created_at = excluded.created_at
+            """,
+            rows,
+        )
+    return len(rows)
+
+
+def delete_cached_embeddings(
+    scope: str,
+    *,
+    key_prefix: str | None = None,
+    model_id: str | None = None,
+    db_path: str | None = None,
+) -> int:
+    """Delete cached embeddings for a scope (optionally filtered by key prefix or model_id)."""
+    if not scope:
+        return 0
+    clauses = ["scope = ?"]
+    params: list[Any] = [scope]
+    if model_id:
+        clauses.append("model_id = ?")
+        params.append(model_id)
+    if key_prefix:
+        clauses.append("item_key LIKE ?")
+        params.append(f"{key_prefix}%")
+    with _LOCK, _db(db_path) as conn:
+        cur = conn.execute(f"DELETE FROM embedding_cache WHERE {' AND '.join(clauses)}", params)
+        return cur.rowcount

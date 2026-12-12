@@ -1,0 +1,499 @@
+"""OpenRouter multilingual (VI+EN) embeddings client, SQLite 3-tier cache, and hybrid RAG."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import os
+import re
+import sqlite3
+import time
+import unicodedata
+import urllib.request
+from contextlib import closing
+from typing import Any, Callable
+
+from . import request_budget as rb
+from .pools import (
+    ACTION_DURATION_POOL,
+    INTERACTION_STATE_POOL,
+    RESPONDER_TRIGGER_POOL,
+    catalog_hash,
+    pool_documents,
+)
+
+OPENROUTER_EMBEDDINGS_URL = "https://openrouter.ai/api/v1/embeddings"
+DEFAULT_EMBED_MODEL = "qwen/qwen3-embedding-8b"
+RECOMMENDED_EMBED_MODELS: tuple[str, ...] = (
+    "qwen/qwen3-embedding-8b",
+    "baai/bge-m3",
+    "openai/text-embedding-3-small",
+    "google/gemini-embedding-001",
+    "google/gemini-embedding-2",
+    "nvidia/nemotron-3.5-embed-8b:free",
+)
+
+_WORDS_RE = re.compile(r"[^\W_]+", re.UNICODE)
+_STOP_WORDS = frozenset(
+    "a ai anh ay ban bay biet cho chi co da dang day di duoc em gi ha hay "
+    "khong khi la lam luc minh mot nay nao nhe nhi nhu nhung oi roi sao se "
+    "toi truoc va vay voi vua the and are for from have how not that this was with".split()
+)
+
+
+def normalize_vi_en(text: str) -> str:
+    """Normalize Vietnamese accents + đ and English case for hybrid keyword matching."""
+    raw = str(text or "")[:4096].casefold().replace("đ", "d")
+    decomposed = unicodedata.normalize("NFKD", raw)
+    return "".join(ch for ch in decomposed if not unicodedata.combining(ch))
+
+
+def tokenize_vi_en(text: str) -> set[str]:
+    norm = normalize_vi_en(text)
+    return {w for w in _WORDS_RE.findall(norm)[:256] if len(w) >= 2 and w not in _STOP_WORDS}
+
+
+def keyword_score(query: str, document: str) -> float:
+    """Compute bounded [0, 1] overlap score between query and document (VI+EN accent-insensitive)."""
+    q_tokens = tokenize_vi_en(query)
+    if not q_tokens:
+        return 0.0
+    d_tokens = tokenize_vi_en(document)
+    if not d_tokens:
+        return 0.0
+    overlap = len(q_tokens & d_tokens)
+    if overlap == 0:
+        return 0.0
+    return overlap / math.sqrt(len(q_tokens) * len(d_tokens))
+
+
+def _l2_normalize(vec: list[float]) -> list[float]:
+    norm = math.sqrt(sum(v * v for v in vec))
+    if not math.isfinite(norm) or norm <= 1e-12:
+        return vec
+    return [v / norm for v in vec]
+
+
+def cosine_similarity(vec_a: list[float] | None, vec_b: list[float] | None) -> float:
+    if not vec_a or not vec_b or len(vec_a) != len(vec_b):
+        return 0.0
+    dot = sum(float(a) * float(b) for a, b in zip(vec_a, vec_b))
+    na = math.sqrt(sum(float(a) * float(a) for a in vec_a))
+    nb = math.sqrt(sum(float(b) * float(b) for b in vec_b))
+    if na <= 1e-12 or nb <= 1e-12:
+        return 0.0
+    return max(-1.0, min(1.0, dot / (na * nb)))
+
+
+def _text_hash(text: str) -> str:
+    return hashlib.sha256(str(text).encode("utf-8")).hexdigest()[:24]
+
+
+def _default_post(url: str, headers: dict[str, str], body: dict[str, Any], timeout: int) -> dict[str, Any]:
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(body).encode("utf-8"),
+        headers={"Content-Type": "application/json", **headers},
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+class OpenRouterEmbedder:
+    """OpenRouter /api/v1/embeddings client with SQLite 3-tier vector cache."""
+
+    def __init__(
+        self,
+        api_key: str = "",
+        model: str = DEFAULT_EMBED_MODEL,
+        *,
+        db_path: str | None = None,
+        timeout: int = 20,
+        post_fn: Callable[[str, dict[str, str], dict[str, Any], int], dict[str, Any]] | None = None,
+    ):
+        self.api_key = (api_key or "").strip()
+        self.model = (model or DEFAULT_EMBED_MODEL).strip() or DEFAULT_EMBED_MODEL
+        self.db_path = os.path.abspath(db_path) if db_path else None
+        self.timeout = int(timeout)
+        self._post_fn = post_fn or _default_post
+        self.total_calls: int = 0
+        self.total_tokens: int = 0
+        self.total_cost: float = 0.0
+        self.total_ms: float = 0.0
+        self.cache_hits: int = 0
+        self.cache_misses: int = 0
+        self.last_error: str | None = None
+        if self.db_path:
+            self._init_cache_table()
+
+    def usage_summary(self) -> dict[str, Any]:
+        """Return cumulative embedding telemetry recorded by this embedder instance."""
+        return {
+            "model": self.model,
+            "calls": self.total_calls,
+            "tokens": self.total_tokens,
+            "cost": round(self.total_cost, 7),
+            "ms": round(self.total_ms, 1),
+            "cache_hits": self.cache_hits,
+            "cache_misses": self.cache_misses,
+            "last_error": self.last_error,
+        }
+
+    def _connect(self) -> sqlite3.Connection:
+        os.makedirs(os.path.dirname(self.db_path), exist_ok=True)
+        conn = sqlite3.connect(self.db_path, timeout=15.0, check_same_thread=False)
+        conn.row_factory = sqlite3.Row
+        return conn
+
+    def _init_cache_table(self) -> None:
+        with closing(self._connect()) as conn, conn:
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS embedding_cache (
+                    model_id TEXT NOT NULL,
+                    scope TEXT NOT NULL,
+                    item_key TEXT NOT NULL,
+                    text_hash TEXT NOT NULL,
+                    vector_json TEXT NOT NULL,
+                    dim INTEGER NOT NULL,
+                    created_at REAL NOT NULL,
+                    PRIMARY KEY (model_id, scope, item_key)
+                )
+                """
+            )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_embedding_scope ON embedding_cache(model_id, scope)"
+            )
+
+    def embed_texts(self, texts: list[str]) -> list[list[float]] | None:
+        """Batch-embed raw texts via OpenRouter; returns None cleanly if unavailable/error."""
+        cleaned = [str(t or "").strip()[:8000] for t in (texts or [])]
+        if not cleaned or any(not t for t in cleaned):
+            return None
+        if not self.api_key and self._post_fn is _default_post:
+            return None
+
+        t0 = time.monotonic()
+        try:
+            res = self._post_fn(
+                OPENROUTER_EMBEDDINGS_URL,
+                {"Authorization": f"Bearer {self.api_key}", "X-Title": "RP Lab V3"},
+                {"model": self.model, "input": cleaned},
+                self.timeout,
+            )
+        except Exception as exc:
+            self.last_error = f"{type(exc).__name__}: {str(exc)[:200]}"
+            return None
+
+        data = res.get("data") if isinstance(res, dict) else None
+        if not isinstance(data, list) or len(data) != len(cleaned):
+            return None
+
+        # OpenRouter returns items with 'index' and 'embedding'
+        ordered = sorted(
+            (row for row in data if isinstance(row, dict) and isinstance(row.get("embedding"), list)),
+            key=lambda row: int(row.get("index", 0)),
+        )
+        if len(ordered) != len(cleaned):
+            return None
+
+        vectors: list[list[float]] = []
+        for row in ordered:
+            raw_vec = row["embedding"]
+            if not raw_vec or not all(isinstance(v, (int, float)) and math.isfinite(float(v)) for v in raw_vec):
+                return None
+            vectors.append(_l2_normalize([float(v) for v in raw_vec]))
+
+        usage = res.get("usage") if isinstance(res, dict) else {}
+        elapsed_ms = (time.monotonic() - t0) * 1000
+        tokens = int((usage or {}).get("total_tokens") or (usage or {}).get("prompt_tokens") or 0)
+        cost = float((usage or {}).get("cost") or 0.0)
+        self.total_calls += 1
+        self.total_tokens += tokens
+        self.total_cost += cost
+        self.total_ms += elapsed_ms
+        rb.record_embedding_usage(
+            tokens=tokens or None,
+            cost=cost or None,
+            elapsed_ms=elapsed_ms,
+        )
+        return vectors
+
+    def embed_cached(self, scope: str, items: list[tuple[str, str]]) -> dict[str, list[float]]:
+        """Lookup (item_key, text) in SQLite cache, batch-embed misses, and persist."""
+        if not scope or not items:
+            return {}
+        normalized_items: list[tuple[str, str, str]] = [
+            (str(key), str(text or "").strip(), _text_hash(str(text or "").strip()))
+            for key, text in items
+            if key and str(text or "").strip()
+        ]
+        if not normalized_items:
+            return {}
+
+        result: dict[str, list[float]] = {}
+        misses: list[tuple[str, str, str]] = []
+
+        if self.db_path:
+            keys = [k for k, _, _ in normalized_items]
+            cached_rows: dict[str, tuple[str, list[float]]] = {}
+            with closing(self._connect()) as conn:
+                for start in range(0, len(keys), 400):
+                    batch = keys[start:start + 400]
+                    placeholders = ",".join("?" for _ in batch)
+                    rows = conn.execute(
+                        f"SELECT item_key, text_hash, vector_json FROM embedding_cache "
+                        f"WHERE model_id = ? AND scope = ? AND item_key IN ({placeholders})",
+                        [self.model, scope, *batch],
+                    ).fetchall()
+                    for row in rows:
+                        try:
+                            vec = json.loads(row["vector_json"])
+                        except Exception:
+                            vec = None
+                        if isinstance(vec, list) and vec:
+                            cached_rows[row["item_key"]] = (row["text_hash"], [float(v) for v in vec])
+            for key, text, thash in normalized_items:
+                hit = cached_rows.get(key)
+                if hit and hit[0] == thash:
+                    result[key] = hit[1]
+                else:
+                    misses.append((key, text, thash))
+        else:
+            misses = normalized_items
+
+        self.cache_hits += len(result)
+        self.cache_misses += len(misses)
+
+        if misses:
+            vecs = self.embed_texts([t for _, t, _ in misses])
+            if vecs:
+                now = time.time()
+                to_store = []
+                for (key, _, thash), vec in zip(misses, vecs):
+                    result[key] = vec
+                    to_store.append((self.model, scope, key, thash, json.dumps(vec), len(vec), now))
+                if self.db_path and to_store:
+                    with closing(self._connect()) as conn, conn:
+                        conn.executemany(
+                            """
+                            INSERT INTO embedding_cache (model_id, scope, item_key, text_hash, vector_json, dim, created_at)
+                            VALUES (?, ?, ?, ?, ?, ?, ?)
+                            ON CONFLICT(model_id, scope, item_key) DO UPDATE SET
+                                text_hash = excluded.text_hash,
+                                vector_json = excluded.vector_json,
+                                dim = excluded.dim,
+                                created_at = excluded.created_at
+                            """,
+                            to_store,
+                        )
+        return result
+
+    def invalidate_scope(self, scope: str, *, key_prefix: str | None = None) -> int:
+        if not self.db_path or not scope:
+            return 0
+        with closing(self._connect()) as conn, conn:
+            if key_prefix:
+                cur = conn.execute(
+                    "DELETE FROM embedding_cache WHERE scope = ? AND item_key LIKE ?",
+                    (scope, f"{key_prefix}%"),
+                )
+            else:
+                cur = conn.execute("DELETE FROM embedding_cache WHERE scope = ?", (scope,))
+            return cur.rowcount
+
+
+class HybridRetriever:
+    """Unified RAG over State Pools and strict witness-filtered Episodic/Belief Memory."""
+
+    @staticmethod
+    def embed_query(query: str, embedder: OpenRouterEmbedder | None) -> list[float] | None:
+        if embedder is None or not isinstance(query, str) or not query.strip():
+            return None
+        vecs = embedder.embed_texts([query.strip()])
+        return vecs[0] if vecs else None
+
+    @staticmethod
+    def retrieve_states(
+        query: str,
+        active_state_id: str,
+        channel_type: str = "in_person",
+        *,
+        top_k: int = 5,
+        embedder: OpenRouterEmbedder | None = None,
+        query_vec: list[float] | None = None,
+    ) -> list[dict]:
+        """Return active_state + default_state + Top-K most relevant states from INTERACTION_STATE_POOL."""
+        docs = pool_documents("interaction_states")
+        doc_map = dict(docs)
+        vectors: dict[str, list[float]] = {}
+        if embedder is not None:
+            scope = f"pool:interaction_states:{catalog_hash('interaction_states')}"
+            vectors = embedder.embed_cached(scope, docs)
+            if query_vec is None and vectors:
+                query_vec = HybridRetriever.embed_query(query, embedder)
+
+        default_id = (
+            "public_room" if channel_type == "in_person"
+            else ("remote_dm" if channel_type == "dm_text" else "remote_group")
+        )
+        pinned: list[str] = []
+        for sid in (active_state_id, default_id):
+            if sid in INTERACTION_STATE_POOL and sid not in pinned:
+                pinned.append(sid)
+
+        scored: list[tuple[float, str]] = []
+        for sid, doc in docs:
+            if sid in pinned:
+                continue
+            kw = keyword_score(query, doc)
+            cos = cosine_similarity(query_vec, vectors.get(sid)) if (query_vec and sid in vectors) else 0.0
+            score = (0.7 * max(0.0, cos) + 0.3 * kw) if (query_vec and sid in vectors) else kw
+            scored.append((score, sid))
+        scored.sort(key=lambda item: (-item[0], item[1]))
+
+        limit = max(len(pinned), int(top_k))
+        selected = list(pinned)
+        for _, sid in scored:
+            if len(selected) >= limit:
+                break
+            selected.append(sid)
+        return [dict(INTERACTION_STATE_POOL[sid]) for sid in selected]
+
+    @staticmethod
+    def retrieve_durations(
+        query: str,
+        *,
+        top_k: int = 4,
+        embedder: OpenRouterEmbedder | None = None,
+        query_vec: list[float] | None = None,
+    ) -> list[dict]:
+        """Return Top-K candidate action duration groups from ACTION_DURATION_POOL."""
+        docs = pool_documents("action_durations")
+        vectors: dict[str, list[float]] = {}
+        if embedder is not None:
+            scope = f"pool:action_durations:{catalog_hash('action_durations')}"
+            vectors = embedder.embed_cached(scope, docs)
+            if query_vec is None and vectors:
+                query_vec = HybridRetriever.embed_query(query, embedder)
+
+        scored: list[tuple[float, str]] = []
+        for gid, doc in docs:
+            kw = keyword_score(query, doc)
+            cos = cosine_similarity(query_vec, vectors.get(gid)) if (query_vec and gid in vectors) else 0.0
+            score = (0.7 * max(0.0, cos) + 0.3 * kw) if (query_vec and gid in vectors) else kw
+            scored.append((score, gid))
+        scored.sort(key=lambda item: (-item[0], item[1]))
+        chosen = [gid for _, gid in scored[:max(1, int(top_k))]]
+        if "dialogue_turn" not in chosen:
+            chosen = chosen[:-1] + ["dialogue_turn"] if len(chosen) >= top_k else chosen + ["dialogue_turn"]
+        return [dict(ACTION_DURATION_POOL[gid]) for gid in chosen]
+
+    @staticmethod
+    def retrieve_responder_triggers(
+        query: str,
+        active_state_id: str = "public_room",
+        *,
+        top_k: int = 4,
+        embedder: OpenRouterEmbedder | None = None,
+        query_vec: list[float] | None = None,
+    ) -> list[dict]:
+        """Return Top-K candidate responder trigger patterns from RESPONDER_TRIGGER_POOL."""
+        docs = pool_documents("responder_triggers")
+        vectors: dict[str, list[float]] = {}
+        if embedder is not None:
+            scope = f"pool:responder_triggers:{catalog_hash('responder_triggers')}"
+            vectors = embedder.embed_cached(scope, docs)
+            if query_vec is None and vectors:
+                query_vec = HybridRetriever.embed_query(query, embedder)
+
+        pinned: list[str] = []
+        if active_state_id in ("private_whisper", "remote_dm", "voice_call", "intimate_secluded"):
+            pinned.append("sticky_private_turn")
+
+        scored: list[tuple[float, str]] = []
+        for tid, doc in docs:
+            if tid in pinned:
+                continue
+            kw = keyword_score(query, doc)
+            cos = cosine_similarity(query_vec, vectors.get(tid)) if (query_vec and tid in vectors) else 0.0
+            score = (0.7 * max(0.0, cos) + 0.3 * kw) if (query_vec and tid in vectors) else kw
+            scored.append((score, tid))
+        scored.sort(key=lambda item: (-item[0], item[1]))
+
+        limit = max(len(pinned) + 1, int(top_k))
+        selected = list(pinned)
+        for _, tid in scored:
+            if len(selected) >= limit:
+                break
+            selected.append(tid)
+        if "direct_address_single" not in selected:
+            if len(selected) >= limit:
+                selected[-1] = "direct_address_single"
+            else:
+                selected.append("direct_address_single")
+        return [dict(RESPONDER_TRIGGER_POOL[tid]) for tid in selected]
+
+    @staticmethod
+    def retrieve_memories(
+        query: str,
+        memory_items: list[dict],
+        viewers: list[str] | tuple[str, ...],
+        *,
+        session_id: str = "",
+        top_k: int = 5,
+        embedder: OpenRouterEmbedder | None = None,
+        query_vec: list[float] | None = None,
+    ) -> list[dict]:
+        """Strict Filter-Before-Rank retrieval over episodic events, claims, or facts.
+
+        NEVER ranks or embeds items outside `viewers`'s witness intersection.
+        """
+        viewer_set = {v for v in (viewers or []) if isinstance(v, str) and v}
+        if not viewer_set:
+            return []
+
+        # 1. STRICT FILTER BEFORE EMBEDDING OR RANKING
+        authorized: list[tuple[str, dict, str]] = []
+        for idx, item in enumerate(memory_items or []):
+            if not isinstance(item, dict):
+                continue
+            text = str(item.get("text") or item.get("content") or "").strip()
+            if not text:
+                continue
+            witnesses = item.get("witnesses") if "witnesses" in item else item.get("known_by")
+            if not isinstance(witnesses, list) or not all(isinstance(w, str) for w in witnesses):
+                continue
+            if "all" not in witnesses and not viewer_set.issubset(set(witnesses)):
+                continue
+            key = str(item.get("cache_key") or f"item:{idx}")
+            authorized.append((key, item, text))
+
+        if not authorized:
+            return []
+
+        vectors: dict[str, list[float]] = {}
+        if embedder is not None and session_id:
+            vectors = embedder.embed_cached(
+                f"session:{session_id}",
+                [(key, text) for key, _, text in authorized],
+            )
+            if query_vec is None and vectors:
+                query_vec = HybridRetriever.embed_query(query, embedder)
+
+        ranked: list[tuple[float, int, dict]] = []
+        for idx, (key, item, text) in enumerate(authorized):
+            kw = keyword_score(query, text)
+            cos = cosine_similarity(query_vec, vectors.get(key)) if (query_vec and key in vectors) else 0.0
+            if query_vec and key in vectors:
+                score = 0.72 * max(0.0, cos) + 0.28 * kw
+                reason = "hybrid" if kw > 0 else "semantic"
+            else:
+                score = kw
+                reason = "keyword" if kw > 0 else "recent"
+            enriched = {**item, "_retrieval_score": round(score, 4), "_retrieval_reason": reason}
+            ranked.append((score, idx, enriched))
+
+        ranked.sort(key=lambda row: (-row[0], -row[1]))
+        return [row[2] for row in ranked[:max(1, int(top_k))]]

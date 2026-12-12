@@ -181,6 +181,7 @@ details.side-sec .sec-body>*:first-child{margin-top:0}
 :root:not([data-debug="1"]) .meta-pill,:root:not([data-debug="1"]) .acts [data-a="xray"]{display:none}
 .msg-cost{text-align:right;font-size:11px;color:var(--muted);margin-top:4px;font-variant-numeric:tabular-nums;opacity:.82}
 :root[data-debug="1"] .msg-cost{display:none}
+.session-cost{font-size:11.5px;color:var(--muted);border:1px solid var(--line);background:var(--soft);border-radius:999px;padding:2px 9px;font-variant-numeric:tabular-nums;white-space:nowrap}
 #debugBtn.on{border-color:var(--accent);color:var(--accent);background:rgba(47,111,214,.12);font-weight:600}
 #xrayDlg{width:95vw;max-width:1060px;max-height:90vh;padding:0;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--text)}
 #xrayDlg::backdrop{background:rgba(0,0,0,.45)}
@@ -241,6 +242,11 @@ details.side-sec .sec-body>*:first-child{margin-top:0}
       <button type="button" id="newSessBtn" title="Tạo ván lưu mới với gói thế giới hiện tại">+ Mới</button>
       <button type="button" id="renSessBtn" title="Đổi tên ván đang chọn">Đổi tên</button>
       <button type="button" id="delSessBtn" title="Xóa ván đang chọn khỏi SQLite">Xóa</button>
+    </div>
+    <div class="sess-acts" style="margin-top:5px">
+      <button type="button" id="createV3SimBtn" title="Tạo phiên mô phỏng V3 độc lập từ gói thế giới hiện tại">✨ Tạo phiên mô phỏng V3</button>
+      <a id="openPlayerLink" href="/player" target="_blank" style="font-size:11.5px;align-self:center;margin-left:auto">Player ↗</a>
+      <a href="/quality" target="_blank" style="font-size:11.5px;align-self:center">Chấm A/B ↗</a>
     </div>
   </div>
 
@@ -443,9 +449,21 @@ details.side-sec .sec-body>*:first-child{margin-top:0}
         <option value="vertex">Vertex AI (express, API key)</option>
         <option value="custom">OpenAI-compatible (tuỳ chỉnh)</option>
       </select>
-      <label>Model Extractor JSON (tự do chọn/nhập)</label>
+      <label>Model Extractor / Logic LLM (Stage 1)</label>
       <div class="row"><input id="extract_model" list="extractModelList" style="flex:1" placeholder="deepseek/deepseek-v4.1-flash-1017"><button type="button" id="loadExtractModels" style="flex:0 0 38px" title="Tải danh sách model Extractor">⟳</button></div>
       <datalist id="extractModelList"></datalist>
+      <div class="check"><input type="checkbox" id="use_logic_llm"><span>Dùng Logic LLM phân rã ngữ cảnh ở Stage 1 (V3)</span></div>
+      <label>Model Embedding RAG (OpenRouter VI+EN)</label>
+      <input id="embed_model" list="embedModelList" placeholder="qwen/qwen3-embedding-8b">
+      <datalist id="embedModelList">
+        <option value="qwen/qwen3-embedding-8b" label="Qwen3 Embedding 8B ($0.01/1M · VI+EN)">
+        <option value="baai/bge-m3" label="BAAI BGE-M3 ($0.01/1M · Đa ngôn ngữ)">
+        <option value="openai/text-embedding-3-small" label="OpenAI Text Embedding 3 Small ($0.02/1M)">
+        <option value="google/gemini-embedding-001" label="Google Gemini Embedding 001 ($0.15/1M)">
+        <option value="google/gemini-embedding-2" label="Google Gemini Embedding 2 ($0.20/1M)">
+        <option value="nvidia/nemotron-3.5-embed-8b:free" label="NVIDIA Nemotron 3.5 Embed 8B (free)">
+      </datalist>
+      <div class="check"><input type="checkbox" id="rag_embedding_enabled"><span>Bật OpenRouter Embedding RAG (lọc quyền trước khi xếp hạng)</span></div>
       <div id="extractCustomBox" class="row hidden">
         <div><label>Base URL Extractor</label><input id="extract_base_url" placeholder="https://api.example.com/v1"></div>
         <div><label>API Key Extractor</label><input id="extract_api_key" type="password" placeholder="sk-..."></div>
@@ -467,6 +485,7 @@ details.side-sec .sec-body>*:first-child{margin-top:0}
   <div id="topbar">
     <button id="menuBtn" class="small" title="Mở cài đặt &amp; gói thế giới">☰</button>
     <span class="title" id="title">Group chat v2</span>
+    <span id="sessionCost" class="session-cost" style="display:none" title="Tổng chi phí phiên này"></span>
     <div id="topbarMenu" class="topbar-actions">
       <button id="debugBtn" title="Bật/tắt chế độ Debug (Suy nghĩ, Đạo diễn, Lorebook, Chấm, Biên dịch, Trạng thái, X-Ray)">🐞 Debug</button>
       <button id="previewBtn" title="Xem trước Prompt 4 Zone của lượt tiếp theo">👁 Xem trước Prompt</button>
@@ -544,6 +563,7 @@ const DEF = {
   translate_fallback_provider: '', translate_fallback_model: '', translate_temperature: 0.7, translate_or_providers: '',
   director_model: 'microsoft/microsoft-decision-1',
   extract_provider: 'openrouter', extract_model: 'deepseek/deepseek-v4.1-flash-1017', extract_base_url: '', extract_api_key: '',
+  use_logic_llm: true, embed_model: 'qwen/qwen3-embedding-8b', rag_embedding_enabled: true,
   gate: true, judge_model: 'microsoft/microsoft-decision-1',
   judge_threshold: 0.6, chain_max: 2, group_mode: 'single', lore_recursive: true, lore_whole_words: true, lore_scan_depth: 4, lore_budget: 6000,
 };
@@ -1131,14 +1151,29 @@ function renderState({ normalize = true } = {}) {
     })
   ).join('');
 
+  const isV3Sim = viewState.simulation_enabled === true;
+  const frame = viewState.interaction_frame || {};
+  const frameParts = (frame.participants || []).filter(p => p !== 'user').map(nameOf).join(', ') || 'cả phòng';
+  const v3Bar = isV3Sim
+    ? `<div style="margin-top:4px;padding:4px 6px;border-radius:6px;background:rgba(47,111,214,.09);font-size:11.5px">`
+      + `<div><b>Phiên mô phỏng V3</b> · Frame: <code>${esc(frame.state_id || 'public_room')}</code> (${esc(frame.sub_zone || 'main_area')} · ${esc(frameParts)})</div>`
+      + `<label style="display:inline-flex;gap:4px;align-items:center;margin-right:10px;margin-top:3px"><input type="checkbox" id="threeReqToggle"${viewState.three_request_mode ? ' checked' : ''}${readOnly ? ' disabled' : ''}> Giới hạn 3 request</label>`
+      + `<label style="display:inline-flex;gap:4px;align-items:center;margin-top:3px"><input type="checkbox" id="livingWorldToggle"${(viewState.living_world && viewState.living_world.enabled) ? ' checked' : ''}${readOnly ? ' disabled' : ''}> Living World</label>`
+      + `</div>`
+    : '';
+  if ($('openPlayerLink')) $('openPlayerLink').href = '/player?session_id=' + encodeURIComponent(sessionId || '');
+
   $('stateBox').innerHTML =
     `<div><b>Đồng hồ:</b> ${esc(formatClock(viewState.clock, viewState))}</div>`
     + `<div><b>Địa điểm:</b> ${esc(locationPath(userLoc, viewState).join(' > '))}</div>`
     + `<div><b>Kênh:</b> <span class="chip ch">${esc(CH_LABELS[ch.channel_type] || ch.channel_type)}</span> ${esc((ch.participants || []).map(nameOf).join(', '))}</div>`
+    + v3Bar
     + `<div><b>Độ căng:</b> <select id="vibeSelect" aria-label="Độ căng"${readOnly ? ' disabled' : ''} style="width:auto;padding:2px 6px;font-size:12px">${vibeOpts}</select></div>`
     + (relationRows ? `<details><summary>Quan hệ</summary>${relationRows}</details>` : '')
     + (loreCount ? `<div><b>Lore thế giới:</b> ${loreCount} mục</div>` : '')
     + `<div class="chips">${castList().map(c => `<span class="chip${readOnly ? '' : ' pick'} ${coMat.includes(c.id) ? 'on' : ''}"${readOnly ? '' : ` data-cid="${esc(c.id)}" title="Bấm để gọi ${esc(speakerLabel(c.id))} nói lượt tiếp theo"`}>${esc(speakerLabel(c.id))}${coMat.includes(c.id) ? ' ●' : ''}</span>`).join('')}</div>`;
+  if ($('threeReqToggle') && !readOnly) $('threeReqToggle').onchange = () => { state.three_request_mode = $('threeReqToggle').checked; saveAll(); };
+  if ($('livingWorldToggle') && !readOnly) $('livingWorldToggle').onchange = () => { (state.living_world ||= {}).enabled = $('livingWorldToggle').checked; saveAll(); };
   $('stateBox').querySelectorAll('.chip[data-cid]').forEach(chip => {
     chip.onclick = () => {
       if (sidebarPreviewState) return;
@@ -1239,6 +1274,54 @@ function renderState({ normalize = true } = {}) {
     : fallbackSumm;
 }
 
+function formatCostBreakdown(cb) {
+  if (!cb || typeof cb !== 'object') return '';
+  const fmtC = v => '$' + (+v).toFixed(5);
+  const parts = [];
+  if (cb.logic != null && +cb.logic > 0) parts.push('Logic ' + fmtC(cb.logic));
+  if (cb.decision != null && +cb.decision > 0) parts.push('Decision ' + fmtC(cb.decision));
+  if (cb.embed != null && +cb.embed > 0) parts.push('Embed ' + fmtC(cb.embed));
+  if (cb.writer != null) parts.push('Writer ' + fmtC(cb.writer));
+  else if (parts.length > 0) parts.push('Writer —');
+  if (cb.gate != null && +cb.gate > 0) parts.push('Gate ' + fmtC(cb.gate));
+  if (cb.translate != null && +cb.translate > 0) parts.push('Dịch ' + fmtC(cb.translate));
+  return parts.join(' · ');
+}
+
+function updateSessionCost() {
+  const el = $('sessionCost');
+  if (!el) return;
+  let total = 0;
+  let hasCost = false;
+  const agg = { logic: 0, decision: 0, embed: 0, writer: 0, gate: 0, translate: 0 };
+  let hasBreakdown = false;
+  for (const m of history) {
+    const u = m && m.usage;
+    if (!u) continue;
+    const c = (u.cost != null) ? +u.cost : (u.extra_cost ? +u.extra_cost : 0);
+    if (c > 0 || u.cost != null) {
+      total += c;
+      hasCost = true;
+    }
+    if (u.cost_breakdown && typeof u.cost_breakdown === 'object') {
+      hasBreakdown = true;
+      for (const k of Object.keys(agg)) {
+        if (u.cost_breakdown[k] != null) agg[k] += (+u.cost_breakdown[k] || 0);
+      }
+    }
+  }
+  if (!hasCost || total <= 0) {
+    el.style.display = 'none';
+    el.textContent = '';
+    return;
+  }
+  el.style.display = '';
+  el.textContent = 'Phiên: $' + total.toFixed(5);
+  el.title = hasBreakdown
+    ? ('Tổng chi phí phiên: ' + formatCostBreakdown(agg))
+    : ('Tổng chi phí phiên này: $' + total.toFixed(5));
+}
+
 function metaHtml(m) {
   let h = '';
   if (m.reasoning) {
@@ -1291,15 +1374,54 @@ function metaHtml(m) {
       + (i.revealed_facts && i.revealed_facts.length ? `<div>Bí mật vừa lộ: ${esc(i.revealed_facts.join(', '))}</div>` : '')
       + `<div>Thời gian trôi: ${esc(i.dialogue_time_delta || 'instant')} · Đáng nhớ: ${i.mem_worthy_p ?? '—'}${i.scene_vibe_label ? ` · Nhịp cảnh: ${esc(i.scene_vibe_label)}` : ''}${i.extract_error ? ' · lỗi trích xuất: ' + esc(i.extract_error) : ''}</div></details>`;
   }
+  if (m.v3_meta || (Array.isArray(m.events) && m.events.length)) {
+    const vm = m.v3_meta || {};
+    const af = vm.active_frame || {};
+    const emb = (m.usage && m.usage.embedding) || vm.embedding;
+    const embRow = (emb && (emb.calls > 0 || emb.cache_hits > 0 || emb.last_error))
+      ? `<div>Embedding (${esc(emb.model || '')}): ${emb.calls || 0} gọi · ${emb.tokens || 0} tok · cache ${emb.cache_hits || 0}/${(emb.cache_hits || 0) + (emb.cache_misses || 0)}${emb.cost ? ' · $' + (+emb.cost).toFixed(5) : ''}${emb.last_error ? ' · ⚠ ' + esc(emb.last_error) : ''}</div>`
+      : '';
+    const errRow = vm.logic_error
+      ? `<div style="color:#b45309">⚠ Logic LLM lỗi (fallback rule): ${esc(vm.logic_error)}</div>`
+      : '';
+    const stTag = { selected: '✓ chọn', queued: '→ xếp hàng', deferred_audience: '⏳ chờ lộ công khai', blocked: '✗ chặn', skipped: '· bỏ qua' };
+    const candRow = (vm.candidates_debug && vm.candidates_debug.length)
+      ? `<div>Vai trò &amp; ứng viên${vm.responder_trigger ? ' [' + esc(vm.responder_trigger) + ']' : ''}: `
+        + vm.candidates_debug.map(c => `${esc(c.name || c.id)} (${esc(c.role)}, ${c.score}, ${esc(stTag[c.status] || c.status)})`).join(' · ')
+        + `</div>`
+      : '';
+    const ho = vm.handoff || (m.stateInfo && m.stateInfo.engine === 'v3' ? m.stateInfo : null);
+    const hoRow = ho
+      ? `<div>Handoff sau lượt: ${ho.next_speaker ? `→ gọi tiếp ${esc(nameOf(ho.next_speaker))} (${esc(ho.next_why || '')})` : `dừng (${esc(ho.stop_reason || 'hoàn tất')})`}</div>`
+      : '';
+    const evRows = (m.events || []).map(ev =>
+      `<div>• [${esc(ev.delivery_state || ev.kind || '?')}] nghe: ${esc((ev.witnesses || []).map(nameOf).join(', ') || '—')}`
+      + `${(ev.observers || []).length ? ' · chỉ thấy cử chỉ: ' + esc(ev.observers.map(nameOf).join(', ')) : ''}</div>`
+    ).join('');
+    h += `<details class="meta"><summary>V3 Continuity &amp; Sự kiện (${esc(vm.stage1_source || 'event')} · ${esc(vm.continuity_action || '—')} · frame: ${esc(af.state_id || m.delivery_state || '—')}${vm.responder_trigger ? ' · ' + esc(vm.responder_trigger) : ''})</summary>`
+      + errRow
+      + (vm.candidate_states ? `<div>State Pool ứng viên: ${esc(vm.candidate_states.join(', '))}</div>` : '')
+      + (vm.duration_minutes != null ? `<div>Thời gian trôi: +${esc(String(vm.duration_minutes))} phút</div>` : '')
+      + candRow
+      + hoRow
+      + embRow
+      + evRows + `</details>`;
+  }
   if (m.usage) {
     const u = m.usage;
+    const cbTxt = u.cost_breakdown ? formatCostBreakdown(u.cost_breakdown) : '';
+    const extraTxt = cbTxt
+      ? `(${cbTxt})`
+      : (u.extra_cost ? `(đạo diễn+chấm+trạng thái $${(+u.extra_cost).toFixed(5)})` : '');
+    const budgetTxt = u.request_budget ? `LLM ${u.request_budget.llm_calls}/${u.request_budget.llm_limit}` : '';
     h += `<div class="meta">${esc([u.provider, u.prompt_tokens != null && 'vào ' + u.prompt_tokens, u.completion_tokens != null && 'ra ' + u.completion_tokens,
       u.reasoning_tokens != null && 'suy nghĩ ' + u.reasoning_tokens,
-      u.secs != null && u.secs + 's', u.cost != null && '$' + (+u.cost).toFixed(5), u.extra_cost && '(đạo diễn+chấm+trạng thái $' + (+u.extra_cost).toFixed(5) + ')'].filter(Boolean).join(' · '))}</div>`;
+      u.secs != null && u.secs + 's', u.cost != null && '$' + (+u.cost).toFixed(5), extraTxt, budgetTxt].filter(Boolean).join(' · '))}</div>`;
   }
   const u = m.usage;
   const totalCost = (u && u.cost != null) ? +u.cost : (u && u.extra_cost ? +u.extra_cost : null);
-  const costHtml = totalCost != null ? `<div class="msg-cost" title="Tổng chi phí lượt này">$${totalCost.toFixed(5)}</div>` : '';
+  const costTitle = (u && u.cost_breakdown) ? ('Chi tiết: ' + formatCostBreakdown(u.cost_breakdown)) : 'Tổng chi phí lượt này';
+  const costHtml = totalCost != null ? `<div class="msg-cost" title="${esc(costTitle)}">$${totalCost.toFixed(5)}</div>` : '';
   return (h ? `<div class="debug-meta">${h}</div>` : '') + costHtml;
 }
 
@@ -1334,7 +1456,19 @@ function msgEl(m) {
       errDiv.textContent = m.error;
       det.append(errDiv);
     }
-    if (m.usage) {
+    if (m.v3_meta || (Array.isArray(m.events) && m.events.length)) {
+    const vm = m.v3_meta || {};
+    const af = vm.active_frame || {};
+    const evRows = (m.events || []).map(ev =>
+      `<div>• [${esc(ev.delivery_state || ev.kind || '?')}] nghe: ${esc((ev.witnesses || []).map(nameOf).join(', ') || '—')}`
+      + `${(ev.observers || []).length ? ' · chỉ thấy cử chỉ: ' + esc(ev.observers.map(nameOf).join(', ')) : ''}</div>`
+    ).join('');
+    h += `<details class="meta"><summary>V3 Continuity &amp; Sự kiện (${esc(vm.stage1_source || 'event')} · ${esc(vm.continuity_action || '—')} · frame: ${esc(af.state_id || m.delivery_state || '—')})</summary>`
+      + (vm.candidate_states ? `<div>State Pool ứng viên: ${esc(vm.candidate_states.join(', '))}</div>` : '')
+      + (vm.duration_minutes != null ? `<div>Thời gian trôi: +${esc(String(vm.duration_minutes))} phút</div>` : '')
+      + evRows + `</details>`;
+  }
+  if (m.usage) {
       const metaDiv = document.createElement('div');
       metaDiv.className = 'metas';
       metaDiv.innerHTML = metaHtml(m);
@@ -1481,6 +1615,7 @@ function render(opts = {}) {
   }
   const op = document.createElement('div'); op.className = 'msg opening'; op.innerHTML = `<div class="body">${fmt(openingText())}</div>`; c.append(op);
   history.forEach(m => c.append(msgEl(m)));
+  updateSessionCost();
   if (preserveScroll) {
     c.scrollTop = Math.min(prevTop, Math.max(0, c.scrollHeight - c.clientHeight));
     autoScroll = isNearBottom();
@@ -1625,6 +1760,24 @@ $('relBootstrapBtn').onclick = async () => {
   finally { $('relBootstrapBtn').disabled = false; $('relBootstrapBtn').textContent = '✨ Tự sinh bằng AI (Bootstrap)'; }
 };
 
+if ($('createV3SimBtn')) $('createV3SimBtn').onclick = async () => {
+  if (!pack) { alert('Hãy nạp một gói thế giới trước.'); return; }
+  const r = await fetch('/api/group/simulation/create', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ pack, state, history, three_request_mode: false, living_world_enabled: true }),
+  });
+  const j = await r.json();
+  if (j.error) { alert(j.error); return; }
+  sessionId = j.session_id;
+  currentSessionTitle = j.title || '';
+  state = j.state;
+  history = j.history || [];
+  renderState({ normalize: false });
+  render();
+  if (typeof refreshSessionList === 'function') refreshSessionList();
+};
+
 $('loadSample').onclick = async () => {
   if (history.length && !confirm('Bỏ cuộc chơi hiện tại và nạp bộ mẫu Hoa Phượng?')) return;
   startPack(await (await fetch('/api/group/sample')).json());
@@ -1733,7 +1886,9 @@ function collectOptions() {
     translate_temperature: S.translate_temperature ?? 0.7, translate_or_providers: S.translate_or_providers || '',
     director_model: S.director_model, extract_provider: S.extract_provider || 'openrouter', extract_model: S.extract_model,
     extract_base_url: S.extract_base_url || '', extract_api_key: S.extract_api_key || '',
+    use_logic_llm: S.use_logic_llm !== false, embed_model: S.embed_model || 'qwen/qwen3-embedding-8b', rag_embedding_enabled: S.rag_embedding_enabled !== false,
     gate: S.gate, judge_model: S.judge_model, judge_threshold: S.judge_threshold, group_mode: S.group_mode || 'single',
+    chain_max: +S.chain_max || 0,
     lore_recursive: S.lore_recursive, lore_whole_words: S.lore_whole_words, lore_scan_depth: S.lore_scan_depth, lore_budget: S.lore_budget,
   };
 }
@@ -1763,9 +1918,16 @@ async function turn(userMsg, forceSpeaker, depth, forceReason, routeOverride) {
   const turnOpts = Object.assign(collectOptions(), routeOverride ? { writer_route_mode: routeOverride } : {});
   const body = {
     session_id: sessionId,
+    request_id: (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2)),
     pack,
     state,
-    history: rpHist.map(m => ({ turn_id: m.turn_id, speaker: m.speaker, content: m.content, channel_type: m.channel_type, witnesses: m.witnesses })),
+    history: rpHist.map(m => ({
+      turn_id: m.turn_id, speaker: m.speaker, content: m.content,
+      channel_type: m.channel_type, witnesses: m.witnesses,
+      ...(m.delivery_state ? { delivery_state: m.delivery_state } : {}),
+      ...(m.observers ? { observers: m.observers } : {}),
+      ...(m.events ? { events: m.events } : {}),
+    })),
     user_msg: userMsg,
     turn_source: turnSource,
     channel_override: chOverride,
@@ -1904,11 +2066,12 @@ async function turn(userMsg, forceSpeaker, depth, forceReason, routeOverride) {
           if (!baselineMatches()) {
             throw new Error('Ván đã thay đổi trong khi tạo lượt.');
           }
-          if (!ev.turn || !ev.turn.content || !ev.state) throw new Error('Kết quả lượt không hợp lệ.');
+          if (!ev.turn || (!ev.turn.content && ev.turn.reaction_action !== 'silent') || !ev.state) throw new Error('Kết quả lượt không hợp lệ.');
           Object.assign(m, ev.turn);
           if (userEntry) {
             userEntry.channel_type = ev.turn.channel_type;
             userEntry.witnesses = ev.turn.user_witnesses || [];
+            if (ev.turn.user_events) userEntry.events = ev.turn.user_events;
             history.push(userEntry);
             userEl.replaceWith(msgEl(userEntry));
           }
@@ -1920,7 +2083,7 @@ async function turn(userMsg, forceSpeaker, depth, forceReason, routeOverride) {
           m.stateInfo = Object.assign({}, ev.info, { after: locationPath(userLoc).pop() + ' · ' + formatClock(state.clock) });
           renderState({ normalize: false }); refresh(); saveAll();
         }
-        else if (ev.type === 'usage') { m.usage = ev; refresh(); }
+        else if (ev.type === 'usage') { m.usage = ev; refresh(); updateSessionCost(); }
         else if (ev.type === 'xray') { m.xray = ev; refresh(); }
         else if (ev.type === 'notice' || ev.type === 'error') {
           if (ev.type === 'notice' && ev.text && !streamNotices.includes(ev.text)) streamNotices.push(ev.text);
@@ -1965,7 +2128,8 @@ async function turn(userMsg, forceSpeaker, depth, forceReason, routeOverride) {
   }
   const nxt = m.stateInfo && m.stateInfo.next_speaker;
   const chainLimit = +S.chain_max || 0;
-  if (!fatalError && S.group_mode !== 'scene' && nxt && chainLimit > 0 && (m.stateInfo.next_requested || depth < chainLimit)) {
+  const canChain = m.stateInfo && (m.stateInfo.engine === 'v3' ? depth < chainLimit : (m.stateInfo.next_requested || depth < chainLimit));
+  if (!fatalError && S.group_mode !== 'scene' && nxt && chainLimit > 0 && canChain) {
     turn('', nxt, depth + 1, 'phản ứng dây chuyền: ' + (m.stateInfo.next_why || 'chen vào sau lượt trước'));
   }
 }
@@ -2046,7 +2210,7 @@ async function runCommand(rawCmd) {
           if (el.querySelector('.body')) { _dirtyBody = true; scheduleCmdPaint(); } else refresh();
         }
         else if (ev.type === 'reset_content') { m.content = ''; if (el.querySelector('.body')) { _dirtyBody = true; scheduleCmdPaint(); } else refresh(); }
-        else if (ev.type === 'usage') { m.usage = ev; refresh(); }
+        else if (ev.type === 'usage') { m.usage = ev; refresh(); updateSessionCost(); }
         else if (ev.type === 'notice' || ev.type === 'error') { m.error = (m.error ? m.error + '\n' : '') + ev.text; refresh(); }
       }
     }
@@ -2339,7 +2503,30 @@ function renderXRayBody() {
   } else if (tab === 'zones') {
     main = renderZonesHtml(data.zones_info, preview);
   } else if (tab === 'decisions') {
-    main = renderDecisionsHtml(data.decision_traces, preview);
+    let v3Card = '';
+    if (!preview && (data.v3_meta || (data.output && data.output.usage && data.output.usage.cost_breakdown))) {
+      const vm = data.v3_meta || {};
+      const outUsage = (data.output && data.output.usage) || {};
+      const cb = outUsage.cost_breakdown || vm.costs;
+      const emb = outUsage.embedding || vm.embedding;
+      const candRows = (vm.candidates_debug || []).map(c =>
+        `<tr><td><b>${esc(c.name || c.id)}</b></td><td><code>${esc(c.role)}</code></td><td>${c.score} (p=${c.decision_prob})</td><td>${esc(c.status)}</td><td>${esc(c.reason || '—')}</td></tr>`
+      ).join('');
+      const candTbl = candRows
+        ? `<table class="trace-tbl" style="margin-top:6px"><thead><tr><th>Nhân vật</th><th>Vai trò</th><th>Điểm (Decision p)</th><th>Trạng thái</th><th>Lý do</th></tr></thead><tbody>${candRows}</tbody></table>`
+        : '';
+      const ho = vm.handoff;
+      const hoTxt = ho
+        ? `<div style="font-size:12px;margin-top:6px"><b>Handoff sau lượt:</b> ${ho.next_speaker ? `→ ${esc(nameOf(ho.next_speaker))} (${esc(ho.next_why || '')})` : `dừng (${esc(ho.stop_reason || 'hoàn tất')})`}</div>`
+        : '';
+      v3Card = `<div class="trace-card"><h4><span>V3 Engine · Stage 1, Vai trò &amp; Chi phí</span><small style="color:var(--muted)">${esc([vm.stage1_source, vm.continuity_action, vm.responder_trigger, outUsage.cost != null ? '$' + (+outUsage.cost).toFixed(5) : null].filter(Boolean).join(' · '))}</small></h4>`
+        + (vm.logic_error ? `<div style="color:#b45309;font-size:12px;margin-bottom:4px">⚠ Logic LLM lỗi (fallback rule): ${esc(vm.logic_error)}</div>` : '')
+        + (cb ? `<div style="font-size:12px;margin-bottom:4px"><b>Breakdown:</b> ${esc(formatCostBreakdown(cb) || '—')}</div>` : '')
+        + (emb && (emb.calls > 0 || emb.cache_hits > 0 || emb.last_error) ? `<div style="font-size:12px;color:var(--muted)">Embedding (${esc(emb.model || '')}): ${emb.calls || 0} gọi · ${emb.tokens || 0} tok · cache ${emb.cache_hits || 0}/${(emb.cache_hits || 0) + (emb.cache_misses || 0)}${emb.cost ? ' · $' + (+emb.cost).toFixed(5) : ''}${emb.last_error ? ' · ⚠ ' + esc(emb.last_error) : ''}</div>` : '')
+        + candTbl + hoTxt
+        + `</div>`;
+    }
+    main = v3Card + renderDecisionsHtml(data.decision_traces, preview);
   } else if (tab === 'diff') {
     main = renderDiffHtml(data.state_diff, preview);
   } else if (tab === 'raw') {

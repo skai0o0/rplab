@@ -1,0 +1,211 @@
+"""Structured Claims, Trust-Resolved Beliefs, Witnessed Agenda, and Memory Inspector."""
+
+from __future__ import annotations
+
+import copy
+from typing import Any
+
+from .embeddings import HybridRetriever, OpenRouterEmbedder
+
+
+def ingest_stage1_extractions(
+    state: dict,
+    stage1_result: dict,
+    *,
+    turn_id: int | str,
+    clock: dict | None = None,
+) -> None:
+    """Append grounded claims and plans from Stage 1 into state with inherited witnesses."""
+    claims_store = state.setdefault("claims", [])
+    for cl in stage1_result.get("claims") or []:
+        if not isinstance(cl, dict) or not cl.get("value"):
+            continue
+        claims_store.append({
+            "subject": str(cl.get("subject") or "").strip(),
+            "predicate": str(cl.get("predicate") or "").strip(),
+            "value": str(cl.get("value") or "").strip(),
+            "evidence_quote": str(cl.get("evidence_quote") or ""),
+            "source_actor": cl.get("actor_id") or "user",
+            "witnesses": list(dict.fromkeys(cl.get("witnesses") or ["user"])),
+            "turn_id": turn_id,
+            "clock": copy.deepcopy(clock or state.get("clock") or {}),
+        })
+
+    agenda_store = state.setdefault("agenda", [])
+    for pl in stage1_result.get("plans") or []:
+        if not isinstance(pl, dict) or not pl.get("text"):
+            continue
+        agenda_store.append({
+            "text": str(pl["text"]).strip(),
+            "place_id": pl.get("place_id"),
+            "with_actors": list(pl.get("with_actors") or []),
+            "due_clock": copy.deepcopy(pl.get("due_clock")),
+            "status": pl.get("status") or "planned",
+            "witnesses": list(dict.fromkeys(pl.get("witnesses") or ["user"])),
+            "turn_id": turn_id,
+            "created_clock": copy.deepcopy(clock or state.get("clock") or {}),
+        })
+
+
+def _trust_for(state: dict, viewer: str, source_actor: str) -> int:
+    edges = ((state.get("relationships") or {}).get("edges") or {})
+    edge = (edges.get(viewer) or {}).get(source_actor) or {}
+    val = edge.get("trust", 50)
+    return max(0, min(100, int(val))) if isinstance(val, (int, float)) and not isinstance(val, bool) else 50
+
+
+def resolve_beliefs_for_viewer(pack: dict, state: dict, viewer: str) -> list[dict]:
+    """Filter claims strictly by `viewer` and resolve conflicts via directed `trust` + recency."""
+    if not viewer:
+        return []
+    visible = [
+        (idx, cl)
+        for idx, cl in enumerate(state.get("claims") or [])
+        if isinstance(cl, dict)
+        and isinstance(cl.get("witnesses"), list)
+        and ("all" in cl["witnesses"] or viewer in cl["witnesses"])
+    ]
+    grouped: dict[tuple[str, str], list[tuple[int, dict]]] = {}
+    for idx, cl in visible:
+        key = (str(cl.get("subject") or "").casefold(), str(cl.get("predicate") or "").casefold())
+        grouped.setdefault(key, []).append((idx, cl))
+
+    resolved: list[dict] = []
+    for _, entries in grouped.items():
+        scored = []
+        for idx, cl in entries:
+            src = str(cl.get("source_actor") or "user")
+            trust = 100 if src == viewer else _trust_for(state, viewer, src)
+            scored.append((trust, idx, cl))
+        scored.sort(key=lambda item: (-item[0], -item[1]))
+        top_trust, _, best = scored[0]
+        distinct_values = {str(c.get("value") or "").casefold() for _, _, c in scored}
+        if len(distinct_values) == 1:
+            certainty = "trusted" if top_trust >= 65 else "tentative"
+        else:
+            second_trust = scored[1][0]
+            certainty = "trusted" if (top_trust - second_trust) >= 20 else "conflicted"
+        resolved.append({
+            "subject": best.get("subject"),
+            "predicate": best.get("predicate"),
+            "value": best.get("value"),
+            "source_actor": best.get("source_actor"),
+            "trust": top_trust,
+            "certainty": certainty,
+            "turn_id": best.get("turn_id"),
+            "witnesses": list(best.get("witnesses") or []),
+        })
+    return resolved
+
+
+def active_agenda_for_viewers(state: dict, viewers: list[str] | tuple[str, ...]) -> list[dict]:
+    """Return active agenda items jointly witnessed by every viewer in `viewers`."""
+    vset = {v for v in (viewers or []) if isinstance(v, str) and v}
+    if not vset:
+        return []
+    out = []
+    for item in state.get("agenda") or []:
+        if not isinstance(item, dict) or item.get("status") not in ("planned", "scheduled", "rescheduled"):
+            continue
+        w = item.get("witnesses") or []
+        if "all" in w or vset.issubset(set(w)):
+            out.append(copy.deepcopy(item))
+    return out
+
+
+def collect_searchable_items(pack: dict, state: dict, history: list[dict]) -> list[dict]:
+    """Collect episodic events, structured claims, and hard_memory facts into unified items."""
+    items: list[dict] = []
+    for msg in history or []:
+        if not isinstance(msg, dict) or msg.get("in_context") is False:
+            continue
+        tid = msg.get("turn_id")
+        events = msg.get("events")
+        if isinstance(events, list) and events:
+            for eidx, ev in enumerate(events):
+                if not isinstance(ev, dict) or ev.get("delivery_state") == "inner_thought":
+                    continue
+                txt = str(ev.get("text") or "").strip()
+                if not txt:
+                    continue
+                items.append({
+                    "tier": "episodic_event",
+                    "cache_key": f"turn:{tid}:{eidx}",
+                    "turn_id": tid,
+                    "actor_id": ev.get("actor_id") or msg.get("speaker"),
+                    "delivery_state": ev.get("delivery_state") or ev.get("kind"),
+                    "text": txt,
+                    "witnesses": list(ev.get("witnesses") or []),
+                    "clock": copy.deepcopy(ev.get("clock") or {}),
+                })
+        elif isinstance(msg.get("witnesses"), list) and isinstance(msg.get("content"), str) and msg["content"].strip():
+            items.append({
+                "tier": "episodic_event",
+                "cache_key": f"turn:{tid}:0",
+                "turn_id": tid,
+                "actor_id": msg.get("speaker"),
+                "text": msg["content"].strip(),
+                "witnesses": list(msg["witnesses"]),
+            })
+
+    for idx, cl in enumerate(state.get("claims") or []):
+        if not isinstance(cl, dict) or not cl.get("value"):
+            continue
+        items.append({
+            "tier": "structured_claim",
+            "cache_key": f"claim:{idx}",
+            "turn_id": cl.get("turn_id"),
+            "actor_id": cl.get("source_actor"),
+            "text": f"{cl.get('subject')} {cl.get('predicate')}: {cl.get('value')}".strip(),
+            "witnesses": list(cl.get("witnesses") or []),
+            "clock": copy.deepcopy(cl.get("clock") or {}),
+        })
+
+    for fact in state.get("hard_memory") or []:
+        if not isinstance(fact, dict) or fact.get("status") == "superseded":
+            continue
+        txt = str(fact.get("text") or "").strip()
+        if not txt:
+            continue
+        items.append({
+            "tier": "world_fact",
+            "cache_key": f"fact:{fact.get('id') or len(items)}",
+            "text": txt,
+            "witnesses": list(fact.get("known_by") or []),
+        })
+    return items
+
+
+def inspect_character_memory(
+    pack: dict,
+    state: dict,
+    history: list[dict],
+    viewer: str,
+    query: str = "",
+    *,
+    session_id: str = "",
+    embedder: OpenRouterEmbedder | None = None,
+    top_k: int = 20,
+) -> dict[str, Any]:
+    """Return strictly scoped memories, beliefs, and agenda for a single character (or 'user')."""
+    chars = pack.get("characters") or {}
+    if viewer != "user" and viewer not in chars:
+        raise ValueError(f"Nhân vật không hợp lệ: {viewer}")
+    all_items = collect_searchable_items(pack, state, history)
+    q = str(query or "").strip()
+    if q:
+        memories = HybridRetriever.retrieve_memories(
+            q, all_items, [viewer], session_id=session_id, top_k=top_k, embedder=embedder,
+        )
+    else:
+        authorized = [
+            it for it in all_items
+            if "all" in (it.get("witnesses") or []) or viewer in (it.get("witnesses") or [])
+        ]
+        memories = [{**it, "_retrieval_reason": "recent"} for it in authorized[-top_k:]]
+    return {
+        "viewer": viewer,
+        "memories": memories,
+        "beliefs": resolve_beliefs_for_viewer(pack, state, viewer),
+        "agenda": active_agenda_for_viewers(state, [viewer]),
+    }
