@@ -2,6 +2,39 @@
 
 Mốc đối chiếu V2 là `ec10a6f`. Xem [kiến trúc WebUI](ARCHITECTURE_CURRENT.md), [hành vi nhập vai cần giữ](ROLEPLAY_BEHAVIORAL_CORE.md) và [kế hoạch đánh giá Chronicle](MERGE_READINESS.md).
 
+## P3 · Niềm tin khi các nguồn kể khác nhau tại `34d4ee8`
+
+Một lời nói có thể đi từ người chơi đến Vy, rồi từ Vy đến Tuấn và từ Tuấn đến Khánh. Mỗi người kể phải từng nhận được đoạn trích trước khi nhắc lại nguyên văn. Khánh thấy Tuấn là người kể cho mình. Engine giữ mốc gốc để tránh tính lời truyền vòng như bằng chứng mới và để xử lý đính chính theo từng người nghe. Các lượt kể vẫn còn trong lịch sử.
+
+Trong **phiên mô phỏng**, mở **Quan hệ & Xưng hô** và tìm đúng chiều, ví dụ **Khánh → Tuấn**. Ô **Mức tin tưởng** nhận số từ 0 đến 100. Để trống để dùng giá trị tác giả đặt, mặc định 50. Thay đổi chỉ áp dụng trong phiên này. Mức thân thiết, cặp xưng hô và khóa quan hệ được giữ nguyên.
+
+Mở **Ký ức nhân vật**, chọn Khánh rồi tìm một chủ đề. Hệ thống tính lại niềm tin từ những lời Khánh đã nhận và mức tin tưởng hiện tại của Khánh. Bản dùng chung cho nhiều nhân vật bỏ qua nhận định cá nhân.
+
+| Tình huống | Điều Khánh thấy trong ký ức |
+| --- | --- |
+| Một nội dung, chưa có lời đối lập | Niềm tin tạm thời |
+| Hai lời trái nhau, độ tin cậy khác nhau | Nghiêng về lời từ nguồn đáng tin hơn và nghi ngờ lời còn lại |
+| Hai nguồn ngang nhau, một lời trực tiếp và một lời kể lại | Ưu tiên lời trực tiếp |
+| Hai nguồn ngang nhau, cùng loại bằng chứng | Mâu thuẫn chưa phân định |
+
+Ví dụ, Khánh được kể rằng `Nem đang ở trạm xe buýt`, rồi nghe `Nem ở sân trường`. Thay đổi mức tin tưởng có thể khiến Khánh nghiêng về một trong hai nơi. Vị trí thật của Nem và dữ kiện đã xác nhận trong `hard_memory` không thay đổi theo lời kể. Quy tắc hiện nhận câu đơn có dạng `<chủ đề> là <giá trị>` và một số câu nêu nơi ở với tên riêng. Lời kể diễn đạt lại tự do, suy luận về ý định và thay đổi mức tin tưởng tự động vẫn cần phát triển.
+
+### Đo truy xuất sau 100 lượt
+
+[Bộ đo offline](../iso_engine/tests/eval_memory_recall.py) có bốn chủ đề gồm mã, màu áo, tên quán và vị trí. Mỗi lịch sử có một lời riêng cần tìm, sáu mục dễ gây nhầm và 100 tin chung. Mỗi câu hỏi được tính là đạt nếu một trong năm kết quả đầu là sự kiện gốc. Bảng so sánh cùng bộ câu hỏi trước và sau khi bổ sung ưu tiên chủ đề và nhóm từ đồng nghĩa.
+
+| Nhóm câu hỏi | Trước khi chỉnh xếp hạng | Sau khi chỉnh xếp hạng |
+| --- | --- | --- |
+| Còn từ khóa hoặc cách gọi đã nhận diện | 12/16 | 16/16 |
+| Đổi cách diễn đạt, không có từ khóa chính trùng trực tiếp | 0/4 | 4/4 |
+| Truy vấn trái quyền có chứa lời riêng | 0/40 | 0/40 |
+
+Sau thay đổi, 20 truy vấn hợp lệ trả tổng cộng 20 kết quả đúng. Bộ đo này cũng được dùng để tinh chỉnh cách tìm kiếm nên chưa phản ánh độ chính xác trên hội thoại mới. Tìm kiếm vẫn chạy cục bộ bằng từ khóa và một số nhóm từ đồng nghĩa. Chưa thử embedding đa ngôn ngữ hay đánh giá giọng văn bằng model thật trong đợt này.
+
+QA kiểm tra độc lập trên SQLite tạm. Với câu hỏi về mã thẻ thư viện, cả 5 kết quả đầu đều thuộc 5 mục cần tìm. Khi đọc một lịch sử mẫu bằng tiến trình Python mới, Tuấn nghiêng về mã `HOA-17` nghe từ Vy (mức tin tưởng 80) và nghi ngờ `HOA-19` nghe từ Khánh (30), dù mức thân thiết với Khánh cao hơn. Chỉ Vy nhận được đính chính riêng `HOA-18`.
+
+Đạt 64 test engine, 90 test WebUI và 3 bài kiểm tra Chrome. Trong [bài kiểm tra truyền tin hai chặng](../webui/tests/test_simulation_turn.py), 100 lượt đệm đều đi qua handler với model giả lập và được ghi vào SQLite. Khi tải lại, Khánh truy xuất được `HOA-17` với nguồn là Tuấn. Ký ức đó không tiết lộ vai trò của Vy trong lần kể trước.
+
 ## P3 · Lời kể và đính chính theo người nghe tại `34f6582`
 
 Trong phiên mô phỏng, mở **Trạng thái & Dàn nhân vật → Ký ức nhân vật**. Chọn NPC để xem tối đa 20 mục gần nhất hoặc nhập từ khóa rồi bấm **Tìm**. Mỗi mục ghi người nói, lượt, thời gian và nguồn. Mục cũ vẫn tra được sau khi đính chính. Writer chỉ truy xuất các mục còn hiệu lực ngoài cửa sổ hội thoại gần.
@@ -16,7 +49,7 @@ Việc tra cứu đọc lịch sử SQLite của phiên đã lưu qua `POST /api
 
 Ngày 13/12/2026, **49 test engine, 86 test WebUI và 3 bài kiểm tra trên Chrome đều đạt**. QA chạy ba lượt trên qua handler cùng model giả lập, tiếp tục 100 lượt bình thường rồi mở lại SQLite tạm bằng tiến trình Python mới. Phiên đạt revision 103 với 206 tin. Prompt của Vy chỉ còn mã mới, Tuấn chỉ nhận mã cũ kèm tên Vy, Khánh không nhận mã nào. Hai chi tiết Writer bịa không có trong kết quả tra cứu hoặc prompt sau khi tải lại. Phiên khác không nhận dữ liệu và yêu cầu tra NPC ngoài dàn nhân vật trả HTTP 400.
 
-**Giới hạn hiện tại** — Nhãn nguồn cho biết nhân vật nghe trực tiếp hay qua lời kể. Nội dung vẫn chưa xác thực. Động cơ, mức độ tin người kể và khả năng đổi niềm tin còn cần phát triển. Bộ nhận diện chỉ nối một lần kể lại khi một trích dẫn khớp nguyên văn lời người chơi mà người kể từng nhận. Phần văn xuôi do Writer thêm ngoài trích dẫn không đi vào ký ức được truy xuất. Đính chính dùng mẫu `Đính chính: <chủ đề> là <giá trị>` với cùng chủ đề đã nêu. Lời diễn giải tự do, đổi cách gọi chủ đề hoặc nhiều trích dẫn trong một lượt có thể không được nối.
+Ở mốc này, bộ nhận diện chỉ nối một lần kể lại khi một trích dẫn khớp nguyên văn lời người chơi mà người kể từng nhận. Phần văn xuôi do Writer thêm ngoài trích dẫn không đi vào ký ức được truy xuất. Đính chính dùng mẫu `Đính chính: <chủ đề> là <giá trị>` với cùng chủ đề đã nêu. Lời diễn giải tự do, đổi cách gọi chủ đề hoặc nhiều trích dẫn trong một lượt có thể không được nối.
 
 ## Quyền biết và ký ức cá nhân tại `d8dbfaf` · 13/12/2026
 
@@ -74,6 +107,7 @@ Các kiểm tra hồi quy dùng model giả lập và SQLite tạm. Từ thư m�
 
 ```powershell
 python -B -m unittest iso_engine.tests.test_mvp_engine iso_engine.tests.test_perception iso_engine.tests.test_event_memory
+python -B -m iso_engine.tests.eval_memory_recall
 python -B -m unittest discover -s webui/tests
 $env:CHROME_BIN = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
 node webui/tests/check_group_simulation.mjs
@@ -205,4 +239,4 @@ Khi mở lại phiên, mọi nhân vật vẫn giữ đúng những gì từng n
 
 Agent chính chốt schema, quyền sở hữu state và tiêu chí nghiệm thu trước mỗi chặng. `webui_dev` phụ trách giao diện, endpoint, pipeline WebUI và test đi kèm. `engine_dev` phụ trách phần engine độc lập và persistence thuộc phạm vi ISO khi được chọn tái sử dụng. Xem xét cơ chế nghe trong `iso_engine/engine.py` và checkpoint trước khi quyết định dùng chung. `qa` kiểm tra độc lập bằng dữ liệu tạm, đối chiếu lỗi với baseline. Mỗi tệp chỉ có một người sửa trong cùng đợt.
 
-**Đợt tiếp theo** kiểm tra niềm tin khi hai nguồn kể khác nhau, đo độ chính xác của 5 kết quả đầu với câu hỏi diễn đạt khác và thử chuỗi truyền tin nhiều người. Dùng lại cảnh Bến Nghé để so giọng, xưng hô và nhịp với V2. Đo lại số request trên toàn lượt trước khi kết luận về ngân sách P5. Giữ nguyên Writer mặc định trong lúc đánh giá.
+**Đợt tiếp theo** mở rộng bộ câu hỏi độc lập với nhiều ký ức đúng cho mỗi câu. Thử tìm theo nghĩa bằng embedding cục bộ và giữ đường tìm từ khóa khi thiếu chỉ mục. Hoàn thiện vòng đời của lời hẹn và dự định trước khi chuyển trọng tâm sang P4. Dùng lại cảnh Bến Nghé để so giọng, xưng hô và nhịp với V2. Đo lại số request trên toàn lượt trước khi kết luận về ngân sách P5. Giữ nguyên Writer mặc định trong lúc đánh giá.
