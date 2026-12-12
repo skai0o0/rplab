@@ -770,7 +770,7 @@ class Handler(BaseHTTPRequestHandler):
             emit({"type": "director", **{k: v for k, v in dec.items() if k != "decision_trace"}})
 
             emit({"type": "phase", "phase": "2", "label": "Pha 2: Đang biên dịch ngữ cảnh 4 Zone..."})
-            scoped_state, scoped_history = simulation.context(pack, state, history, dec) if sim else (state, history)
+            scoped_state, scoped_history = simulation.context(pack, state, history, dec, recall=True) if sim else (state, history)
             viewers = simulation.audience(pack, state, dec) if sim else []
             scoped_pack = simulation.scoped_pack(pack, viewers) if sim else pack
             scoped_books = simulation.scoped_lorebooks(lorebooks, viewers) if sim else lorebooks
@@ -830,7 +830,7 @@ class Handler(BaseHTTPRequestHandler):
                     turn_source=turn_source,
                 )
                 if sim:
-                    new_state = simulation.merge_state(state, update_state, new_state, private_witnesses)
+                    new_state = simulation.merge_state(state, new_state, private_witnesses)
                     if private_witnesses is not None:
                         for field in ("owed", "requested_replies"):
                             new_state[field] = [cid for cid in new_state.get(field) or [] if cid in private_witnesses]
@@ -1055,7 +1055,7 @@ class Handler(BaseHTTPRequestHandler):
             force=rctx.get("force_speaker"), reason="A/B Replay",
             new_user_turn=bool(user_input),
         )
-        scoped_state, scoped_history = simulation.context(pack, state, history, dec) if simulation.enabled(state) else (state, history)
+        scoped_state, scoped_history = simulation.context(pack, state, history, dec, recall=True) if simulation.enabled(state) else (state, history)
         viewers = simulation.audience(pack, state, dec) if simulation.enabled(state) else []
         scoped_pack = simulation.scoped_pack(pack, viewers) if simulation.enabled(state) else pack
         scoped_books = simulation.scoped_lorebooks(lorebooks, viewers) if simulation.enabled(state) else lorebooks
@@ -1326,7 +1326,7 @@ class Handler(BaseHTTPRequestHandler):
                         force=req.get("force_speaker"), new_user_turn=bool(user_input),
                     )
                     sp = dec["speaker"]
-                    scoped_state, scoped_history = simulation.context(pack, state, history, dec)
+                    scoped_state, scoped_history = simulation.context(pack, state, history, dec, recall=True)
                 else:
                     scoped_state = scoped_history = None
                 channel_type = req.get("channel_override")

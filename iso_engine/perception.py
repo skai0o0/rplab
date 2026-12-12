@@ -151,7 +151,8 @@ def build_events(pack: dict[str, Any], before: dict[str, Any], after: dict[str, 
     return events
 
 
-def visible_history(history: list[dict[str, Any]], speaker_ids: list[str]) -> list[dict[str, Any]]:
+def visible_history(history: list[dict[str, Any]], speaker_ids: list[str], *,
+                    trust_legacy_witnesses: bool = True) -> list[dict[str, Any]]:
     """Project history to text jointly visible to all requested NPC speakers."""
     speakers = set(speaker_ids or [])
     result = []
@@ -173,12 +174,28 @@ def visible_history(history: list[dict[str, Any]], speaker_ids: list[str]) -> li
             events = message.get("events")
             if not isinstance(events, list):
                 continue
-            pieces = [event.get("text") for event in events if isinstance(event, dict)
-                      and isinstance(event.get("text"), str)
-                      and allowed(event, event.get("actor_id") or author)]
+            pieces = []
+            for event in events:
+                if not isinstance(event, dict) or not isinstance(event.get("text"), str):
+                    continue
+                if allowed(event, event.get("actor_id") or author):
+                    pieces.append(event["text"])
+                    continue
+                # An observer can see the gesture, but cannot hear its content.
+                # For a group view, everyone must either hear or see it, and
+                # the shared projection is limited to the least detailed view.
+                witnesses, observers = event.get("witnesses"), event.get("observers")
+                if (speakers and event.get("kind") == "whisper"
+                        and isinstance(witnesses, list) and isinstance(observers, list)
+                        and all(isinstance(cid, str) for cid in witnesses + observers)
+                        and speakers.issubset(set(witnesses) | set(observers))):
+                    pieces.append("Có người ghé lại nói nhỏ, không nghe rõ nội dung.")
             content = " ".join(piece for piece in pieces if piece)
         else:
-            content = message.get("content") if allowed(message, author) else None
+            visibility_item = message
+            if not trust_legacy_witnesses:
+                visibility_item = {key: value for key, value in message.items() if key != "witnesses"}
+            content = message.get("content") if allowed(visibility_item, author) else None
         if isinstance(content, str) and content:
             projected = {"speaker": author, "content": content}
             turn_id = message.get("turn_id")
@@ -186,7 +203,8 @@ def visible_history(history: list[dict[str, Any]], speaker_ids: list[str]) -> li
                 projected["turn_id"] = turn_id
             if isinstance(message.get("channel_type"), str):
                 projected["channel_type"] = message["channel_type"]
-            if "events" not in message and isinstance(message.get("witnesses"), list):
+            if (trust_legacy_witnesses and "events" not in message
+                    and isinstance(message.get("witnesses"), list)):
                 witnesses = message["witnesses"]
                 if all(isinstance(witness, str) for witness in witnesses):
                     projected["witnesses"] = list(witnesses)

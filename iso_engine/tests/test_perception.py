@@ -162,6 +162,13 @@ class PerceptionTests(unittest.TestCase):
                 projected = visible_history([{**message, "turn_id": value}], ["vy"])
                 self.assertNotIn("turn_id", projected[0])
 
+    def test_legacy_witnesses_can_be_disabled_without_changing_default(self):
+        legacy = [{"speaker": "user", "content": "tin cũ", "witnesses": ["user", "vy"]}]
+        self.assertTrue(visible_history(legacy, ["vy"]))
+        self.assertEqual(visible_history(legacy, ["vy"], trust_legacy_witnesses=False), [])
+        self.assertEqual(visible_history(legacy, ["user"], trust_legacy_witnesses=False),
+                         [{"speaker": "user", "content": "tin cũ"}])
+
     def test_projection_intersection_and_no_extra_fields(self):
         events = build_events(self.pack, self.before, self.after,
             'Tôi ghé tai Vy nói nhỏ “Mã là HOA-17”, rồi đi đến sân trường và chào Khánh.', self.decision)
@@ -177,6 +184,22 @@ class PerceptionTests(unittest.TestCase):
         self.assertEqual(visible_history([{"speaker": "user", "content": "tin công khai", "visibility": "public"}], []),
                          [{"speaker": "user", "content": "tin công khai"}])
         self.assertEqual(visible_history([{"speaker": "user", "content": "ẩn", "events": []}], ["vy"]), [])
+
+    def test_observers_see_only_a_generic_gesture(self):
+        events = build_events(self.pack, self.before, self.before,
+                              'Tôi ghé tai Vy nói nhỏ “Mã là HOA-17”.', {})
+        history = [{"speaker": "user", "turn_id": 1, "events": events}]
+        self.assertIn("HOA-17", str(visible_history(history, ["vy"])))
+        for viewers in (["tuan"], ["vy", "tuan"]):
+            with self.subTest(viewers=viewers):
+                projected = visible_history(history, viewers)
+                self.assertEqual(projected[0]["content"], "Có người ghé lại nói nhỏ, không nghe rõ nội dung.")
+                self.assertNotIn("HOA-17", str(projected))
+                self.assertNotIn("Vy", str(projected))
+        self.assertEqual(visible_history(history, ["khanh"]), [])
+        self.assertEqual(visible_history(history, ["tuan", "khanh"]), [])
+        events[0]["observers"] = ["tuan", None]
+        self.assertEqual(visible_history(history, ["tuan"]), [])
 
 
 if __name__ == "__main__":

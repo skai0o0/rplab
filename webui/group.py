@@ -1134,6 +1134,12 @@ def transcript(history, pack, n=12, *, identify=False):
 
 def state_text(pack, state, *, identify=False):
     user = user_name_of(pack)
+    if state.get("simulation_enabled") is True and state.get("_simulation_remote_projection"):
+        ch = state.get("active_channel") or {}
+        names = [f"{name_of(pack, cid)} [id: {cid}]" if identify else name_of(pack, cid)
+                 for cid in ch.get("participants", [])]
+        clk = rpformat.format_clock(state["clock"]) if isinstance(state.get("clock"), dict) else "?"
+        return f"Thời gian: {clk}\nKênh giao tiếp: {CHANNEL_TYPES.get(ch.get('channel_type'), ch.get('channel_type'))} [{', '.join(names)}]"
     locs = state.get("locations") or pack.get("locations") or {}
     ents = state.get("entities") or {}
     user_ent = ents.get("user") or {}
@@ -1175,6 +1181,10 @@ def state_text(pack, state, *, identify=False):
 
 def _ensure_v2_state(pack, state):
     """Dam bao state tu client cu (rplabg) co du cau truc v2."""
+    if state.get("simulation_enabled") is True and state.get("_simulation_remote_projection"):
+        state = rpformat.sync_legacy_state(pack, state)
+        state.update({"dia_diem": "", "co_mat": [], "im_lang": {}})
+        return state
     if isinstance(state.get("clock"), dict) and isinstance(state.get("entities"), dict):
         if any(not isinstance(state.get(k), dict) for k in ("locations", "active_channel")):
             boot = rpformat.bootstrap_session(pack)
@@ -1427,7 +1437,9 @@ def direct(
 
     locs = state.get("locations") or pack.get("locations") or {}
     user_loc = ((state.get("entities") or {}).get("user") or {}).get("location_id") or state.get("dia_diem")
-    cand_locs = rpformat.candidate_locations(locs, user_loc, limit=8)
+    remote_projection = state.get("simulation_enabled") is True and state.get("_simulation_remote_projection")
+    cand_locs = ({"stay": "Không xác định địa điểm"} if remote_projection
+                 else rpformat.candidate_locations(locs, user_loc, limit=8))
 
     q = {}
     is_scene_mode = (group_mode == "scene") and not is_single_chat
@@ -1526,7 +1538,7 @@ def direct(
                 "instructions": prompts.render("director.user_pronoun_pair", target_name=t_label, user=user),
             }
 
-    if not is_single_chat:
+    if not is_single_chat and not remote_projection:
         for cid in present:
             q[f"companion__{cid}"] = {
                 "type": "noul",
@@ -2660,6 +2672,15 @@ def compile_context_4zones(pack, state, history, dec, active_lore=None):
     else:
         z4_mem = ""
 
+    z4_recall = ""
+    if state.get("simulation_enabled") is True and state.get("_simulation_recall"):
+        kinds = {"speech": "nói", "whisper": "thì thầm", "message": "nhắn tin"}
+        lines = [f"- Lượt {item['turn_id']}, người chơi {kinds.get(item['kind'], 'nói')}: {item['text']}"
+                 for item in state["_simulation_recall"]]
+        z4_recall = ("[LỜI NGƯỜI CHƠI TỪ CÁC LƯỢT TRƯỚC]\n"
+                     "Đây là lời đã nghe hoặc nhận được, nội dung chưa được kiểm chứng là sự thật.\n"
+                     + "\n".join(lines))
+
     # 4. Pronouns & Relationships
     if sp in chars:
         pr = rpformat.resolve_pronouns(pack, state, sp, ch_participants, focus_id=focus_target(history, sp))
@@ -2732,7 +2753,8 @@ def compile_context_4zones(pack, state, history, dec, active_lore=None):
 
     # Case #9: Nguoi dung o ngoai cua (at_door) chua nhin thay trong phong
     for cid in ch_participants:
-        if cid != "user" and ((state.get("entities") or {}).get(cid) or {}).get("at_door") == user_loc:
+        if ((user_loc or state.get("simulation_enabled") is not True) and cid != "user"
+                and ((state.get("entities") or {}).get(cid) or {}).get("at_door") == user_loc):
             dir_lines.append(f"{name_of(pack, cid)} hiện đang đứng Ở NGOÀI CỬA (chỉ nghe thấy tiếng vọng qua cửa, chưa nhìn thấy cảnh bên trong phòng cho tới khi cửa được mở).")
 
     if sp in chars:
@@ -2794,7 +2816,7 @@ def compile_context_4zones(pack, state, history, dec, active_lore=None):
         tail_parts.append(prompts.get_text("writer.tail_narrator"))
     z4_tail = "\n\n".join(tail_parts)
 
-    zone4 = "\n\n".join(p for p in [z4_state, z4_lore, z4_mem, z4_dir, z4_speaker, z4_pronouns, z4_tail] if p)
+    zone4 = "\n\n".join(p for p in [z4_state, z4_lore, z4_mem, z4_recall, z4_dir, z4_speaker, z4_pronouns, z4_tail] if p)
 
     return [
         {"role": "system", "content": zone1},
@@ -2987,6 +3009,8 @@ def update_state(
             "instructions": prompts.get_text("post_render.mem_worthy"),
         },
     }
+    if state.get("simulation_enabled") is True:
+        q.pop("mem_worthy", None)
 
     if ch_type == "in_person" and not is_single_chat and state.get("simulation_enabled") is not True:
         for cid, c in cast.items():
@@ -3043,7 +3067,7 @@ def update_state(
             continue
         if ("user" in kb or last_speaker in kb) and not vis_pool.issubset(kb):
             reveal_candidates.append(fact)
-    for fact in reveal_candidates[:4]:
+    for fact in ([] if state.get("simulation_enabled") is True else reveal_candidates[:4]):
         q[f"fact_reveal__{fact['id']}"] = {
             "type": "noul",
             "instructions": prompts.render("post_render.fact_reveal", fact_text=fact["text"]),
@@ -3200,7 +3224,7 @@ def update_state(
     mem_p = _decision_number((a.get("mem_worthy") or {}).get("noul"), 0, 1) or 0
     added_fact = None
     extract_err = None
-    if mem_p >= 0.60 and passage.strip() and _has_extract_auth(api_key, extract_model):
+    if state.get("simulation_enabled") is not True and mem_p >= 0.60 and passage.strip() and _has_extract_auth(api_key, extract_model):
         try:
             sys_p = prompts.get_text("post_render.mem_extractor_sys")
             valid_ids = ", ".join(["user"] + list(cast.keys()))

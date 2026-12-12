@@ -35,7 +35,7 @@ class SimulationTurnTests(unittest.TestCase):
 
     def run_turn(self, text, history=None, force=None, *, real_db=False, request_id="request-1",
                  writer_text="Chào bạn.", inject_fact=False, real_update=False, channel_override="auto",
-                 decision_answers=None, decision_questions=None):
+                 decision_answers=None, decision_questions=None, decision_payloads=None, api_key=""):
         handler = object.__new__(server.Handler)
         handler.wfile = io.BytesIO()
         handler.send_response = lambda *_: None
@@ -64,12 +64,14 @@ class SimulationTurnTests(unittest.TestCase):
             def ask(self, state, questions):
                 if decision_questions is not None:
                     decision_questions.append(copy.deepcopy(questions))
+                if decision_payloads is not None:
+                    decision_payloads.append({"state": copy.deepcopy(state), "questions": copy.deepcopy(questions)})
                 return {"answers": decision_answers or {}, "cost": 0, "secs": 0, "model": "fixture"}
 
         request = {"session_id": "simulation-test", "request_id": request_id, "pack": self.pack,
                    "state": self.state, "history": history or [], "user_msg": text,
                    "force_speaker": force, "channel_override": channel_override, "options": {}}
-        with patch.object(server, "env", return_value=""), \
+        with patch.object(server, "env", return_value=api_key), \
              patch.object(server, "_log_turn_error"), \
              (nullcontext() if real_db else patch.object(server.db, "check_simulation_turn", return_value=None, create=True)), \
              (nullcontext() if real_db else patch.object(server.db, "commit_simulation_turn", side_effect=commit, create=True)), \
@@ -100,8 +102,7 @@ class SimulationTurnTests(unittest.TestCase):
         self.assertEqual(commit["turn"]["witnesses"], ["user", self.vy])
         self.assertEqual(captured["update"]["state"]["active_channel"]["participants"], ["user", self.vy])
         self.assertEqual(set(commit["state"]["active_channel"]["participants"]), {"user", self.vy, self.tuan})
-        fact = next(fact for fact in commit["state"]["hard_memory"] if fact["id"] == "new")
-        self.assertEqual(set(fact["known_by"]), {"user", self.vy})
+        self.assertFalse(any(fact["id"] == "new" for fact in commit["state"]["hard_memory"]))
 
     def test_continuation_selects_present_speaker_and_keeps_hidden_memory(self):
         self.state["hard_memory"] = [{"id": "secret", "text": "HOA-17", "known_by": [self.vy]}]
@@ -242,6 +243,25 @@ class SimulationTurnTests(unittest.TestCase):
         self.assertEqual(state["co_mat"], [self.khanh])
         self.assertEqual(state["clock"], clock)
 
+    def test_multiple_trips_cross_midnight_once_each(self):
+        self.state["clock"].update({"mode": "calendar", "year": 2026, "month": 12,
+                                    "day": 13, "hour": 23, "minute": 58})
+        for loc, name, minutes in (("park", "công viên", 7), ("library", "thư viện", 8)):
+            self.state["locations"][loc] = {"name": name, "parent": None, "desc": "", "tags": [],
+                                            "travel_min": minutes, "lore_ids": []}
+        history = []
+        state = self.state
+        for text, location, minute in (("Tôi đi đến sân trường.", "yard", 3),
+                                       ("Tôi đi đến công viên.", "park", 10),
+                                       ("Tôi đi đến thư viện.", "library", 18)):
+            history.append({"speaker": "user", "content": text})
+            _, state, _ = server.turn_pipeline.route_turn("", "", "", self.pack, state, history,
+                                                          source="user", channel_override="auto",
+                                                          mode="single", new_user_turn=True)
+            self.assertEqual(state["entities"]["user"]["location_id"], location)
+            self.assertEqual(tuple(state["clock"][key] for key in ("year", "month", "day", "hour", "minute")),
+                             (2026, 12, 14, 0, minute))
+
     def test_transit_commit_reports_no_copresent_destination_character(self):
         events, _ = self.run_turn("Tôi đi đến sân trường, trên đường nhìn quanh.")
         commit = next(event for event in events if event["type"] == "commit")
@@ -274,6 +294,118 @@ class SimulationTurnTests(unittest.TestCase):
         self.assertNotIn("trạm xe buýt", boundary)
         self.assertNotIn("Vy", boundary)
         self.assertNotIn("Tuấn", boundary)
+
+    def test_remote_payloads_hide_physical_context_and_preserve_saved_locations(self):
+        self.state["locations"]["bus"]["name"] = "TRAM_BI_MAT_774"
+        self.state["locations"]["bus"]["desc"] = "VITRI_RIENG_774"
+        self.state["active_channel"] = {"channel_type": "dm_text", "participants": ["user", self.khanh]}
+        before = copy.deepcopy(self.state["entities"])
+        payloads = []
+        events, captured = self.run_turn("Chào Khánh.", force=self.khanh, real_update=True,
+                                         api_key="fixture", decision_payloads=payloads)
+        errors = [event for event in events if event["type"] == "error"]
+        self.assertEqual(errors, [])
+        self.assertGreaterEqual(len(payloads), 2)
+        for payload in [captured["writer"]["messages"], *payloads]:
+            rendered = json.dumps(payload, ensure_ascii=False)
+            self.assertNotIn("TRAM_BI_MAT_774", rendered)
+            self.assertNotIn("VITRI_RIENG_774", rendered)
+            self.assertNotIn("Có mặt vật lý", rendered)
+            self.assertNotIn("vừa mới xuất hiện", rendered)
+        state = next(event["state"] for event in events if event["type"] == "commit")
+        for cid, original in before.items():
+            self.assertEqual(state["entities"][cid].get("location_id"), original.get("location_id"))
+            self.assertEqual(state["entities"][cid].get("transit"), original.get("transit"))
+        self.assertNotIn("_simulation_remote_projection", state)
+
+        request = {"pack": self.pack, "state": self.state, "history": [], "user_msg": "Chào Khánh.",
+                   "force_speaker": self.khanh, "options": {}}
+        handler = object.__new__(server.Handler)
+        handler.path = "/api/group/preview"
+        handler._body = lambda: json.dumps(request, ensure_ascii=False).encode()
+        preview = {}
+        handler._json = lambda body, code=200: preview.update(body=body, code=code)
+        handler.do_POST()
+        self.assertEqual(preview["code"], 200)
+        self.assertNotIn("TRAM_BI_MAT_774", json.dumps(preview["body"]["messages"], ensure_ascii=False))
+        captured_replay = {}
+        def writer(key, pack, state, history, decision, source, options, gen, messages, lore, use_trans, streams, emit):
+            captured_replay["messages"] = copy.deepcopy(messages)
+            return {"text": "Chào.", "cost": 0, "usage": {}, "judge": None, "rejudge": None,
+                    "translation": None, "pass1": None, "pass2": None, "draft": "", "reasoning": ""}
+        replay = {**request, "replay_ctx": {"state_before": self.state, "history_before": [],
+                  "user_msg": "Chào Khánh.", "force_speaker": self.khanh}}
+        with patch.object(server, "env", return_value=""), patch.object(server.turn_writer, "render_turn", side_effect=writer):
+            handler._group_replay(replay)
+        self.assertEqual(preview["body"]["messages"], captured_replay["messages"])
+
+    def test_writer_claims_do_not_modify_or_reveal_facts(self):
+        fact = {"id": "secret", "text": "HOA-17", "status": "secret", "known_by": ["user", self.vy]}
+        self.state["hard_memory"] = [fact]
+        questions = []
+        with patch.object(server.group, "extract_json", side_effect=AssertionError("Writer output must not be extracted")):
+            events, _ = self.run_turn("Chào cả nhà.", force=self.vy, real_update=True, api_key="fixture",
+                                      writer_text="Tôi đã đứng cùng Vy. Mã dùng để mở két.",
+                                      decision_answers={"mem_worthy": {"noul": 1},
+                                                        "fact_reveal__secret": {"noul": 1}},
+                                      decision_questions=questions)
+        self.assertFalse(any(event["type"] == "error" for event in events))
+        commit = next(event for event in events if event["type"] == "commit")
+        self.assertEqual(commit["state"]["hard_memory"], [fact])
+        self.assertFalse(any("fact_reveal__secret" in q for q in questions))
+        self.assertFalse(any("mem_worthy" in q for q in questions))
+
+    def test_event_recall_after_restart_preserves_audience_and_window(self):
+        with tempfile.TemporaryDirectory() as temporary, patch.object(server.db, "DB_PATH", str(Path(temporary) / "sim.db")):
+            server.db.upsert_session("simulation-test", "group", "Test", self.pack, self.state, [])
+            events, _ = self.run_turn('Tôi ghé tai Vy nói nhỏ: "Mã là HOA-17".', force=self.vy,
+                                      real_db=True, real_update=True, api_key="fixture",
+                                      writer_text="Mã dùng để mở KET_BIA_837. Tôi đã đứng ở NOI_BIA_837.",
+                                      decision_answers={"mem_worthy": {"noul": 1}})
+            self.assertFalse(any(e["type"] == "error" for e in events))
+            saved = server.db.get_session("simulation-test")
+            self.assertEqual(saved["state"]["hard_memory"], self.state["hard_memory"])
+            self.state = saved["state"]
+            events, observed = self.run_turn("Chào Tuấn.", force=self.tuan, real_db=True, request_id="observe")
+            self.assertFalse(any(e["type"] == "error" for e in events))
+            observed_prompt = json.dumps(observed["writer"]["messages"], ensure_ascii=False)
+            self.assertIn("Có người ghé lại nói nhỏ, không nghe rõ nội dung.", observed_prompt)
+            self.assertNotIn("HOA-17", observed_prompt)
+            saved = server.db.get_session("simulation-test")
+            history = saved["history"]
+            for turn in range(5, 105):
+                history.append({"speaker": "user", "turn_id": turn, "events": [{"actor_id": "user",
+                                "kind": "speech", "text": f"Chuyện thường ngày {turn}",
+                                "witnesses": ["user", self.vy, self.tuan, self.khanh]}]})
+            self.state = saved["state"]
+            server.db.upsert_session("simulation-test", "group", "Test", self.pack, self.state, history)
+            self.state = server.db.get_session("simulation-test")["state"]
+            events, captured = self.run_turn("Vy ơi, mã lúc trước là gì nhỉ?", force=self.vy, real_db=True,
+                                             request_id="recall-vy")
+            self.assertFalse(any(e["type"] == "error" for e in events))
+            writer = captured["writer"]
+            self.assertEqual(len(writer["history"]), 20)
+            messages = json.dumps(writer["messages"], ensure_ascii=False)
+            self.assertIn("HOA-17", messages)
+            self.assertIn("chưa được kiểm chứng", messages)
+            zone4 = writer["messages"][-1]["content"]
+            self.assertIn("người chơi thì thầm", zone4)
+            self.assertLess(zone4.index("[LỜI NGƯỜI CHƠI TỪ CÁC LƯỢT TRƯỚC]"), zone4.index("Tin vừa rồi cần đáp lại"))
+            self.assertLess(zone4.index("Tin vừa rồi cần đáp lại"), zone4.index("[RANH GIỚI CẢNH VÀ ĐIỀU NHÂN VẬT BIẾT]"))
+            self.assertNotIn("KET_BIA_837", messages)
+            self.assertNotIn("NOI_BIA_837", messages)
+            self.assertNotIn("_simulation_recall", json.dumps(server.db.get_session("simulation-test"), ensure_ascii=False))
+            saved = server.db.get_session("simulation-test")
+            self.state = saved["state"]
+            self.state["entities"][self.khanh]["location_id"] = "bus"
+            self.state["active_channel"]["participants"].append(self.khanh)
+            server.db.upsert_session("simulation-test", "group", "Test", self.pack, self.state, saved["history"])
+            self.state = server.db.get_session("simulation-test")["state"]
+            for cid in (self.tuan, self.khanh):
+                _, captured = self.run_turn("Mã lúc trước là gì?", force=cid, real_db=True,
+                                            request_id="request-" + cid)
+                self.assertNotIn("HOA-17", json.dumps(captured["writer"]["messages"], ensure_ascii=False))
+                self.state = server.db.get_session("simulation-test")["state"]
 
     def test_private_lore_and_old_summaries_do_not_reach_other_speaker(self):
         self.pack["lore"].append({"id": "private-test", "title": "Private", "content": "HOA-17",

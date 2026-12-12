@@ -1,9 +1,9 @@
-// Offline UI regression: node webui/tests/check_group_sidebar.mjs (requires headless Firefox).
+// Offline UI regression: node webui/tests/check_group_sidebar.mjs (Firefox or CHROME_BIN).
 import { createServer } from 'node:http';
-import { readFile, mkdtemp, rm } from 'node:fs/promises';
+import { readFile, mkdtemp, realpath, rm } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { join } from 'node:path';
+import { join, resolve, sep } from 'node:path';
 import { tmpdir } from 'node:os';
 
 function mockFetch() {
@@ -127,7 +127,10 @@ async function testPage() {
 
 const original = await readFile(new URL('../group.html', import.meta.url), 'utf8');
 const document = original.replace('<script>', `<script>(${mockFetch})()</script><script>`).replace('</body>', `<script>(${testPage})()</script></body>`);
-const profile = await mkdtemp(join(tmpdir(), 'rplab-sidebar-firefox-'));
+const profile = await mkdtemp(join(tmpdir(), 'rplab-sidebar-browser-'));
+const resolvedTemp = resolve(await realpath(tmpdir()));
+const resolvedProfile = resolve(await realpath(profile));
+if (!resolvedProfile.startsWith(resolvedTemp + sep)) throw new Error('Profile is outside the temporary directory');
 let receive;
 const report = new Promise(resolve => { receive = resolve; });
 const server = createServer(async (req, res) => {
@@ -142,11 +145,18 @@ const server = createServer(async (req, res) => {
 });
 server.listen(0, '127.0.0.1');
 await once(server, 'listening');
-const child = spawn(process.env.FIREFOX_BIN || 'firefox', ['--headless','--no-remote','--profile',profile, `http://127.0.0.1:${server.address().port}/`], {stdio:'ignore'});
+const address = `http://127.0.0.1:${server.address().port}/`;
+const chrome = process.env.CHROME_BIN;
+const browser = chrome || process.env.FIREFOX_BIN || 'firefox';
+const browserArgs = chrome
+  ? ['--headless=new', '--disable-background-networking', '--disable-gpu', '--disable-extensions',
+      '--no-first-run', '--no-default-browser-check', `--user-data-dir=${profile}`, address]
+  : ['--headless', '--no-remote', '--profile', profile, address];
+const child = spawn(browser, browserArgs, {stdio:'ignore'});
 const childExit = once(child, 'exit');
 let timer;
 try {
-  const result = await Promise.race([report, childExit.then(([code]) => ({error:`Firefox exited: ${code}`})), new Promise(r => { timer = setTimeout(() => r({error:'Timed out waiting for browser'}), 12000); })]);
+  const result = await Promise.race([report, childExit.then(([code]) => ({error:`Browser exited: ${code}`})), new Promise(r => { timer = setTimeout(() => r({error:'Timed out waiting for browser'}), 12000); })]);
   console.log(JSON.stringify(result, null, 2));
   if (result.error) process.exitCode = 1;
 } finally {
@@ -154,5 +164,8 @@ try {
   server.close();
   if (child.exitCode === null) child.kill();
   await childExit;
-  await rm(profile, {recursive:true, force:true});
+  if (resolve(await realpath(profile)) !== resolvedProfile || !resolvedProfile.startsWith(resolvedTemp + sep)) {
+    throw new Error('Refusing to remove profile outside the temporary directory');
+  }
+  await rm(resolvedProfile, {recursive:true, force:true});
 }

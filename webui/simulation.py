@@ -14,6 +14,8 @@ if ROOT not in sys.path:
 
 from iso_engine import perception
 
+WORKING_HISTORY_LIMIT = 20
+
 
 def enabled(state):
     return state.get("simulation_enabled") is True
@@ -112,13 +114,7 @@ def scoped_lorebooks(books, viewers):
 
 def visible_history(history, viewers):
     # Old whole-message witness lists cannot establish event-level visibility.
-    entries = []
-    for message in history:
-        if not isinstance(message, dict) or "events" in message:
-            entries.append(message)
-        else:
-            entries.append({key: value for key, value in message.items() if key != "witnesses"})
-    return perception.visible_history(entries, viewers)
+    return perception.visible_history(history, viewers, trust_legacy_witnesses=False)
 
 
 def movement_before_speech(pack, state, text, channel_type):
@@ -138,11 +134,13 @@ def movement_before_speech(pack, state, text, channel_type):
     return group.detect_location_change(pack, state, pieces[0] + ".", channel_type)
 
 
-def context(pack, state, history, decision, viewers=None):
+def context(pack, state, history, decision, viewers=None, *, recall=False):
     """Return model-visible data without unscoped summaries or private facts."""
     viewers = audience(pack, state, decision) if viewers is None else viewers
     visible = visible_history(history, viewers)
     snapshot = copy.deepcopy(state)
+    snapshot.pop("_simulation_recall", None)
+    snapshot.pop("_simulation_remote_projection", None)
     snapshot["story_arc"] = ""
     snapshot["recent_scenes"] = []
     snapshot["summarized_upto"] = 0
@@ -153,27 +151,48 @@ def context(pack, state, history, decision, viewers=None):
         if "all" in (fact.get("known_by") or [])
         or (viewers and set(viewers).issubset(set(fact.get("known_by") or [])))
     ]
+    if (snapshot.get("active_channel") or {}).get("channel_type", "in_person") != "in_person":
+        # A remote participant cannot infer either party's physical surroundings.
+        snapshot["_simulation_remote_projection"] = True
+        snapshot["dia_diem"] = ""
+        snapshot["co_mat"] = []
+        snapshot["im_lang"] = {}
+        snapshot["locations"] = {}
+        for entity in (snapshot.get("entities") or {}).values():
+            if isinstance(entity, dict):
+                entity["location_id"] = None
+                entity.pop("transit", None)
+                entity.pop("at_door", None)
+    if recall:
+        from iso_engine import event_memory
+        query = next((m.get("content", "") for m in reversed(visible)
+                      if m.get("speaker") == "user"), "")
+        snapshot["_simulation_recall"] = event_memory.recall(history, viewers, query, recent=WORKING_HISTORY_LIMIT, limit=5)
+        visible = visible[-WORKING_HISTORY_LIMIT:]
     return snapshot, visible
 
 
-def merge_state(full_state, scoped_before, scoped_after, private_witnesses=None):
+def merge_state(full_state, scoped_after, private_witnesses=None):
     """Retain facts and summaries omitted from the model's state snapshot."""
     result = copy.deepcopy(scoped_after)
-    visible_ids = {fact.get("id") for fact in scoped_before.get("hard_memory") or []}
-    scoped_facts = {fact.get("id"): copy.deepcopy(fact) for fact in scoped_after.get("hard_memory") or []}
-    result["hard_memory"] = [
-        scoped_facts.pop(fact.get("id"), copy.deepcopy(fact)) if fact.get("id") in visible_ids else copy.deepcopy(fact)
-        for fact in full_state.get("hard_memory") or []
-    ] + list(scoped_facts.values())
-    if private_witnesses is not None:
-        previous = {fact.get("id"): fact for fact in full_state.get("hard_memory") or []}
-        for fact in result["hard_memory"]:
-            prior_known = (previous.get(fact.get("id")) or {}).get("known_by") or []
-            if "all" in prior_known:
-                fact["known_by"] = list(prior_known)
+    result.pop("_simulation_recall", None)
+    if result.pop("_simulation_remote_projection", False):
+        result["locations"] = copy.deepcopy(full_state.get("locations") or {})
+        for cid, entity in (result.get("entities") or {}).items():
+            original = (full_state.get("entities") or {}).get(cid) or {}
+            for field in ("location_id", "transit", "at_door"):
+                if field in original:
+                    entity[field] = copy.deepcopy(original[field])
+                else:
+                    entity.pop(field, None)
+        for field in ("dia_diem", "co_mat", "im_lang"):
+            if field in full_state:
+                result[field] = copy.deepcopy(full_state[field])
             else:
-                permitted = set(prior_known) | set(private_witnesses)
-                fact["known_by"] = [cid for cid in (fact.get("known_by") or []) if cid in permitted]
+                result.pop(field, None)
+    # A generated reply is testimony. It cannot alter authoritative facts.
+    result["hard_memory"] = copy.deepcopy(full_state.get("hard_memory") or [])
+    if private_witnesses is not None:
         result["active_channel"] = copy.deepcopy(full_state.get("active_channel") or {})
     for key in ("story_arc", "recent_scenes", "summarized_upto", "tom_tat", "tom_tat_upto"):
         if key in full_state:
