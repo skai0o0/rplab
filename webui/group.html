@@ -174,6 +174,8 @@ details.side-sec .sec-body>*:first-child{margin-top:0}
 .reaction-goal-label{display:block;margin-top:4px;color:var(--muted)}
 .reaction-goal-label select{display:block;width:100%;margin-top:2px;padding:3px 6px;font-size:12px}
 .reaction-meta{font-size:12px;color:var(--muted);margin-top:4px}
+:root:not([data-debug="1"]) .reaction-meta,
+:root:not([data-debug="1"]) .silent-turn{display:none}
 .request-budget-control{display:block;margin:6px 0;padding:8px;border:1px solid var(--line);border-radius:6px}
 .request-budget-control small{display:block;margin-top:4px;color:var(--muted)}
 .request-budget-result{margin-top:5px;font-size:12px;color:var(--muted)}
@@ -1880,6 +1882,7 @@ function msgEl(m) {
   const div = document.createElement('div');
   const chCls = m.channel_type === 'dm_text' ? ' dm' : m.channel_type === 'group_text' ? ' grp' : '';
   div.className = 'msg ' + (ai ? '' : 'user') + chCls;
+  div.classList.toggle('silent-turn', isSilentTurn(m));
   const chBadge = m.channel_type && m.channel_type !== 'in_person' ? `<span class="ch-pill">${esc(CH_LABELS[m.channel_type] || m.channel_type)}</span>` : '';
   const cs = m.xray && m.xray.cache_status;
   const cachePill = cs === 'hit' ? '<span class="meta-pill hit" title="Zone 1–2 giữ nguyên Prefix Cache">Cache ✓</span>'
@@ -1929,6 +1932,12 @@ function msgEl(m) {
     }
   }
   return div;
+}
+
+function isSilentTurn(message) {
+  return message.speaker !== 'user' &&
+    (message.reaction_action || message.director?.reaction_action) === 'silent' &&
+    !(typeof message.content === 'string' && message.content.trim());
 }
 
 let autoScroll = true;
@@ -2372,6 +2381,7 @@ async function turn(userMsg, forceSpeaker, depth, forceReason, routeOverride) {
   depth = depth || 0;
   if (busy || !pack) return;
   busy = true; $('sendBtn').disabled = $('contBtn').disabled = true;
+  setPhase('');
   document.querySelectorAll('.reaction-goal, #threeRequestMode, #backgroundFields, #timelineFields, #directorMode, #godMode, #playerMode').forEach(control => { control.disabled = true; });
   if (state?.simulation_enabled) {
     if (!(await syncSessionToDB(true))) {
@@ -2393,7 +2403,7 @@ async function turn(userMsg, forceSpeaker, depth, forceReason, routeOverride) {
     renderState({ normalize: false });
     return true;
   };
-  let committed = false, streamError = '', streamNotices = [], fatalError = false, errorBudget = null;
+  let committed = false, streamError = '', streamNotices = [], fatalError = false, errorBudget = null, noReaction = false;
   const turnSource = depth > 0 ? 'npc_chain' : 'user';
   const chOverride = depth > 0 ? 'auto' : $('channelMode').value;
   const rpHist = history.filter(x => x.in_context !== false && x.speaker !== 'command');
@@ -2464,6 +2474,7 @@ async function turn(userMsg, forceSpeaker, depth, forceReason, routeOverride) {
     }
     if (_dirtyBody) {
       _dirtyBody = false;
+      el.classList.toggle('silent-turn', isSilentTurn(m));
       const b = el.querySelector('.body');
       if (b) {
         if (_draftMode) {
@@ -2578,6 +2589,7 @@ async function turn(userMsg, forceSpeaker, depth, forceReason, routeOverride) {
           if (ev.type === 'notice' && ev.text && !streamNotices.includes(ev.text)) streamNotices.push(ev.text);
           if (ev.type === 'error') {
             fatalError = true;
+            noReaction = ev.error_kind === 'no_reaction';
             errorBudget = ev.request_budget || null;
             if (!committed) {
               const kinds = {technical:'Lỗi kỹ thuật', invalid_output:'Kết quả không đúng định dạng',
@@ -2588,7 +2600,7 @@ async function turn(userMsg, forceSpeaker, depth, forceReason, routeOverride) {
               rollbackPreview();
             }
           }
-          m.error = (m.error ? m.error + '\n' : '') + ev.text; refresh();
+          if (!noReaction) { m.error = (m.error ? m.error + '\n' : '') + ev.text; refresh(); }
         }
       }
     }
@@ -2603,10 +2615,14 @@ async function turn(userMsg, forceSpeaker, depth, forceReason, routeOverride) {
     if (isTurnSession() && state === turnState) {
       if (!rolledBack) renderState({ normalize: false });
       render();
-      const err = document.createElement('div'); err.className = 'err turn-error';
-      const extraNotes = streamNotices.filter(n => !streamError.includes(n));
-      err.textContent = [streamError || 'Lượt chưa hoàn tất. Vui lòng thử lại.', ...extraNotes, requestBudgetText(errorBudget)].filter(Boolean).join('\n');
-      chat.append(err);
+      if (noReaction) {
+        setPhase(streamError || 'Không còn nhân vật phù hợp để tiếp diễn.');
+      } else {
+        const err = document.createElement('div'); err.className = 'err turn-error';
+        const extraNotes = streamNotices.filter(n => !streamError.includes(n));
+        err.textContent = [streamError || 'Lượt chưa hoàn tất. Vui lòng thử lại.', ...extraNotes, requestBudgetText(errorBudget)].filter(Boolean).join('\n');
+        chat.append(err);
+      }
       if (userMsg && !$('input').value) { $('input').value = userMsg; autoResizeInput(); }
     }
     busy = false; $('sendBtn').disabled = $('contBtn').disabled = false; renderState({ normalize: false });

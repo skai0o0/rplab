@@ -16,6 +16,10 @@ Bản thử dùng `webui/data/playtest.db` riêng. Lần khởi động đầu t
 
 Nếu muốn bỏ một thay đổi lớn, chọn checkpoint tự lưu ngay trước lần can thiệp rồi **Khôi phục**. Đổi giờ trong God Mode có thể bỏ qua tác vụ đến hạn. Dùng Tua giờ để chạy từng sự kiện.
 
+## P9 · Hỏi cả nhóm
+
+Trong phiên mô phỏng, thử hỏi “Có ai biết hôm nay lớp mình học phòng nào không?” Một người đã nghe sẽ được chọn để đáp hoặc hỏi lại ngay khi bạn bấm **Gửi**. Nếu phiên cũ đang kẹt sau một câu hỏi chung và vẫn có người đã nghe ở đó, bấm **Tiếp diễn** một lần. Không cần gửi lại câu hỏi. Bật **Debug** để xem những lượt im lặng đã lưu.
+
 ## P9 · Chấm A/B
 
 Nếu đang mở P8, có thể chạy `Choi_thu_RPLab.bat --port 7879` từ thư mục bản mới. Trong giao diện nhóm, chọn **Chấm A/B**. Nút minh họa cho xem tình huống một NPC im lặng nhiều lần, không ghi điểm vào các phiên thật.

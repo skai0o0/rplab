@@ -10,6 +10,58 @@ from gate_eval import eval_background, eval_reactions, eval_request_budget, eval
 from gate_eval.eval_background import fixture, server
 
 
+def group_question():
+    """Require a visible answer on Send or the first Continue of a stalled older save."""
+    scene = Path(__file__).with_name("quality_scenes.json")
+    question = json.loads(scene.read_text(encoding="utf-8"))["scenes"][0]["prompt"]
+    response = "Khoan, bà nghe chuyện đó ở đâu vậy?"
+    present = ["user", "vy", "khanh", "han"]
+    names = {"vy": "Ánh", "khanh": "Ngân", "han": "Bình", "tuan": "Hiền"}
+    suggestions = {"speaker": {"choice": "khanh", "confidence": 1},
+                   **{"reaction__" + cid: {"choice": "silent"} for cid in names}}
+    total = 0
+    for budget in (False, True):
+        for goal in ("auto", "observe"):
+            for resume in (False, True):
+                sid = f"public-{budget}-{goal}-{resume}"
+                pack, state = fixture()
+                for member in pack["cast"]:
+                    cid = member["char_id"]
+                    member["name"] = names[cid]
+                    pack["characters"][cid]["meta"].update(name=names[cid], aliases=[names[cid]])
+                    state["entities"][cid]["reaction_goal"] = goal
+                for cid, entity in state["entities"].items():
+                    entity["location_id"] = "san_truong" if cid in present else "thu_vien"
+                state["active_channel"] = {"channel_type": "in_person", "participants": present}
+                state["three_request_mode"] = budget
+                history = []
+                if resume:
+                    history.append({"turn_id": 1, "speaker": "user", "content": question, "witnesses": present,
+                                    "events": [{"kind": "speech", "actor_id": "user", "text": question,
+                                                "location_id": "san_truong", "witnesses": present}]})
+                    for i, cid in enumerate(["vy", "khanh", "khanh", "khanh"], 2):
+                        history.append({"turn_id": i, "speaker": cid, "content": "", "reaction_action": "silent",
+                                        "events": [], "witnesses": []})
+                server.db.upsert_session(sid, "group", "K25", pack, state, history)
+                request = {"session_id": sid, "request_id": "first", "pack": pack, "state": state,
+                           "user_msg": "" if resume else question, "options": {"provider": "openrouter", "model": "fixture"}}
+                calls, result = eval_request_budget.send(request, decision_answers=suggestions, writer_text=response)
+                turn = result.get("turn", {})
+                if (calls.count("writer") != 1 or turn.get("speaker") not in present[1:]
+                        or turn.get("content") != response or turn.get("reaction_action") == "silent"):
+                    raise AssertionError((sid, calls, turn.get("speaker"), turn.get("reaction_action"), result.get("error_kind")))
+                saved = server.db.get_session(sid)
+                view = eval_background.post("/api/group/player", {"session_id": sid, "action": "view"})
+                if ([m["content"] for m in view["history"]] != [question, response]
+                        or len(saved["history"]) != (6 if resume else 2)):
+                    raise AssertionError((sid, "missing answer or duplicate user input"))
+                retry, replay = eval_request_budget.send(request)
+                if retry or replay != result or server.db.get_session(sid) != saved:
+                    raise AssertionError((sid, "retry changed the turn"))
+                total += 1
+    return {"cases": total, "visible_answers": total, "duplicate_replies": 0}
+
+
 QUESTIONS = (
     "có nghe rõ điều mình vừa nói không?",
     "có thể giữ kín chuyện lúc nãy được không?",
@@ -110,6 +162,7 @@ def evaluate():
                   "prompt_sources": hashes, "reaction_cases": len(eval_reactions.evaluate()),
                   "fault_suite": {"cases": len(budget["cases"]), "commits": budget["committed"], "peak": budget["peak"]},
                   "background": eval_background.evaluate(), "timeline": eval_timeline.evaluate(),
+                  "group_question": group_question(),
                   "prompt_comparison": compare(), "long_session": endurance(), "live_quality": "not evaluated"}
         external.assert_not_called()
         return result

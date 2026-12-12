@@ -20,6 +20,7 @@ _SILENT_TURN = re.compile(r"^\s*(?:tôi|tui|mình|tớ|em|anh|chị)\s+im lặng
 _URGENT = re.compile(r"\b(?:cháy nhà|nhà cháy|cháy rồi|hỏa hoạn|cứu với|cấp cứu|bất tỉnh|ngất xỉu|gọi cứu thương|động đất)\b", re.I)
 _NEGATED_URGENT = re.compile(r"\b(?:không|chẳng|chưa|hết|dập tắt)\b", re.I)
 _QUOTE = re.compile(r'“[^”]*”|"[^"]*"|‘[^’]*’|\'[^\']*\'')
+_UNMARKED_QUESTION = re.compile(r'^(?:mọi người|cả nhà|các bạn)\s+(?:nghĩ|thấy)\s+(?:sao|thế nào)\s*[.!…]*$|^có ai\s+biết\b.+\bkhông\s*[.!…]*$', re.I)
 
 
 def _public_question(event):
@@ -27,14 +28,47 @@ def _public_question(event):
     if event.get("kind") != "speech":
         return False
     text = event.get("text", "").strip()
+    if re.search(r"\b(?:tự hỏi|nghĩ thầm|thầm nghĩ|tự nhủ|trong đầu)\b", _QUOTE.sub("", text), re.I):
+        return False
     if "?" in _QUOTE.sub("", text):
         return True
     unwrapped = text.strip("* ")
     if _QUOTE.fullmatch(unwrapped):
-        return "?" in unwrapped
+        return "?" in unwrapped or bool(_UNMARKED_QUESTION.search(unwrapped[1:-1].strip()))
     match = _QUOTE.search(unwrapped)
-    return bool(match and "?" in match.group() and re.match(
-        r"^(?:tôi|tui|mình|tớ|em|anh|chị)\s+hỏi\b", unwrapped, re.I))
+    if match and re.match(r"^(?:tôi|tui|mình|tớ|em|anh|chị)\s+hỏi\b", unwrapped, re.I):
+        quoted = match.group()[1:-1].strip()
+        return "?" in quoted or bool(_UNMARKED_QUESTION.search(quoted))
+    return bool(_UNMARKED_QUESTION.search(unwrapped))
+
+
+def _group_questions(message, eligible):
+    if (not isinstance(message, dict) or message.get("speaker") != "user"
+            or message.get("in_context") is False or not isinstance(eligible, (list, tuple, set))):
+        return []
+    listeners = {cid for cid in eligible if isinstance(cid, str) and cid and cid != "user"}
+    if not listeners or not isinstance(message.get("events"), list):
+        return []
+    found = []
+    for event in message["events"]:
+        if (not isinstance(event, dict) or event.get("actor_id") != "user"
+                or not isinstance(event.get("text"), str) or is_thought(event["text"])
+                or not _public_question(event)):
+            continue
+        witnesses = event.get("witnesses")
+        if not isinstance(witnesses, list) or not all(isinstance(cid, str) for cid in witnesses) or not listeners.intersection(witnesses):
+            continue
+        target = event.get("target_id")
+        addressed = event.get("is_addressed")
+        if addressed is True or (addressed is not False and isinstance(target, str) and target in listeners):
+            continue
+        found.append(event)
+    return found
+
+
+def is_group_question(message, eligible):
+    """Return whether a real group question was heard by an eligible NPC."""
+    return bool(_group_questions(message, eligible))
 
 
 def _goal(entry, entity):
@@ -111,6 +145,10 @@ def choose(pack, state, history, available, *, target=None, force=None, suggeste
         candidates = [cid for cid in candidates if _heard_events(latest, cid)]
         if not candidates:
             return None
+    group_events = (_group_questions(latest, candidates)
+                    if new_user_turn and target is None and force is None else [])
+    if group_events:
+        candidates = [cid for cid in candidates if any(cid in event["witnesses"] for event in group_events)]
     goals = {cid: _goal(cast[cid], entities[cid]) for cid in candidates}
     urgency = {cid: bool(new_user_turn and any(
         _URGENT.search(event["text"]) and not _NEGATED_URGENT.search(event["text"])
@@ -125,7 +163,7 @@ def choose(pack, state, history, available, *, target=None, force=None, suggeste
     question_suggestions = (isinstance(suggested_action, dict)
                             and any(public_question[cid] and suggested_action.get(cid) in ("reply", "ask", "silent")
                                     for cid in candidates))
-    if (not explicit and not owed and not valid_suggestion
+    if (not explicit and not owed and not valid_suggestion and not group_events
             and not question_suggestions and not any(urgency.values())
             and all(goal == "auto" for goal in goals.values())):
         return None
@@ -163,9 +201,9 @@ def choose(pack, state, history, available, *, target=None, force=None, suggeste
                 and isinstance(suggested_action, dict)
                 and suggested_action.get(cid) in ("reply", "ask", "silent")):
             action = suggested_action[cid]
-            if action == "silent" and public_question[cid]:
-                action = "ask"
         score = {"auto": 0, "protect": 2, "verify": 3, "engage": 4, "observe": -3}[goal]
+        if group_events and action != "silent":
+            score += 100
         score += 100 if cid == explicit else 0
         score += 30 if cid in owed else 0
         score += 12 if urgency[cid] and goal != "observe" else 0
@@ -192,6 +230,9 @@ def choose(pack, state, history, available, *, target=None, force=None, suggeste
                   "goal": goal, "toward": toward, "mood": mood, "trust": trust, "level": level}
         scored.append((score, -index, result))
     result = max(scored, key=lambda item: item[:2])[2]
+    if group_events and result["action"] == "silent":
+        result["action"] = "ask"
+        result["cue"] = "group_answer"
     cid = result["speaker"]
     latest_heard = _heard_events(latest, cid)
     user_silent = new_user_turn and any(_SILENT_TURN.fullmatch(event["text"]) for event in latest_heard)

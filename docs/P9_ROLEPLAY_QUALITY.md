@@ -11,11 +11,13 @@ Trong ca đối chiếu có kiểm soát, đặt cả ba người ở mục tiê
 | Phiên bản | Lượt đầu | Tiếp diễn 1 | Tiếp diễn 2 | Tiếp diễn 3 | Số lần gọi Decision giả lập |
 | --- | --- | --- | --- | --- | --- |
 | P7 `fe683a9` | Ánh im lặng | Ngân im lặng | Ngân im lặng | Ngân im lặng | 4 |
-| P9 | Ánh im lặng | Ngân im lặng | Bình im lặng | Dừng, không lưu thêm | 3 |
+| P9 ban đầu `0a6f786` | Ánh im lặng | Ngân im lặng | Bình im lặng | Dừng, không lưu thêm | 3 |
 
-Với mục tiêu tự động và gợi ý im lặng cho tất cả, câu hỏi công khai trong cảnh S01 phiên bản Bến Nghé cho kết quả `silent` ở P7 và P8. P9 chọn `ask` để người nghe có thể hỏi lại. Quy tắc này không áp dụng cho suy nghĩ, lời thì thầm hay nhân vật chỉ muốn quan sát. Có [test tích hợp](../webui/tests/test_silence_loop.py) cho việc dừng trước khi gọi lại provider, kể cả sau khi đọc phiên từ SQLite.
+Bản P9 ban đầu vẫn bỏ ngỏ câu hỏi khi cả ba đều muốn quan sát. Bản sửa ưu tiên người đã nghe và sẵn sàng đáp. Nếu tất cả đều chọn im lặng, một người được chọn để hỏi lại. Writer được hướng dẫn nói rõ nếu chưa biết và tránh xác nhận tin đồn vô căn cứ. Các lượt im lặng trống chỉ hiện trong Debug.
 
-## Đối chiếu Writer thật
+[Bài kiểm tra câu hỏi nhóm](../gate_eval/eval_playtest.py) dùng câu hỏi K25 với ba người có mặt và Hiền ở xa. Decision giả lập đề xuất im lặng cho tất cả. Kết hợp hai mục tiêu (tự động hoặc quan sát), hai chế độ giới hạn request và hai lịch sử (vừa gửi hoặc bấm Tiếp diễn sau bốn lượt im lặng). Cả 8 trường hợp đều gọi Writer một lần, hiện một câu đáp và không ghi trùng khi thử lại. Writer trong bài này trả lời theo mẫu để kiểm tra luồng xử lý. [Kiểm thử WebUI](../webui/tests/test_silence_loop.py) cũng kiểm tra lời riêng và trường hợp người được gọi đích danh muốn im lặng.
+
+## Đối chiếu Writer thật trước bản sửa câu hỏi nhóm
 
 Giữ cố định Khánh là người phản ứng. Cùng phiên bản prompt mặc định, cùng đầu vào người chơi cho hai bản, không dùng dữ liệu phiên cá nhân. Logic chọn người dùng câu trả lời Decision giả lập để tách ảnh hưởng của Writer. Truy vấn danh sách model một lần, sau đó một yêu cầu với `gemini-3.8-flash` nhận HTTP 400. Bốn yêu cầu thành công sau đó gửi tên `gemini-2.5-flash`, nhiệt độ 0,8, tối đa 600 token đầu ra. Cả bốn phản hồi tự báo phiên bản `google/gemini-3.5-flash-lite`. Chưa xác định nguyên nhân khác biệt tên model. Provider không trả chi phí.
 

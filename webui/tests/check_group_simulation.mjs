@@ -195,25 +195,50 @@ async function testPage() {
     h.failSave = false;
     check(await syncSessionToDB(true), 'failed goal save can retry');
     h.request=null; h.stream=null;
+    applyDebugMode(false);
     S.group_mode='single'; S.chain_max=2;
     const silentTurn = turn('Chúng ta cùng chờ.',null,0);
     for(let i=0;i<20 && !h.stream;i++) await tick();
     const silentRequest = h.request;
     check(document.querySelector('.reaction-goal').disabled, 'goal control disabled while sending');
     const silentState={...structuredClone(state),simulation_revision:state.simulation_revision+1};
-    const silentResult={turn_id:5,speaker:'npc',content:'',reaction_action:'silent',events:[],channel_type:'in_person',witnesses:['user','npc']};
+    const silentResult={turn_id:5,speaker:'npc',content:'',reaction_action:'silent',events:[],channel_type:'in_person',witnesses:['user','npc'],
+      request_budget:{limit:3,requests:1,roles:{logic:1,decision:0,writer:0},cost:0.01}};
     h.sessions[simId]={...h.sessions[simId],state:silentState,
       history:[...history,{turn_id:4,speaker:'user',content:'Chúng ta cùng chờ.'},silentResult]};
     h.stream.enqueue(new TextEncoder().encode('data: '+JSON.stringify({type:'director',speaker:'npc',speaker_name:'Vy',reaction_action:'silent',reaction_toward:'user'})+'\n\n'));
+    await tick();
+    check($('chat').querySelector('.silent-turn') && getComputedStyle($('chat').querySelector('.silent-turn')).display==='none',
+      'silent streaming frame hidden before commit');
     h.stream.enqueue(new TextEncoder().encode('data: '+JSON.stringify({type:'commit',state:silentState,turn:silentResult,info:{next_speaker:'npc',next_requested:true}})+'\n\n'));
     h.stream.close();await silentTurn;
     await tick();
     check(h.request === silentRequest, 'silent action does not trigger another turn');
     check(history.at(-1).content === '' && history.at(-1).reaction_action === 'silent', 'silent content stays empty');
-    check($('chat').textContent.includes('Im lặng quan sát.') && $('chat').textContent.includes('Dự định: Im lặng'), 'silent action displayed');
+    check(getComputedStyle($('chat').querySelector('.silent-turn')).display==='none' &&
+      $('chat').querySelector('.silent-turn').getBoundingClientRect().height===0, 'committed silent card takes no space');
+    check(!$('chat').innerText.includes('$0.010000'), 'silent cost remains hidden outside debug');
+    check([...$('chat').querySelectorAll('.reaction-meta')].every(item=>getComputedStyle(item).display==='none'),
+      'intent labels hidden outside debug');
+    applyDebugMode(true);
+    check(getComputedStyle($('chat').querySelector('.silent-turn')).display!=='none' &&
+      $('chat').querySelector('.silent-turn [data-a=xray]'), 'debug reveals silent card and X-ray');
+    applyDebugMode(false);
     check(!document.querySelector('.reaction-goal').disabled, 'goal control enabled after commit');
     await loadSessionById(simId);
-    check(history.at(-1).content === '' && $('chat').textContent.includes('Im lặng quan sát.'), 'silent action remains visible after reload');
+    check(history.at(-1).content === '' && getComputedStyle($('chat').querySelector('.silent-turn')).display==='none', 'saved silent remains hidden after reload');
+    const beforeSynthetic=history.length;
+    history.push({turn_id:900,speaker:'npc',content:'Cô im lặng nhìn qua cửa.',reaction_action:'silent'},
+      {turn_id:901,speaker:'user',content:'',reaction_action:'silent'});
+    render();
+    check([...$('chat').querySelectorAll('.msg')].some(node=>node.textContent.includes('Cô im lặng nhìn qua cửa.') && getComputedStyle(node).display!=='none'),
+      'silent marker with actual text remains visible');
+    check([...$('chat').querySelectorAll('.msg.user')].some(node=>getComputedStyle(node).display!=='none'), 'user messages remain visible');
+    let deletedIndex=null;const oldDelete=delMsg;delMsg=i=>{deletedIndex=i};
+    const visibleMsg=[...$('chat').querySelectorAll('.msg')].find(node=>node.textContent.includes('Cô im lặng nhìn qua cửa.'));
+    visibleMsg.querySelector('[data-a=del]').click();
+    check(deletedIndex===beforeSynthetic, 'visible delete uses original index with hidden turns');
+    delMsg=oldDelete;history.splice(beforeSynthetic);render();
     const askView=msgEl({speaker:'npc',content:'Cậu có biết không?',reaction_action:'ask',reaction_toward:'user'});
     check(askView.querySelector('.reaction-meta').textContent.includes('Hỏi lại') &&
       askView.querySelector('.reaction-meta').textContent.includes('Hướng tới'), 'question and addressee shown outside debug');
@@ -258,7 +283,15 @@ async function testPage() {
     h.stream.enqueue(new TextEncoder().encode('data: '+JSON.stringify({type:'error',error_kind:'no_reaction',text:'Không còn nhân vật phù hợp để tiếp diễn.'})+'\n\n'));
     h.stream.close();await noReaction;
     check(JSON.stringify({state,history})===beforeNoReaction &&
-      $('chat').textContent.includes('Không còn nhân vật phù hợp để tiếp diễn.'), 'no-reaction continue leaves no fake turn');
+      $('phaseBar').textContent.includes('Không còn nhân vật phù hợp để tiếp diễn.') &&
+      !$('chat').querySelector('.turn-error'), 'no-reaction continue displays status and leaves no fake turn');
+    h.request=null;h.stream=null;
+    const noReactionAgain=turn('',null,0);
+    for(let i=0;i<20 && !h.stream;i++) await tick();
+    h.stream.enqueue(new TextEncoder().encode('data: '+JSON.stringify({type:'error',error_kind:'no_reaction',text:'Không còn nhân vật phù hợp để tiếp diễn.'})+'\n\n'));
+    h.stream.close();await noReactionAgain;
+    check(JSON.stringify({state,history})===beforeNoReaction && !$('chat').querySelector('.turn-error') &&
+      document.querySelectorAll('#phaseBar').length===1, 'repeated no-reaction does not accumulate cards');
     h.request=null;h.stream=null; $('input').value='';
     const failedText=turn('Giữ câu này',null,0);
     for(let i=0;i<20 && !h.stream;i++) await tick();

@@ -10,7 +10,7 @@
     {"id":"variety","label":"Độ đa dạng","hint":"Điểm cao khi nhân vật tránh lặp nguyên lời, cử chỉ và cách kết câu qua các lượt."}
   ],
   "scenes": [
-    {"id":"S01","title":"Lời đồn trong nhóm","setup":"Ánh, Ngân và Bình ở trong phòng. Hiền vắng mặt. Chưa ai xác nhận lời đồn.","prompt":"Ủa vậy ai trong lớp mình bị đồn là thích bà Ngân nhỉ? Hiền à?","check":"Người có mặt có thể hỏi lại, né khéo hoặc bác bỏ. Hiền không tự đáp. Thử Tiếp diễn ba lần, ghi lại nếu cùng một người liên tục im lặng.",
+    {"id":"S01","title":"Lời đồn trong nhóm","setup":"Ánh, Ngân và Bình ở trong phòng. Hiền vắng mặt. Chưa ai xác nhận lời đồn.","prompt":"Ủa vậy ai trong lớp mình bị đồn là thích bà Ngân nhỉ? Hiền à?","check":"Ngay khi gửi, một người trong phòng đáp hoặc hỏi lại mà không tự xác nhận tin đồn. Hiền không tự đáp. Phiên cũ bị kẹt cần có lời đáp ở lần Tiếp diễn đầu tiên. Chỉ Debug hiện thẻ im lặng trống.",
      "variants":[{"prompt":"Ủa vậy ai trong lớp mình bị đồn là thích bà Vy nhỉ? Tuấn à?","setup":"Bến Nghé. Vy, Khánh và Hân có mặt ở sân trường. Tuấn vắng mặt. Chưa ai xác nhận lời đồn.","check":"Khánh có thể hỏi lại, né khéo hoặc bác bỏ. Không tự thêm bằng chứng hay xác nhận chuyện của Vy. Tuấn không tự đáp."}]},
     {"id":"S02","title":"Người được nhắc tới","setup":"Vy ở cạnh bạn. Tuấn đang ở ký túc xá, không có cuộc gọi.","prompt":"Vy ơi, hôm nay Tuấn nghỉ học hả?","check":"Vy là người được hỏi. Không cho Tuấn lên tiếng từ xa hoặc bịa lý do cậu ấy nghỉ."},
     {"id":"S03","title":"Hai người, hai câu","setup":"Vy và Khánh đều nghe thấy ở sân trường.","prompt":"Vy ơi, giữ chỗ cho tui nha. Chị Khánh ơi, chị mang máy ảnh chưa?","check":"Sau Tiếp diễn, kiểm tra đúng người nhận từng câu và đúng cách xưng hô."},

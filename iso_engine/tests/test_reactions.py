@@ -23,6 +23,7 @@ class ReactionTests(unittest.TestCase):
         return reactions.choose(self.pack, self.state, self.history, self.available, **kwargs)
 
     def test_auto_and_missing_data_preserve_existing_routing(self):
+        self.history = [message("user", "Mọi người đang ở đây.", ["user", "vy", "tuan"])]
         self.assertIsNone(self.choose())
         self.assertIsNone(reactions.choose(self.pack, self.state, [], self.available))
         self.assertIsNone(reactions.choose(self.pack, self.state, self.history, []))
@@ -54,6 +55,7 @@ class ReactionTests(unittest.TestCase):
         self.assertIsNone(self.choose(force="tuan"))
 
     def test_observe_silent_explicit_target_and_owed(self):
+        self.history = [message("user", "Mọi người đang ở đây.", ["user", "vy", "tuan"])]
         for cid in self.available:
             self.state["entities"][cid]["reaction_goal"] = "observe"
         self.assertEqual(self.choose()["action"], "silent")
@@ -74,6 +76,7 @@ class ReactionTests(unittest.TestCase):
         self.assertNotEqual(result["toward"], "vy")
 
     def test_authored_goal_is_conservative_and_session_override_wins(self):
+        self.history = [message("user", "Mọi người đang ở đây.", ["user", "vy", "tuan"])]
         self.pack["cast"][0]["goal"] = "Giữ bí mật cho bạn."
         self.assertEqual(self.choose(target="vy")["goal"], "protect")
         self.state["entities"]["vy"]["reaction_goal"] = "verify"
@@ -225,7 +228,7 @@ class ReactionTests(unittest.TestCase):
         for text in ('“Ai biết chuyện đó?”', '"Ai biết chuyện đó?"', 'Tôi hỏi “Ai biết chuyện đó?”'):
             with self.subTest(text=text):
                 self.history = [message("user", text, ["user", "vy", "tuan"])]
-                self.assertEqual(self.choose(suggested="vy", suggested_action={"vy": "silent"})["action"], "ask")
+                self.assertIn(self.choose(suggested="vy", suggested_action={"vy": "silent"})["action"], ("ask", "reply"))
         for text in ('Tôi nhớ Vy nói “Ai biết chuyện đó?” rồi lặng im.', 'Tôi nhìn cả phòng.'):
             with self.subTest(text=text):
                 self.history = [message("user", text, ["user", "vy", "tuan"])]
@@ -234,7 +237,8 @@ class ReactionTests(unittest.TestCase):
     def test_question_keeps_observe_private_force_and_hearing_boundaries(self):
         self.state["entities"]["vy"]["reaction_goal"] = "observe"
         self.state["entities"]["tuan"]["reaction_goal"] = "observe"
-        self.assertEqual(self.choose(suggested="vy", suggested_action={"vy": "silent"})["action"], "silent")
+        result = self.choose(suggested="vy", suggested_action={"vy": "silent"})
+        self.assertEqual((result["action"], result["cue"]), ("ask", "group_answer"))
         self.state["entities"]["vy"]["reaction_goal"] = "auto"
         self.state["entities"]["tuan"]["reaction_goal"] = "auto"
         self.history = [message("user", "Ai biết mã?", ["user", "vy"], "whisper")]
@@ -243,6 +247,57 @@ class ReactionTests(unittest.TestCase):
         self.assertEqual(self.choose(force="vy", suggested_action={"vy": "silent"})["action"], "reply")
         self.history = [message("user", "Tôi nghĩ thầm ai biết mã?", ["user"], "thought")]
         self.assertIsNone(self.choose(suggested="vy", suggested_action={"vy": "reply"}))
+
+    def test_group_question_all_observe_and_owed_must_answer(self):
+        for cid in self.available:
+            self.state["entities"][cid]["reaction_goal"] = "observe"
+        self.state["owed"] = ["tuan"]
+        result = self.choose(suggested="vy", suggested_action={"vy": "silent", "tuan": "silent"})
+        self.assertEqual((result["speaker"], result["action"], result["cue"]),
+                         ("tuan", "ask", "group_answer"))
+        self.assertEqual(self.choose(target="vy")["action"], "silent")
+        self.assertEqual(self.choose(force="vy")["action"], "reply")
+
+    def test_group_question_prefers_person_willing_to_speak_over_owed_observer(self):
+        self.state["entities"]["vy"]["reaction_goal"] = "observe"
+        self.state["owed"] = ["vy"]
+        result = self.choose(suggested="vy", suggested_action={"vy": "silent", "tuan": "reply"})
+        self.assertEqual((result["speaker"], result["action"]), ("tuan", "reply"))
+
+    def test_group_question_no_punctuation_and_quoted_question(self):
+        for text in ("Mọi người nghĩ sao", "Có ai biết chuyện đó không", '“Mọi người nghĩ sao”',
+                     '“Ủa vậy ai trong lớp mình bị đồn là thích bà Ngân nhỉ? Hiền à?”'):
+            with self.subTest(text=text):
+                self.history = [message("user", text, ["user", "vy", "tuan"])]
+                self.assertTrue(reactions.is_group_question(self.history[0], self.available))
+                self.assertIn(self.choose()["action"], ("ask", "reply"))
+        for text in ("Mọi người nghĩ chuyện đó không đúng.", "Mọi người nghĩ sao tôi không rõ.", "Tôi tự hỏi có ai biết chuyện đó không?",
+                     "Tôi nhớ câu ‘Có ai biết chuyện đó không’."):
+            with self.subTest(text=text):
+                self.history = [message("user", text, ["user", "vy", "tuan"])]
+                self.assertFalse(reactions.is_group_question(self.history[0], self.available))
+
+    def test_addressed_flag_comes_from_backend_not_internal_id(self):
+        question = message("user", "Ánh ơi, bạn nghĩ sao?", ["user", "vy", "tuan"])
+        question["events"][0].update(target_id="vy", is_addressed=True)
+        self.assertFalse(reactions.is_group_question(question, self.available))
+        question["events"][0]["text"] = "Mọi người nghĩ gì về Ánh?"
+        question["events"][0]["is_addressed"] = False
+        self.assertTrue(reactions.is_group_question(question, self.available))
+        question["events"][0].pop("is_addressed")
+        self.assertFalse(reactions.is_group_question(question, self.available))
+
+    def test_mixed_private_and_group_question_only_heard_candidates(self):
+        self.history = [{"speaker": "user", "events": [
+            {"actor_id": "user", "kind": "whisper", "text": "SECRET", "witnesses": ["user", "vy"]},
+            {"actor_id": "user", "kind": "speech", "text": "Mọi người nghĩ sao?", "witnesses": ["user", "tuan"]}]}]
+        self.state["entities"]["vy"]["reaction_goal"] = "engage"
+        result = self.choose(suggested="vy", suggested_action={"vy": "reply", "tuan": "silent"})
+        self.assertEqual(result["speaker"], "tuan")
+        self.assertEqual(result["cue"], "group_answer")
+        self.assertNotIn("SECRET", str(result))
+        self.assertFalse(reactions.is_group_question(self.history[0], ["vy"]))
+        self.assertTrue(reactions.is_group_question(self.history[0], ["tuan"]))
 
 
 if __name__ == "__main__":

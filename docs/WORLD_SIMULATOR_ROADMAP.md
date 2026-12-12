@@ -8,7 +8,7 @@ Mốc đối chiếu V2 là `ec10a6f`. Xem [kiến trúc WebUI](ARCHITECTURE_CUR
 
 Trong Director, chọn **Chấm A/B**. Trang đọc tệp xuất V2 và mô phỏng trên trình duyệt, ghép các khối có cùng lời người chơi và đổi thứ tự A/B. Có 30 tình huống gợi ý và 7 tiêu chí chấm. Hoàn tất các cặp để xem nguồn, điểm trung bình và số lỗi. Có thể tải kết quả về để tổng hợp nhiều phiếu.
 
-Trong mô phỏng, người nghe câu hỏi công khai có thể hỏi lại khi Decision đề xuất im lặng. Vẫn tôn trọng mục tiêu chỉ quan sát. Sau chuỗi im lặng, Tiếp diễn bỏ qua người đã im lặng và người không nghe được sự kiện gần nhất. Hết người phù hợp thì dừng trước lần gọi model kế tiếp. Những thẻ đã lưu trong lịch sử cũ được giữ nguyên.
+Trong mô phỏng, khi người chơi hỏi chung, một người đã nghe được chọn để đáp ngay trong lượt gửi. Nếu tất cả chỉ muốn quan sát, một người sẽ được gợi ý hỏi lại. Với phiên cũ đang kẹt sau câu hỏi chung, **Tiếp diễn** xét lại đúng người đã nghe và vẫn có mặt. Lịch sử cũ được giữ nguyên. Chỉ **Debug** hiện thẻ im lặng trống và dự định của nhân vật.
 
 ## P8 · Bản chơi thử tổng hợp · 13/12/2026
 
@@ -82,13 +82,13 @@ Mở **Trạng thái & Dàn nhân vật → Mục tiêu phản ứng**. Chọn m
 | Giữ kín | Nói nhỏ với Vy rồi hỏi trước nhóm. Nếu Vy từng nghe thông tin riêng, Writer nhận lời nhắc giữ kín. |
 | Xác minh | Trong **Quan hệ & Xưng hô**, đặt Vy → người chơi có độ thân thiết cao và mức tin tưởng thấp. Vy có thể hỏi lại. Lúc bình tĩnh và tin tưởng từ 75/100, Vy có thể đáp thẳng. Lúc lo âu hoặc tức giận, Vy vẫn muốn xác minh. |
 | Chủ động trò chuyện | Cho Tuấn lên tiếng trước, rồi nhập “Tôi im lặng.” hoặc bấm **Tiếp tục**. Nếu Vy đã nghe, Vy có thể hướng câu trả lời tới Tuấn và dùng cách xưng hô của cặp này. |
-| Quan sát, im lặng | Đặt cả nhóm ở chế độ này rồi hỏi công khai. Lượt được lưu với nội dung rỗng, không có sự kiện phát ngôn và dừng chuỗi tự động. X-Ray giải thích vì sao không có yêu cầu Writer. |
+| Quan sát, im lặng | Đặt Vy ở chế độ này rồi gọi đích danh Vy. Nếu Vy im lặng, xem lý do trong Debug. Khi hỏi chung cả nhóm, một người nghe sẽ được chọn để đáp hoặc hỏi lại ngay cả khi cả nhóm chỉ muốn quan sát. |
 
 ### Cách chọn và ghi nhận phản ứng
 
 [Engine](../iso_engine/reactions.py) xét người đủ điều kiện trên kênh, nhân chứng của từng phát ngôn, người được gọi, lượt còn nợ, tín hiệu khẩn cấp, số lượt im lặng và người vừa nói. Trong chuỗi tự động, người đã nói trong cùng nhịp hoặc chưa nghe lượt trước không được chọn lại. Bấm chọn ép một NPC hợp lệ nói có thể vượt ưu tiên quan sát. Nhắc tên không tự đưa người ở xa vào cảnh.
 
-Decision gợi ý hành động dựa trên bối cảnh chung trong cùng lần gọi chọn người. Engine chốt hành động. Giao diện hiển thị dự định từ `reaction_action` và người được hướng tới từ `reaction_toward`. Với `reply` hoặc `ask`, Writer vẫn quyết định câu chữ. Với `silent`, server bỏ qua Writer và bước cập nhật bằng model, lưu qua cùng giao dịch SQLite và mã chống ghi trùng. Decision vẫn có thể phát sinh chi phí. Nhãn im lặng chỉ để hiển thị.
+Decision gợi ý hành động dựa trên bối cảnh chung trong cùng lần gọi chọn người. Engine chốt hành động. Debug hiển thị dự định từ `reaction_action` và người được hướng tới từ `reaction_toward`. Với `reply` hoặc `ask`, Writer quyết định câu chữ. Với `silent`, server bỏ qua Writer và bước cập nhật bằng model, lưu qua cùng giao dịch SQLite và mã chống ghi trùng. Decision vẫn có thể phát sinh chi phí.
 
 Mức thân thiết và tin tưởng được đọc theo chiều người nói → người đối thoại. Quan hệ có khóa được giữ nguyên. Chỉ đứng chung phòng không đủ để xét thay đổi mức thân thiết. Trong cảnh có mục tiêu riêng, mô phỏng ưu tiên một góc nhìn mỗi lần. Khi mọi người dùng chế độ tự động và cùng biết thông tin, chế độ toàn cảnh vẫn có thể hoạt động.
 

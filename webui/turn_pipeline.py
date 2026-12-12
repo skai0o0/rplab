@@ -12,6 +12,16 @@ class NoEligibleReaction(ValueError):
     """No remaining participant can react to the last audible event."""
 
 
+def _reaction_message(pack, message):
+    """Annotate inferred targets without changing persisted event history."""
+    import copy
+    result = copy.deepcopy(message)
+    for event in result.get("events") or []:
+        if isinstance(event, dict) and event.get("kind") == "speech" and isinstance(event.get("target_id"), str):
+            event["is_addressed"] = event["target_id"] in (group.resolve_addressees(pack, event.get("text") or "").get("addressed") or [])
+    return result
+
+
 def _after_silence_candidates(history, available):
     """Limit a continuation to listeners who have not already stayed silent."""
     if not history or history[-1].get("reaction_action") != "silent":
@@ -219,11 +229,31 @@ def _route_simulation(key, director, extractor, pack, state, history, source, ch
     if isinstance(state.get("background"), dict):
         _process_background(pack, state, history, before)
     available, channel = _refresh_simulation_channel(pack, state)
+    from iso_engine import reactions
     continuation_candidates = _after_silence_candidates(history, available) if not new_user_turn else None
+    pending_question_history = None
     if continuation_candidates is not None:
+        source_index = len(history) - 1
+        while source_index >= 0 and history[source_index].get("reaction_action") == "silent":
+            source_index -= 1
+        source_message = _reaction_message(pack, history[source_index]) if source_index >= 0 else None
+        if source_message and reactions.is_group_question(source_message, available):
+            question_listeners = [cid for cid in available if reactions.is_group_question(source_message, [cid])]
+            continuation_candidates = [cid for cid in continuation_candidates if cid in question_listeners]
+            pending_question_history = [*history[:source_index], source_message]
+            if not continuation_candidates:
+                continuation_candidates = question_listeners
+            if force in question_listeners and force not in continuation_candidates:
+                continuation_candidates = [*continuation_candidates, force]
         if not continuation_candidates:
             raise NoEligibleReaction("Không còn nhân vật phù hợp để tiếp diễn.")
         force = force if force in continuation_candidates else None
+        if not pending_question_history and not force:
+            possible = [reactions.choose(pack, state, history, continuation_candidates, target=cid,
+                                         new_user_turn=False, co_present=available)
+                        for cid in continuation_candidates]
+            if all(item and item.get("action") == "silent" for item in possible):
+                raise NoEligibleReaction("Không còn nhân vật phù hợp để tiếp diễn.")
 
     if new_user_turn:
         events = simulation.perception.build_events(pack, before, state, history[-1]["content"], decision)
@@ -301,14 +331,16 @@ def _route_simulation(key, director, extractor, pack, state, history, source, ch
     if new_user_turn and events and all(event.get("kind") in ("whisper", "message", "thought") for event in events):
         eligible = [cid for cid in available if any(event.get("kind") in ("whisper", "message")
                     and cid in (event.get("witnesses") or []) for event in events)]
-    from iso_engine import reactions
     chain_target = force if source == "npc_chain" and force in eligible else target
-    reaction = reactions.choose(pack, state, history, eligible, target=chain_target, force=force if source != "npc_chain" else None,
-                                suggested=directed_speaker, new_user_turn=new_user_turn,
+    reaction_history = pending_question_history or ([*history[:-1], _reaction_message(pack, history[-1])] if history else history)
+    reaction = reactions.choose(pack, state, reaction_history, eligible, target=chain_target, force=force if source != "npc_chain" else None,
+                                suggested=directed_speaker, new_user_turn=new_user_turn or bool(pending_question_history),
                                 co_present=available,
                                 suggested_action=({cid: value for cid, value in (directed.get("_reaction_suggestions") or {}).items()
                                                    if cid in eligible and value in ("reply", "ask", "silent")}
                                                   if mode != "scene" or target or force else {}))
+    if continuation_candidates is not None and reaction and reaction.get("action") == "silent":
+        raise NoEligibleReaction("Không còn nhân vật phù hợp để tiếp diễn.")
     speaker = force if force in eligible else target if target in eligible else (directed_speaker if directed_speaker in eligible else None)
     speaker = speaker or (eligible[0] if eligible else group.NARRATOR)
     if reaction:
@@ -336,6 +368,8 @@ def _route_simulation(key, director, extractor, pack, state, history, source, ch
         toward = reaction.get("toward")
         decision["reaction_action"] = reaction["action"]
         decision["reaction_toward"] = toward if toward == "user" or toward in available else "user"
+        if reaction_history and reactions.is_group_question(reaction_history[-1], [speaker]) and not force and target is None:
+            decision["_group_answer"] = True
         decision["_reaction"] = reaction
     elif (new_user_turn and available and not eligible and events) or (source == "npc_chain" and not eligible):
         decision["reaction_action"] = "silent"
@@ -397,4 +431,7 @@ def compile_turn(pack, state, history, decision, lorebooks, options):
                 "Hai mức này độc lập. Thể hiện tự nhiên, chỉ dựa vào thông tin nhân vật được biết.")
             if reaction.get("cue") == "protect_private":
                 messages[-1]["content"] += "\n- Nếu được hỏi công khai về điều riêng, tránh tiết lộ và phản ứng tự nhiên."
+            if reaction.get("cue") == "group_answer" or decision.get("_group_answer"):
+                messages[-1]["content"] += ("\n- Hãy đáp lại câu hỏi chung bằng lời tự nhiên. Nếu chưa biết, nói ngắn gọn là chưa biết hoặc hỏi lại. "
+                    "Không tự xác nhận tin đồn, không suy đoán ai biết và không chỉ mô tả sự im lặng.")
     return messages, active_lore, entries, tokens, use_translation

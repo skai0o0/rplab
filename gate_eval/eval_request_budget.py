@@ -17,7 +17,7 @@ PAIR = FIRST + " " + SECOND
 USAGE = {"prompt_tokens": 20, "completion_tokens": 5, "cost": 0.001}
 
 
-def send(request, fault=None):
+def send(request, fault=None, *, decision_answers=None, writer_text="Ừ, mình nghe đây."):
     calls = []
 
     def respond(req, **kwargs):
@@ -28,11 +28,11 @@ def send(request, fault=None):
             raise OSError("fixture unavailable")
         if role == "writer":
             text = {"refusal": "Xin lỗi, tôi không thể tiếp tục yêu cầu này.",
-                    "invalid_output": ""}.get(fault, "Ừ, mình nghe đây.")
+                    "invalid_output": ""}.get(fault, writer_text)
             result = {"choices": [{"delta": {"content": text}, "finish_reason": "stop"}], "usage": USAGE}
             return io.BytesIO(b"data: " + json.dumps(result).encode() + b"\n\ndata: [DONE]\n\n")
         if role == "decision":
-            result = {"answers": {}, "usage": USAGE}
+            result = {"answers": decision_answers or {}, "usage": USAGE}
         else:
             proposal = {"events": [{"text": FIRST, "kind": "speech", "target_id": "vy"},
                                    {"text": SECOND, "kind": "speech", "target_id": "khanh"}]}
