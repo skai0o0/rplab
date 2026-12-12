@@ -171,7 +171,10 @@ def judge(
     last_err = None
     for attempt in range(3):
         try:
+            from iso_engine import request_budget as rb
+            rb.before_send()
             d = json.loads(urllib.request.urlopen(req, timeout=60).read())
+            rb.record_usage(d.get("usage") if isinstance(d, dict) else None)
             probs = {k: float(d["answers"][k]["noul"]) for k in questions if k in criteria_cfg}
             user_led = float(d["answers"].get(AUX_USER_LED, {}).get("noul", 0))
             failed = _failed_from_probs(probs, threshold, eff_skip, criteria_cfg=criteria_cfg)

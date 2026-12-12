@@ -2,6 +2,24 @@
 
 Mốc đối chiếu V2 là `ec10a6f`. Xem [kiến trúc WebUI](ARCHITECTURE_CURRENT.md), [hành vi nhập vai cần giữ](ROLEPLAY_BEHAVIORAL_CORE.md) và [kế hoạch đánh giá Chronicle](MERGE_READINESS.md).
 
+## P5 · Giới hạn ba lần gọi suy luận cho mỗi thao tác · 13/12/2026
+
+Trong **phiên mô phỏng**, bật **Giới hạn 3 request ngoài mỗi lượt** ở bảng trạng thái. Lựa chọn này được lưu riêng cho phiên trong `three_request_mode`. Khi chưa bật, phiên vẫn chạy như trước. Gửi và Tiếp diễn là hai thao tác riêng.
+
+Thử đặt Vy và Khánh cùng ở trạm xe buýt. Gửi “Vy ơi, chào bạn. Khánh ơi, bạn khỏe không?” Khi Logic tách được hai câu, Vy phản ứng trước và Khánh còn lượt đáp. Bấm **Tiếp diễn** để nghe Khánh. Hệ thống không tự khởi chạy chuỗi trả lời. Nếu người đầu tiên chọn im lặng, lượt của người tiếp theo vẫn được giữ.
+
+| Vai trò | Khi nào gọi | Khi có lỗi |
+| --- | --- | --- |
+| Logic | Tối đa một lần qua cấu hình Extractor cho tin có nhiều câu cần tách. Engine đối chiếu nguyên văn, thứ tự, loại sự kiện và người được gọi. | Giữ cách phân tích nội bộ. Đề xuất không được tự thêm người nghe, đổi giờ hay di chuyển nhân vật. |
+| Decision | Tối đa một lần để chọn phản ứng dựa trên góc nhìn chung. | Engine chọn người đủ điều kiện bằng quy tắc cục bộ. |
+| Writer | Tối đa một lần, bỏ qua khi im lặng. | Báo riêng lỗi kỹ thuật, kết quả không hợp lệ hoặc từ chối. Không lưu lượt bị lỗi. Người chơi có thể chỉnh câu và gửi lại. |
+
+[Bộ đếm](../iso_engine/request_budget.py) kiểm tra ngay trước lúc gửi HTTP. Lần gửi thất bại vẫn tính. Mỗi vai trò chỉ được gửi một lần. Đo số lần gọi từ ứng dụng tới provider, không tính đồng bộ phiên với máy chủ WebUI. Truy xuất, thống kê các sự kiện chung cũ và cập nhật sau lời đáp chạy cục bộ. Bước này giữ trạng thái đã xác minh và cập nhật lượt im lặng, không dùng model để suy ra thay đổi tình cảm, quan hệ hay hoạt động từ lời Writer.
+
+Khi giới hạn được bật, ứng dụng bỏ qua dịch riêng, chấm bằng model, viết lại và tự chuyển Writer sau lỗi. Kết quả lưu trong `turn.request_budget` cho biết số lần gửi theo vai trò, số lần bị chặn, độ trễ tới chữ đầu, thời gian xử lý, token và chi phí. Số liệu provider trả thiếu có nhãn “một phần” hoặc “không rõ”. Gửi lại mã yêu cầu đã lưu trả về báo cáo của lượt gốc.
+
+Chạy `python -B -m gate_eval.eval_request_budget` để [đối chiếu báo cáo với từng lần gọi HTTP giả lập](../gate_eval/eval_request_budget.py) trong một phiên Bến Nghé dùng SQLite tạm. Tám ca có 22 lần gửi, nhiều nhất 3 lần trong một thao tác. Năm lượt được lưu, gồm cả hai ca Logic hoặc Decision lỗi. Gửi lại cả năm mã yêu cầu không phát sinh thêm lần gọi nào. Ba ca Writer mất kết nối, trả rỗng và từ chối giữ nguyên phiên. Chi phí, token và thời gian của bài đo này không đại diện cho provider thật.
+
 ## P4 · Phản ứng của từng NPC trong phiên mô phỏng · 13/12/2026
 
 Mở **Trạng thái & Dàn nhân vật → Mục tiêu phản ứng**. Chọn mục tiêu cho từng NPC rồi gửi tin hoặc bấm **Tiếp tục**. Lựa chọn được lưu theo phiên trong `state.entities[cid].reaction_goal`. Chọn lại **Theo hồ sơ và tình huống** để bỏ ưu tiên riêng. Phiên cũ không cần chuyển đổi dữ liệu, hồ sơ và mục tiêu gốc của tác giả được giữ nguyên.
@@ -350,4 +368,4 @@ Khi mở lại phiên, mọi nhân vật vẫn giữ đúng những gì từng n
 
 Agent chính chốt schema, quyền sở hữu state và tiêu chí nghiệm thu trước mỗi chặng. `webui_dev` phụ trách giao diện, endpoint, pipeline WebUI và test đi kèm. `engine_dev` phụ trách phần engine độc lập và persistence thuộc phạm vi ISO khi được chọn tái sử dụng. Xem xét cơ chế nghe trong `iso_engine/engine.py` và checkpoint trước khi quyết định dùng chung. `qa` kiểm tra độc lập bằng dữ liệu tạm, đối chiếu lỗi với baseline. Mỗi tệp chỉ có một người sửa trong cùng đợt.
 
-**Đợt tiếp theo · Đánh giá P4** dùng [cảnh Bến Nghé](WORLD_SIMULATOR_LIVE_TEST.md) kiểm tra lời đáp thực tế sau khi đổi mục tiêu và đổi người nghe. So giọng, hàm ý, xưng hô và nhịp hội thoại NPC–NPC với V2. Đo mức bám sát ý định hỏi lại, khả năng giữ bí mật và độ bền cảm xúc qua nhiều lượt. Tiếp tục giữ Writer mặc định và đo số request trên toàn lượt trước khi kết luận về ngân sách P5.
+**Kế hoạch chơi thử** hoàn thành các phần mô phỏng nền, điều khiển thời gian và đánh giá trước khi tổ chức một đợt chơi thử chung. Dùng [cảnh Bến Nghé](WORLD_SIMULATOR_LIVE_TEST.md) để so giọng, hàm ý, xưng hô, nhịp hội thoại NPC–NPC, khả năng giữ bí mật và độ bền cảm xúc với V2. Giữ Writer mặc định cho tới khi có kết quả từ model thật.

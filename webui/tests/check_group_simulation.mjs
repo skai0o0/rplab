@@ -10,6 +10,7 @@ function mockFetch() {
   const harness = window.harness = { rawFetch: window.fetch.bind(window), writes: [], sessions: {}, request: null };
   window.fetch = async (url, opts) => {
     if (url === '/api/group/preview') {
+      harness.previewRequest = JSON.parse(opts.body);
       return Response.json(harness.preview || {speaker:'npc',speaker_name:'Vy',reaction_action:'silent',
         zones_info:[],messages:[],request_preview:null});
     }
@@ -17,6 +18,7 @@ function mockFetch() {
       return Response.json({output:{reaction_action:'silent'},zones_info:null,requests:{}});
     }
     if (url === '/api/group/turn') {
+      harness.turns = (harness.turns || 0) + 1;
       harness.request = JSON.parse(opts.body);
       return new Response(new ReadableStream({ start(c) { harness.stream = c; } }));
     }
@@ -52,9 +54,11 @@ async function testPage() {
     history=[{turn_id:1,speaker:'npc',content:'Trước'}];sessionId='original';
     renderState();render();
     check(!document.querySelector('.reaction-goal'), 'V2 has no reaction controls');
+    check(!$('threeRequestMode'), 'V2 has no request limit control');
     await $('simulationCopyBtn').onclick();
     const simId=sessionId;
     check(simId.startsWith('sim_') && simId!=='original','copy new session ID');
+    check($('threeRequestMode') && !$('threeRequestMode').checked, 'request limit disabled by default');
     check(state.simulation_revision===0 && state.simulation_enabled && history.length===1,'copy state and history');
     check(h.writes.length===1 && h.writes[0].id===simId,'copy saves new ID only');
     state.scene_vibe='awkward';saveAll();await syncSessionToDB(true);
@@ -164,7 +168,55 @@ async function testPage() {
     const askView=msgEl({speaker:'npc',content:'Cậu có biết không?',reaction_action:'ask',reaction_toward:'user'});
     check(askView.querySelector('.reaction-meta').textContent.includes('Hỏi lại') &&
       askView.querySelector('.reaction-meta').textContent.includes('Hướng tới'), 'question and addressee shown outside debug');
+    let mode=$('threeRequestMode');
+    mode.checked=true;mode.dispatchEvent(new Event('change'));await simulationSave;
+    check(h.sessions[simId].state.three_request_mode === true, 'request mode saved');
+    await loadSessionById(simId);
+    check($('threeRequestMode').checked, 'request mode survives reload');
+    h.request=null;h.stream=null;
+    const beforeLimited=h.turns;
+    const limitedTurn=turn('Vy, Tuấn, cho mình biết nhé.',null,0);
+    for(let i=0;i<20 && !h.stream;i++) await tick();
+    check(h.request.state.three_request_mode && $('threeRequestMode').disabled, 'mode sent and locked while busy');
+    const budget={limit:3,requests:3,roles:{logic:1,decision:1,writer:1},blocked:0,
+      first_token_ms:120,elapsed_ms:1200,total_tokens:45,tokens_complete:false,cost:0.0001,cost_complete:false};
+    const limitedState={...structuredClone(state),simulation_revision:state.simulation_revision+1};
+    const limitedResult={turn_id:7,speaker:'npc',content:'Chào cậu.',events:[],reaction_action:'reply',request_budget:budget};
+    h.sessions[simId]={...h.sessions[simId],state:limitedState,
+      history:[...history,{turn_id:6,speaker:'user',content:'Vy, Tuấn, cho mình biết nhé.'},limitedResult]};
+    h.stream.enqueue(new TextEncoder().encode('data: '+JSON.stringify({type:'commit',state:limitedState,turn:limitedResult,info:{next_speaker:'npc',next_requested:true}})+'\n\n'));
+    h.stream.close();await limitedTurn;await tick();
+    check(h.turns === beforeLimited+1, 'limited mode does not chain automatically');
+    check($('chat').textContent.includes('Request ngoài: 3/3') &&
+      $('chat').textContent.includes('Token 45 (một phần)') &&
+      $('chat').textContent.includes('Chi phí $0.000100 (một phần)'), 'request budget marks partial usage');
+    check(requestBudgetText({...budget,cost:null}).includes('Chi phí không rõ'), 'missing cost is distinct from zero');
+    await loadSessionById(simId);
+    check($('threeRequestMode').checked && $('chat').textContent.includes('Request ngoài: 3/3'), 'budget remains visible after reload');
+    h.request=null;h.stream=null;
+    const continuation=turn('',null,0);
+    for(let i=0;i<20 && !h.stream;i++) await tick();
+    check(h.turns === beforeLimited+2 && h.request.user_msg === '', 'continue sends one separate turn');
+    const failedBudget={...budget,requests:2,roles:{logic:1,decision:1,writer:0},blocked:1};
+    h.stream.enqueue(new TextEncoder().encode('data: '+JSON.stringify({type:'error',error_kind:'budget',text:'Lượt chưa được lưu.',request_budget:failedBudget})+'\n\n'));
+    h.stream.close();await continuation;
+    check($('chat').textContent.includes('Đã hết giới hạn request') &&
+      $('chat').textContent.includes('Request ngoài: 2/3'), 'error shows category and budget');
+    h.request=null;h.stream=null; $('input').value='';
+    const failedText=turn('Giữ câu này',null,0);
+    for(let i=0;i<20 && !h.stream;i++) await tick();
+    h.stream.enqueue(new TextEncoder().encode('data: '+JSON.stringify({type:'error',error_kind:'refusal',text:'Provider từ chối.',request_budget:failedBudget})+'\n\n'));
+    h.stream.close();await failedText;
+    check($('input').value === 'Giữ câu này' && $('chat').textContent.includes('Nhà cung cấp từ chối'), 'failure restores input with category');
+    h.failSave=true; mode=$('threeRequestMode'); mode.checked=false;mode.dispatchEvent(new Event('change'));await simulationSave;
+    check(simulationDirty && $('dbBadge').textContent.includes('Lỗi'), 'failed mode save stays dirty');
+    const countBeforeFailedSave=h.turns;
+    await turn('Không gửi khi lưu lỗi',null,0);
+    check(h.turns === countBeforeFailedSave, 'turn does not bypass failed mode save');
+    h.failSave=false;check(await syncSessionToDB(true), 'mode save succeeds on retry');
+    mode=$('threeRequestMode'); mode.checked=true;mode.dispatchEvent(new Event('change'));await simulationSave;
     await $('previewBtn').onclick();
+    check(h.previewRequest.session_id === simId, 'preview includes the current session ID');
     check($('xrayTitle').textContent.includes('Im lặng') && $('xrayBody').textContent.includes('không gửi yêu cầu tới Writer') &&
       !$('xrayBody').querySelector('.zone-box, .cache-bar'), 'silent preview explains Writer is not called');
     document.querySelector('[data-tab=raw]').click();

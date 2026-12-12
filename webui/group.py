@@ -122,6 +122,7 @@ DIALOGUE_TIME_DELTAS = {
 
 
 def _post_headers(url, headers, body, timeout=60):
+    from iso_engine import request_budget as rb
     req = urllib.request.Request(
         url,
         data=json.dumps(body).encode(),
@@ -130,10 +131,15 @@ def _post_headers(url, headers, body, timeout=60):
     last = None
     for attempt in range(3):
         try:
-            return json.loads(urllib.request.urlopen(req, timeout=timeout).read())
+            rb.before_send()
+            result = json.loads(urllib.request.urlopen(req, timeout=timeout).read())
+            rb.record_usage(result.get("usage") if isinstance(result, dict) else None)
+            return result
+        except rb.BudgetExceeded:
+            raise
         except urllib.error.HTTPError as e:
             last = f"HTTP {e.code}: {e.read().decode(errors='replace')[:300]}"
-            if e.code in (429, 500, 502, 503, 529) and attempt < 2:
+            if rb.current() is None and e.code in (429, 500, 502, 503, 529) and attempt < 2:
                 time.sleep(2 * (attempt + 1))
                 continue
             break

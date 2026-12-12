@@ -1,5 +1,6 @@
 """Shared routing and prompt preparation for live turns, preview and replay."""
 
+import json
 import group
 import lore
 import rpformat
@@ -95,7 +96,7 @@ def route_turn(key, director, extractor, pack, state, history, *, source, channe
                force=None, reason=None, new_user_turn=False):
     """Run Phase 1 and apply the pre-render state transition on user turns."""
     if simulation.enabled(state):
-        return _route_simulation(key, director, pack, state, history, source, channel_override, mode, force, new_user_turn)
+        return _route_simulation(key, director, extractor, pack, state, history, source, channel_override, mode, force, new_user_turn)
     try:
         decision = group.direct(
             key, director, pack, state, history, force_speaker=force, force_reason=reason,
@@ -115,9 +116,11 @@ def route_turn(key, director, extractor, pack, state, history, *, source, channe
     return decision, state, cost
 
 
-def _route_simulation(key, director, pack, state, history, source, channel_override, mode, force, new_user_turn):
+def _route_simulation(key, director, extractor, pack, state, history, source, channel_override, mode, force, new_user_turn):
     """Resolve movement locally before choosing a speaker and recording visibility."""
     import copy
+    from iso_engine import request_budget as rb, turn_logic
+    proposal = None
 
     before = copy.deepcopy(state)
     decision = _fallback_decision(pack, state, history, source, channel_override, "single", None, None, "simulation")
@@ -153,7 +156,7 @@ def _route_simulation(key, director, pack, state, history, source, channel_overr
         clock = group._detect_narration_clock(history[-1]["content"], state.get("clock"), is_opening=len(history) <= 1)
         if clock:
             decision.update({"user_time_delta": "explicit_time", "explicit_time_override": clock})
-    if source == "user":
+    if source == "user" and (rb.current() is None or new_user_turn):
         state, _ = group.apply_pre_render_updates("", "", pack, state, history, decision)
     entities = state.get("entities") or {}
     user_entity = entities.get("user") or {}
@@ -181,6 +184,19 @@ def _route_simulation(key, director, pack, state, history, source, channel_overr
 
     if new_user_turn:
         events = simulation.perception.build_events(pack, before, state, history[-1]["content"], decision)
+        if (rb.current() is not None and len(events) == 1 and events[0].get("kind") in ("speech", "message")
+                and turn_logic.needs_logic(events[0].get("text", "")) and group._has_extract_auth(key, extractor)):
+            try:
+                payload = {"text": events[0]["text"], "characters": {cid: group.name_of(pack, cid) for cid in pack.get("characters") or {}},
+                           "channel": channel.get("channel_type", "in_person")}
+                with rb.role("logic"):
+                    proposal, _ = group.extract_json(key, extractor, turn_logic.PROMPT, json.dumps(payload, ensure_ascii=False), max_tokens=600)
+            except rb.BudgetExceeded:
+                raise
+            except Exception:
+                proposal = None
+        if proposal:
+            events = turn_logic.refine(pack, events, proposal)
         history[-1]["events"] = events
         history[-1]["channel_type"] = channel.get("channel_type", "in_person")
         witnesses = [set(event.get("witnesses") or []) for event in events]
@@ -188,7 +204,7 @@ def _route_simulation(key, director, pack, state, history, source, channel_overr
     else:
         events = []
 
-    target = next((event.get("target_id") for event in reversed(events)
+    target = next((event.get("target_id") for event in (events if rb.current() is not None else reversed(events))
                    if event.get("target_id") in available), None)
     public_decision = {"speaker": group.SCENE_SPEAKER if available else group.NARRATOR}
     director_state, director_history = simulation.context(pack, state, history, public_decision)
@@ -196,9 +212,13 @@ def _route_simulation(key, director, pack, state, history, source, channel_overr
     directed = {}
     if key:
         try:
-            directed = group.direct(key, director, director_pack, director_state, director_history,
-                                    force_speaker=force if force in available else None,
-                                    turn_source=source, channel_override=channel_override, group_mode=mode)
+            from iso_engine import request_budget as rb
+            with rb.role("decision"):
+                directed = group.direct(key, director, director_pack, director_state, director_history,
+                                        force_speaker=force if force in available else None,
+                                        turn_source=source, channel_override=channel_override, group_mode=mode)
+        except rb.BudgetExceeded:
+            raise
         except Exception:
             pass
     directed_delta = directed.get("user_time_delta")
@@ -209,6 +229,8 @@ def _route_simulation(key, director, pack, state, history, source, channel_overr
         state["clock"] = rpformat.apply_time_delta(state.get("clock"), directed_delta)
         decision["user_time_delta"] = directed_delta
         events = simulation.perception.build_events(pack, before, state, history[-1]["content"], decision)
+        if proposal:
+            events = turn_logic.refine(pack, events, proposal)
         history[-1]["events"] = events
     directed_speaker = directed.get("speaker")
     eligible = available
@@ -260,13 +282,20 @@ def _route_simulation(key, director, pack, state, history, source, channel_overr
     elif (new_user_turn and available and not eligible and events) or (source == "npc_chain" and not eligible):
         decision["reaction_action"] = "silent"
         decision["reaction_toward"] = "user"
-    owed_source = state.get("owed") if source == "npc_chain" else directed.get("owed")
+    owed_source = state.get("owed") if source == "npc_chain" or (rb.current() is not None and not new_user_turn) else directed.get("owed")
+    if rb.current() is not None and new_user_turn:
+        owed_source = list(dict.fromkeys(event.get("target_id") for event in events
+                                        if event.get("target_id") in eligible and event.get("target_id") != speaker))
     decision["owed"] = [cid for cid in (owed_source or []) if cid in available and cid != speaker]
     decision["requested_replies"] = [cid for cid in (directed.get("requested_replies") or [])
                                      if cid in available and cid != speaker]
     if decision.get("reaction_action") == "silent":
-        decision["owed"] = []
-        decision["requested_replies"] = []
+        if rb.current() is not None:
+            decision["owed"] = [cid for cid in decision["owed"] if cid != speaker]
+            decision["requested_replies"] = [cid for cid in decision["requested_replies"] if cid != speaker]
+        else:
+            decision["owed"] = []
+            decision["requested_replies"] = []
     state["owed"] = list(decision["owed"])
     state["requested_replies"] = list(decision["requested_replies"])
     for name in ("turn_type", "turn_type_label", "scene_vibe", "speaker_conf", "speaker_probs", "active_modules", "lore_used"):

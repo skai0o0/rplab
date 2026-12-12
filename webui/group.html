@@ -171,6 +171,9 @@ details.side-sec .sec-body>*:first-child{margin-top:0}
 .reaction-goal-label{display:block;margin-top:4px;color:var(--muted)}
 .reaction-goal-label select{display:block;width:100%;margin-top:2px;padding:3px 6px;font-size:12px}
 .reaction-meta{font-size:12px;color:var(--muted);margin-top:4px}
+.request-budget-control{display:block;margin:6px 0;padding:8px;border:1px solid var(--line);border-radius:6px}
+.request-budget-control small{display:block;margin-top:4px;color:var(--muted)}
+.request-budget-result{margin-top:5px;font-size:12px;color:var(--muted)}
 .cast-row .cast-acts{display:flex;gap:4px;flex:0 0 auto}
 .cast-row .cast-acts button{padding:1px 6px;font-size:11.5px;min-height:24px}
 .import-note{font-size:12px;margin-top:6px;padding:6px 8px;border-radius:6px;background:var(--soft);border:1px solid var(--line);color:var(--muted)}
@@ -1327,6 +1330,8 @@ function renderState({ normalize = true } = {}) {
 
   $('stateBox').innerHTML =
     (sim ? '<div><b>Phiên mô phỏng</b></div>' : '')
+    + (sim ? `<label class="request-budget-control"><input type="checkbox" id="threeRequestMode"${viewState.three_request_mode === true ? ' checked' : ''}${readOnly || busy ? ' disabled' : ''}> Giới hạn 3 request ngoài mỗi lượt
+      <small>Tắt thử lại tự động, gate, dịch, Writer dự phòng và chuỗi trả lời tự động. Nhấn Tiếp diễn để xử lý lượt còn nợ.</small></label>` : '')
     + `<div><b>Đồng hồ:</b> ${esc(formatClock(viewState.clock, viewState))}</div>`
     + `<div><b>Địa điểm:</b> ${esc(locationPath(userLoc, viewState).join(' > '))}</div>`
     + `<div><b>Kênh:</b> <span class="chip ch">${esc(CH_LABELS[ch.channel_type] || ch.channel_type)}</span> ${esc((ch.participants || []).map(nameOf).join(', '))}</div>`
@@ -1335,6 +1340,13 @@ function renderState({ normalize = true } = {}) {
     + (relationRows ? `<details><summary>Quan hệ</summary>${relationRows}</details>` : '')
     + (loreCount ? `<div><b>Lore thế giới:</b> ${loreCount} mục</div>` : '')
     + `<div class="chips">${castList().map(c => `<span class="chip${readOnly ? '' : ' pick'} ${coMat.includes(c.id) ? 'on' : ''}"${readOnly ? '' : ` data-cid="${esc(c.id)}" title="Bấm để gọi ${esc(speakerLabel(c.id))} nói lượt tiếp theo"`}>${esc(speakerLabel(c.id))}${coMat.includes(c.id) ? ' ●' : ''}</span>`).join('')}</div>`;
+  const requestMode = $('threeRequestMode');
+  if (requestMode) requestMode.onchange = async () => {
+    if (sidebarPreviewState || busy || !state?.simulation_enabled) return;
+    state.three_request_mode = requestMode.checked;
+    saveAll();
+    if (!(await syncSessionToDB(true))) alert('Không lưu được giới hạn request. Kiểm tra phiên và thử lưu lại.');
+  };
   $('stateBox').querySelectorAll('.chip[data-cid]').forEach(chip => {
     chip.onclick = () => {
       if (sidebarPreviewState) return;
@@ -1526,6 +1538,17 @@ function metaHtml(m) {
   return (h ? `<div class="debug-meta">${h}</div>` : '') + costHtml;
 }
 
+function requestBudgetText(budget) {
+  if (!budget || typeof budget !== 'object') return '';
+  const value = n => Number.isFinite(n) && n >= 0 ? String(n) : 'không rõ';
+  const roles = budget.roles && typeof budget.roles === 'object' ? budget.roles : {};
+  const elapsed = Number.isFinite(budget.elapsed_ms) ? (budget.elapsed_ms / 1000).toFixed(2) + ' giây' : 'không rõ';
+  const first = Number.isFinite(budget.first_token_ms) ? (budget.first_token_ms / 1000).toFixed(2) + ' giây' : 'không rõ';
+  const cost = Number.isFinite(budget.cost) ? '$' + budget.cost.toFixed(6) + (budget.cost_complete === false ? ' (một phần)' : '') : 'không rõ';
+  const tokens = value(budget.total_tokens) + (Number.isFinite(budget.total_tokens) && budget.tokens_complete === false ? ' (một phần)' : '');
+  return `Request ngoài: ${value(budget.requests)}/${value(budget.limit)} · Logic ${value(roles.logic)} · Decision ${value(roles.decision)} · Writer ${value(roles.writer)} · Chặn ${value(budget.blocked)} · Chữ đầu ${first} · Tổng ${elapsed} · Token ${tokens} · Chi phí ${cost}`;
+}
+
 function msgEl(m) {
   const i = history.indexOf(m);
   if (m.speaker === 'command' || m.in_context === false) {
@@ -1607,7 +1630,9 @@ function msgEl(m) {
     + (simEditable && i >= 0 && ai && hasFb ? `<button data-a="regen_fb" title="Tạo lại lượt này bằng Model dự phòng (${esc(S.fallback_model)})">🔑 dự phòng</button>` : '')
     + (simEditable && i >= 0 && ai ? `<button data-a="regen" title="${(m.speaker === 'nguoi_dan_truyen' || m.speaker === 'toan_canh') ? 'Tạo lại lượt này' : `Tạo lại câu này, vẫn do ${esc(nameOf(m.speaker))} nói`}">↻ tạo lại</button>` : '')
     + (simEditable && i >= 0 ? `<button data-a="edit">sửa</button><button data-a="del">xoá</button>` : '') + `</span></div>` + reaction + `<div class="body">${m.reaction_action === 'silent' && !m.content ? '<em>Im lặng quan sát.</em>' : fmt(m.content || '')}</div>` + eventDetails
-    + (m.error ? `<div class="err">${esc(m.error)}</div>` : '') + `<div class="metas">${metaHtml(m)}</div>`;
+    + (m.error ? `<div class="err">${esc(m.error)}</div>` : '')
+    + (m.request_budget || m.usage?.request_budget ? `<div class="request-budget-result">${esc(requestBudgetText(m.request_budget || m.usage.request_budget))}</div>` : '')
+    + `<div class="metas">${metaHtml(m)}</div>`;
   const xrayBtn = div.querySelector('[data-a=xray]');
   if (xrayBtn) xrayBtn.onclick = () => openTurnXRay(m);
   if (i >= 0 && simEditable) {
@@ -2028,7 +2053,7 @@ async function turn(userMsg, forceSpeaker, depth, forceReason, routeOverride) {
   depth = depth || 0;
   if (busy || !pack) return;
   busy = true; $('sendBtn').disabled = $('contBtn').disabled = true;
-  $('castBox').querySelectorAll('.reaction-goal').forEach(select => { select.disabled = true; });
+  document.querySelectorAll('.reaction-goal, #threeRequestMode').forEach(control => { control.disabled = true; });
   if (state?.simulation_enabled) {
     if (!(await syncSessionToDB(true))) {
       alert('Không lưu được phiên mô phỏng. Hãy tải lại phiên trước khi gửi.');
@@ -2049,7 +2074,7 @@ async function turn(userMsg, forceSpeaker, depth, forceReason, routeOverride) {
     renderState({ normalize: false });
     return true;
   };
-  let committed = false, streamError = '', streamNotices = [], fatalError = false;
+  let committed = false, streamError = '', streamNotices = [], fatalError = false, errorBudget = null;
   const turnSource = depth > 0 ? 'npc_chain' : 'user';
   const chOverride = depth > 0 ? 'auto' : $('channelMode').value;
   const rpHist = history.filter(x => x.in_context !== false && x.speaker !== 'command');
@@ -2230,8 +2255,12 @@ async function turn(userMsg, forceSpeaker, depth, forceReason, routeOverride) {
           if (ev.type === 'notice' && ev.text && !streamNotices.includes(ev.text)) streamNotices.push(ev.text);
           if (ev.type === 'error') {
             fatalError = true;
+            errorBudget = ev.request_budget || null;
             if (!committed) {
-              streamError = ev.text || 'Lượt chưa hoàn tất. Vui lòng thử lại.';
+              const kinds = {technical:'Lỗi kỹ thuật', invalid_output:'Kết quả không đúng định dạng',
+                refusal:'Nhà cung cấp từ chối', budget:'Đã hết giới hạn request'};
+              const kind = Object.hasOwn(kinds, ev.error_kind) ? kinds[ev.error_kind] : '';
+              streamError = [kind, ev.text || 'Lượt chưa hoàn tất. Vui lòng thử lại.'].filter(Boolean).join(' · ');
               rollbackPreview();
             }
           }
@@ -2252,7 +2281,7 @@ async function turn(userMsg, forceSpeaker, depth, forceReason, routeOverride) {
       render();
       const err = document.createElement('div'); err.className = 'err turn-error';
       const extraNotes = streamNotices.filter(n => !streamError.includes(n));
-      err.textContent = [streamError || 'Lượt chưa hoàn tất. Vui lòng thử lại.', ...extraNotes].join('\n');
+      err.textContent = [streamError || 'Lượt chưa hoàn tất. Vui lòng thử lại.', ...extraNotes, requestBudgetText(errorBudget)].filter(Boolean).join('\n');
       chat.append(err);
       if (userMsg && !$('input').value) { $('input').value = userMsg; autoResizeInput(); }
     }
@@ -2269,7 +2298,7 @@ async function turn(userMsg, forceSpeaker, depth, forceReason, routeOverride) {
   }
   const nxt = m.stateInfo && m.stateInfo.next_speaker;
   const chainLimit = +S.chain_max || 0;
-  if (!fatalError && m.reaction_action !== 'silent' && S.group_mode !== 'scene' && nxt && chainLimit > 0 && (m.stateInfo.next_requested || depth < chainLimit)) {
+  if (!fatalError && !(state?.simulation_enabled && state.three_request_mode === true) && m.reaction_action !== 'silent' && S.group_mode !== 'scene' && nxt && chainLimit > 0 && (m.stateInfo.next_requested || depth < chainLimit)) {
     turn('', nxt, depth + 1, 'phản ứng dây chuyền: ' + (m.stateInfo.next_why || 'chen vào sau lượt trước'));
   }
 }
@@ -2277,7 +2306,7 @@ async function turn(userMsg, forceSpeaker, depth, forceReason, routeOverride) {
 async function runCommand(rawCmd) {
   if (busy || !pack) return;
   busy = true; $('sendBtn').disabled = $('contBtn').disabled = true;
-  $('castBox').querySelectorAll('.reaction-goal').forEach(select => { select.disabled = true; });
+  document.querySelectorAll('.reaction-goal, #threeRequestMode').forEach(control => { control.disabled = true; });
   autoScroll = true; updateJumpBtn();
   const snapshot = JSON.parse(JSON.stringify(state));
   const rpHist = history.filter(x => x.in_context !== false && x.speaker !== 'command');
@@ -2706,6 +2735,7 @@ $('previewBtn').onclick = async () => {
     const r = await fetch('/api/group/preview', {
       method: 'POST',
       body: JSON.stringify({
+        session_id: sessionId,
         pack,
         state,
         history: rpHist.map(m => ({ turn_id: m.turn_id, speaker: m.speaker, content: m.content, channel_type: m.channel_type, witnesses: m.witnesses, events: m.events })),
