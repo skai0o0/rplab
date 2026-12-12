@@ -1,7 +1,7 @@
 import copy
 import unittest
 
-from iso_engine.agenda import is_planning, project
+from iso_engine.agenda import is_planning, project, project_for_writer, writer_context
 
 
 CALENDAR = {"mode": "calendar", "year": 2027, "month": 12, "day": 31, "hour": 23, "minute": 50}
@@ -15,6 +15,29 @@ def entry(turn, text, witnesses=("user", "vy"), clock=CALENDAR, **changes):
 
 
 class AgendaTests(unittest.TestCase):
+    def test_writer_prioritizes_before_truncating_and_preserves_inspector_order(self):
+        now = {"mode": "day_counter", "day": 13, "hour": 8, "minute": 0}
+        history = [entry(1, "Hẹn gặp ở thư viện lúc 8 giờ hôm nay.", clock=now),
+                   entry(2, "Hẹn gặp ở nhà ga lúc 9 giờ hôm nay.", clock=now)]
+        history.extend(entry(i, "Tôi định đi đến sân trường ngày mai.", clock=now) for i in range(3, 115))
+        self.assertEqual([x["turn_id"] for x in project_for_writer(history, ["vy"], now)][:2], [1, 2])
+        self.assertEqual([x["turn_id"] for x in project(history, ["vy"], now)][:2], [114, 113])
+        later = {**now, "hour": 10}
+        self.assertFalse(any(x["turn_id"] in (1, 2) for x in project_for_writer(history, ["vy"], later)))
+
+    def test_writer_shared_agenda_respects_private_change(self):
+        history = [entry(1, "Hẹn gặp ở thư viện lúc 8 giờ ngày mai.", ("user", "vy", "tuan")),
+                   entry(2, "Dời hẹn ở thư viện sang 9 giờ ngày mai.", ("user", "vy"))]
+        self.assertEqual([x["turn_id"] for x in project_for_writer(history, ["vy"], CALENDAR)], [2])
+        plans, superseded = writer_context(history, ["vy"], CALENDAR)
+        self.assertEqual(plans, project_for_writer(history, ["vy"], CALENDAR))
+        self.assertEqual(superseded, {(0, 0)})
+        self.assertTrue(all(not key.startswith("_") for item in plans for key in item))
+        self.assertEqual([x["turn_id"] for x in project_for_writer(history, ["tuan"], CALENDAR)], [1])
+        self.assertEqual(project_for_writer(history, ["vy", "tuan"], CALENDAR), [])
+        history.append(entry(3, "Hủy hẹn ở thư viện.", ("user", "vy")))
+        self.assertEqual(project_for_writer(history, ["vy"], CALENDAR), [])
+
     def test_vietnamese_calendar_appointment_across_year(self):
         history = [entry(1, 'Tôi ghé tai Vy nói nhỏ “Mai gặp nhau lúc 8 giờ ở thư viện nhé.”')]
         before = copy.deepcopy(history)

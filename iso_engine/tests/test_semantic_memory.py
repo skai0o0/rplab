@@ -15,6 +15,21 @@ def entry(turn, text, witnesses=("user", "vy")):
 
 
 class SemanticMemoryTests(unittest.TestCase):
+    def test_inspector_labels_semantic_supplement_after_scope_filter(self):
+        history = [entry(1, "Linh thích vẽ tranh thủy mặc."),
+                   entry(2, "Linh đi học đàn buổi chiều."),
+                   entry(3, "Riêng Tuấn chơi piano.", ("user", "tuan"))]
+        captured = []
+        def fake(query, texts):
+            captured.extend(texts)
+            return [0.9] * len(texts)
+        with patch.dict(os.environ, {"RPLAB_EMBEDDING_DIR": "fake"}), \
+             patch.object(semantic_memory, "similarities", side_effect=fake):
+            result = inspect_memories(history, "vy", "tranh")
+        self.assertEqual([(x["turn_id"], x["retrieval_reason"]) for x in result],
+                         [(1, "keyword"), (2, "semantic")])
+        self.assertNotIn("Riêng Tuấn chơi piano.", captured)
+
     def test_scope_and_recent_filter_happen_before_inference(self):
         history = [entry(1, "Vy yêu thích tranh sơn dầu."),
                    entry(2, "BÍ MẬT CHỈ TUẤN BIẾT", ("user", "tuan")),

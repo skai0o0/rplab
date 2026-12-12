@@ -79,6 +79,17 @@ class CharacterMemoryTests(unittest.TestCase):
         server.db.upsert_session("old", "group", "Legacy", self.pack, state, self.history)
         self.assertEqual(self.endpoint({"session_id": "old", "viewer": self.vy})["code"], 400)
 
+    def test_retrieval_reason_is_passed_through_as_optional_field(self):
+        records = [{"turn_id": n, "text": reason, "retrieval_reason": reason, "private": "hidden"}
+                   for n, reason in enumerate(("recent", "keyword", "subject", "semantic"), 1)]
+        records.append({"turn_id": 5, "text": "old"})
+        with patch("iso_engine.event_memory.inspect_memories", return_value=records):
+            result = self.endpoint({"session_id": "sim", "viewer": self.vy, "query": "mã"})
+        self.assertEqual(result["code"], 200)
+        self.assertEqual([item.get("retrieval_reason") for item in result["body"]["memories"]],
+                         ["recent", "keyword", "subject", "semantic", None])
+        self.assertTrue(all("private" not in item for item in result["body"]["memories"]))
+
     def test_agenda_requires_opt_in_and_is_scoped_to_viewer(self):
         clock = {"mode": "calendar", "year": 2026, "month": 12, "day": 13, "hour": 8, "minute": 0}
         history = [{"speaker": "user", "turn_id": 1, "events": [{"actor_id": "user", "kind": "whisper",
@@ -98,6 +109,86 @@ class CharacterMemoryTests(unittest.TestCase):
         self.assertNotIn("witnesses", item)
         tuan = self.endpoint({"session_id": "appointment", "viewer": self.tuan, "include_agenda": True})
         self.assertEqual(tuan["body"]["agenda"], [])
+
+    def test_reloaded_agenda_history_and_writer_priority_for_each_viewer(self):
+        clock = {"mode": "calendar", "year": 2026, "month": 12, "day": 13, "hour": 8, "minute": 0}
+        self.state["clock"] = clock
+
+        def event(turn, text, witnesses):
+            return {"speaker": "user", "turn_id": turn, "events": [{"actor_id": "user", "kind": "speech",
+                    "text": text, "clock": clock, "witnesses": witnesses}]}
+
+        shared = ["user", self.vy, self.tuan]
+        history = [event(1, "Hẹn gặp ở thư viện lúc 8 giờ ngày mai.", shared),
+                   event(2, "Dời hẹn ở thư viện sang 9 giờ ngày mai.", ["user", self.vy]),
+                   event(3, "Hủy hẹn ở thư viện.", ["user", self.vy])]
+        history.extend(event(hour - 6, f"Tôi định đi đến công viên lúc {hour} giờ ngày mai.", shared)
+                       for hour in range(10, 17))
+        server.db.upsert_session("plans", "group", "Plans", self.pack, self.state, history)
+        stored = server.db.get_session("plans")
+        views = {}
+        for viewer in (self.vy, self.tuan):
+            response = self.endpoint({"session_id": "plans", "viewer": viewer, "include_agenda": True})
+            self.assertEqual(response["code"], 200)
+            views[viewer] = response["body"]["agenda"]
+        self.assertEqual([item["status"] for item in views[self.vy] if item["turn_id"] <= 3],
+                         ["cancelled", "cancelled", "rescheduled"])
+        self.assertEqual([item["status"] for item in views[self.tuan] if item["turn_id"] <= 3], ["scheduled"])
+        decision = {"speaker": self.vy, "speaker_name": "Vy", "turn_type_label": "", "active_modules": []}
+        vy, _ = server.simulation.context(stored["pack"], stored["state"], stored["history"], decision,
+                                          viewers=[self.vy], recall=True)
+        tuan, _ = server.simulation.context(stored["pack"], stored["state"], stored["history"], decision,
+                                            viewers=[self.tuan], recall=True)
+        common, _ = server.simulation.context(stored["pack"], stored["state"], stored["history"], decision,
+                                              viewers=[self.vy, self.tuan], recall=True)
+        for projection in (vy, tuan, common):
+            self.assertEqual(len(projection["_simulation_agenda"]), 5)
+        self.assertTrue(all(item["turn_id"] > 3 for item in vy["_simulation_agenda"]))
+        self.assertTrue(all(item["turn_id"] > 3 for item in common["_simulation_agenda"]))
+        self.assertEqual(tuan["_simulation_agenda"][0]["turn_id"], 1)
+        self.assertEqual([item["due"]["hour"] for item in vy["_simulation_agenda"]], [10, 11, 12, 13, 14])
+
+    def test_agenda_changes_keep_recent_history_and_scope_recall_after_restart(self):
+        clock = {"mode": "calendar", "year": 2026, "month": 12, "day": 13, "hour": 8, "minute": 0}
+        self.state["clock"] = clock
+        shared = ["user", self.vy, self.tuan]
+
+        def event(turn, text, witnesses):
+            return {"speaker": "user", "turn_id": turn, "content": text, "witnesses": witnesses,
+                    "events": [{"actor_id": "user", "kind": "speech", "text": text,
+                                "clock": clock, "witnesses": witnesses}]}
+
+        old = "Hẹn gặp ở thư viện lúc 8 giờ ngày mai."
+        moved = "Dời hẹn ở thư viện sang 9 giờ ngày mai."
+        cancelled = "Hủy hẹn ở thư viện."
+        decision = {"speaker": self.vy, "speaker_name": "Vy", "turn_type_label": "", "active_modules": []}
+        for cancel in (False, True):
+            with self.subTest(cancel=cancel):
+                history = [event(1, old, shared), event(2, moved, ["user", self.vy])]
+                if cancel:
+                    history.append(event(3, cancelled, ["user", self.vy]))
+                # Recent shared history remains a factual record even when the private update changes one agenda.
+                _, recent = server.simulation.context(self.pack, self.state, history, decision,
+                                                      viewers=[self.vy, self.tuan], recall=True)
+                self.assertIn(old, json.dumps(recent, ensure_ascii=False))
+                self.assertNotIn(moved, json.dumps(recent, ensure_ascii=False))
+                history.extend(event(turn, f"Chuyện thường ngày {turn}.", shared) for turn in range(4, 106))
+                history.append(event(106, "Lịch hẹn ở thư viện lúc nào?", shared))
+                server.db.upsert_session("long-plans", "group", "Plans", self.pack, self.state, history)
+                saved = server.db.get_session("long-plans")
+                results = {}
+                for viewer in (self.vy, self.tuan):
+                    scoped, visible = server.simulation.context(saved["pack"], saved["state"], saved["history"],
+                                                                 decision, viewers=[viewer], recall=True)
+                    messages, *_ = server.turn_pipeline.compile_turn(saved["pack"], scoped, visible, decision, [], {})
+                    results[viewer] = messages[-1]["content"]
+                self.assertNotIn(old, results[self.vy])
+                self.assertIn(old, results[self.tuan])
+                self.assertNotIn(moved, results[self.tuan])
+                if cancel:
+                    self.assertNotIn(moved, results[self.vy])
+                else:
+                    self.assertIn(moved, results[self.vy])
 
     def test_agenda_prompt_caps_text_and_labels_intention_deadlines(self):
         decision = {"speaker": self.vy, "speaker_name": "Vy", "turn_type_label": "", "active_modules": []}

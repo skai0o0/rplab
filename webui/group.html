@@ -1247,6 +1247,10 @@ async function refreshCharacterMemories() {
       const belief = beliefs[memory.belief], reason = reasons[memory.belief_reason];
       meta.textContent = source + (memory.status === 'superseded' ? ' · Đã được đính chính' : '') +
         (belief && reason ? ` · ${belief} (${reason})` : '');
+      const retrievalReasons = {recent:'Ký ức gần đây', keyword:'Khớp từ khóa',
+        subject:'Liên quan đến chủ đề', semantic:'Tương đồng về nghĩa'};
+      const retrieval = Object.hasOwn(retrievalReasons, memory.retrieval_reason) ? retrievalReasons[memory.retrieval_reason] : '';
+      if (retrieval) meta.textContent += ` · Truy xuất: ${retrieval}`;
       const text = document.createElement('div'); text.style.whiteSpace = 'pre-wrap'; text.textContent = memory.text;
       row.append(heading, meta, text); $('characterMemoryList').append(row);
     }

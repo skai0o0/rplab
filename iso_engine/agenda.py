@@ -194,7 +194,7 @@ def _records(history):
                 continue
             parsed = _parse(event.get("text"))
             if parsed:
-                yield {"turn_id": message["turn_id"], "event_index": event_index,
+                yield {"turn_id": message["turn_id"], "event_index": event_index, "_basis": (index, event_index),
                        "text": event["text"], "created": _clock(event.get("clock")),
                        "witnesses": set(witnesses), "parsed": parsed}
 
@@ -231,6 +231,8 @@ def _personal(records, viewer, now):
                     "kind": action, "text": source["text"], "created": copy.deepcopy(source["created"]),
                     "due": due, "status": "scheduled" if due and action == "appointment" else "planned",
                     "_place": place}
+        item["_basis"] = source["_basis"]
+        item["_action"] = action
         items.append(item)
     current = _point(_clock(now))
     for item in items:
@@ -245,17 +247,61 @@ def _personal(records, viewer, now):
     return items
 
 
-def project(history, viewers, clock, *, limit=20):
-    """Return agenda items and changes jointly known to the requested viewers."""
+def _shared(history, viewers, clock, limit):
     if (not isinstance(history, list) or not isinstance(viewers, (list, tuple)) or not viewers
             or not all(isinstance(viewer, str) and viewer for viewer in viewers)
             or not isinstance(limit, int) or isinstance(limit, bool) or limit <= 0):
-        return []
+        return None
     records = list(_records(history))
     unique = list(dict.fromkeys(viewers))
     projections = [_personal(records, viewer, clock) for viewer in unique]
+    superseded = {item["_basis"] for personal in projections for item in personal
+                  if item["status"] in ("cancelled", "rescheduled") and item["_action"] != "cancel"}
+    for personal in projections:
+        for item in personal:
+            item.pop("_basis")
+            item.pop("_action")
     shared = projections[0]
     for personal in projections[1:]:
         known = {json.dumps(item, ensure_ascii=False, sort_keys=True) for item in personal}
         shared = [item for item in shared if json.dumps(item, ensure_ascii=False, sort_keys=True) in known]
-    return list(reversed(shared))[:min(limit, 100)]
+    return shared, superseded
+
+
+def project(history, viewers, clock, *, limit=20):
+    """Return agenda items and changes jointly known to the requested viewers."""
+    result = _shared(history, viewers, clock, limit)
+    return list(reversed(result[0]))[:min(limit, 100)] if result is not None else []
+
+
+def project_for_writer(history, viewers, clock, *, limit=5):
+    """Return jointly known pending plans, ordered by urgency before limiting."""
+    return writer_context(history, viewers, clock, limit=limit)[0]
+
+
+def writer_context(history, viewers, clock, *, limit=5):
+    """Return pending shared plans and superseded event positions in one pass."""
+    result = _shared(history, viewers, clock, limit)
+    if result is None:
+        return [], set()
+    shared, superseded = result
+    current = _point(_clock(clock))
+    eligible = []
+    for index, item in enumerate(shared):
+        if item["status"] not in ("due", "scheduled", "planned"):
+            continue
+        deadline = _point(item["due"])
+        if item["status"] == "due":
+            key = (0, 0, -index)
+        elif deadline is not None and current is not None and type(deadline) is type(current):
+            key = (1, deadline, -index)
+        else:
+            key = (2, 0, -index)
+        eligible.append((key, item))
+    eligible.sort(key=lambda pair: pair[0])
+    return [item for _, item in eligible[:min(limit, 100)]], superseded
+
+
+def superseded_bases(history, viewers):
+    """Return original event positions superseded for any requested viewer."""
+    return writer_context(history, list(viewers), None)[1]

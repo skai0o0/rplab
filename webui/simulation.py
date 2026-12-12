@@ -214,11 +214,13 @@ def context(pack, state, history, decision, viewers=None, *, recall=False):
         query = next((m.get("content", "") for m in reversed(visible)
                       if m.get("speaker") == "user"), "")
         trust = viewer_trust(pack, state, viewers)
+        plans, superseded_bases = agenda.writer_context(history, viewers, state.get("clock") or {}, limit=5)
         recalled, recent_beliefs = event_memory.memory_context(
-            history, viewers, query, recent=WORKING_HISTORY_LIMIT, trust=trust, recall_limit=5, recent_limit=5)
+            history, viewers, query, recent=WORKING_HISTORY_LIMIT, trust=trust, recall_limit=5, recent_limit=5,
+            superseded_bases=superseded_bases)
         snapshot["_simulation_recall"] = recalled
         snapshot["_simulation_recent_beliefs"] = recent_beliefs
-        snapshot["_simulation_agenda"] = agenda.project(history, viewers, state.get("clock") or {}, limit=5)
+        snapshot["_simulation_agenda"] = plans
         visible = visible[-WORKING_HISTORY_LIMIT:]
     return snapshot, visible
 

@@ -1196,7 +1196,8 @@ class Handler(BaseHTTPRequestHandler):
                 trust = simulation.viewer_trust(pack, session["state"], [viewer])
                 memories = inspect_memories(group.rp_history(session.get("history") or []), viewer, query, trust=trust)
                 fields = ("turn_id", "event_index", "actor_id", "kind", "text", "clock",
-                          "source_type", "status", "confidence", "supersedes", "belief", "belief_reason")
+                          "source_type", "status", "confidence", "supersedes", "belief", "belief_reason",
+                          "retrieval_reason")
                 result = {"memories": [{field: item[field] for field in fields if field in item}
                                        for item in memories]}
                 if req.get("include_agenda") is True:

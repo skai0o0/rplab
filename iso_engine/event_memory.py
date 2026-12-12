@@ -303,10 +303,12 @@ def _project(records, viewers, trust=None):
     return projected
 
 
-def _rank(items, query, limit):
+def _rank(items, query, limit, *, explain=False):
     if not query:
         ranked = [(0, *item) for item in sorted(items, key=lambda item: item[0], reverse=True)]
-        return _choose(ranked, limit, diversify=False)
+        selected = _choose(ranked, limit, diversify=False)
+        return ([{**record, "retrieval_reason": "recent"} for record in selected]
+                if explain else selected)
     terms = _tokens(query)
     if not terms:
         return []
@@ -379,8 +381,13 @@ def _rank(items, query, limit):
         ranked = [item for item in ranked if item[0] > ranked[0][0] / 2
                   or (item[4] and item[4][0] in relevant_subjects)]
     lexical = _choose(ranked, limit, diversify=True)
+    def explain_lexical(records):
+        if not explain:
+            return records
+        return [{**record, "retrieval_reason": "keyword" if terms & _tokens(record["text"]) else "subject"}
+                for record in records]
     if len(lexical) >= min(limit, 20):
-        return lexical
+        return explain_lexical(lexical)
     # Only already-authorized, active and (for recall) non-recent events reach
     # the optional local model. Lexical results stay in their original order.
     if os.environ.get("RPLAB_EMBEDDING_DIR", "").strip():
@@ -413,14 +420,17 @@ def _rank(items, query, limit):
             semantic_scores = {item[0]: float(score) for item, score in zip(eligible, scores)
                                if score >= semantic_memory.MIN_SIMILARITY}
     if not semantic_scores:
-        return lexical
+        return explain_lexical(lexical)
     selected_ids = {id(record) for record in lexical}
     used_origins = {basis for _, record, basis, _ in items if id(record) in selected_ids}
     semantic = [(semantic_scores[order], order, record, basis, claim)
                 for order, record, basis, claim in eligible
                 if order in semantic_scores and basis not in used_origins]
     semantic.sort(key=lambda item: (item[0], item[1]), reverse=True)
-    return lexical + _choose(semantic, min(limit, 20) - len(lexical), diversify=True)
+    semantic_results = _choose(semantic, min(limit, 20) - len(lexical), diversify=True)
+    if explain:
+        semantic_results = [{**record, "retrieval_reason": "semantic"} for record in semantic_results]
+    return explain_lexical(lexical) + semantic_results
 
 
 def _choose(ranked, limit, *, diversify):
@@ -460,7 +470,7 @@ def inspect_memories(history, viewer, query="", *, limit=20, trust=None):
     if (not isinstance(history, list) or not isinstance(viewer, str) or not viewer
             or not isinstance(query, str) or not _valid_limit(limit)):
         return []
-    return _rank(_project(_records(history), {viewer}, trust), query, limit)
+    return _rank(_project(_records(history), {viewer}, trust), query, limit, explain=True)
 
 
 def _recent_indices(history, viewers_set, recent):
@@ -486,7 +496,8 @@ def recent_beliefs(history, viewers, *, recent=20, trust=None, limit=5):
                           recent_limit=limit)[1]
 
 
-def memory_context(history, viewers, query, *, recent=20, trust=None, recall_limit=5, recent_limit=5):
+def memory_context(history, viewers, query, *, recent=20, trust=None, recall_limit=5, recent_limit=5,
+                   superseded_bases=None):
     """Return (older recall, recent beliefs) using one scoped history pass."""
     if (not isinstance(history, list) or not isinstance(viewers, (list, tuple))
             or not viewers or not all(isinstance(v, str) and v for v in viewers)
@@ -496,8 +507,18 @@ def memory_context(history, viewers, query, *, recent=20, trust=None, recall_lim
         return [], []
     viewers_set = set(viewers)
     recent_indices = _recent_indices(history, viewers_set, recent)
-    projected = _project(_records(history), viewers_set, trust)
-    older = [item for item in projected if item[1]["status"] == "active" and item[0][0] not in recent_indices]
+    records = _records(history)
+    projected = _project(records, viewers_set, trust)
+    # An appointment may be superseded for only one participant. Suppress its
+    # original basis, including verified relays, in any shared Writer context.
+    older = []
+    has_query_terms = bool(_tokens(query))
+    if has_query_terms:
+        if superseded_bases is None:
+            from . import agenda
+            superseded_bases = agenda.superseded_bases(history, viewers_set)
+        older = [item for item in projected if item[1]["status"] == "active"
+                 and item[0][0] not in recent_indices and item[2] not in superseded_bases]
     recent_items = [item for item in projected if item[0][0] in recent_indices and "belief" in item[1]]
-    return (_rank(older, query, recall_limit) if _tokens(query) else [],
+    return (_rank(older, query, recall_limit) if has_query_terms else [],
             _rank(recent_items, "", recent_limit) if len(viewers_set) == 1 else [])

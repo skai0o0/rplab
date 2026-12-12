@@ -15,6 +15,40 @@ def message(turn_id, item):
 
 
 class EventMemoryTests(unittest.TestCase):
+    def test_inspector_retrieval_reason_and_writer_payload(self):
+        history = [message(1, event('Mã là HOA-17')),
+                   message(2, event('Mã là HOA-19'))]
+        recent = inspect_memories(history, "vy", "")
+        self.assertTrue(all(x["retrieval_reason"] == "recent" for x in recent))
+        history = [message(1, event('Mã là CAM')),
+                   message(2, event('Mã là TÍM'))]
+        found = inspect_memories(history, "vy", "CAM")
+        reasons = {x["turn_id"]: x["retrieval_reason"] for x in found}
+        self.assertEqual(reasons, {1: "keyword", 2: "subject"})
+        self.assertTrue(all("retrieval_reason" not in x for x in recall(history, ["vy"], "mã", recent=0)))
+
+    def test_old_appointment_and_relays_suppressed_per_viewer(self):
+        clock = {"mode": "day_counter", "day": 1, "hour": 8, "minute": 0}
+        original = 'Hẹn gặp ở thư viện lúc 8 giờ ngày mai.'
+        history = [message(1, event(original, witnesses=["user", "vy", "tuan"], clock=clock)),
+                   message(2, event('Dời hẹn ở thư viện sang 9 giờ ngày mai.',
+                                    witnesses=["user", "vy"], clock=clock)),
+                   {"speaker": "tuan", "turn_id": 3, "events": [event(
+                       'Tuấn kể “' + original + '”', actor_id="tuan", kind="speech",
+                       witnesses=["tuan", "vy", "khanh"], clock=clock)]}]
+        vy_recall = recall(history, ["vy"], "thư viện", recent=0)
+        self.assertFalse(any(x["text"] == original for x in vy_recall))
+        self.assertFalse({1, 3} & {x["turn_id"] for x in vy_recall})
+        self.assertIn(1, [x["turn_id"] for x in recall(history, ["tuan"], "thư viện", recent=0)])
+        self.assertEqual(recall(history, ["vy", "tuan"], "thư viện", recent=0), [])
+        self.assertIn(1, [x["turn_id"] for x in inspect_memories(history, "vy", "thư viện")])
+        self.assertEqual([x["turn_id"] for x in recall(history, ["khanh"], "thư viện", recent=0)], [3])
+        history.append(message(4, event('Hủy hẹn ở thư viện.', witnesses=["user", "vy"], clock=clock)))
+        vy_recall = recall(history, ["vy"], "thư viện", recent=0)
+        self.assertFalse(any(x["text"] == original for x in vy_recall))
+        self.assertFalse({1, 3} & {x["turn_id"] for x in vy_recall})
+        self.assertIn(4, [x["turn_id"] for x in vy_recall])
+
     def test_recall_after_100_turns_and_permissions(self):
         history = [message(1, event())]
         history.extend(message(i, event("Tôi chào Vy", kind="speech")) for i in range(2, 102))

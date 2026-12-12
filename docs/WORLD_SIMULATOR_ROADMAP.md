@@ -2,6 +2,36 @@
 
 Mốc đối chiếu V2 là `ec10a6f`. Xem [kiến trúc WebUI](ARCHITECTURE_CURRENT.md), [hành vi nhập vai cần giữ](ROLEPLAY_BEHAVIORAL_CORE.md) và [kế hoạch đánh giá Chronicle](MERGE_READINESS.md).
 
+## P3 · Lý do truy xuất và lịch ưu tiên cho Writer · 13/12/2026
+
+Trong **Ký ức nhân vật**, mỗi kết quả giải thích vì sao nó xuất hiện. Ví dụ, khi Vy từng nghe cả “Mã là CAM” và “Mã là TÍM”, tìm `CAM` có thể trả cả hai. Câu đầu khớp từ khóa, câu sau giúp đối chiếu hai lời về cùng chủ đề. Mức tin tưởng nguồn vẫn có lý do riêng.
+
+| `retrieval_reason` trong `POST /api/group/memories` | Ý nghĩa |
+| --- | --- |
+| `recent` | Mở danh sách gần đây khi chưa tìm kiếm |
+| `keyword` | Có từ khớp sau khi chuẩn hóa |
+| `subject` | Cùng chủ đề với kết quả khác dù không khớp từ trực tiếp |
+| `semantic` | Model cục bộ bổ sung khi còn chỗ |
+
+Trường này chỉ có trong kết quả tra cứu. Giao diện bỏ qua nhãn lạ hoặc thiếu. Không cần đổi schema SQLite, cấu hình Writer hay phiên V2.
+
+**Lịch của Writer** lấy tối đa 5 mục mà mọi người trong góc nhìn đều biết giống nhau. Engine xếp mục đến giờ lên trước, tiếp theo là các hạn sắp tới từ gần đến xa, rồi đến dự định chưa xác định được hạn theo thứ tự mới nhất. Mục quá giờ, đã dời hoặc đã hủy rời danh sách này. Bảng lịch của người chơi vẫn hiển thị tối đa 20 mục theo lịch sử, kể cả các thay đổi.
+
+Khi Vy nghe riêng lời dời hoặc hủy, phần truy xuất dài hạn của Vy và góc nhìn chung với Tuấn bỏ lời hẹn cũ cùng lời kể lại đã xác minh có chung nguồn. Tuấn vẫn có thể nhớ giờ cũ khi trả lời một mình. Tin gần đây vẫn giữ nguyên lời từng nghe. Lịch hiện chỉ ghi nhận phát ngôn của người chơi. Nếu một NPC chỉ nghe hẹn qua NPC khác, việc hủy riêng sau đó chưa thể tự liên kết với lời kể ấy.
+
+### Độ nhiễu và thời gian truy xuất trên CPU
+
+Chạy `python -B -m gate_eval.eval_memory_dialogue` sau khi đặt `RPLAB_EMBEDDING_DIR` theo hướng dẫn bên dưới. [Bộ đo](../gate_eval/eval_memory_dialogue.py) dùng một hội thoại nhóm giả lập có 6 chủ đề. Mỗi chủ đề có 2 lời riêng cho Vy, một lời công khai dễ nhầm và 2 cách hỏi. Sau 100 tin đệm, bộ đo kiểm tra 5 kết quả đầu của từng câu, rồi thử lại với Tuấn và góc nhìn chung. Mỗi câu của Vy được đo 3 lần, tổng cộng 36 mẫu cho mỗi cấu hình. Thời gian chỉ tính hàm truy xuất trong bộ nhớ sau khi nạp model, chưa tính SQLite, giao diện hay sinh lời đáp.
+
+| Cấu hình | Mục đúng / 24 | Mục sai | Lộ lời riêng / 24 lượt trái quyền | p50 | p95 |
+| --- | --- | --- | --- | --- | --- |
+| Từ khóa | 15 | 20 | 0 | 6,97 ms | 9,29 ms |
+| Từ khóa kèm MiniLM | 18 | 37 | 0 | 574,99 ms | 670,62 ms |
+
+MiniLM tìm thêm 3 mục đúng nhưng trả thêm 17 mục sai. Bốn câu diễn đạt lại về chuyến phà, mèo mun, bánh sinh nhật và vườn rau vẫn trượt cả 5 vị trí. Vì vậy tìm theo nghĩa tiếp tục là tùy chọn. Thời gian đo được phụ thuộc máy và tải CPU.
+
+QA đạt 95 test engine, 98 test WebUI và 3 bài Chrome. Trên SQLite tạm sau 102 tin đệm, việc dời rồi hủy riêng vẫn giữ đúng lịch của Vy và Tuấn. Tra cứu không làm thay đổi phiên đã lưu. Bộ đo từ khóa cũ đạt 20/20. Bộ câu hỏi không trùng từ khóa sau khi mở lại SQLite vẫn đạt 0/10 với từ khóa và 4/10 khi bổ sung MiniLM. Không phát hiện lộ lời riêng trong các bài đo. Đợt này chạy MiniLM thật trên CPU và giả lập lời đáp hội thoại.
+
 ## P3 · Lịch hẹn theo từng nhân vật tại `2ab7c92` và thử tìm theo nghĩa tại `b4d06f0`
 
 ### Theo dõi một lời hẹn
@@ -290,4 +320,4 @@ Khi mở lại phiên, mọi nhân vật vẫn giữ đúng những gì từng n
 
 Agent chính chốt schema, quyền sở hữu state và tiêu chí nghiệm thu trước mỗi chặng. `webui_dev` phụ trách giao diện, endpoint, pipeline WebUI và test đi kèm. `engine_dev` phụ trách phần engine độc lập và persistence thuộc phạm vi ISO khi được chọn tái sử dụng. Xem xét cơ chế nghe trong `iso_engine/engine.py` và checkpoint trước khi quyết định dùng chung. `qa` kiểm tra độc lập bằng dữ liệu tạm, đối chiếu lỗi với baseline. Mỗi tệp chỉ có một người sửa trong cùng đợt.
 
-**Đợt tiếp theo** bổ sung lý do truy xuất ngay trong bảng ký ức, ưu tiên lịch sắp đến hạn khi có nhiều kế hoạch và kiểm tra trường hợp lời hẹn cũ xuất hiện lại sau khi dời hoặc hủy. Đo độ nhiễu và độ trễ trên thêm các đoạn hội thoại tiếng Việt trước khi cân nhắc bật embedding mặc định. Khi sang P4, thử cho NPC chọn trả lời, hỏi lại hoặc im lặng theo điều họ biết và mục tiêu cá nhân. Dùng lại cảnh Bến Nghé để so giọng, xưng hô và nhịp với V2. Đo lại số request trên toàn lượt trước khi kết luận về ngân sách P5. Giữ nguyên Writer mặc định trong lúc đánh giá.
+**Đợt tiếp theo · Thử nghiệm P4** dùng lại [cảnh Bến Nghé](WORLD_SIMULATOR_LIVE_TEST.md). Với cùng câu hỏi về mã, cho Vy mục tiêu giữ kín và Khánh mục tiêu xác minh. Thử ba lựa chọn trả lời, hỏi lại hoặc im lặng trên dữ liệu từng người được phép biết. Đổi mục tiêu rồi chạy lại để tách ảnh hưởng của mục tiêu khỏi ảnh hưởng của quyền biết. Khánh không được nhận mã khi chưa có nguồn hợp lệ. Gọi tên không tự đưa NPC sang địa điểm khác. So giọng, xưng hô và nhịp với V2, giữ Writer mặc định và đo số request trên toàn lượt trước khi kết luận về ngân sách P5.

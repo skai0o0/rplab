@@ -15,7 +15,8 @@ function mockFetch() {
       if (h.fail) return Response.json({error:'Lỗi thử nghiệm'}, {status:400});
       if (h.defer) return new Promise(resolve => { h.release = resolve; });
       return Response.json({memories:[{turn_id:4, actor_id:'npc', text:'<img src=x onerror=alert(1)>',
-        source_type:'relay', status:'active', confidence:'reported', belief:'preferred', belief_reason:'trust', clock:{hour:8,minute:5}}],
+        source_type:'relay', status:'active', confidence:'reported', belief:'preferred', belief_reason:'trust', retrieval_reason:'keyword', clock:{hour:8,minute:5}},
+        ...['recent','subject','semantic','unknown','toString',null].map((reason,i)=>({turn_id:10+i,actor_id:'npc',text:'Lời '+i,retrieval_reason:reason}))],
         agenda:[{turn_id:5,kind:'appointment',text:'Hẹn <img src=x> thư viện',status:'scheduled',due:{day:14,month:12,year:2026,hour:8,minute:0}},
           {turn_id:6,kind:'intention',text:'X'.repeat(400),status:'planned',due:{mode:'day_counter',day:13,hour:9,minute:0}},
           {turn_id:7,kind:'intention',text:'Việc trước đó',status:'past',due:{mode:'day_counter',day:12,hour:8,minute:0}}]});
@@ -55,6 +56,11 @@ async function testPage() {
       $('characterMemoryList').textContent.includes('độ tin cậy nguồn khác nhau') &&
       $('characterMemoryList').textContent.includes('08:05'), 'provenance and time rendered');
     check(!$('characterMemoryList').querySelector('img') && $('characterMemoryList').textContent.includes('<img'), 'content displayed as text');
+    const rows=[...$('characterMemoryList').children].map(row=>row.textContent);
+    check(rows[0].includes('Truy xuất: Khớp từ khóa') && rows[0].includes('độ tin cậy nguồn khác nhau') &&
+      rows[1].includes('Truy xuất: Ký ức gần đây') && rows[2].includes('Truy xuất: Liên quan đến chủ đề') &&
+      rows[3].includes('Truy xuất: Tương đồng về nghĩa') && rows.slice(4).every(row=>!row.includes('Truy xuất:')),
+      'retrieval reasons are distinct from belief and unknown values are hidden');
     $('characterMemoryQuery').value='mã';$('characterMemorySearch').click();await tick();
     check(h.requests.at(-1).query==='mã','search query submitted');
     const countBeforeReload=h.requests.length;
