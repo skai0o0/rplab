@@ -16,6 +16,12 @@ _SPEECH_AFTER_MOVE = re.compile(
     r'(?:chào|nói|gọi|hỏi|thì thầm|ghé tai|kề tai|nhắn|nghĩ|tự nhủ)\b)',
     re.IGNORECASE,
 )
+# A bare "hẹn" is also part of destinations such as "điểm hẹn". Only
+# split it as a new utterance when a clause separator makes that explicit.
+_APPOINTMENT_AFTER_MOVE = re.compile(
+    r'(?:[,;]\s*|\s+(?:và|rồi|sau đó)\s+)(?=(?:(?:tôi|mình)\s+)?hẹn\b)',
+    re.IGNORECASE,
+)
 
 
 def _location(state: dict[str, Any]) -> str | None:
@@ -133,8 +139,9 @@ def build_events(pack: dict[str, Any], before: dict[str, Any], after: dict[str, 
     if move_match:
         tail = text[move_match.start():]
         boundary = _SPEECH_AFTER_MOVE.search(tail)
+        appointment = _APPOINTMENT_AFTER_MOVE.search(tail)
         punctuation = re.search(r'[.!?](?=\s|$)', tail)
-        cut = min([m.start() for m in (boundary, punctuation) if m] or [len(tail)])
+        cut = min([m.start() for m in (boundary, appointment, punctuation) if m] or [len(tail)])
         if punctuation and cut == punctuation.start():
             cut += 1
         prefix = text[:move_match.start()]

@@ -2706,6 +2706,27 @@ def compile_context_4zones(pack, state, history, dec, active_lore=None):
             z4_beliefs = ("[NIỀM TIN VỀ LỜI GẦN ĐÂY]\n"
                           "Các nhận định dưới đây chỉ là niềm tin của góc nhìn này, chưa xác thực.\n" + "\n".join(hints))
 
+    z4_agenda = ""
+    if state.get("simulation_enabled") is True and state.get("_simulation_agenda"):
+        status_labels = {"scheduled": "đã hẹn", "due": "đến giờ hẹn", "past": "đã qua giờ hẹn",
+                         "cancelled": "đã hủy", "rescheduled": "đã dời"}
+        lines = []
+        for item in state["_simulation_agenda"]:
+            due = f" · giờ dự kiến {rpformat.format_clock(item['due'])}" if item.get("due") else ""
+            appointment = item.get("kind") == "appointment"
+            kind = "hẹn gặp" if appointment else "dự định"
+            if item["status"] == "planned":
+                status = "dự kiến" if item.get("due") else "chưa đủ ngày giờ"
+            elif not appointment and item["status"] in ("due", "past"):
+                status = "đến giờ dự kiến" if item["status"] == "due" else "qua giờ dự kiến"
+            else:
+                status = status_labels.get(item["status"], "chưa đủ ngày giờ")
+            text = item["text"]
+            text = text if len(text) <= 320 else text[:319] + "…"
+            lines.append(f"- Lượt {item['turn_id']} · {kind} · {status}{due}: {text}")
+        z4_agenda = ("[LỊCH HẸN VÀ DỰ ĐỊNH ĐƯỢC BIẾT]\n"
+                     "Đây là kế hoạch được nhắc đến, chưa xác nhận đã xảy ra hay nhân vật đã tới nơi.\n" + "\n".join(lines))
+
     # 4. Pronouns & Relationships
     if sp in chars:
         pr = rpformat.resolve_pronouns(pack, state, sp, ch_participants, focus_id=focus_target(history, sp))
@@ -2841,7 +2862,7 @@ def compile_context_4zones(pack, state, history, dec, active_lore=None):
         tail_parts.append(prompts.get_text("writer.tail_narrator"))
     z4_tail = "\n\n".join(tail_parts)
 
-    zone4 = "\n\n".join(p for p in [z4_state, z4_lore, z4_mem, z4_recall, z4_beliefs, z4_dir, z4_speaker, z4_pronouns, z4_tail] if p)
+    zone4 = "\n\n".join(p for p in [z4_state, z4_lore, z4_mem, z4_recall, z4_beliefs, z4_agenda, z4_dir, z4_speaker, z4_pronouns, z4_tail] if p)
 
     return [
         {"role": "system", "content": zone1},

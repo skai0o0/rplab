@@ -1197,8 +1197,16 @@ class Handler(BaseHTTPRequestHandler):
                 memories = inspect_memories(group.rp_history(session.get("history") or []), viewer, query, trust=trust)
                 fields = ("turn_id", "event_index", "actor_id", "kind", "text", "clock",
                           "source_type", "status", "confidence", "supersedes", "belief", "belief_reason")
-                self._json({"memories": [{field: item[field] for field in fields if field in item}
-                                          for item in memories]})
+                result = {"memories": [{field: item[field] for field in fields if field in item}
+                                       for item in memories]}
+                if req.get("include_agenda") is True:
+                    from iso_engine import agenda
+                    agenda_fields = ("turn_id", "event_index", "kind", "text", "created", "due", "status", "replaces")
+                    entries = agenda.project(group.rp_history(session.get("history") or []), [viewer],
+                                             session["state"].get("clock") or {}, limit=20)
+                    result["agenda"] = [{field: item[field] for field in agenda_fields if field in item}
+                                        for item in entries]
+                self._json(result)
             except (ValueError, TypeError, KeyError, json.JSONDecodeError):
                 self._json({"error": "Không tra cứu được ký ức. Kiểm tra phiên, nhân vật và từ khóa."}, 400)
             except Exception:

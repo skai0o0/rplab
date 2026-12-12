@@ -79,6 +79,48 @@ class CharacterMemoryTests(unittest.TestCase):
         server.db.upsert_session("old", "group", "Legacy", self.pack, state, self.history)
         self.assertEqual(self.endpoint({"session_id": "old", "viewer": self.vy})["code"], 400)
 
+    def test_agenda_requires_opt_in_and_is_scoped_to_viewer(self):
+        clock = {"mode": "calendar", "year": 2026, "month": 12, "day": 13, "hour": 8, "minute": 0}
+        history = [{"speaker": "user", "turn_id": 1, "events": [{"actor_id": "user", "kind": "whisper",
+                    "text": 'Tôi ghé tai Vy nói nhỏ “Mai gặp nhau lúc 8 giờ ở thư viện nhé.”',
+                    "clock": clock, "witnesses": ["user", self.vy]}]}]
+        self.state["clock"] = clock
+        server.db.upsert_session("appointment", "group", "Test", self.pack, self.state, history)
+        plain = self.endpoint({"session_id": "appointment", "viewer": self.vy})
+        self.assertEqual(set(plain["body"]), {"memories"})
+        vy = self.endpoint({"session_id": "appointment", "viewer": self.vy, "include_agenda": True})
+        self.assertEqual(len(vy["body"]["agenda"]), 1)
+        item = vy["body"]["agenda"][0]
+        self.assertEqual(item["kind"], "appointment")
+        self.assertEqual(item["status"], "scheduled")
+        self.assertEqual(tuple(item["due"][key] for key in ("year", "month", "day", "hour", "minute")),
+                         (2026, 12, 14, 8, 0))
+        self.assertNotIn("witnesses", item)
+        tuan = self.endpoint({"session_id": "appointment", "viewer": self.tuan, "include_agenda": True})
+        self.assertEqual(tuan["body"]["agenda"], [])
+
+    def test_agenda_prompt_caps_text_and_labels_intention_deadlines(self):
+        decision = {"speaker": self.vy, "speaker_name": "Vy", "turn_type_label": "", "active_modules": []}
+        state = copy.deepcopy(self.state)
+        state["_simulation_agenda"] = [
+            {"turn_id": 1, "kind": "intention", "status": "planned", "text": "X" * 400,
+             "due": {"mode": "day_counter", "day": 13, "hour": 8, "minute": 0}},
+            {"turn_id": 2, "kind": "intention", "status": "due", "text": "Dự định đến thư viện.",
+             "due": {"mode": "day_counter", "day": 13, "hour": 8, "minute": 0}},
+            {"turn_id": 3, "kind": "intention", "status": "past", "text": "Dự định về nhà.",
+             "due": {"mode": "day_counter", "day": 12, "hour": 9, "minute": 0}},
+            {"turn_id": 4, "kind": "intention", "status": "planned", "text": "Dự định đi chơi.", "due": None},
+        ]
+        messages, *_ = server.turn_pipeline.compile_turn(self.pack, state, [], decision, [], {})
+        prompt = messages[-1]["content"]
+        self.assertIn("dự định · dự kiến · giờ dự kiến Ngày 13", prompt)
+        self.assertIn("đến giờ dự kiến", prompt)
+        self.assertIn("qua giờ dự kiến", prompt)
+        self.assertIn("chưa đủ ngày giờ", prompt)
+        self.assertIn("X" * 319 + "…", prompt)
+        self.assertNotIn("X" * 320, prompt)
+        self.assertEqual(len(state["_simulation_agenda"][0]["text"]), 400)
+
     def test_writer_labels_relay_without_attributing_to_user(self):
         self.state["active_channel"] = {"channel_type": "dm_text", "participants": ["user", self.tuan]}
         self.history.extend({"speaker": "user", "turn_id": turn, "events": [{"actor_id": "user", "kind": "message",

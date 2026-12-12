@@ -575,6 +575,122 @@ class SimulationTurnTests(unittest.TestCase):
         self.assertNotIn("HOA-17", json.dumps(captured, ensure_ascii=False))
         self.assertNotEqual(state["clock"], self.state["clock"])
 
+    def test_plans_keep_time_and_place_through_save_reload_and_retry(self):
+        self.state["clock"] = {"mode": "calendar", "year": 2026, "month": 12, "day": 13, "hour": 8, "minute": 0}
+        self.state["locations"]["library"] = {"name": "thư viện", "parent": None, "desc": "", "tags": [],
+                                                "travel_min": 8, "lore_ids": []}
+        original_clock = copy.deepcopy(self.state["clock"])
+        original_location = self.state["entities"]["user"]["location_id"]
+        with tempfile.TemporaryDirectory() as temporary, patch.object(server.db, "DB_PATH", str(Path(temporary) / "sim.db")):
+            server.db.upsert_session("simulation-test", "group", "Test", self.pack, self.state, [])
+            false_decision = {"user_time_delta": "next_morning", "user_move_to": "library", "speaker": self.vy, "cost": 0}
+            with patch.object(server.group, "direct", return_value=false_decision):
+                for index, text in enumerate((
+                    'Tôi ghé tai Vy nói nhỏ “Mai gặp nhau lúc 8 giờ ở thư viện nhé.”',
+                    'Tôi định đi đến thư viện ngày mai.',
+                    'Hẹn gặp ở thư viện lúc 15:30 ngày mai.',
+                    'Dời hẹn ở thư viện sang 9 giờ ngày mai.',
+                    'Hủy hẹn ở thư viện.',
+                )):
+                    self.state = server.db.get_session("simulation-test")["state"]
+                    events, _ = self.run_turn(text, force=self.vy, real_db=True, real_update=True,
+                                              api_key="fixture", request_id=f"plan-{index}")
+                    self.assertFalse(any(event["type"] == "error" for event in events), events)
+                    commit = next(event for event in events if event["type"] == "commit")
+                    self.assertEqual(commit["state"]["clock"], original_clock, text)
+                    self.assertEqual(commit["state"]["entities"]["user"]["location_id"], original_location, text)
+                    self.assertNotIn("_simulation_agenda", commit["state"])
+                    if index == 0:
+                        # A retried request uses the original revision and returns the saved commit.
+                        retry, _ = self.run_turn(text, force=self.vy, real_db=True, real_update=True,
+                                                 api_key="fixture", request_id="plan-0")
+                        self.assertEqual(next(event for event in retry if event["type"] == "commit"), commit)
+            saved = server.db.get_session("simulation-test")
+            self.assertEqual(saved["state"]["clock"], original_clock)
+            self.assertEqual(saved["state"]["entities"]["user"]["location_id"], original_location)
+            self.assertNotIn("_simulation_agenda", json.dumps(saved, ensure_ascii=False))
+            from iso_engine import agenda
+            vy = agenda.project(saved["history"], [self.vy], saved["state"]["clock"])
+            tuan = agenda.project(saved["history"], [self.tuan], saved["state"]["clock"])
+            self.assertTrue(any("Mai gặp nhau" in item["text"] for item in vy))
+            self.assertFalse(any("Mai gặp nhau" in item["text"] for item in tuan))
+            self.assertTrue(any(item["kind"] == "intention" for item in vy))
+
+    def test_reschedule_and_cancel_one_known_appointment(self):
+        self.state["clock"] = {"mode": "calendar", "year": 2026, "month": 12, "day": 13, "hour": 8, "minute": 0}
+        with tempfile.TemporaryDirectory() as temporary, patch.object(server.db, "DB_PATH", str(Path(temporary) / "sim.db")):
+            server.db.upsert_session("simulation-test", "group", "Test", self.pack, self.state, [])
+            for index, text in enumerate(('Hẹn gặp ở thư viện lúc 15:30 ngày mai.',
+                                          'Dời hẹn ở thư viện sang 9 giờ ngày mai.',
+                                          'Hủy hẹn ở thư viện.')):
+                self.state = server.db.get_session("simulation-test")["state"]
+                events, _ = self.run_turn(text, force=self.vy, real_db=True, request_id=f"schedule-{index}")
+                self.assertFalse(any(event["type"] == "error" for event in events), events)
+            saved = server.db.get_session("simulation-test")
+            from iso_engine import agenda
+            entries = agenda.project(saved["history"], [self.vy], saved["state"]["clock"])
+            self.assertEqual([entry["status"] for entry in entries], ["cancelled", "cancelled", "rescheduled"])
+            self.assertEqual(entries[-1]["due"]["hour"], 15)
+            self.assertEqual(entries[-2]["due"]["hour"], 9)
+            self.assertEqual(entries[0]["replaces"]["turn_id"], entries[1]["turn_id"])
+
+    def test_agenda_writer_preview_replay_and_actual_movement(self):
+        self.state["clock"] = {"mode": "calendar", "year": 2026, "month": 12, "day": 13, "hour": 8, "minute": 0}
+        with tempfile.TemporaryDirectory() as temporary, patch.object(server.db, "DB_PATH", str(Path(temporary) / "sim.db")):
+            server.db.upsert_session("simulation-test", "group", "Test", self.pack, self.state, [])
+            events, _ = self.run_turn('Tôi ghé tai Vy nói nhỏ “Mai gặp nhau lúc 8 giờ ở thư viện nhé.”',
+                                      force=self.vy, real_db=True, request_id="private-plan")
+            self.assertFalse(any(e["type"] == "error" for e in events))
+            saved = server.db.get_session("simulation-test")
+            self.state = saved["state"]
+            old = saved["history"]
+            text = "Vy ơi, hẹn thế nào?"
+            events, captured = self.run_turn(text, force=self.vy, real_db=True, request_id="ask-plan")
+            self.assertFalse(any(e["type"] == "error" for e in events))
+            messages = captured["writer"]["messages"]
+            zone = messages[-1]["content"]
+            self.assertIn("[LỊCH HẸN VÀ DỰ ĐỊNH ĐƯỢC BIẾT]", zone)
+            self.assertIn("thư viện", zone)
+            self.assertIn("chưa xác nhận đã xảy ra", zone)
+            self.assertNotIn("_simulation_agenda", json.dumps(server.db.get_session("simulation-test"), ensure_ascii=False))
+
+            request = {"pack": self.pack, "state": self.state, "history": old, "user_msg": text,
+                       "options": {}, "force_speaker": self.vy}
+            handler = object.__new__(server.Handler)
+            handler.path = "/api/group/preview"
+            handler._body = lambda: json.dumps(request, ensure_ascii=False).encode()
+            preview = {}
+            handler._json = lambda body, code=200: preview.update(body=body, code=code)
+            handler.do_POST()
+            self.assertEqual(preview["code"], 200)
+            self.assertEqual(preview["body"]["messages"], messages)
+            replay_messages = {}
+            def writer(key, pack, state, history, decision, source, options, gen, msgs, lore, trans, streams, emit):
+                replay_messages["messages"] = copy.deepcopy(msgs)
+                return {"text": "Chào.", "cost": 0, "usage": {}, "judge": None, "rejudge": None,
+                        "translation": None, "pass1": None, "pass2": None, "draft": "", "reasoning": ""}
+            replay = {**request, "replay_ctx": {"state_before": self.state, "history_before": old,
+                      "user_msg": text, "force_speaker": self.vy}}
+            with patch.object(server, "env", return_value=""), patch.object(server.turn_writer, "render_turn", side_effect=writer):
+                handler._group_replay(replay)
+            self.assertEqual(replay_messages["messages"], messages)
+            tuan_state, _ = server.simulation.context(self.pack, self.state, old, {"speaker": self.tuan}, recall=True)
+            self.assertEqual(tuan_state["_simulation_agenda"], [])
+            shared_state, _ = server.simulation.context(self.pack, self.state, old, {"speaker": self.vy},
+                                                         viewers=[self.vy, self.tuan], recall=True)
+            self.assertEqual(shared_state["_simulation_agenda"], [])
+
+        actual = [{"speaker": "user", "content": "Tôi đi đến sân trường và hẹn Vy ngày mai."}]
+        _, moved, _ = server.turn_pipeline.route_turn("", "", "", self.pack, self.state, actual,
+                                                       source="user", channel_override="auto", mode="single", new_user_turn=True)
+        self.assertEqual(moved["entities"]["user"]["location_id"], "yard")
+        with patch.object(server.group, "direct", return_value={"user_time_delta": "next_morning", "cost": 0}):
+            _, moved, _ = server.turn_pipeline.route_turn("fixture", "", "", self.pack, self.state,
+                                                           [{"speaker": "user", "content": "Tôi đi đến sân trường và hẹn Vy ngày mai."}],
+                                                           source="user", channel_override="auto", mode="single", new_user_turn=True)
+        self.assertEqual(moved["entities"]["user"]["location_id"], "yard")
+        self.assertEqual((moved["clock"]["day"], moved["clock"]["hour"], moved["clock"]["minute"]), (13, 8, 5))
+
     def test_future_appointment_does_not_advance_clock(self):
         history = [{"speaker": "user", "content": 'Tôi nói với Vy: “Mai gặp nhau lúc 8 giờ nhé.”'}]
         _, state, _ = server.turn_pipeline.route_turn(

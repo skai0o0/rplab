@@ -15,7 +15,10 @@ function mockFetch() {
       if (h.fail) return Response.json({error:'Lỗi thử nghiệm'}, {status:400});
       if (h.defer) return new Promise(resolve => { h.release = resolve; });
       return Response.json({memories:[{turn_id:4, actor_id:'npc', text:'<img src=x onerror=alert(1)>',
-        source_type:'relay', status:'active', confidence:'reported', belief:'preferred', belief_reason:'trust', clock:{hour:8,minute:5}}]});
+        source_type:'relay', status:'active', confidence:'reported', belief:'preferred', belief_reason:'trust', clock:{hour:8,minute:5}}],
+        agenda:[{turn_id:5,kind:'appointment',text:'Hẹn <img src=x> thư viện',status:'scheduled',due:{day:14,month:12,year:2026,hour:8,minute:0}},
+          {turn_id:6,kind:'intention',text:'X'.repeat(400),status:'planned',due:{mode:'day_counter',day:13,hour:9,minute:0}},
+          {turn_id:7,kind:'intention',text:'Việc trước đó',status:'past',due:{mode:'day_counter',day:12,hour:8,minute:0}}]});
     }
     if (url === '/api/db/session' && opts?.method === 'POST') {
       const saved=JSON.parse(opts.body);saved.state.simulation_revision++;
@@ -42,6 +45,12 @@ async function testPage() {
     check(!box.hidden && $('characterMemoryViewer').value==='npc','simulation panel and viewer');
     box.open=true;await tick();await tick();
     check(h.requests.at(-1).session_id==='first' && h.requests.at(-1).viewer==='npc','session and viewer request');
+    check(h.requests.at(-1).include_agenda===true,'agenda requested explicitly');
+    check($('characterAgendaList').textContent.includes('14/12/2026 08:00') && $('characterAgendaList').textContent.includes('Đã hẹn') &&
+      !$('characterAgendaList').querySelector('img'),'agenda date and safe content');
+    check($('characterAgendaList').textContent.includes('Dự định · Dự kiến · Ngày 13 09:00') &&
+      $('characterAgendaList').textContent.includes('Qua giờ dự kiến · Ngày 12 08:00') &&
+      $('characterAgendaList').textContent.includes('X'.repeat(400)),'intention labels, relative day and full text');
     check($('characterMemoryList').textContent.includes('Nghe kể lại') && $('characterMemoryList').textContent.includes('Đang nghiêng về') &&
       $('characterMemoryList').textContent.includes('độ tin cậy nguồn khác nhau') &&
       $('characterMemoryList').textContent.includes('08:05'), 'provenance and time rendered');
@@ -61,6 +70,7 @@ async function testPage() {
     check(h.requests.length===countBeforeTurn+1,'committed turn refreshes once');
     h.fail=true;$('characterMemorySearch').click();await tick();await tick();
     check($('characterMemoryStatus').textContent.includes('Lỗi thử nghiệm') && !$('characterMemoryList').children.length,'error clears stale results');
+    check($('characterAgendaStatus').textContent.includes('Không tải được') && !$('characterAgendaList').children.length,'agenda error clears stale results');
     h.fail=false;h.defer=true;$('characterMemorySearch').click();await tick();
     h.sessions.second={id:'second',pack,state:fixtureState(false),history:[]};
     await loadSessionById('second');

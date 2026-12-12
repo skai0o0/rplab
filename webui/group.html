@@ -92,7 +92,7 @@ details.meta div{margin:3px 0 0 10px}
 #characterMemoryBox .memory-search{display:flex;gap:6px;margin-left:0}
 #characterMemoryBox .memory-search input{flex:1;min-width:0}
 #characterMemoryBox .memory-search button{flex:none;width:auto}
-#characterMemoryList{max-height:280px;overflow-y:auto;overflow-wrap:anywhere}
+#characterMemoryList,#characterAgendaList{max-height:280px;overflow-y:auto;overflow-wrap:anywhere}
 .err{color:var(--err);font-size:13px;white-space:pre-wrap}
 .book{display:flex;align-items:center;gap:6px;padding:6px 0;border-bottom:1px solid var(--line);font-size:13px}
 .book b{font-weight:600}
@@ -264,6 +264,9 @@ details.side-sec .sec-body>*:first-child{margin-top:0}
         <div class="memory-search"><input id="characterMemoryQuery" type="search" placeholder="Để trống để xem gần đây"><button id="characterMemorySearch" type="button">Tìm</button></div>
         <div id="characterMemoryStatus" role="status"></div>
         <div id="characterMemoryList"></div>
+        <div class="side-sub">Lịch hẹn và dự định</div>
+        <div id="characterAgendaStatus" role="status"></div>
+        <div id="characterAgendaList"></div>
       </details>
       <details class="meta" id="memBox" style="display:none"><summary>Trí nhớ cứng (<span id="memCount">0</span> mục)</summary><div id="memList"></div></details>
       <details class="meta" id="summaryBox" style="display:none"><summary>Tóm tắt cảnh &amp; Cốt truyện</summary><div id="summaryText" style="white-space:pre-wrap"></div></details>
@@ -1194,6 +1197,8 @@ function renderMemoryControls() {
     $('characterMemoryQuery').value = '';
     $('characterMemoryList').replaceChildren();
     $('characterMemoryStatus').textContent = '';
+    $('characterAgendaList').replaceChildren();
+    $('characterAgendaStatus').textContent = '';
     for (const c of (enabled ? castList() : [])) {
       const option = document.createElement('option');
       option.value = c.id;
@@ -1213,14 +1218,16 @@ async function refreshCharacterMemories() {
   const query = $('characterMemoryQuery').value;
   $('characterMemoryList').replaceChildren();
   $('characterMemoryStatus').textContent = 'Đang tải ký ức…';
+  $('characterAgendaList').replaceChildren();
+  $('characterAgendaStatus').textContent = 'Đang tải lịch hẹn…';
   try {
     const response = await fetch('/api/group/memories', {
       method: 'POST', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({session_id: selectedSession, viewer, query}),
+      body: JSON.stringify({session_id: selectedSession, viewer, query, include_agenda: true}),
     });
     const result = await response.json();
     if (seq !== memoryRequestSequence || sessionId !== selectedSession || box.hidden) return;
-    if (!response.ok || result.error || !Array.isArray(result.memories)) throw new Error(result.error || 'Không tải được ký ức.');
+    if (!response.ok || result.error || !Array.isArray(result.memories) || !Array.isArray(result.agenda)) throw new Error(result.error || 'Không tải được ký ức.');
     $('characterMemoryStatus').textContent = result.memories.length ? `${result.memories.length} mục · Nội dung chưa xác thực` : 'Không tìm thấy ký ức phù hợp.';
     for (const memory of result.memories) {
       const row = document.createElement('div'); row.className = 'box';
@@ -1243,9 +1250,31 @@ async function refreshCharacterMemories() {
       const text = document.createElement('div'); text.style.whiteSpace = 'pre-wrap'; text.textContent = memory.text;
       row.append(heading, meta, text); $('characterMemoryList').append(row);
     }
+    $('characterAgendaStatus').textContent = result.agenda.length ? 'Kế hoạch được biết · Chưa xác nhận đã xảy ra' : 'Chưa có lịch hẹn hoặc dự định.';
+    const agendaStatus = {scheduled:'Đã hẹn', due:'Đến giờ hẹn', past:'Đã qua giờ hẹn',
+                          cancelled:'Đã hủy', rescheduled:'Đã dời'};
+    for (const item of result.agenda) {
+      const row = document.createElement('div'); row.className = 'box';
+      const heading = document.createElement('strong');
+      const due = item.due || {};
+      const date = due.mode === 'day_counter' && Number.isInteger(due.day) ? `Ngày ${due.day} `
+        : [due.day, due.month, due.year].every(Number.isInteger) ? `${due.day}/${due.month}/${due.year} ` : '';
+      const time = Number.isInteger(due.hour) && Number.isInteger(due.minute)
+        ? `${String(due.hour).padStart(2,'0')}:${String(due.minute).padStart(2,'0')}` : '';
+      const kind = item.kind === 'appointment' ? 'Hẹn gặp' : 'Dự định';
+      const status = item.status === 'planned' ? (item.due ? 'Dự kiến' : 'Chưa đủ ngày giờ')
+        : item.kind === 'intention' && item.status === 'due' ? 'Đến giờ dự kiến'
+        : item.kind === 'intention' && item.status === 'past' ? 'Qua giờ dự kiến'
+        : agendaStatus[item.status] || 'Chưa đủ ngày giờ';
+      heading.textContent = `Lượt ${item.turn_id} · ${kind} · ${status}` + (time ? ` · ${date}${time}` : '');
+      const text = document.createElement('div'); text.style.whiteSpace = 'pre-wrap'; text.textContent = item.text;
+      row.append(heading, text); $('characterAgendaList').append(row);
+    }
   } catch (err) {
-    if (seq === memoryRequestSequence && sessionId === selectedSession && !box.hidden)
+    if (seq === memoryRequestSequence && sessionId === selectedSession && !box.hidden) {
       $('characterMemoryStatus').textContent = 'Không tải được ký ức. ' + err.message;
+      $('characterAgendaStatus').textContent = 'Không tải được lịch hẹn.';
+    }
   }
 }
 $('characterMemoryBox').addEventListener('toggle', () => { if ($('characterMemoryBox').open) refreshCharacterMemories(); });

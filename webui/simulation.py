@@ -142,6 +142,23 @@ def movement_before_speech(pack, state, text, channel_type):
     return group.detect_location_change(pack, state, pieces[0] + ".", channel_type)
 
 
+def movement_before_plan(pack, state, text, channel_type):
+    """Detect an explicit present movement preceding a separate future plan."""
+    from iso_engine import agenda
+    if channel_type != "in_person" or agenda.is_planning(text):
+        return None
+    quotes = [match.span() for match in re.finditer(r'“[^”]*”|"[^"]*"|‘[^’]*’|\'[^\']*\'', text)]
+    for match in re.finditer(r'[,;]|\b(?:và|rồi|sau đó)\b', text, re.IGNORECASE):
+        if any(start <= match.start() < end for start, end in quotes):
+            continue
+        prefix, suffix = text[:match.start()], text[match.end():]
+        if agenda.is_planning(suffix) and not agenda.is_planning(prefix):
+            movement = group.detect_location_change(pack, state, prefix.strip() + ".", channel_type)
+            if movement:
+                return movement
+    return None
+
+
 def viewer_trust(pack, state, viewers):
     """Read only explicit directed trust, with authored fallback for missing values."""
     if not isinstance(viewers, (list, tuple)) or len(viewers) != 1:
@@ -168,6 +185,7 @@ def context(pack, state, history, decision, viewers=None, *, recall=False):
     snapshot = copy.deepcopy(state)
     snapshot.pop("_simulation_recall", None)
     snapshot.pop("_simulation_recent_beliefs", None)
+    snapshot.pop("_simulation_agenda", None)
     snapshot.pop("_simulation_remote_projection", None)
     snapshot["story_arc"] = ""
     snapshot["recent_scenes"] = []
@@ -192,7 +210,7 @@ def context(pack, state, history, decision, viewers=None, *, recall=False):
                 entity.pop("transit", None)
                 entity.pop("at_door", None)
     if recall:
-        from iso_engine import event_memory
+        from iso_engine import event_memory, agenda
         query = next((m.get("content", "") for m in reversed(visible)
                       if m.get("speaker") == "user"), "")
         trust = viewer_trust(pack, state, viewers)
@@ -200,6 +218,7 @@ def context(pack, state, history, decision, viewers=None, *, recall=False):
             history, viewers, query, recent=WORKING_HISTORY_LIMIT, trust=trust, recall_limit=5, recent_limit=5)
         snapshot["_simulation_recall"] = recalled
         snapshot["_simulation_recent_beliefs"] = recent_beliefs
+        snapshot["_simulation_agenda"] = agenda.project(history, viewers, state.get("clock") or {}, limit=5)
         visible = visible[-WORKING_HISTORY_LIMIT:]
     return snapshot, visible
 
@@ -209,6 +228,7 @@ def merge_state(full_state, scoped_after, private_witnesses=None):
     result = copy.deepcopy(scoped_after)
     result.pop("_simulation_recall", None)
     result.pop("_simulation_recent_beliefs", None)
+    result.pop("_simulation_agenda", None)
     if result.pop("_simulation_remote_projection", False):
         result["locations"] = copy.deepcopy(full_state.get("locations") or {})
         for cid, entity in (result.get("entities") or {}).items():

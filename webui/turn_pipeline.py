@@ -121,7 +121,17 @@ def _route_simulation(key, director, pack, state, history, source, channel_overr
 
     before = copy.deepcopy(state)
     decision = _fallback_decision(pack, state, history, source, channel_override, "single", None, None, "simulation")
-    if new_user_turn and decision.get("user_move_to") in (None, "stay", "new_place"):
+    from iso_engine import agenda
+    planning = bool(new_user_turn and agenda.is_planning(history[-1]["content"]))
+    planned_movement = (simulation.movement_before_plan(pack, state, history[-1]["content"], decision["channel_type"])
+                        if new_user_turn and not planning else None)
+    if planning:
+        decision.update({"user_move_to": "stay", "user_time_delta": "instant"})
+        decision.pop("move_status", None)
+        decision.pop("explicit_time_override", None)
+    elif planned_movement:
+        decision.update(planned_movement)
+    if new_user_turn and not planning and decision.get("user_move_to") in (None, "stay", "new_place"):
         movement = simulation.movement_before_speech(pack, state, history[-1]["content"], decision["channel_type"])
         if movement:
             decision.update(movement)
@@ -139,7 +149,7 @@ def _route_simulation(key, director, pack, state, history, source, channel_overr
             raise ValueError("Hãy chọn chính xác một người nhận trước khi gửi tin nhắn riêng.")
         decision["addressee"] = targets[0]
     prior_transit = copy.deepcopy(((before.get("entities") or {}).get("user") or {}).get("transit"))
-    if new_user_turn and not group._is_pure_dialogue_time_mention(history[-1]["content"]):
+    if new_user_turn and not planning and not planned_movement and not group._is_pure_dialogue_time_mention(history[-1]["content"]):
         clock = group._detect_narration_clock(history[-1]["content"], state.get("clock"), is_opening=len(history) <= 1)
         if clock:
             decision.update({"user_time_delta": "explicit_time", "explicit_time_override": clock})
@@ -192,7 +202,7 @@ def _route_simulation(key, director, pack, state, history, source, channel_overr
         except Exception:
             pass
     directed_delta = directed.get("user_time_delta")
-    if (new_user_turn and decision.get("user_time_delta") == "instant"
+    if (new_user_turn and not planning and not planned_movement and decision.get("user_time_delta") == "instant"
             and directed_delta in (*rpformat.TIME_DELTAS, "next_morning")
             and directed_delta != "instant"
             and not group._is_pure_dialogue_time_mention(history[-1]["content"])):

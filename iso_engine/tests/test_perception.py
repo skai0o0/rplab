@@ -145,6 +145,25 @@ class PerceptionTests(unittest.TestCase):
         self.assertEqual(events[1]["witnesses"], ["user", "khanh"])
         self.assertNotIn("HOA-17", str(visible_history([{"speaker": "user", "events": events}], ["vy"])))
 
+    def test_appointment_after_move_is_known_only_at_destination(self):
+        events = build_events(self.pack, self.before, self.after,
+                              "Tôi đi đến sân trường và hẹn Khánh ngày mai.", self.decision)
+        self.assertEqual([event["kind"] for event in events], ["move", "speech"])
+        self.assertEqual(events[1]["text"], "hẹn Khánh ngày mai.")
+        self.assertEqual(events[1]["witnesses"], ["user", "khanh"])
+        history = [{"speaker": "user", "turn_id": 1, "events": events}]
+        self.assertNotIn("hẹn", str(visible_history(history, ["vy"])))
+        from iso_engine.agenda import project
+        self.assertEqual(len(project(history, ["khanh"], self.after["clock"])), 1)
+        self.assertEqual(project(history, ["vy"], self.after["clock"]), [])
+
+    def test_meeting_point_is_not_split_into_appointment(self):
+        for place in ("điểm hẹn", "chỗ hẹn"):
+            with self.subTest(place=place):
+                text = f"Tôi đi đến {place}."
+                events = build_events(self.pack, self.before, self.after, text, self.decision)
+                self.assertEqual([event["kind"] for event in events], ["move"])
+
     def test_projection_keeps_safe_routing_metadata(self):
         original = [{"speaker": "user", "turn_id": "turn-1", "channel_type": "dm_text",
                      "content": "xin chào", "witnesses": ["user", "vy"], "secret": "ẩn"}]
