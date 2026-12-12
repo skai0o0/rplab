@@ -679,7 +679,7 @@ class Handler(BaseHTTPRequestHandler):
         t.start()
         return job_id
 
-    def _group_turn(self, req):
+    def _group_turn(self, req, *, emit_callback=None):
         from iso_engine import request_budget as rb
         session = db.get_session(req.get("session_id")) if req.get("session_id") else None
         state = (session or {}).get("state") or {}
@@ -689,10 +689,10 @@ class Handler(BaseHTTPRequestHandler):
             req = {**req, "state": requested_state}
         if state.get("simulation_enabled") is True and state.get("three_request_mode") is True:
             with rb.turn():
-                return self._group_turn_impl(req, session)
-        return self._group_turn_impl(req, session)
+                return self._group_turn_impl(req, session, emit_callback=emit_callback)
+        return self._group_turn_impl(req, session, emit_callback=emit_callback)
 
-    def _group_turn_impl(self, req, session_snapshot=None):
+    def _group_turn_impl(self, req, session_snapshot=None, *, emit_callback=None):
         """1 luot group chat v2 (5 Pha): Pha 1 -> EX1 -> Pha 2 -> Pha 3 -> Pha 4 -> Pha 5 + Async Summary. Stream SSE."""
         raw_pack = req["pack"]
         pack = raw_pack if raw_pack.get("format") == "world-v2" else rpformat.load_world(raw_pack)[0]
@@ -723,14 +723,18 @@ class Handler(BaseHTTPRequestHandler):
         dmodel, extract_model = turn_pipeline.decision_models(o)
         extract_model = _attach_extract_env(extract_model, o)
 
-        self.send_response(200)
-        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
-        self.send_header("Cache-Control", "no-cache")
-        self.end_headers()
+        if emit_callback is None:
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+            self.send_header("Cache-Control", "no-cache")
+            self.end_headers()
 
         def emit(ev):
-            self.wfile.write(("data: " + json.dumps(ev, ensure_ascii=False) + "\n\n").encode())
-            self.wfile.flush()
+            if emit_callback is not None:
+                emit_callback(ev)
+            else:
+                self.wfile.write(("data: " + json.dumps(ev, ensure_ascii=False) + "\n\n").encode())
+                self.wfile.flush()
 
         t0, extra_cost = time.time(), 0.0
         try:
@@ -1251,9 +1255,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path_only = self.path.split("?", 1)[0]
-        if path_only in ("/", "/index.html", "/group", "/group.html", "/editor", "/editor.html", "/prompts", "/prompts.html"):
+        if path_only in ("/", "/index.html", "/group", "/group.html", "/editor", "/editor.html", "/prompts", "/prompts.html", "/player", "/player.html"):
             page = (
-                "group.html" if path_only.startswith("/group")
+                "player.html" if path_only.startswith("/player")
+                else "group.html" if path_only.startswith("/group")
                 else "editor.html" if path_only.startswith("/editor")
                 else "prompts.html" if path_only.startswith("/prompts")
                 else "index.html"
@@ -1321,6 +1326,85 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error(404)
 
     def do_POST(self):
+        if self.path == "/api/group/timeline":
+            try:
+                req = json.loads(self._body().decode("utf-8-sig"))
+                if not isinstance(req, dict):
+                    raise ValueError("Yêu cầu timeline không hợp lệ.")
+                sid = req.get("session_id")
+                if not isinstance(sid, str) or not sid.strip():
+                    raise ValueError("Mã phiên không hợp lệ.")
+                from iso_engine import timeline
+                def edit(pack, state, changes):
+                    normalized = pack if pack.get("format") == "world-v2" else rpformat.load_world(pack)[0]
+                    updated, diff = timeline.edit(normalized, state, changes)
+                    turn_pipeline._refresh_simulation_channel(normalized, updated)
+                    return rpformat.sync_legacy_state(normalized, updated), diff
+                trace_sid = prompts._safe_sid(sid)
+                with prompts._TRACE_LOCK:
+                    result = db.timeline_action(sid, req.get("simulation_revision"), req.get("action"),
+                                                label=req.get("label"), checkpoint_id=req.get("checkpoint_id"),
+                                                changes=req.get("changes"), editor=edit, trace_sid=trace_sid)
+                    if result.pop("_invalidate_traces", False):
+                        for key in list(prompts._TRACE_MEM):
+                            if key[0] == trace_sid:
+                                prompts._TRACE_MEM.pop(key, None)
+                        prompts._LAST_PREFIX.pop(trace_sid, None)
+                self._json(result)
+            except db.DeleteSessionNotFound as error:
+                self._json({"error": str(error)}, 404)
+            except db.DeleteRevisionConflict as error:
+                self._json({"error": str(error)}, 409)
+            except (ValueError, TypeError, json.JSONDecodeError) as error:
+                self._json({"error": str(error)}, 400)
+            except Exception:
+                self._json({"error": "Không thể xử lý timeline."}, 500)
+            return
+        if self.path == "/api/group/player":
+            try:
+                req = json.loads(self._body().decode("utf-8-sig"))
+                if not isinstance(req, dict) or set(req) - {"session_id", "action", "simulation_revision", "request_id", "user_msg", "channel_override"}:
+                    raise ValueError("Yêu cầu không hợp lệ.")
+                sid, action = req.get("session_id"), req.get("action")
+                if not isinstance(sid, str) or not sid.strip() or action not in ("view", "turn"):
+                    raise ValueError("Yêu cầu không hợp lệ.")
+                session = db.get_session(sid)
+                if not session or session.get("mode") != "group" or (session.get("state") or {}).get("simulation_enabled") is not True:
+                    self._json({"error": "Không tìm thấy phiên mô phỏng."}, 404)
+                    return
+                from iso_engine import timeline
+                if action == "turn":
+                    text = req.get("user_msg", "")
+                    revision, request_id = req.get("simulation_revision"), req.get("request_id")
+                    channel = req.get("channel_override") or "auto"
+                    if (not isinstance(text, str) or len(text) > 20000 or text.lstrip().startswith("/")
+                            or commands.OOC_INLINE_RE.match(text) or isinstance(revision, bool) or not isinstance(revision, int)
+                            or revision < 0 or not isinstance(request_id, str) or not request_id.strip() or len(request_id) > 200
+                            or channel not in ("auto", "in_person", "dm_text", "group_text")):
+                        raise ValueError("Lượt chơi không hợp lệ.")
+                    outcome = {"committed": False}
+                    def record_commit(event):
+                        if event.get("type") == "commit":
+                            outcome["committed"] = True
+                    state = copy.deepcopy(session["state"])
+                    state["simulation_revision"] = revision
+                    self._group_turn({"session_id": sid, "request_id": request_id, "state": state,
+                                          "pack": session["pack"], "history": session["history"], "user_msg": text,
+                                          "channel_override": channel, "options": db.get_settings("group"),
+                                          "lorebooks": db.get_lorebooks("group")}, emit_callback=record_commit)
+                    if not outcome["committed"]:
+                        self._json({"error": "Không thể hoàn tất lượt chơi. Hãy tải lại hoặc thử lại."}, 409)
+                        return
+                    session = db.get_session(sid)
+                    if not session:
+                        self._json({"error": "Không tìm thấy phiên mô phỏng."}, 404)
+                        return
+                self._json(timeline.player_view(session))
+            except (ValueError, TypeError, json.JSONDecodeError):
+                self._json({"error": "Yêu cầu không hợp lệ."}, 400)
+            except Exception:
+                self._json({"error": "Không thể xử lý lượt chơi."}, 500)
+            return
         if self.path == "/api/group/background":
             try:
                 req = json.loads(self._body().decode("utf-8-sig"))

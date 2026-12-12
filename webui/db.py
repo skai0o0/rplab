@@ -8,6 +8,7 @@ import os
 import sqlite3
 import threading
 import time
+import uuid
 from typing import Any
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -110,6 +111,17 @@ def init_db(db_path: str | None = None) -> str:
                         session_id TEXT PRIMARY KEY,
                         first_invalid_turn INTEGER NOT NULL
                     );
+
+                    CREATE TABLE IF NOT EXISTS timeline_checkpoints (
+                        id TEXT PRIMARY KEY,
+                        session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+                        label TEXT NOT NULL,
+                        pack_json TEXT NOT NULL,
+                        state_json TEXT NOT NULL,
+                        history_json TEXT NOT NULL,
+                        created_at REAL NOT NULL
+                    );
+                    CREATE INDEX IF NOT EXISTS idx_timeline_session ON timeline_checkpoints(session_id, created_at, id);
 
                     CREATE TABLE IF NOT EXISTS simulation_commits (
                         session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
@@ -311,6 +323,82 @@ class DeleteSessionNotFound(ValueError):
 
 class DeleteRevisionConflict(ValueError):
     pass
+
+
+def timeline_action(session_id, revision, action, *, label=None, checkpoint_id=None, changes=None, editor=None, trace_sid=None, db_path=None):
+    """Perform one timeline operation against an existing session under a revision CAS."""
+    if (not isinstance(session_id, str) or not session_id.strip() or isinstance(revision, bool)
+            or not isinstance(revision, int) or revision < 0 or action not in ("list", "checkpoint", "branch", "restore", "preview", "apply")):
+        raise ValueError("Yêu cầu timeline không hợp lệ.")
+    if label is not None and (not isinstance(label, str) or len(label) > 120):
+        raise ValueError("Tên checkpoint hoặc nhánh không hợp lệ.")
+    with _LOCK, _db(db_path) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute("SELECT * FROM sessions WHERE id = ?", (session_id,)).fetchone()
+        state = _loads(row["state_json"], {}) if row else {}
+        if not row or row["mode"] != "group" or not isinstance(state, dict) or state.get("simulation_enabled") is not True:
+            raise DeleteSessionNotFound("Không tìm thấy phiên mô phỏng nhóm.")
+        if state.get("simulation_revision") != revision:
+            raise DeleteRevisionConflict("Phiên đã thay đổi. Hãy tải lại.")
+        pack, history = _loads(row["pack_json"], {}), _loads(row["history_json"], [])
+        if not isinstance(pack, dict) or not isinstance(history, list):
+            raise ValueError("Dữ liệu phiên không hợp lệ.")
+
+        def create_checkpoint(checkpoint_label):
+            cid = uuid.uuid4().hex
+            conn.execute("INSERT INTO timeline_checkpoints VALUES (?, ?, ?, ?, ?, ?, ?)",
+                         (cid, session_id, checkpoint_label, _dumps(pack), _dumps(state), _dumps(history), time.time()))
+            return cid
+
+        target = None
+        if action in ("branch", "restore"):
+            if not isinstance(checkpoint_id, str) or not checkpoint_id.strip():
+                raise ValueError("Thiếu checkpoint.")
+            target = conn.execute("SELECT * FROM timeline_checkpoints WHERE id = ? AND session_id = ?", (checkpoint_id, session_id)).fetchone()
+            if not target:
+                raise DeleteSessionNotFound("Không tìm thấy checkpoint trong phiên này.")
+        result = {}
+        if action == "checkpoint":
+            create_checkpoint((label or "Checkpoint").strip() or "Checkpoint")
+        elif action == "branch":
+            branch_id = uuid.uuid4().hex
+            branch_state = _loads(target["state_json"], {})
+            branch_state["simulation_revision"] = 0
+            branch_history = _loads(target["history_json"], [])
+            now = time.time()
+            conn.execute("INSERT INTO sessions VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                         (branch_id, "group", (label or target["label"]).strip() or "Nhánh mới", target["pack_json"],
+                          _dumps(branch_state), _dumps(branch_history), len(branch_history), now, now))
+            result["branch_id"] = branch_id
+        elif action in ("preview", "apply"):
+            if not callable(editor) or not isinstance(changes, dict):
+                raise ValueError("Thay đổi không hợp lệ.")
+            new_state, diff = editor(pack, copy.deepcopy(state), changes)
+            if not isinstance(new_state, dict) or not isinstance(diff, list):
+                raise ValueError("Kết quả chỉnh trạng thái không hợp lệ.")
+            result["diff"] = diff
+            if action == "apply":
+                create_checkpoint("Trước khi chỉnh")
+                new_state["simulation_revision"] = revision + 1
+                conn.execute("UPDATE sessions SET state_json=?, updated_at=? WHERE id=?", (_dumps(new_state), time.time(), session_id))
+                conn.execute("DELETE FROM simulation_commits WHERE session_id=?", (session_id,))
+                result.update(state=new_state, history=history, pack=pack)
+        elif action == "restore":
+            create_checkpoint("Trước khi khôi phục")
+            restored = _loads(target["state_json"], {})
+            restored_history = _loads(target["history_json"], [])
+            restored_pack = _loads(target["pack_json"], {})
+            restored["simulation_revision"] = revision + 1
+            conn.execute("UPDATE sessions SET pack_json=?, state_json=?, history_json=?, turn_count=?, updated_at=? WHERE id=?",
+                         (_dumps(restored_pack), _dumps(restored), _dumps(restored_history), len(restored_history), time.time(), session_id))
+            conn.execute("DELETE FROM simulation_commits WHERE session_id=?", (session_id,))
+            conn.execute("DELETE FROM traces WHERE session_id=?", (trace_sid,))
+            conn.execute("INSERT INTO trace_invalidations(session_id, first_invalid_turn) VALUES (?, 0) "
+                         "ON CONFLICT(session_id) DO UPDATE SET first_invalid_turn=0", (trace_sid,))
+            result.update(state=restored, history=restored_history, pack=restored_pack, _invalidate_traces=True)
+        result["checkpoints"] = [{"id": item["id"], "label": item["label"]} for item in conn.execute(
+            "SELECT id,label FROM timeline_checkpoints WHERE session_id=? ORDER BY created_at, id", (session_id,)).fetchall()]
+        return result
 
 
 def delete_simulation_message(session_id, revision, index, trace_sid, *, db_path=None):

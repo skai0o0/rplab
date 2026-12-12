@@ -263,6 +263,33 @@ details.side-sec .sec-body>*:first-child{margin-top:0}
     <div class="sec-body">
       <span id="sidebarPreviewStatus" role="status"></span>
       <div class="box" id="stateBox">Chưa nạp gói.</div>
+      <div id="roleControls" hidden>
+        <div id="roleLabel" style="font-weight:600;margin-top:6px"></div>
+        <div class="row"><button type="button" id="directorMode">Director</button><button type="button" id="godMode">God Mode</button><button type="button" id="playerMode">Player</button></div>
+        <details class="meta" id="timelineBox" hidden>
+          <summary>Timeline · góc quản trị</summary>
+          <fieldset id="timelineFields" style="border:0;padding:0;margin:0">
+            <label for="checkpointLabel">Tên checkpoint hoặc nhánh</label><input id="checkpointLabel" maxlength="120">
+            <div class="row"><button type="button" id="checkpointCreate">Tạo checkpoint</button><button type="button" id="checkpointRefresh">Làm mới</button></div>
+            <label for="checkpointSelect">Checkpoint</label><select id="checkpointSelect"></select>
+            <div class="row"><button type="button" id="checkpointBranch">Tạo nhánh</button><button type="button" id="checkpointRestore">Khôi phục</button></div>
+            <div class="side-sub">Can thiệp</div>
+            <label for="timelineActor">Nhân vật</label><select id="timelineActor"></select>
+            <label for="timelineLocation">Địa điểm</label><select id="timelineLocation"></select>
+            <label for="timelineMood">Cảm xúc</label><select id="timelineMood"><option value="">Không đổi</option><option value="normal">Bình thường</option><option value="happy">Vui</option><option value="anxious">Lo lắng</option><option value="angry">Bực bội</option><option value="sad">Buồn</option></select>
+            <label for="timelineActivity">Hoạt động</label><input id="timelineActivity" placeholder="Để trống để giữ nguyên">
+            <label for="timelineTarget">Quan hệ hướng tới</label><select id="timelineTarget"></select>
+            <label for="timelineLevel">Mức quan hệ (0–100)</label><input id="timelineLevel" type="number" min="0" max="100" step="1">
+            <label for="timelineFact">Dữ kiện</label><input id="timelineFact">
+            <label for="timelineKnown">Ai biết dữ kiện</label><select id="timelineKnown" multiple size="4"></select>
+            <small style="color:var(--muted)">Chọn mọi người hoặc chọn từng nhân vật.</small>
+            <div class="row"><div><label for="timelineHour">Giờ</label><input id="timelineHour" type="number" min="0" max="23"></div><div><label for="timelineMinute">Phút</label><input id="timelineMinute" type="number" min="0" max="59"></div></div>
+            <small style="color:var(--muted)">Đổi giờ ở đây bỏ qua việc xử lý các sự kiện đến hạn. Dùng Tua giờ trong Thế giới ngoài cảnh để xử lý.</small>
+            <div class="row"><button type="button" id="timelinePreview">Xem trước thay đổi</button><button type="button" id="timelineApply" disabled>Áp dụng</button></div>
+          </fieldset>
+          <div id="timelineDiff"></div><div id="timelineStatus" role="status"></div>
+        </details>
+      </div>
       <div style="margin-top:6px"><button id="relBtn" class="small" style="width:100%">⚙ Quan hệ &amp; Xưng hô (Turn 0)</button></div>
       <div class="cast" id="castBox"></div>
       <details class="meta" id="backgroundBox" hidden>
@@ -675,6 +702,7 @@ if (books === null) {
 }
 let busy = false;
 let sidebarPreviewState = null; // Display only; never used for requests or persistence.
+let groupRole = 'director', timelinePreview = null;
 let simulationSave = Promise.resolve(true);
 let simulationDirty = false;
 let pendingSimulationTurn = null;
@@ -1049,6 +1077,20 @@ async function loadSessionById(id) {
     state = s.state || (pack ? JSON.parse(JSON.stringify(pack.state || {})) : null);
     history = Array.isArray(s.history) ? s.history : [];
     sessionId = s.id;
+    const sessionUrl = new URL(location.href);
+    if (sessionUrl.searchParams.has('session_id')) {
+      sessionUrl.searchParams.set('session_id', sessionId);
+      window.history.replaceState(null, '', sessionUrl);
+    }
+    timelinePreview = null;
+    $('checkpointSelect').innerHTML = '';
+    $('timelineDiff').textContent = '';
+    for (const id of ['timelineActor','timelineLocation','timelineMood','timelineActivity','timelineTarget',
+      'timelineLevel','timelineFact','timelineHour','timelineMinute','checkpointLabel','backgroundActivity','backgroundShare'])
+      $(id).value = '';
+    for (const option of $('timelineKnown').options) option.selected = option.value === 'all';
+    $('timelineStatus').textContent = '';
+    $('backgroundStatus').textContent = '';
     simulationDirty = false;
     pendingSimulationTurn = null;
     currentSessionTitle = s.title || '';
@@ -1067,6 +1109,7 @@ async function loadSessionById(id) {
 }
 async function initFromSQLite() {
   try {
+    const requestedSession = new URLSearchParams(location.search).get('session_id');
     const rSet = await fetch('/api/db/settings?scope=' + DB_MODE);
     if (rSet.ok) {
       const dbSet = (await rSet.json()).data || {};
@@ -1089,13 +1132,17 @@ async function initFromSQLite() {
         await syncBooksToDB();
       }
     }
+    if (requestedSession) {
+      await loadSessionById(requestedSession);
+      return;
+    }
     const rList = await fetch('/api/db/sessions?mode=' + DB_MODE);
     if (rList.ok) {
       const list = (await rList.json()).sessions || [];
       if (!list.length && pack) {
         await syncSessionToDB(true);
       } else if (list.length) {
-        const target = list.find(x => x.id === sessionId) || (!pack ? list[0] : null);
+        const target = list.find(x => x.id === requestedSession) || list.find(x => x.id === sessionId) || (!pack ? list[0] : null);
         if (target) await loadSessionById(target.id);
         else if (pack) await syncSessionToDB(true);
         else await refreshSessionList();
@@ -1414,6 +1461,116 @@ $('backgroundSchedule').onclick = () => {
     share:$('backgroundShare').value.trim()});
 };
 
+function renderRoles(viewState, readOnly) {
+  const active = !!pack && viewState?.simulation_enabled === true;
+  $('roleControls').hidden = !active;
+  if (!active) return;
+  $('roleLabel').textContent = (groupRole === 'god' ? 'God Mode' : 'Director') + ' · Nhánh: ' +
+    (viewState.branch_name || viewState.branch_id || currentSessionTitle || sessionId);
+  $('directorMode').disabled = $('godMode').disabled = $('playerMode').disabled = !!readOnly || busy;
+  $('timelineBox').hidden = groupRole !== 'god';
+  $('timelineFields').disabled = !!readOnly || busy;
+  const setOptions = (id, options) => {
+    const select = $(id), previous = select.value;
+    select.innerHTML = '<option value="">Không đổi</option>' + options.map(([key, label]) =>
+      `<option value="${esc(key)}">${esc(label)}</option>`).join('');
+    if (options.some(([key]) => key === previous)) select.value = previous;
+  };
+  const actors = [['user','Người chơi'], ...castList().map(c => [c.id, speakerLabel(c.id)])];
+  setOptions('timelineActor', actors); setOptions('timelineTarget', actors);
+  const known = $('timelineKnown'), selected = [...known.selectedOptions].map(option => option.value);
+  const knownOptions = [['all','Mọi người'], ...actors];
+  known.innerHTML = knownOptions.map(([key, label]) => `<option value="${esc(key)}"${(selected.length ? selected.includes(key) : key === 'all') ? ' selected' : ''}>${esc(label)}</option>`).join('');
+  setOptions('timelineLocation', Object.keys(viewState.locations || pack.locations || {})
+    .map(id => [id, locationPath(id, viewState).join(' > ')]));
+  $('timelineApply').disabled = !timelinePreview;
+}
+
+function timelineChanges() {
+  const changes = {};
+  for (const [key, id] of [['actor_id','timelineActor'],['location_id','timelineLocation'],
+    ['mood','timelineMood'],['activity','timelineActivity'],['target_id','timelineTarget'],['fact','timelineFact']]) {
+    const value = $(id).value.trim();
+    if (value) changes[key] = value;
+  }
+  for (const [key, id] of [['level','timelineLevel'],['hour','timelineHour'],['minute','timelineMinute']]) {
+    const input = $(id);
+    if (input.value !== '') {
+      if (!input.checkValidity() || !Number.isInteger(Number(input.value))) throw new Error('Kiểm tra giá trị số.');
+      changes[key] = Number(input.value);
+    }
+  }
+  if (changes.fact) {
+    changes.known_by = [...$('timelineKnown').selectedOptions].map(option => option.value);
+    if (!changes.known_by.length || (changes.known_by.includes('all') && changes.known_by.length > 1))
+      throw new Error('Chọn mọi người hoặc một nhóm nhân vật.');
+  }
+  return changes;
+}
+
+async function timelineAction(action, fields = {}) {
+  if (busy || sidebarPreviewState || !state?.simulation_enabled) return;
+  const originalId = sessionId, originalHistory = history, originalPack = pack;
+  const sameSession = () => sessionId === originalId && history === originalHistory && pack === originalPack;
+  busy = true; $('sendBtn').disabled = $('contBtn').disabled = true;
+  renderState({normalize:false});
+  $('timelineStatus').textContent = 'Đang xử lý…';
+  try {
+    if (!(await syncSessionToDB(true))) throw new Error('Không lưu được phiên hiện tại.');
+    if (!sameSession()) return;
+    const revision = state.simulation_revision;
+    if (action === 'apply' && (!timelinePreview || timelinePreview.revision !== revision ||
+        timelinePreview.changes !== JSON.stringify(fields.changes))) throw new Error('Hãy xem trước thay đổi lại.');
+    const snapshot = JSON.stringify({state, history: history.map(({_open,...item}) => item)});
+    const response = await fetch('/api/group/timeline', {method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({session_id:originalId,simulation_revision:revision,action,...fields})});
+    const result = await response.json();
+    if (!response.ok || result.error) throw new Error(result.error || ('HTTP ' + response.status));
+    if (!sameSession()) return;
+    if (snapshot !== JSON.stringify({state, history: history.map(({_open,...item}) => item)}))
+      throw new Error('Phiên đã thay đổi. Hãy tải lại.');
+    if (Array.isArray(result.checkpoints)) {
+      const select = $('checkpointSelect'), previous = select.value;
+      select.innerHTML = result.checkpoints.map(item => `<option value="${esc(item.id)}">${esc(item.label || 'Checkpoint')} · ${esc(String(item.id).slice(0,8))}</option>`).join('');
+      if (result.checkpoints.some(item => item.id === previous)) select.value = previous;
+    }
+    if (action === 'preview') {
+      timelinePreview = {revision, changes:JSON.stringify(fields.changes)};
+      const diff = Array.isArray(result.diff) ? result.diff : [];
+      $('timelineDiff').innerHTML = diff.length ? diff.map(item => `<div><b>${esc(item.field)}</b>: ${esc(_fmtVal(item.before))} → ${esc(_fmtVal(item.after))}</div>`).join('') : 'Không có thay đổi.';
+    } else if (action === 'branch' && result.branch_id) {
+      timelinePreview = null;
+      await loadSessionById(result.branch_id);
+    } else if (action === 'restore' || action === 'apply') {
+      timelinePreview = null; pendingSimulationTurn = null;
+      await loadSessionById(originalId);
+    }
+    $('timelineStatus').textContent = 'Hoàn tất.';
+  } catch (error) {
+    if (sameSession()) $('timelineStatus').textContent = 'Không thực hiện được. ' + error.message;
+  } finally {
+    busy = false; $('sendBtn').disabled = $('contBtn').disabled = false;
+    renderState({normalize:false});
+  }
+}
+$('directorMode').onclick = () => { if (busy || sidebarPreviewState) return;groupRole='director';timelinePreview=null;renderState({normalize:false}); };
+$('godMode').onclick = () => { if (busy || sidebarPreviewState) return;groupRole='god';renderState({normalize:false});timelineAction('list'); };
+$('playerMode').onclick = async () => {
+  if (busy || sidebarPreviewState || !state?.simulation_enabled) return;
+  const id=sessionId;
+  if (!(await syncSessionToDB(true))) { alert('Không lưu được phiên hiện tại.'); return; }
+  if (id === sessionId) location.href='/player?session_id=' + encodeURIComponent(id);
+};
+$('checkpointRefresh').onclick = () => timelineAction('list');
+$('checkpointCreate').onclick = () => timelineAction('checkpoint',{label:$('checkpointLabel').value.trim()});
+$('checkpointBranch').onclick = () => { if ($('checkpointSelect').value) timelineAction('branch',{checkpoint_id:$('checkpointSelect').value,label:$('checkpointLabel').value.trim()}); };
+$('checkpointRestore').onclick = () => { if ($('checkpointSelect').value && confirm('Khôi phục checkpoint này? Một checkpoint của trạng thái hiện tại sẽ được tạo.')) timelineAction('restore',{checkpoint_id:$('checkpointSelect').value}); };
+$('timelineFields').addEventListener('input', event => {
+  if (event.target.id.startsWith('timeline')) { timelinePreview=null; $('timelineApply').disabled=true; $('timelineDiff').textContent=''; }
+});
+$('timelinePreview').onclick = () => { try { timelineAction('preview',{changes:timelineChanges()}); } catch (error) { $('timelineStatus').textContent=error.message; } };
+$('timelineApply').onclick = () => { try { timelineAction('apply',{changes:timelineChanges()}); } catch (error) { $('timelineStatus').textContent=error.message; } };
+
 function renderState({ normalize = true } = {}) {
   renderMemoryControls();
   const readOnly = sidebarPreviewState !== null;
@@ -1424,6 +1581,7 @@ function renderState({ normalize = true } = {}) {
   if (status.textContent !== label) status.textContent = label;
   $('relBtn').disabled = readOnly;
   const viewState = sidebarPreviewState || state;
+  renderRoles(viewState, readOnly);
   renderBackground(viewState, readOnly);
   if (!pack || !viewState) {
     $('stateBox').textContent = 'Chưa nạp gói.'; $('castBox').innerHTML = '';
@@ -1848,7 +2006,7 @@ async function delMsg(i) {
     const savedSessionId = sessionId, savedHistory = history, savedPack = pack;
     const sameSession = () => sessionId === savedSessionId && history === savedHistory && pack === savedPack;
     busy = true; $('sendBtn').disabled = $('contBtn').disabled = true;
-    document.querySelectorAll('.reaction-goal, #threeRequestMode, #backgroundFields').forEach(control => { control.disabled = true; });
+    document.querySelectorAll('.reaction-goal, #threeRequestMode, #backgroundFields, #timelineFields, #directorMode, #godMode, #playerMode').forEach(control => { control.disabled = true; });
     try {
       if (!(await syncSessionToDB(true))) throw new Error('Không lưu được phiên trước khi xoá.');
       if (!sameSession() || history[i] !== target) return;
@@ -2213,7 +2371,7 @@ async function turn(userMsg, forceSpeaker, depth, forceReason, routeOverride) {
   depth = depth || 0;
   if (busy || !pack) return;
   busy = true; $('sendBtn').disabled = $('contBtn').disabled = true;
-  document.querySelectorAll('.reaction-goal, #threeRequestMode, #backgroundFields').forEach(control => { control.disabled = true; });
+  document.querySelectorAll('.reaction-goal, #threeRequestMode, #backgroundFields, #timelineFields, #directorMode, #godMode, #playerMode').forEach(control => { control.disabled = true; });
   if (state?.simulation_enabled) {
     if (!(await syncSessionToDB(true))) {
       alert('Không lưu được phiên mô phỏng. Hãy tải lại phiên trước khi gửi.');
@@ -2470,7 +2628,7 @@ async function turn(userMsg, forceSpeaker, depth, forceReason, routeOverride) {
 async function runCommand(rawCmd) {
   if (busy || !pack) return;
   busy = true; $('sendBtn').disabled = $('contBtn').disabled = true;
-  document.querySelectorAll('.reaction-goal, #threeRequestMode, #backgroundFields').forEach(control => { control.disabled = true; });
+  document.querySelectorAll('.reaction-goal, #threeRequestMode, #backgroundFields, #timelineFields, #directorMode, #godMode, #playerMode').forEach(control => { control.disabled = true; });
   autoScroll = true; updateJumpBtn();
   const snapshot = JSON.parse(JSON.stringify(state));
   const rpHist = history.filter(x => x.in_context !== false && x.speaker !== 'command');
@@ -3033,6 +3191,11 @@ $('delSessBtn').onclick = async () => {
 
 renderState(); render(); renderBooks();
 initFromSQLite();
+window.addEventListener('pageshow', event => {
+  if (!event.persisted || !state?.simulation_enabled || busy) return;
+  if (simulationDirty) { setDbBadge('Có thay đổi chưa lưu', 'err'); return; }
+  loadSessionById(sessionId);
+});
 </script>
 </body>
 </html>

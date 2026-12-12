@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RP Lab · Player</title>
+<style>
+:root{color-scheme:dark;--bg:#10141d;--panel:#1a2230;--line:#344154;--muted:#aab8c9;--accent:#82b7ff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#eef3fa;font:15px system-ui,sans-serif}
+main{max-width:900px;margin:auto;padding:22px 18px 120px}header{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+h1{font-size:21px;margin:0 auto 0 0}a{color:var(--accent)}.scene{margin:18px 0;padding:14px;background:var(--panel);border:1px solid var(--line);border-radius:10px;color:var(--muted);line-height:1.6}
+.scene strong{color:#eef3fa}.message{padding:12px 14px;margin:10px 0;background:var(--panel);border:1px solid var(--line);border-radius:10px}
+.message b{font-size:12px;color:var(--accent)}.message p{margin:5px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55}
+.notice{color:var(--muted);font-size:13px}.error{color:#ffb6b6;white-space:pre-wrap}
+.composer{position:fixed;bottom:0;left:0;right:0;background:#171e2a;border-top:1px solid var(--line);padding:10px 16px}
+.composer-inner{max-width:860px;margin:auto;display:flex;gap:8px;align-items:end;flex-wrap:wrap}textarea{flex:1 1 280px;min-height:48px;resize:vertical}
+textarea,select,button{background:#222d3d;color:#eef3fa;border:1px solid var(--line);border-radius:7px;padding:9px;font:inherit}
+button{cursor:pointer}button:disabled{opacity:.5;cursor:wait}.primary{background:#3666a5;border-color:#5489ca}
+@media(max-width:500px){main{padding:16px 12px 160px}.composer-inner button{flex:1}}
+</style>
+</head>
+<body>
+<main>
+  <header><h1 id="title">RP Lab · Player</h1><a id="director" href="/group">Quay về Director</a></header>
+  <section class="scene" aria-label="Cảnh hiện tại"><strong id="place">Đang tải cảnh…</strong><div id="clock"></div><div id="people"></div></section>
+  <section id="observations" class="notice" aria-label="Điều bạn quan sát"></section>
+  <section id="history" aria-live="polite"></section>
+  <p id="status" class="error" role="status"></p>
+</main>
+<form id="composer" class="composer">
+  <div class="composer-inner">
+    <select id="channel" aria-label="Kênh"><option value="auto">Tự động</option><option value="in_person">Trực tiếp</option><option value="dm_text">Nhắn riêng</option><option value="group_text">Nhóm chat</option></select>
+    <textarea id="input" aria-label="Lời nói hoặc hành động" placeholder="Bạn nói hoặc làm gì?"></textarea>
+    <button type="button" id="continue">Tiếp diễn</button><button class="primary" type="submit" id="send">Gửi</button>
+  </div>
+</form>
+<script>
+const id=new URLSearchParams(location.search).get('session_id');
+const byId=id=>document.getElementById(id);
+let revision=null, pending=null, busy=false;
+byId('director').href='/group?session_id='+encodeURIComponent(id || '');
+function clockText(clock) {
+  if (!clock || typeof clock!=='object') return '';
+  const time=Number.isInteger(clock.hour) && Number.isInteger(clock.minute)
+    ? String(clock.hour).padStart(2,'0')+':'+String(clock.minute).padStart(2,'0') : '';
+  if(clock.mode==='calendar' && clock.day && clock.month && clock.year) return time+' · '+clock.day+'/'+clock.month+'/'+clock.year;
+  if(clock.mode==='day_counter' && clock.day) return time+' · Ngày '+clock.day;
+  return time;
+}
+function render(view) {
+  revision=view.simulation_revision;
+  byId('title').textContent=(view.title || 'RP Lab')+' · Player';
+  byId('place').textContent=view.location || 'Chưa rõ địa điểm';
+  byId('clock').textContent=clockText(view.clock);
+  byId('people').textContent='Có mặt: '+((view.participants || []).join(', ') || 'Chưa thấy ai');
+  byId('observations').replaceChildren();
+  for(const observation of view.observations || []) {
+    const item=document.createElement('p');item.textContent=observation;byId('observations').append(item);
+  }
+  byId('history').replaceChildren();
+  for(const message of view.history || []) {
+    const item=document.createElement('article'),who=document.createElement('b'),content=document.createElement('p');
+    item.className='message';who.textContent=message.speaker;content.textContent=message.content;
+    item.append(who,content);byId('history').append(item);
+  }
+}
+function setBusy(value) {
+  busy=value;
+  for(const name of ['send','continue','channel','input']) byId(name).disabled=value;
+}
+async function post(payload) {
+  const response=await fetch('/api/group/player',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+  const body=await response.json();
+  if(!response.ok || body.error) throw new Error(body.error || 'Không thể xử lý yêu cầu.');
+  return body;
+}
+async function play(text) {
+  if(busy || revision===null) return;
+  const channel=byId('channel').value;
+  const signature=JSON.stringify([revision,text,channel]);
+  if(!pending || pending.signature!==signature) {
+    const bytes=new Uint8Array(16);
+    crypto.getRandomValues(bytes);
+    const requestId=crypto.randomUUID ? crypto.randomUUID() : Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
+    pending={signature,requestId};
+  }
+  setBusy(true);byId('status').textContent='';
+  try {
+    const view=await post({session_id:id,action:'turn',simulation_revision:revision,request_id:pending.requestId,user_msg:text,channel_override:channel});
+    render(view);pending=null;
+    if(text && byId('input').value.trim()===text) byId('input').value='';
+    window.scrollTo({top:document.body.scrollHeight,behavior:'smooth'});
+  } catch(error) { byId('status').textContent=error.message; }
+  finally { setBusy(false); }
+}
+byId('composer').onsubmit=event=>{event.preventDefault();const text=byId('input').value.trim();if(text) play(text);};
+byId('input').onkeydown=event=>{if(event.key==='Enter' && !event.shiftKey && !event.isComposing){event.preventDefault();byId('composer').requestSubmit();}};
+byId('continue').onclick=()=>play('');
+function refreshView() {
+  setBusy(true);
+  post({session_id:id,action:'view'}).then(view=>{render(view);byId('status').textContent='';}).catch(error=>{byId('status').textContent=error.message;})
+    .finally(()=>setBusy(false));
+}
+if(!id) byId('status').textContent='Không tìm thấy mã phiên.';
+else refreshView();
+window.addEventListener('pageshow',event=>{if(event.persisted && id) refreshView();});
+</script>
+</body>
+</html>

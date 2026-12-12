@@ -17,6 +17,22 @@ function mockFetch() {
     if (url.startsWith('/api/group/trace?')) {
       return Response.json({output:{reaction_action:'silent'},zones_info:null,requests:{}});
     }
+    if (url === '/api/group/timeline') {
+      const req=JSON.parse(opts.body);harness.timelineRequests=harness.timelineRequests||[];harness.timelineRequests.push(req);
+      const session=harness.sessions[req.session_id];
+      if (!session || session.state.simulation_revision!==req.simulation_revision)
+        return Response.json({error:'revision conflict'},{status:409});
+      const result={checkpoints:[{id:'checkpoint123456',label:'Trước khi chỉnh'}]};
+      if(req.action==='preview' || req.action==='apply') result.diff=[{field:'hour',before:8,after:req.changes.hour}];
+      if(req.action==='apply') {session.state.clock.hour=req.changes.hour;session.state.simulation_revision++;}
+      if(req.action==='branch') {
+        harness.sessions.branchFixture=structuredClone(session);harness.sessions.branchFixture.id='branchFixture';
+        harness.sessions.branchFixture.title=req.label || 'Nhánh mới';harness.sessions.branchFixture.state.simulation_revision=0;
+        result.branch_id='branchFixture';
+      }
+      if(req.action==='restore') session.state.simulation_revision++;
+      return Response.json(result);
+    }
     if (url === '/api/group/background') {
       const req=JSON.parse(opts.body);harness.backgroundRequests=harness.backgroundRequests||[];harness.backgroundRequests.push(req);
       const session=harness.sessions[req.session_id];
@@ -385,6 +401,43 @@ async function testPage() {
     check($('xrayBody').textContent.includes('Hồ sơ') && $('xrayBody').querySelector('.zone-box'),
       'ordinary preview still shows zones');
     $('xrayDlg').close();
+    if (_sessSyncTimer) { clearTimeout(_sessSyncTimer);_sessSyncTimer=null; }
+    await loadSessionById(simId);
+    check(!$('roleControls').hidden && $('roleLabel').textContent.includes('Director') && $('timelineBox').hidden,
+      'simulation opens in Director');
+    $('godMode').click();for(let i=0;i<20 && busy;i++) await tick();
+    check(!$('timelineBox').hidden && $('roleLabel').textContent.includes('God Mode') &&
+      $('checkpointSelect').textContent.includes('checkpoi'), 'God Mode lists checkpoints with IDs');
+    $('timelineHour').value='9';$('timelineHour').dispatchEvent(new Event('input',{bubbles:true}));
+    check($('timelineApply').disabled, 'apply requires preview');
+    await timelineAction('preview',{changes:timelineChanges()});
+    check(!$('timelineApply').disabled && $('timelineDiff').textContent.includes('9'), 'preview shows diff');
+    $('timelineHour').value='10';$('timelineHour').dispatchEvent(new Event('input',{bubbles:true}));
+    check($('timelineApply').disabled, 'editing after preview disables apply');
+    await timelineAction('preview',{changes:timelineChanges()});
+    await timelineAction('apply',{changes:timelineChanges()});
+    check(state.clock.hour===10 && h.timelineRequests.at(-1).action==='apply', 'apply reloads session');
+    await timelineAction('list');
+    await timelineAction('checkpoint',{label:'Mốc A'});
+    check(h.timelineRequests.at(-1).action==='checkpoint', 'checkpoint submitted');
+    await timelineAction('restore',{checkpoint_id:$('checkpointSelect').value});
+    check(h.timelineRequests.at(-1).action==='restore', 'restore reloads session');
+    await timelineAction('list');
+    $('timelineFact').value='Bí mật từ nhánh cũ';
+    $('backgroundActivity').value='Hoạt động nhánh cũ';
+    $('backgroundShare').value='Lời riêng nhánh cũ';
+    $('checkpointLabel').value='Nhánh test';
+    await timelineAction('branch',{checkpoint_id:$('checkpointSelect').value,label:'Nhánh test'});
+    check(sessionId==='branchFixture' && $('roleLabel').textContent.includes('Nhánh test'), 'branch switches to named session');
+    check(!$('timelineFact').value && !$('backgroundActivity').value && !$('backgroundShare').value &&
+      !$('checkpointLabel').value, 'branch clears old administrative inputs');
+    h.sessions.branchFixture.state.simulation_revision=3;
+    window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true}));await tick();await tick();
+    check(state.simulation_revision===3,'Director refreshes branch after bfcache return');
+    simulationDirty=true;h.sessions.branchFixture.state.simulation_revision=4;
+    window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true}));await tick();
+    check(state.simulation_revision===3 && $('dbBadge').textContent.includes('chưa lưu'), 'bfcache preserves dirty edits');
+    simulationDirty=false;
     await h.rawFetch('/report',{method:'POST',body:JSON.stringify({passed:['copy, CAS, goal save and errors, silent turn, retry, reload']})});
   } catch(e) {
     await h.rawFetch('/report',{method:'POST',body:JSON.stringify({error:e.message+'\n'+e.stack})});

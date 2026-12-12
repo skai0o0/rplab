@@ -2,6 +2,24 @@
 
 Mốc đối chiếu V2 là `ec10a6f`. Xem [kiến trúc WebUI](ARCHITECTURE_CURRENT.md), [hành vi nhập vai cần giữ](ROLEPLAY_BEHAVIORAL_CORE.md) và [kế hoạch đánh giá Chronicle](MERGE_READINESS.md).
 
+## P7 · Vai trò và nhánh thời gian · 13/12/2026
+
+Trong **Trạng thái & Dàn nhân vật** của phiên mô phỏng, chọn góc nhìn phù hợp.
+
+| Chế độ | Cách dùng |
+| --- | --- |
+| Director | Quản lý cảnh, theo dõi lịch, người chứng kiến và ký ức. Bật Debug và mở X-Ray để xem quyết định và prompt của lượt đã lưu. |
+| Player | Mở trang chơi riêng, trò chuyện hoặc bấm Tiếp diễn. Trang lấy dữ liệu qua `/api/group/player`, gồm đồng hồ, nơi đứng, người có mặt, lời thoại và sự kiện được biết. Lời NPC cũ thiếu bằng chứng người nghe có thể bị lược bỏ. |
+| God Mode | Mở **Timeline** để lưu mốc, khôi phục, tạo nhánh, dịch chuyển, thay đổi tâm trạng, hoạt động, mức quan hệ một chiều hoặc thêm dữ kiện có phạm vi biết. Xem trước rồi mới áp dụng. |
+
+**Thử hai nhánh**. Đặt lịch cho Vy đến căn tin, tạo checkpoint “Trước lời nhắn”. Thêm một dữ kiện chỉ Vy biết, đổi mức quan hệ của Vy với Khánh rồi tiếp tục chơi. Chọn lại checkpoint, đặt tên khác và bấm **Tạo nhánh**. Nhánh mới có lịch gốc, chưa biết dữ kiện vừa thêm. Hai nhánh là hai phiên SQLite độc lập. Để trở lại nhánh trước, chọn tên phiên trong danh sách.
+
+Áp dụng thay đổi và khôi phục đều tự tạo checkpoint trước khi ghi. Dùng mốc này để hoàn tác. Chỉnh trực tiếp đồng hồ trong God Mode có thể bỏ các tác vụ quá hạn. Dùng **Tua giờ** để xử lý từng mốc. Đổi giờ ngược không xoá những gì đã xảy ra. Dùng checkpoint để quay lại cả lịch sử và tri thức.
+
+Ba chế độ phục vụ chơi trên máy cá nhân. Chủ máy vẫn có thể mở giao diện quản trị. Trang Player giới hạn dữ liệu trả về trong luồng chơi, chưa có đăng nhập và phân quyền tài khoản. Mỗi checkpoint lưu đầy đủ phiên tại thời điểm tạo trong SQLite, kể cả các tin bị xoá sau đó.
+
+Chạy `python -B -m gate_eval.eval_timeline` để kiểm tra [hai nhánh Bến Nghé](../gate_eval/eval_timeline.py) với SQLite tạm và HTTP giả lập. Bài thử gửi cùng mã yêu cầu trên hai nhánh, gửi lại từng lượt, đối chiếu mức quan hệ 37 và 81, kiểm tra bí mật trong prompt và phản hồi Player, rồi khôi phục nhánh gốc.
+
 ## P6 · Thế giới ngoài cảnh · 13/12/2026
 
 Trong phiên mô phỏng, mở **Thế giới ngoài cảnh**. Lần đầu lên kế hoạch hoặc tua giờ sẽ bật lịch nền cho phiên. Sau đó đồng hồ tiến theo lượt truyện hoặc khi tua từ 1 tới 1.440 phút. Đóng trình duyệt qua đêm không làm thời gian trong truyện trôi qua.
@@ -253,6 +271,7 @@ python -B -m unittest iso_engine.tests.test_mvp_engine iso_engine.tests.test_per
 python -B -m gate_eval.eval_reactions
 python -B -m gate_eval.eval_request_budget
 python -B -m gate_eval.eval_background
+python -B -m gate_eval.eval_timeline
 python -B -m iso_engine.tests.eval_memory_recall
 python -B -m iso_engine.tests.eval_semantic_memory
 python -B -m unittest discover -s webui/tests
@@ -260,6 +279,7 @@ $env:CHROME_BIN = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
 node webui/tests/check_group_simulation.mjs
 node webui/tests/check_group_sidebar.mjs
 node webui/tests/check_character_memories.mjs
+node webui/tests/check_player.mjs
 ```
 
 ## Trải nghiệm đích
