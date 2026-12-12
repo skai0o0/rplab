@@ -7,12 +7,14 @@ The caller supplies one session and branch, and owns persistence.
 from __future__ import annotations
 
 import math
+import os
 import re
 import unicodedata
 from bisect import bisect_right
 from collections.abc import Mapping
 
 from .perception import is_thought, visible_history
+from . import semantic_memory
 
 _STOP_WORDS = frozenset(
     "a ai anh ay ban bay biet cho chi co da dang day di duoc em gi ha hay "
@@ -376,7 +378,49 @@ def _rank(items, query, limit):
     if ranked:
         ranked = [item for item in ranked if item[0] > ranked[0][0] / 2
                   or (item[4] and item[4][0] in relevant_subjects)]
-    return _choose(ranked, limit, diversify=True)
+    lexical = _choose(ranked, limit, diversify=True)
+    if len(lexical) >= min(limit, 20):
+        return lexical
+    # Only already-authorized, active and (for recall) non-recent events reach
+    # the optional local model. Lexical results stay in their original order.
+    if os.environ.get("RPLAB_EMBEDDING_DIR", "").strip():
+        lexical_orders = {item[1] for item in matches}
+        eligible = [item for item in items if item[1]["status"] == "active"]
+        if strongest_subjects:
+            eligible = [item for item in eligible if item[3] and item[3][0] in strongest_subjects]
+        eligible.sort(key=lambda item: (item[0] in lexical_orders, item[0]), reverse=True)
+        # Repeated chat filler should not crowd out other distinct source texts.
+        unique_eligible, seen_texts = [], set()
+        for item in eligible:
+            text = item[1]["text"]
+            if text not in seen_texts:
+                unique_eligible.append(item)
+                seen_texts.add(text)
+                if len(unique_eligible) == semantic_memory.MAX_CANDIDATES:
+                    break
+        eligible = unique_eligible
+    else:
+        eligible = []
+    semantic_scores = {}
+    if eligible:
+        try:
+            scores = semantic_memory.similarities(query, [item[1]["text"] for item in eligible])
+        except Exception:
+            scores = None
+        if (isinstance(scores, list) and len(scores) == len(eligible)
+                and all(isinstance(score, (int, float)) and not isinstance(score, bool)
+                        and math.isfinite(score) and -1.0001 <= score <= 1.0001 for score in scores)):
+            semantic_scores = {item[0]: float(score) for item, score in zip(eligible, scores)
+                               if score >= semantic_memory.MIN_SIMILARITY}
+    if not semantic_scores:
+        return lexical
+    selected_ids = {id(record) for record in lexical}
+    used_origins = {basis for _, record, basis, _ in items if id(record) in selected_ids}
+    semantic = [(semantic_scores[order], order, record, basis, claim)
+                for order, record, basis, claim in eligible
+                if order in semantic_scores and basis not in used_origins]
+    semantic.sort(key=lambda item: (item[0], item[1]), reverse=True)
+    return lexical + _choose(semantic, min(limit, 20) - len(lexical), diversify=True)
 
 
 def _choose(ranked, limit, *, diversify):
