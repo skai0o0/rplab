@@ -16,6 +16,14 @@ Bản thử dùng `webui/data/playtest.db` riêng. Lần khởi động đầu t
 
 Nếu muốn bỏ một thay đổi lớn, chọn checkpoint tự lưu ngay trước lần can thiệp rồi **Khôi phục**. Đổi giờ trong God Mode có thể bỏ qua tác vụ đến hạn. Dùng Tua giờ để chạy từng sự kiện.
 
+## Sửa và tạo lại tin nhắn trong phiên mô phỏng
+
+Trong khung chat nhóm, các nút nằm ở góc phải từng tin, cạnh **xoá**. Bạn có thể dùng chúng khi tắt Debug.
+
+- Chọn **sửa** trên tin của bạn hoặc NPC, sửa nội dung rồi chọn **Lưu** hoặc **Huỷ**. Thao tác này giữ người nghe, lời đáp phía sau và trạng thái thế giới. Nếu một tin chứa nhiều sự kiện, hãy sửa từng đoạn riêng để tránh chuyển nhầm lời riêng cho người khác.
+- Chọn **↻ tạo lại** trên lời NPC để nhân vật trả lời lần nữa. Thao tác này có thể phát sinh phí. Nếu bạn chọn một tin ở giữa cuộc trò chuyện, ứng dụng sẽ hỏi trước. Khi tạo lại thành công, câu mới thay câu cũ và các tin sau đó bị bỏ. Muốn giữ cả hai hướng trò chuyện, hãy tạo checkpoint trước.
+- Phiên mô phỏng giữ trạng thái trước lượt cho 18 tin gần nhất. Nếu thiếu trạng thái, thiếu thông tin người nghe hoặc model gặp lỗi, ứng dụng giữ nguyên cuộc trò chuyện. Bạn vẫn có thể dùng **sửa** để chỉnh lời thoại.
+
 ## P9 · Hỏi cả nhóm
 
 Trong phiên mô phỏng, thử hỏi “Có ai biết hôm nay lớp mình học phòng nào không?” Một người đã nghe sẽ được chọn để đáp hoặc hỏi lại ngay khi bạn bấm **Gửi**. Nếu phiên cũ đang kẹt sau một câu hỏi chung và vẫn có người đã nghe ở đó, bấm **Tiếp diễn** một lần. Không cần gửi lại câu hỏi. Bật **Debug** để xem những lượt im lặng đã lưu.

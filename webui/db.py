@@ -325,6 +325,116 @@ class DeleteRevisionConflict(ValueError):
     pass
 
 
+def _invalidate_message_traces(conn, trace_sid, history, index):
+    suffix = history[index:]
+    ids = [entry.get("turn_id") for entry in suffix if isinstance(entry, dict)
+           and isinstance(entry.get("turn_id"), int) and not isinstance(entry.get("turn_id"), bool)
+           and entry.get("turn_id") >= 0]
+    cutoff = min(ids) if ids and len(ids) == len(suffix) else 0
+    conn.execute("DELETE FROM traces WHERE session_id=? AND turn_id>=?", (trace_sid, cutoff))
+    conn.execute("INSERT INTO trace_invalidations(session_id, first_invalid_turn) VALUES (?, ?) "
+                 "ON CONFLICT(session_id) DO UPDATE SET first_invalid_turn=MIN(first_invalid_turn, excluded.first_invalid_turn)",
+                 (trace_sid, cutoff))
+    return cutoff
+
+
+def edit_simulation_message(session_id, revision, index, content, trace_sid, *, db_path=None):
+    if (not isinstance(session_id, str) or not session_id.strip() or isinstance(revision, bool)
+            or not isinstance(revision, int) or revision < 0 or isinstance(index, bool)
+            or not isinstance(index, int) or index < 0 or not isinstance(content, str) or not content.strip()
+            or len(content) > 20000):
+        raise ValueError("Phiên, revision, vị trí hoặc nội dung không hợp lệ.")
+    with _LOCK, _db(db_path) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute("SELECT * FROM sessions WHERE id=?", (session_id,)).fetchone()
+        state = _loads(row["state_json"], {}) if row else {}
+        if not row or row["mode"] != "group" or not isinstance(state, dict) or state.get("simulation_enabled") is not True:
+            raise DeleteSessionNotFound("Không tìm thấy phiên mô phỏng nhóm.")
+        if state.get("simulation_revision") != revision:
+            raise DeleteRevisionConflict("Phiên đã thay đổi. Hãy tải lại.")
+        history = _loads(row["history_json"], [])
+        if not isinstance(history, list) or index >= len(history) or not isinstance(history[index], dict):
+            raise ValueError("Không tìm thấy tin cần sửa.")
+        message = history[index]
+        speaker, old = message.get("speaker"), message.get("content")
+        if (not isinstance(speaker, str) or speaker == "command" or message.get("in_context") is False
+                or not isinstance(old, str) or message.get("reaction_action") == "silent"):
+            raise ValueError("Tin này không hỗ trợ chỉnh sửa.")
+        events = message.get("events")
+        if events is not None and not isinstance(events, list):
+            raise ValueError("Dữ liệu sự kiện của tin không hợp lệ.")
+        if events:
+            editable = [(i, event) for i, event in enumerate(events) if isinstance(event, dict)
+                        and event.get("actor_id") == speaker and event.get("kind") != "move"
+                        and isinstance(event.get("text"), str) and event["text"]]
+            if len(events) == 1 and len(editable) == 1:
+                events[editable[0][0]]["text"] = content
+            else:
+                candidates = []
+                for pos, event in editable:
+                    piece = event["text"]
+                    if old.count(piece) != 1:
+                        continue
+                    start = old.index(piece)
+                    prefix, suffix = old[:start], old[start + len(piece):]
+                    if (content.startswith(prefix) and content.endswith(suffix)
+                            and len(content) >= len(prefix) + len(suffix)):
+                        replacement = content[len(prefix):len(content) - len(suffix) if suffix else None]
+                        if replacement and replacement != piece:
+                            candidates.append((pos, replacement))
+                if len(candidates) != 1:
+                    raise ValueError("Tin có nhiều sự kiện. Hãy chỉ sửa một đoạn có thể xác định rõ mỗi lần.")
+                pos, replacement = candidates[0]
+                events[pos]["text"] = replacement
+        cutoff = _invalidate_message_traces(conn, trace_sid, history, index)
+        message["content"] = content
+        for field in ("draft", "reasoning", "usage", "judge", "rejudge", "translation", "writer_route", "xray", "error",
+                      "director", "reaction_action", "reaction_toward", "request_budget"):
+            message.pop(field, None)
+        state["simulation_revision"] = revision + 1
+        conn.execute("UPDATE sessions SET state_json=?, history_json=?, updated_at=? WHERE id=?",
+                     (_dumps(state), _dumps(history), time.time(), session_id))
+        conn.execute("DELETE FROM simulation_commits WHERE session_id=?", (session_id,))
+        return {"state": state, "history": history, "_trace_cutoff": cutoff}
+
+
+def commit_regenerated_turn(session_id, request_id, revision, index, commit, snapshot, trace_sid, *, db_path=None):
+    """Atomically replace one assistant turn and its suffix after successful generation."""
+    with _LOCK, _db(db_path) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            row, _, cached = _simulation_row(conn, session_id, request_id, revision)
+        except ValueError as error:
+            raise DeleteRevisionConflict("Phiên đã thay đổi. Hãy tải lại trước khi tạo lại.") from error
+        if cached is not None:
+            if cached.get("regenerated_index") != index:
+                raise DeleteRevisionConflict("Mã yêu cầu đã dùng cho lượt khác.")
+            return cached, None
+        history = _loads(row["history_json"], [])
+        if not isinstance(history, list) or not 0 <= index < len(history):
+            raise ValueError("Không tìm thấy lượt cần tạo lại.")
+        original, turn, new_state = history[index], commit.get("turn"), commit.get("state")
+        if (not isinstance(original, dict) or not isinstance(turn, dict) or not isinstance(new_state, dict)
+                or original.get("speaker") != turn.get("speaker") or not isinstance(turn.get("content"), str)
+                or not turn["content"].strip() or new_state.get("simulation_enabled") is not True):
+            raise ValueError("Không thể tạo lại đúng nhân vật hoặc nội dung rỗng.")
+        cutoff = _invalidate_message_traces(conn, trace_sid, history, index)
+        replacement = {k: copy.deepcopy(v) for k, v in turn.items() if k not in ("user_witnesses", "user_events")}
+        replacement["turn_id"] = turn.get("turn_id")
+        replacement["stateBefore"] = copy.deepcopy(snapshot)
+        updated_history = history[:index] + [replacement]
+        updated_state = copy.deepcopy(new_state)
+        updated_state["simulation_revision"] = revision + 1
+        response = {**copy.deepcopy(commit), "state": updated_state, "turn": replacement,
+                    "history": updated_history, "regenerated_index": index}
+        conn.execute("UPDATE sessions SET state_json=?, history_json=?, turn_count=?, updated_at=? WHERE id=?",
+                     (_dumps(updated_state), _dumps(updated_history), len(updated_history), time.time(), session_id))
+        conn.execute("INSERT INTO simulation_commits(session_id, request_id, source_revision, response_json) VALUES (?, ?, ?, ?) "
+                     "ON CONFLICT(session_id) DO UPDATE SET request_id=excluded.request_id, source_revision=excluded.source_revision, response_json=excluded.response_json",
+                     (session_id, request_id, revision, _dumps(response)))
+        return response, cutoff
+
+
 def timeline_action(session_id, revision, action, *, label=None, checkpoint_id=None, changes=None, editor=None, trace_sid=None, db_path=None):
     """Perform one timeline operation against an existing session under a revision CAS."""
     if (not isinstance(session_id, str) or not session_id.strip() or isinstance(revision, bool)
@@ -421,10 +531,7 @@ def delete_simulation_message(session_id, revision, index, trace_sid, *, db_path
         message = history[index]
         if not isinstance(message, dict):
             raise ValueError("Tin cần xóa không hợp lệ.")
-        valid_ids = [entry.get("turn_id") for entry in history[index:] if isinstance(entry, dict)
-                     and isinstance(entry.get("turn_id"), int) and not isinstance(entry.get("turn_id"), bool)
-                     and entry.get("turn_id") >= 0]
-        cutoff = min(valid_ids) if valid_ids and len(valid_ids) == len(history[index:]) else 0
+        cutoff = _invalidate_message_traces(conn, trace_sid, history, index)
         last_user = next((i for i in range(len(history) - 1, -1, -1)
                           if isinstance(history[i], dict) and history[i].get("speaker") == "user"), len(history) - 1)
         if index >= last_user:
@@ -435,10 +542,6 @@ def delete_simulation_message(session_id, revision, index, trace_sid, *, db_path
         conn.execute("UPDATE sessions SET state_json = ?, history_json = ?, turn_count = ?, updated_at = ? WHERE id = ?",
                      (_dumps(state), _dumps(history), len(history), time.time(), session_id))
         conn.execute("DELETE FROM simulation_commits WHERE session_id = ?", (session_id,))
-        conn.execute("DELETE FROM traces WHERE session_id = ? AND turn_id >= ?", (trace_sid, cutoff))
-        conn.execute("INSERT INTO trace_invalidations(session_id, first_invalid_turn) VALUES (?, ?) "
-                     "ON CONFLICT(session_id) DO UPDATE SET first_invalid_turn = MIN(first_invalid_turn, excluded.first_invalid_turn)",
-                     (trace_sid, cutoff))
         return {"state": state, "history": history, "_trace_cutoff": cutoff}
 
 

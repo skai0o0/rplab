@@ -63,6 +63,21 @@ function mockFetch() {
       session.state.simulation_revision++;
       return Response.json({state:structuredClone(session.state),history:structuredClone(session.history)});
     }
+    if (url === '/api/group/edit-message' || url === '/api/group/regenerate-message') {
+      const req=JSON.parse(opts.body),kind=url.endsWith('edit-message')?'edit':'regen';
+      harness.messageRequests=harness.messageRequests||[];harness.messageRequests.push({kind,...req});
+      if (kind==='edit' && harness.failEdit) return Response.json({error:'revision conflict'},{status:409});
+      if (kind==='edit' && harness.deferEdit) await new Promise(resolve=>{harness.releaseEdit=resolve;});
+      if (kind==='regen' && harness.failRegen) throw Error('mất kết nối');
+      if (kind==='regen' && harness.deferRegen) await new Promise(resolve=>{harness.releaseRegen=resolve;});
+      const session=harness.sessions[req.session_id];
+      if (!session || session.state.simulation_revision!==req.simulation_revision)
+        return Response.json({error:'revision conflict'},{status:409});
+      if (kind==='edit') session.history[req.index].content=req.content;
+      else {session.history=session.history.slice(0,req.index+1);session.history[req.index].content='Phản hồi được tạo lại';}
+      session.state.simulation_revision++;
+      return Response.json({state:structuredClone(session.state),history:structuredClone(session.history)});
+    }
     if (url === '/api/group/turn') {
       harness.turns = (harness.turns || 0) + 1;
       harness.request = JSON.parse(opts.body);
@@ -479,6 +494,83 @@ async function testPage() {
     window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true}));await tick();
     check(state.simulation_revision===3 && $('dbBadge').textContent.includes('chưa lưu'), 'bfcache preserves dirty edits');
     simulationDirty=false;
+    const editFixture=structuredClone(h.sessions.branchFixture);
+    editFixture.id='editFixture';editFixture.title='Sửa và tạo lại';editFixture.state.simulation_revision=0;
+    editFixture.history=[
+      {turn_id:1,speaker:'user',content:'Câu người chơi'},
+      {turn_id:2,speaker:'npc',content:'Câu nhân vật'},
+      {turn_id:3,speaker:'npc',content:'',reaction_action:'silent'},
+      {turn_id:4,speaker:'npc',content:'Câu sau'},
+      {turn_id:5,speaker:'command',content:'/state',in_context:false}
+    ];
+    h.sessions.editFixture=editFixture;await loadSessionById('editFixture');
+    S.fallback_model='fixture-fallback';
+    books=[{name:'Được bật',enabled:true},{name:'Đang tắt',enabled:false}];
+    applyDebugMode(false);render();
+    const userCard=$('chat').querySelector('.msg.user');
+    const npcCard=[...$('chat').querySelectorAll('.msg')].find(node=>node.textContent.includes('Câu nhân vật'));
+    const silentCard=$('chat').querySelector('.silent-turn');
+    check(userCard.querySelector('[data-a=edit]') && !userCard.querySelector('[data-a=regen]') &&
+      npcCard.querySelector('[data-a=edit]') && npcCard.querySelector('[data-a=regen]') && npcCard.querySelector('[data-a=regen_fb]') &&
+      !$('chat').querySelector('.msg.cmd [data-a=edit]') && !silentCard.querySelector('[data-a=edit]') &&
+      !silentCard.querySelector('[data-a=regen]'), 'simulation message controls follow speaker and silent status');
+    check(getComputedStyle(npcCard.querySelector('.acts')).opacity==='1', 'controls visible without debug');
+    userCard.querySelector('[data-a=edit]').click();
+    let editor=userCard.querySelector('.edit');editor.querySelector('textarea').value='Nội dung hủy';
+    editor.querySelectorAll('button')[1].click();
+    check(history[0].content==='Câu người chơi' && !h.messageRequests, 'cancel editing leaves data untouched');
+    let currentUser=$('chat').querySelector('.msg.user');currentUser.querySelector('[data-a=edit]').click();
+    editor=currentUser.querySelector('.edit');editor.querySelector('textarea').value='Câu đã sửa';
+    h.failEdit=true;editor.querySelector('button').click();for(let i=0;i<20 && busy;i++) await tick();
+    check(history[0].content==='Câu người chơi' && editor.querySelector('textarea').value==='Câu đã sửa' &&
+      editor.textContent.includes('revision conflict'), 'failed edit preserves editor and history');
+    h.failEdit=false;editor.querySelector('button').click();for(let i=0;i<20 && busy;i++) await tick();
+    check(history[0].content==='Câu đã sửa' && state.simulation_revision===1 &&
+      h.messageRequests.at(-1).index===0 && h.messageRequests.at(-1).content==='Câu đã sửa', 'edit sends index and applies saved result');
+    await loadSessionById('editFixture');check(history[0].content==='Câu đã sửa', 'edit survives reload');
+    let editNpc=[...$('chat').querySelectorAll('.msg')].find(node=>node.textContent.includes('Câu nhân vật'));
+    editNpc.querySelector('[data-a=edit]').click();
+    editor=editNpc.querySelector('.edit');editor.querySelector('textarea').value='Câu nhân vật đã sửa';
+    editor.querySelector('button').click();for(let i=0;i<20 && busy;i++) await tick();
+    check(history[1].content==='Câu nhân vật đã sửa' && h.messageRequests.at(-1).index===1 &&
+      state.simulation_revision===2, 'NPC edit saves only target message');
+    let confirmMessage='';window.confirm=message=>{confirmMessage=message;return false;};
+    let currentNpc=[...$('chat').querySelectorAll('.msg')].find(node=>node.textContent.includes('Câu nhân vật đã sửa'));
+    const countBeforeCancel=h.messageRequests.length;currentNpc.querySelector('[data-a=regen_fb]').click();await tick();
+    check(h.messageRequests.length===countBeforeCancel && confirmMessage.includes('Nếu tạo lại thành công'), 'cancel regeneration preserves later turns');
+    let errors=[];window.alert=message=>errors.push(message);window.confirm=()=>true;
+    h.failRegen=true;currentNpc.querySelector('[data-a=regen_fb]').click();for(let i=0;i<20 && busy;i++) await tick();
+    const failedRequest=h.messageRequests.at(-1);
+    check(history.length===5 && errors.at(-1).includes('mất kết nối') && failedRequest.options.writer_route_mode==='fallback' &&
+      failedRequest.lorebooks.length===1 && failedRequest.lorebooks[0].name==='Được bật', 'failed regeneration keeps all turns and includes selected route and lore');
+    h.failRegen=false;h.deferRegen=true;h.releaseRegen=null;currentNpc.querySelector('[data-a=regen_fb]').click();
+    for(let i=0;i<20 && !h.releaseRegen;i++) await tick();
+    check(busy && $('phaseBar').textContent.includes('Đang tạo lại') && currentNpc.querySelector('[data-a=regen_fb]').disabled,
+      'regeneration shows progress and disables repeated clicks');
+    check(h.messageRequests.at(-1).request_id===failedRequest.request_id, 'regeneration retry reuses request ID');
+    h.deferRegen=false;h.releaseRegen();for(let i=0;i<20 && busy;i++) await tick();
+    check(history.length===2 && history[1].speaker==='npc' && history[1].content==='Phản hồi được tạo lại' &&
+      state.simulation_revision===3, 'successful regeneration replaces target and truncates later turns');
+    await loadSessionById('editFixture');
+    check(history.length===2 && history[1].content==='Phản hồi được tạo lại', 'regenerated message survives reload');
+    let confirmations=0;window.confirm=()=>{confirmations++;return true;};
+    S.writer_route_mode='primary';
+    currentNpc=[...$('chat').querySelectorAll('.msg')].find(node=>node.textContent.includes('Phản hồi được tạo lại'));
+    currentNpc.querySelector('[data-a=regen]').click();for(let i=0;i<20 && busy;i++) await tick();
+    check(confirmations===0 && h.messageRequests.at(-1).kind==='regen' && h.messageRequests.at(-1).index===1 &&
+      h.messageRequests.at(-1).options.writer_route_mode==='primary' && history.length===2 &&
+      history.filter(item=>item.speaker==='user').length===1, 'last reply regenerates normally without duplicate user or forced fallback');
+    h.sessions.otherFixture=structuredClone(h.sessions.editFixture);
+    h.sessions.otherFixture.id='otherFixture';h.sessions.otherFixture.title='Phiên khác';
+    h.sessions.otherFixture.history=[{turn_id:70,speaker:'user',content:'Giữ phiên khác'}];
+    currentUser=$('chat').querySelector('.msg.user');currentUser.querySelector('[data-a=edit]').click();
+    editor=currentUser.querySelector('.edit');editor.querySelector('textarea').value='Sửa ở phiên cũ';
+    h.deferEdit=true;h.releaseEdit=null;editor.querySelector('button').click();
+    for(let i=0;i<20 && !h.releaseEdit;i++) await tick();
+    await loadSessionById('otherFixture');
+    h.deferEdit=false;h.releaseEdit();for(let i=0;i<20 && busy;i++) await tick();
+    check(sessionId==='otherFixture' && history.length===1 && history[0].content==='Giữ phiên khác',
+      'late edit response does not overwrite a different session');
     await h.rawFetch('/report',{method:'POST',body:JSON.stringify({passed:['copy, CAS, goal save and errors, silent turn, retry, reload']})});
   } catch(e) {
     await h.rawFetch('/report',{method:'POST',body:JSON.stringify({error:e.message+'\n'+e.stack})});

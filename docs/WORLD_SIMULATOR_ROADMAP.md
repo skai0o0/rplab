@@ -282,7 +282,9 @@ Người chơi xem được toàn bộ tin của mình. Để thử **Quan sát*
 - Bộ tách câu dùng quy tắc tiếng Việt, ưu tiên câu có một lần di chuyển rõ đích. Đã kiểm tra nhiều chặng ở các lượt liên tiếp qua nửa đêm. Nhiều chặng trong cùng một câu, tín hiệu nghe qua vật cản và chuyển kênh phức tạp còn cần kiểm thử riêng.
 - Lịch sử V2 thiếu sự kiện vẫn hiện trên UI. Bộ lọc bỏ qua lời của người khác chưa xác định được người nhận, tóm tắt chung và lorebook ngoài thiếu quyền truy cập. Điều này có thể làm NPC nhớ ít hơn khi chơi tiếp từ bản sao.
 - Nút **xoá** ở góc phải mỗi tin của người chơi và NPC. Trong bản mô phỏng, xác nhận để xoá riêng tin đó cùng các sự kiện đi kèm. Khi dựng lại ký ức và lịch hẹn từ lịch sử, ứng dụng bỏ qua tin đã xoá. Các tin phía sau, thời gian, vị trí và quan hệ hiện tại vẫn giữ nguyên. Nếu phiên đã thay đổi ở cửa sổ khác, hãy mở lại phiên trước khi xoá. Trong V2, xoá tin cuối vẫn khôi phục trạng thái trước lượt nếu còn bản lưu.
-- Bản mô phỏng vẫn khoá sửa, tạo lại tin, hoàn tác và lệnh ngoài vai. Có thể bật giới hạn ba lần gọi cho từng phiên theo hướng dẫn P5.
+- **Sửa** cập nhật nội dung tin của người chơi hoặc NPC và phần sự kiện tương ứng, giữ nguyên phạm vi người nghe. Các sự kiện và trạng thái thế giới về sau vẫn được giữ. Với một tin có nhiều sự kiện, chỉ sửa một đoạn có thể xác định rõ mỗi lần.
+- **Tạo lại** dùng trạng thái trước lượt và giữ người nói khi tạo lại lời NPC. Nếu có tin phía sau, giao diện yêu cầu xác nhận. Chỉ khi có lời đáp mới và phiên chưa thay đổi thì ứng dụng mới thay câu cũ và bỏ các tin phía sau. Nếu không còn trạng thái trước lượt, ứng dụng báo lỗi và giữ lịch sử.
+- Bản mô phỏng vẫn khoá hoàn tác và lệnh ngoài vai. Có thể bật giới hạn ba lần gọi cho từng phiên theo hướng dẫn P5.
 
 Các kiểm tra hồi quy dùng model giả lập và SQLite tạm. Từ thư mục dự án có thể chạy lại bằng các lệnh sau.
 

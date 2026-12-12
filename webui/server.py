@@ -32,6 +32,14 @@ SUMMARY_JOBS = {}  # session_key -> {running, done, end, header, body_text, arc_
 ERROR_LOG_LOCK = threading.Lock()
 
 
+def _forget_trace_suffix(trace_sid, cutoff):
+    """Caller holds prompts._TRACE_LOCK while storage and memory are synchronized."""
+    for key in list(prompts._TRACE_MEM):
+        if key[0] == trace_sid and key[1] >= cutoff:
+            prompts._TRACE_MEM.pop(key, None)
+    prompts._LAST_PREFIX.pop(trace_sid, None)
+
+
 def agy_byom_base_url(o=None):
     """Resolve the local agy-byom gateway root URL cleanly."""
     raw = (o or {}).get("agy_byom_url") or env("AGY_BYOM_URL") or DEFAULT_AGY_BYOM_URL
@@ -679,7 +687,7 @@ class Handler(BaseHTTPRequestHandler):
         t.start()
         return job_id
 
-    def _group_turn(self, req, *, emit_callback=None):
+    def _group_turn(self, req, *, emit_callback=None, regenerate=None):
         from iso_engine import request_budget as rb
         session = db.get_session(req.get("session_id")) if req.get("session_id") else None
         state = (session or {}).get("state") or {}
@@ -689,10 +697,10 @@ class Handler(BaseHTTPRequestHandler):
             req = {**req, "state": requested_state}
         if state.get("simulation_enabled") is True and state.get("three_request_mode") is True:
             with rb.turn():
-                return self._group_turn_impl(req, session, emit_callback=emit_callback)
-        return self._group_turn_impl(req, session, emit_callback=emit_callback)
+                return self._group_turn_impl(req, session, emit_callback=emit_callback, regenerate=regenerate)
+        return self._group_turn_impl(req, session, emit_callback=emit_callback, regenerate=regenerate)
 
-    def _group_turn_impl(self, req, session_snapshot=None, *, emit_callback=None):
+    def _group_turn_impl(self, req, session_snapshot=None, *, emit_callback=None, regenerate=None):
         """1 luot group chat v2 (5 Pha): Pha 1 -> EX1 -> Pha 2 -> Pha 3 -> Pha 4 -> Pha 5 + Async Summary. Stream SSE."""
         raw_pack = req["pack"]
         pack = raw_pack if raw_pack.get("format") == "world-v2" else rpformat.load_world(raw_pack)[0]
@@ -745,11 +753,18 @@ class Handler(BaseHTTPRequestHandler):
                 revision = state.get("simulation_revision")
                 if isinstance(revision, bool) or not isinstance(revision, int) or revision < 0:
                     raise ValueError("Phiên mô phỏng cần simulation_revision hợp lệ.")
-                cached = db.check_simulation_turn(session_key, req["request_id"], revision)
+                try:
+                    cached = db.check_simulation_turn(session_key, req["request_id"], revision)
+                except ValueError as error:
+                    if regenerate:
+                        raise db.DeleteRevisionConflict("Phiên đã thay đổi. Hãy tải lại trước khi tạo lại.") from error
+                    raise
                 if cached:
+                    if regenerate and cached.get("regenerated_index") != regenerate["index"]:
+                        raise ValueError("Mã yêu cầu đã được dùng cho lượt khác.")
                     emit(cached)
                     return
-                stored = session_snapshot
+                stored = regenerate["session"] if regenerate else session_snapshot
                 if not stored or not simulation.enabled(stored.get("state") or {}):
                     raise ValueError("Không tìm thấy phiên mô phỏng đã lưu.")
                 if stored["state"].get("simulation_revision") != revision:
@@ -764,6 +779,8 @@ class Handler(BaseHTTPRequestHandler):
                 if user_input:
                     history.append({"speaker": "user", "content": user_input, "turn_id": next_id})
                     next_id += 1
+                if regenerate:
+                    next_id = regenerate["turn_id"]
             # Dau luot: hop nhat Async Scene Summary tu bo dem cho (neu da xong duoi SUMMARY_LOCK)
             merged_job = None
             with SUMMARY_LOCK:
@@ -790,7 +807,21 @@ class Handler(BaseHTTPRequestHandler):
                 source=turn_source, channel_override=channel_override, mode=group_mode,
                 force=req.get("force_speaker"), reason=req.get("force_reason"),
                 new_user_turn=bool(user_input),
+                **({"simulation_events_override": regenerate["user_events"]} if regenerate and user_input else {}),
             )
+            if regenerate:
+                expected = regenerate["speaker"]
+                if expected in (group.NARRATOR, group.SCENE_SPEAKER):
+                    dec["speaker"] = expected
+                    dec["speaker_name"] = group.name_of(pack, expected)
+                    dec["group_mode"] = "scene" if expected == group.SCENE_SPEAKER else "single"
+                    dec.pop("_reaction", None)
+                    dec.pop("reaction_action", None)
+                    dec.pop("reaction_toward", None)
+                elif dec.get("speaker") != expected:
+                    raise ValueError("Không thể tạo lại đúng người nói với phạm vi nghe đã lưu.")
+                if dec.get("reaction_action") == "silent":
+                    raise ValueError("Nhân vật không thể tạo lại câu trả lời trong tình huống này.")
             extra_cost += routing_cost
             if turn_source == "user":
                 emit({"type": "state", "state": state, "info": {"pre_render": True}})
@@ -886,6 +917,8 @@ class Handler(BaseHTTPRequestHandler):
             }
             if sim:
                 output_witnesses = simulation.output_witnesses(pack, state, dec["speaker"], text, history)
+                if regenerate:
+                    output_witnesses = [cid for cid in output_witnesses if cid in regenerate["witnesses"]]
                 turn_result["witnesses"] = output_witnesses
                 turn_result["events"] = [{"actor_id": dec["speaker"], "kind": simulation.output_kind(text), "text": text.strip(),
                                           "witnesses": output_witnesses,
@@ -955,7 +988,15 @@ class Handler(BaseHTTPRequestHandler):
             emit({"type": "state", "state": new_state, "info": sinfo})
             commit = {"type": "commit", "state": new_state, "info": sinfo, "turn": turn_result}
             if sim:
-                commit = db.commit_simulation_turn(session_key, req["request_id"], state_before["simulation_revision"], commit, user_input)
+                if regenerate:
+                    trace_sid = prompts._safe_sid(session_key)
+                    with prompts._TRACE_LOCK:
+                        commit, cutoff = db.commit_regenerated_turn(session_key, req["request_id"], state_before["simulation_revision"],
+                                                                    regenerate["index"], commit, regenerate["snapshot"], trace_sid)
+                        if cutoff is not None:
+                            _forget_trace_suffix(trace_sid, cutoff)
+                else:
+                    commit = db.commit_simulation_turn(session_key, req["request_id"], state_before["simulation_revision"], commit, user_input)
                 new_state = commit["state"]
                 final_state = new_state
             emit(commit)
@@ -1036,6 +1077,9 @@ class Handler(BaseHTTPRequestHandler):
 
             emit({"type": "phase", "phase": "done", "label": ""})
             emit({**usage_out, "type": "usage", **({"request_budget": budget.report()} if budget else {})})
+        except db.DeleteRevisionConflict as error:
+            emit({"type": "error", "error_kind": "revision_conflict", "text": str(error)})
+            return
         except turn_pipeline.NoEligibleReaction as error:
             emit({"type": "error", "error_kind": "no_reaction", "text": str(error)})
             return
@@ -1332,6 +1376,118 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error(404)
 
     def do_POST(self):
+        if self.path == "/api/group/regenerate-message":
+            try:
+                req = json.loads(self._body().decode("utf-8-sig"))
+                if not isinstance(req, dict):
+                    raise ValueError("Yêu cầu tạo lại không hợp lệ.")
+                sid, revision, index, request_id = (req.get("session_id"), req.get("simulation_revision"),
+                                                     req.get("index"), req.get("request_id"))
+                if (not isinstance(sid, str) or not sid.strip() or isinstance(revision, bool) or not isinstance(revision, int)
+                        or revision < 0 or isinstance(index, bool) or not isinstance(index, int) or index < 0
+                        or not isinstance(request_id, str) or not request_id.strip() or len(request_id) > 200
+                        or not isinstance(req.get("options", {}), dict) or not isinstance(req.get("lorebooks", []), list)):
+                    raise ValueError("Yêu cầu tạo lại không hợp lệ.")
+                session = db.get_session(sid)
+                if not session or session.get("mode") != "group" or (session.get("state") or {}).get("simulation_enabled") is not True:
+                    self._json({"error": "Không tìm thấy phiên mô phỏng nhóm."}, 404)
+                    return
+                try:
+                    cached = db.check_simulation_turn(sid, request_id, revision)
+                except ValueError:
+                    self._json({"error": "Phiên đã thay đổi. Hãy tải lại trước khi tiếp tục."}, 409)
+                    return
+                if cached:
+                    if cached.get("regenerated_index") != index or not isinstance(cached.get("history"), list):
+                        self._json({"error": "Mã yêu cầu đã dùng cho lượt khác."}, 409)
+                    else:
+                        self._json({"state": cached["state"], "history": cached["history"]})
+                    return
+                history = session.get("history") or []
+                if index >= len(history) or not isinstance(history[index], dict):
+                    raise ValueError("Không tìm thấy tin cần tạo lại.")
+                message = history[index]
+                speaker, snapshot = message.get("speaker"), message.get("stateBefore")
+                raw_pack = session.get("pack") or {}
+                pack = raw_pack if raw_pack.get("format") == "world-v2" else rpformat.load_world(raw_pack)[0]
+                if (speaker not in (pack.get("characters") or {}) and speaker not in (group.NARRATOR, group.SCENE_SPEAKER)) or message.get("reaction_action") == "silent":
+                    raise ValueError("Tin này không hỗ trợ tạo lại.")
+                witnesses = message.get("witnesses")
+                if (not isinstance(witnesses, list) or not witnesses
+                        or any(not isinstance(cid, str) for cid in witnesses)):
+                    raise ValueError("Tin này thiếu phạm vi người chứng kiến, không thể tạo lại an toàn.")
+                if not isinstance(snapshot, dict) or snapshot.get("simulation_enabled") is not True:
+                    raise ValueError("Không còn trạng thái trước lượt này, không thể tạo lại an toàn.")
+                before_history = copy.deepcopy(history[:index])
+                user_text, user_events = "", None
+                if before_history and before_history[-1].get("speaker") == "user":
+                    user_message = before_history[-1]
+                    if user_message.get("stateBefore") != snapshot:
+                        raise ValueError("Không còn trạng thái trước tin người chơi, không thể tạo lại an toàn.")
+                    user_text = user_message.get("content")
+                    user_events = user_message.get("events")
+                    if (not isinstance(user_text, str) or not user_text.strip() or user_text.lstrip().startswith("/")
+                            or commands.OOC_INLINE_RE.match(user_text) or not isinstance(user_events, list) or not user_events
+                            or any(not isinstance(event, dict) or event.get("actor_id") != "user"
+                                   or not isinstance(event.get("witnesses"), list) for event in user_events)):
+                        raise ValueError("Tin người chơi thiếu phạm vi nghe hợp lệ hoặc chứa lệnh ngoài vai.")
+                    before_history.pop()
+                starting_state = copy.deepcopy(snapshot)
+                starting_state["simulation_revision"] = revision
+                starting_state["three_request_mode"] = session["state"].get("three_request_mode") is True
+                turn_id = message.get("turn_id")
+                if not isinstance(turn_id, int) or isinstance(turn_id, bool) or turn_id < 0:
+                    turn_id = group.next_turn_id(history[:index])
+                work = {"index": index, "speaker": speaker, "snapshot": snapshot, "turn_id": turn_id,
+                        "witnesses": list(witnesses),
+                        "user_events": copy.deepcopy(user_events),
+                        "session": {"pack": session["pack"], "state": starting_state, "history": before_history}}
+                outcome = {}
+                def collect(event):
+                    if event.get("type") == "commit":
+                        outcome["commit"] = event
+                    elif event.get("type") == "error":
+                        outcome["error"] = event.get("error_kind") or "technical"
+                request = {"session_id": sid, "request_id": request_id, "pack": session["pack"],
+                           "state": starting_state, "history": before_history, "user_msg": user_text,
+                           "force_speaker": speaker, "options": req.get("options") or {},
+                           "channel_override": message.get("channel_type") if message.get("channel_type") in group.CHANNEL_TYPES else "auto",
+                           "lorebooks": req.get("lorebooks") or []}
+                self._group_turn(request, emit_callback=collect, regenerate=work)
+                commit = outcome.get("commit")
+                if not commit:
+                    if outcome.get("error") == "revision_conflict":
+                        self._json({"error": "Phiên đã thay đổi. Hãy tải lại trước khi tạo lại."}, 409)
+                    else:
+                        self._json({"error": "Không thể tạo lại lượt này. Phiên chưa thay đổi."}, 502)
+                    return
+                self._json({"state": commit["state"], "history": commit["history"]})
+            except (ValueError, TypeError, json.JSONDecodeError) as error:
+                self._json({"error": str(error)}, 400)
+            except Exception:
+                self._json({"error": "Không thể tạo lại lượt này. Phiên chưa thay đổi."}, 500)
+            return
+        if self.path == "/api/group/edit-message":
+            try:
+                req = json.loads(self._body().decode("utf-8-sig"))
+                if not isinstance(req, dict) or not isinstance(req.get("session_id"), str) or not req["session_id"].strip():
+                    raise ValueError("Yêu cầu sửa tin không hợp lệ.")
+                sid = prompts._safe_sid(req["session_id"])
+                with prompts._TRACE_LOCK:
+                    result = db.edit_simulation_message(req["session_id"], req.get("simulation_revision"),
+                                                        req.get("index"), req.get("content"), sid)
+                    cutoff = result.pop("_trace_cutoff")
+                    _forget_trace_suffix(sid, cutoff)
+                self._json(result)
+            except db.DeleteSessionNotFound as error:
+                self._json({"error": str(error)}, 404)
+            except db.DeleteRevisionConflict as error:
+                self._json({"error": str(error)}, 409)
+            except (ValueError, TypeError, json.JSONDecodeError) as error:
+                self._json({"error": str(error)}, 400)
+            except Exception:
+                self._json({"error": "Không thể sửa tin. Vui lòng thử lại."}, 500)
+            return
         if self.path == "/api/group/timeline":
             try:
                 req = json.loads(self._body().decode("utf-8-sig"))
@@ -1460,10 +1616,7 @@ class Handler(BaseHTTPRequestHandler):
                 with prompts._TRACE_LOCK:
                     result = db.delete_simulation_message(req["session_id"], req.get("simulation_revision"), req.get("index"), sid)
                     cutoff = result.pop("_trace_cutoff")
-                    for key in list(prompts._TRACE_MEM):
-                        if key[0] == sid and key[1] >= cutoff:
-                            prompts._TRACE_MEM.pop(key, None)
-                    prompts._LAST_PREFIX.pop(sid, None)
+                    _forget_trace_suffix(sid, cutoff)
                 self._json(result)
             except db.DeleteSessionNotFound as error:
                 self._json({"error": str(error)}, 404)

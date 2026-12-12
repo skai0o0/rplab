@@ -130,10 +130,11 @@ def _fallback_decision(pack, state, history, source, channel_override, mode, for
 
 
 def route_turn(key, director, extractor, pack, state, history, *, source, channel_override, mode,
-               force=None, reason=None, new_user_turn=False):
+               force=None, reason=None, new_user_turn=False, simulation_events_override=None):
     """Run Phase 1 and apply the pre-render state transition on user turns."""
     if simulation.enabled(state):
-        return _route_simulation(key, director, extractor, pack, state, history, source, channel_override, mode, force, new_user_turn)
+        return _route_simulation(key, director, extractor, pack, state, history, source, channel_override, mode, force, new_user_turn,
+                                 simulation_events_override)
     try:
         decision = group.direct(
             key, director, pack, state, history, force_speaker=force, force_reason=reason,
@@ -174,7 +175,8 @@ def _process_background(pack, state, history, before):
     background.process(pack, state, history, before.get("clock") or {})
 
 
-def _route_simulation(key, director, extractor, pack, state, history, source, channel_override, mode, force, new_user_turn):
+def _route_simulation(key, director, extractor, pack, state, history, source, channel_override, mode, force, new_user_turn,
+                      events_override=None):
     """Resolve movement locally before choosing a speaker and recording visibility."""
     import copy
     from iso_engine import request_budget as rb, turn_logic
@@ -257,7 +259,13 @@ def _route_simulation(key, director, extractor, pack, state, history, source, ch
 
     if new_user_turn:
         events = simulation.perception.build_events(pack, before, state, history[-1]["content"], decision)
-        if (rb.current() is not None and len(events) == 1 and events[0].get("kind") in ("speech", "message")
+        if events_override is not None:
+            saved_moves = [event.get("destination_id") for event in events_override if event.get("kind") == "move"]
+            current_moves = [event.get("destination_id") for event in events if event.get("kind") == "move"]
+            if saved_moves != current_moves:
+                raise ValueError("Di chuyển trong tin đã thay đổi so với sự kiện đã lưu, không thể tạo lại an toàn.")
+            events = copy.deepcopy(events_override)
+        if (events_override is None and rb.current() is not None and len(events) == 1 and events[0].get("kind") in ("speech", "message")
                 and turn_logic.needs_logic(events[0].get("text", "")) and group._has_extract_auth(key, extractor)):
             try:
                 payload = {"text": events[0]["text"], "characters": {cid: group.name_of(pack, cid) for cid in pack.get("characters") or {}},
@@ -313,7 +321,9 @@ def _route_simulation(key, director, extractor, pack, state, history, source, ch
             available, channel = _refresh_simulation_channel(pack, state)
         decision["user_time_delta"] = directed_delta
         events = simulation.perception.build_events(pack, before, state, history[-1]["content"], decision)
-        if proposal:
+        if events_override is not None:
+            events = copy.deepcopy(events_override)
+        elif proposal:
             events = turn_logic.refine(pack, events, proposal)
         history[-1]["events"] = events
         witnesses = [set(event.get("witnesses") or []) for event in events]

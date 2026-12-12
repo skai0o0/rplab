@@ -709,6 +709,7 @@ let groupRole = 'director', timelinePreview = null;
 let simulationSave = Promise.resolve(true);
 let simulationDirty = false;
 let pendingSimulationTurn = null;
+let pendingMessageRegeneration = null;
 const SIM_EVENT_LABELS = { speech: 'Lời nói', whisper: 'Thì thầm', move: 'Di chuyển',
   thought: 'Suy nghĩ', message: 'Tin nhắn', action: 'Hành động' };
 const DB_MODE = 'group';
@@ -1895,6 +1896,7 @@ function msgEl(m) {
   const hasFb = !!(S.fallback_model || '').trim();
   const hasXray = i >= 0 && ai && (m.turn_id != null || m.xray || m.director || m.usage);
   const simEditable = !(state?.simulation_enabled);
+  const editableMessage = i >= 0 && (simEditable || (m.reaction_action || m.director?.reaction_action) !== 'silent');
   const eventDetails = state?.simulation_enabled && Array.isArray(m.events) && m.events.length
     ? `<details class="meta"><summary>Sự kiện trong lượt</summary>${m.events.map(event => {
         const place = event.location_id ? locationPath(event.location_id).pop() : 'Đang di chuyển';
@@ -1912,9 +1914,9 @@ function msgEl(m) {
     ? `<div class="reaction-meta">Dự định: ${esc(reactionLabels[reactionAction])}${reactionTarget && reactionAction !== 'silent' ? ' · Hướng tới: ' + esc(nameOf(reactionTarget)) : ''}</div>` : '';
   div.innerHTML = `<div class="who" style="color:${colorOf(m.speaker)}"><span>${esc(speakerLabel(m.speaker))}${chBadge}${wrPill}${cachePill}</span><span class="acts">`
     + (hasXray ? `<button data-a="xray" title="Soi X-Ray (Prompt 4 Zone, Decision Traces, State Diff, Raw JSON)">🔍 X-Ray</button>` : '')
-    + (simEditable && i >= 0 && ai && hasFb ? `<button data-a="regen_fb" title="Tạo lại lượt này bằng Model dự phòng (${esc(S.fallback_model)})">🔑 dự phòng</button>` : '')
-    + (simEditable && i >= 0 && ai ? `<button data-a="regen" title="${(m.speaker === 'nguoi_dan_truyen' || m.speaker === 'toan_canh') ? 'Tạo lại lượt này' : `Tạo lại câu này, vẫn do ${esc(nameOf(m.speaker))} nói`}">↻ tạo lại</button>` : '')
-    + (simEditable && i >= 0 ? `<button data-a="edit">sửa</button>` : '')
+    + (editableMessage && ai && hasFb ? `<button data-a="regen_fb" title="Tạo lại lượt này bằng Model dự phòng (${esc(S.fallback_model)})">🔑 dự phòng</button>` : '')
+    + (editableMessage && ai ? `<button data-a="regen" title="${(m.speaker === 'nguoi_dan_truyen' || m.speaker === 'toan_canh') ? 'Tạo lại lượt này' : `Tạo lại câu này, vẫn do ${esc(nameOf(m.speaker))} nói`}">↻ tạo lại</button>` : '')
+    + (editableMessage ? `<button data-a="edit">sửa</button>` : '')
     + (i >= 0 ? `<button data-a="del" title="Xoá tin này">xoá</button>` : '') + `</span></div>` + reaction + `<div class="body">${m.reaction_action === 'silent' && !m.content ? '<em>Im lặng quan sát.</em>' : fmt(m.content || '')}</div>` + eventDetails
     + (m.error ? `<div class="err">${esc(m.error)}</div>` : '')
     + (m.request_budget || m.usage?.request_budget ? `<div class="request-budget-result">${esc(requestBudgetText(m.request_budget || m.usage.request_budget))}</div>` : '')
@@ -1923,7 +1925,7 @@ function msgEl(m) {
   if (xrayBtn) xrayBtn.onclick = () => openTurnXRay(m);
   const delBtn = div.querySelector('[data-a=del]');
   if (delBtn) delBtn.onclick = () => delMsg(i);
-  if (i >= 0 && simEditable) {
+  if (editableMessage) {
     div.querySelector('[data-a=edit]').onclick = () => editMsg(div, i);
     if (ai) {
       div.querySelector('[data-a=regen]').onclick = () => regenMsg(i);
@@ -1997,15 +1999,78 @@ function scrollToBottom(force = false) {
   }
 })();
 
+async function simulationMessageAction(endpoint, index, data) {
+  if (busy || !state?.simulation_enabled || !history[index]) return {ok:false, error:'Phiên đang bận.'};
+  const savedSessionId = sessionId, savedHistory = history, savedPack = pack, target = history[index];
+  const sameSession = () => sessionId === savedSessionId && history === savedHistory && pack === savedPack;
+  const snapshot = () => JSON.stringify({state, history: history.map(({_open,...entry}) => entry)});
+  busy = true; $('sendBtn').disabled = $('contBtn').disabled = true;
+  document.querySelectorAll('.reaction-goal, #threeRequestMode, #backgroundFields, #timelineFields, #directorMode, #godMode, #playerMode, #chat .acts button')
+    .forEach(control => { control.disabled = true; });
+  setPhase(endpoint === 'regenerate-message' ? 'Đang tạo lại tin…' :
+    endpoint === 'delete-message' ? 'Đang xoá tin…' : 'Đang lưu thay đổi…');
+  try {
+    if (!(await syncSessionToDB(true))) throw new Error('Không lưu được phiên trước thao tác.');
+    if (!sameSession() || history[index] !== target) return {ok:false};
+    const baseline = snapshot();
+    const request = {session_id:savedSessionId, simulation_revision:state.simulation_revision, index, ...data};
+    if (endpoint === 'regenerate-message') {
+      request.lorebooks = books.filter(book => book.enabled);
+      const signature = JSON.stringify(request);
+      if (!pendingMessageRegeneration || pendingMessageRegeneration.signature !== signature) {
+        const bytes = new Uint8Array(16); crypto.getRandomValues(bytes);
+        pendingMessageRegeneration = {signature, requestId:crypto.randomUUID ? crypto.randomUUID() :
+          Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')};
+      }
+      request.request_id = pendingMessageRegeneration.requestId;
+    }
+    const response = await fetch('/api/group/' + endpoint, {
+      method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(request),
+    });
+    const result = await response.json();
+    if (!response.ok || result.error) throw new Error(result.error || ('HTTP ' + response.status));
+    if (!sameSession()) return {ok:false};
+    if (baseline !== snapshot()) throw new Error('Ván đã thay đổi. Hãy tải lại phiên.');
+    if (!result.state || !Array.isArray(result.history)) throw new Error('Kết quả không hợp lệ.');
+    state = result.state;
+    history = result.history;
+    simulationDirty = false;
+    pendingSimulationTurn = null;
+    pendingMessageRegeneration = null;
+    saveAll({sync:false}); renderState({normalize:false}); render({preserveScroll:true});
+    setDbBadge('SQLite ✓', 'ok');
+    return {ok:true};
+  } catch (error) {
+    return {ok:false, error:sameSession() ? error.message : ''};
+  } finally {
+    busy = false; $('sendBtn').disabled = $('contBtn').disabled = false;
+    document.querySelectorAll('#chat .acts button').forEach(control => { control.disabled = false; });
+    if (sessionId === savedSessionId) setPhase('');
+    renderState({normalize:false});
+  }
+}
+
 function editMsg(div, i) {
-  if (busy || state?.simulation_enabled) return;
+  if (busy || !history[i] || (state?.simulation_enabled && (history[i].reaction_action || history[i].director?.reaction_action) === 'silent')) return;
   const body = div.querySelector('.body'); body.innerHTML = '';
   const ta = document.createElement('textarea'); ta.value = history[i].content || '';
   const ok = document.createElement('button'); ok.textContent = 'Lưu'; ok.className = 'primary';
   const no = document.createElement('button'); no.textContent = 'Huỷ';
   const wrap = document.createElement('div'); wrap.className = 'edit'; wrap.append(ta, ok, ' ', no);
   body.append(wrap); ta.focus();
-  ok.onclick = () => { history[i].content = ta.value; history[i].edited = true; delete history[i].error; saveAll(); render({ preserveScroll: true }); };
+  const error = document.createElement('div'); error.className = 'err'; wrap.append(error);
+  ok.onclick = async () => {
+    if (busy) return;
+    if (!state?.simulation_enabled) {
+      history[i].content = ta.value; history[i].edited = true; delete history[i].error; saveAll(); render({ preserveScroll: true }); return;
+    }
+    if (!ta.value.trim()) { error.textContent = 'Nội dung không được để trống.'; return; }
+    const text = ta.value;
+    ok.disabled = no.disabled = ta.disabled = true;
+    const result = await simulationMessageAction('edit-message', i, {content:text});
+    if (!result.ok && div.isConnected) error.textContent = result.error || 'Không sửa được tin.';
+    ok.disabled = no.disabled = ta.disabled = false;
+  };
   no.onclick = () => render({ preserveScroll: true });
 }
 async function delMsg(i) {
@@ -2013,37 +2078,8 @@ async function delMsg(i) {
   const target = history[i];
   if (state?.simulation_enabled) {
     if (!confirm('Chỉ xoá tin này và sự kiện đi kèm. Các tin khác và trạng thái thế giới đã diễn ra được giữ lại.')) return;
-    const savedSessionId = sessionId, savedHistory = history, savedPack = pack;
-    const sameSession = () => sessionId === savedSessionId && history === savedHistory && pack === savedPack;
-    busy = true; $('sendBtn').disabled = $('contBtn').disabled = true;
-    document.querySelectorAll('.reaction-goal, #threeRequestMode, #backgroundFields, #timelineFields, #directorMode, #godMode, #playerMode').forEach(control => { control.disabled = true; });
-    try {
-      if (!(await syncSessionToDB(true))) throw new Error('Không lưu được phiên trước khi xoá.');
-      if (!sameSession() || history[i] !== target) return;
-      const savedSnapshot = () => JSON.stringify({state, history: history.map(({_open, ...entry}) => entry)});
-      const baseline = savedSnapshot();
-      const response = await fetch('/api/group/delete-message', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({session_id: savedSessionId, simulation_revision: state.simulation_revision, index: i}),
-      });
-      const result = await response.json();
-      if (!response.ok || result.error) throw new Error(result.error || ('HTTP ' + response.status));
-      if (!sameSession()) return;
-      if (baseline !== savedSnapshot()) throw new Error('Ván đã thay đổi. Hãy tải lại phiên.');
-      if (!result.state || !Array.isArray(result.history)) throw new Error('Kết quả xoá không hợp lệ.');
-      state = result.state;
-      history = result.history;
-      simulationDirty = false;
-      pendingSimulationTurn = null;
-      saveAll({sync:false});
-      renderState({normalize:false}); render({preserveScroll:true});
-      setDbBadge('SQLite ✓', 'ok');
-    } catch (error) {
-      if (sameSession()) alert('Không xoá được tin. ' + error.message);
-    } finally {
-      busy = false; $('sendBtn').disabled = $('contBtn').disabled = false;
-      renderState({normalize:false});
-    }
+    const result = await simulationMessageAction('delete-message', i, {});
+    if (!result.ok && result.error) alert('Không xoá được tin. ' + result.error);
     return;
   }
   if (i === history.length - 1 && target && target.stateBefore && (target.in_context !== false || target.mutatedState)) {
@@ -2052,9 +2088,17 @@ async function delMsg(i) {
   }
   history.splice(i, 1); saveAll(); renderState(); render({ preserveScroll: true });
 }
-function regenMsg(i, routeOverride) {
-  if (busy || state?.simulation_enabled) return;
+async function regenMsg(i, routeOverride) {
+  if (busy || !history[i]) return;
   const m = history[i], after = history.length - 1 - i;
+  if (state?.simulation_enabled) {
+    if ((m.reaction_action || m.director?.reaction_action) === 'silent' || m.speaker === 'user' || m.speaker === 'command') return;
+    if (after && !confirm(`Nếu tạo lại thành công, ${after} tin phía sau sẽ bị bỏ. Tiếp tục?`)) return;
+    const options = Object.assign(collectOptions(), routeOverride ? {writer_route_mode:routeOverride} : {});
+    const result = await simulationMessageAction('regenerate-message', i, {options});
+    if (!result.ok && result.error) alert('Không tạo lại được tin. ' + result.error);
+    return;
+  }
   if (after && !confirm(`Tạo lại câu này sẽ xoá ${after} tin phía sau. Tiếp tục?`)) return;
   if (m.stateBefore) { state = m.stateBefore; ensureCastInState(); }
   history = history.slice(0, i); saveAll(); renderState(); render();
