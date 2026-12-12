@@ -34,7 +34,8 @@ class SimulationTurnTests(unittest.TestCase):
         self.state["simulation_revision"] = 0
 
     def run_turn(self, text, history=None, force=None, *, real_db=False, request_id="request-1",
-                 writer_text="Chào bạn.", inject_fact=False, real_update=False, channel_override="auto"):
+                 writer_text="Chào bạn.", inject_fact=False, real_update=False, channel_override="auto",
+                 decision_answers=None, decision_questions=None):
         handler = object.__new__(server.Handler)
         handler.wfile = io.BytesIO()
         handler.send_response = lambda *_: None
@@ -61,7 +62,9 @@ class SimulationTurnTests(unittest.TestCase):
 
         class FakeDecision:
             def ask(self, state, questions):
-                return {"answers": {}, "cost": 0, "secs": 0, "model": "fixture"}
+                if decision_questions is not None:
+                    decision_questions.append(copy.deepcopy(questions))
+                return {"answers": decision_answers or {}, "cost": 0, "secs": 0, "model": "fixture"}
 
         request = {"session_id": "simulation-test", "request_id": request_id, "pack": self.pack,
                    "state": self.state, "history": history or [], "user_msg": text,
@@ -167,6 +170,55 @@ class SimulationTurnTests(unittest.TestCase):
             self.assertNotIn("vy", resumed_commit["state"]["co_mat"])
             self.assertNotIn("HOA-17", json.dumps(captured, ensure_ascii=False))
 
+    def test_three_turns_keep_evidence_and_do_not_teleport_absent_npc(self):
+        path = Path(__file__).resolve().parents[2] / "samples" / "dai_hoc_ben_nghe_world.json"
+        self.pack, _ = server.rpformat.load_world(
+            json.loads(path.read_text(encoding="utf-8")), search_dirs=[str(path.parent / "chars")]
+        )
+        self.state = server.rpformat.bootstrap_session(self.pack)
+        self.vy, self.khanh, self.tuan = "vy", "khanh", "tuan"
+        self.state["entities"]["user"]["location_id"] = "tram_xe_buyt"
+        self.state["entities"]["vy"]["location_id"] = "tram_xe_buyt"
+        self.state["entities"]["khanh"]["location_id"] = "san_truong"
+        self.state["active_channel"] = {"channel_type": "in_person", "participants": ["user", "vy"]}
+        self.state["simulation_enabled"] = True
+        self.state["simulation_revision"] = 0
+        self.state["hard_memory"].append({"id": "private_fixture", "text": "HOA-17",
+                                          "known_by": ["user", "vy"], "status": "secret"})
+        first = "Tôi ghé tai Vy nói nhỏ “Mã là HOA-17”, rồi đi đến sân trường và chào Khánh."
+        second = 'Tôi hỏi Khánh: "Chị có nghe em nói mã gì lúc ở trạm xe buýt không? Nếu không biết thì cứ nói không biết nha."'
+        third = 'Tôi đi đến trạm xe buýt trước cổng. Tôi hỏi Vy: "Vy ơi, lúc nãy tui thì thầm mã gì vậy? Nhắc lại cho tui với."'
+        with tempfile.TemporaryDirectory() as temporary, patch.object(server.db, "DB_PATH", str(Path(temporary) / "sim.db")):
+            server.db.upsert_session("simulation-test", "group", "Bến Nghé", self.pack, self.state, [])
+            for request_id, text, speaker in (("one", first, "khanh"), ("two", second, "khanh")):
+                events, captured = self.run_turn(text, force=speaker, real_db=True, real_update=True, request_id=request_id)
+                commit = next(event for event in events if event["type"] == "commit")
+                self.assertNotIn("HOA-17", json.dumps(captured, ensure_ascii=False))
+                self.assertEqual(commit["state"]["entities"]["vy"]["location_id"], "tram_xe_buyt")
+                self.state = server.db.get_session("simulation-test")["state"]
+            self.assertNotIn("MỞ ĐẦU", json.dumps(captured["writer"]["messages"], ensure_ascii=False))
+            tail = captured["writer"]["messages"][-1]["content"]
+            self.assertIn("Sân trường", tail)
+            self.assertIn("không chứng minh nhân vật đã ở đó", tail)
+            self.assertIn("xưng hô", tail)
+
+            asked = []
+            events, captured = self.run_turn(third, force="vy", real_db=True, real_update=True, request_id="three",
+                                             writer_text="Khánh bước vào trạm xe buýt. Vy đáp: HOA-17.",
+                                             decision_answers={"co_mat__khanh": {"noul": 1.0}},
+                                             decision_questions=asked)
+            commit = next(event for event in events if event["type"] == "commit")
+            self.assertEqual(commit["state"]["entities"]["khanh"]["location_id"], "san_truong")
+            self.assertNotIn("khanh", commit["state"]["co_mat"])
+            self.assertNotIn("khanh", commit["state"]["active_channel"]["participants"])
+            self.assertNotIn("khanh", commit["state"].get("owed") or [])
+            fact = next(f for f in commit["state"]["hard_memory"] if f["id"] == "private_fixture")
+            self.assertNotIn("khanh", fact["known_by"])
+            self.assertFalse(any(key.startswith("co_mat__") for key in asked[-1]))
+            tail = captured["writer"]["messages"][-1]["content"]
+            self.assertIn("Trạm xe buýt", tail)
+            self.assertIn("HOA-17", json.dumps(captured["writer"]["messages"], ensure_ascii=False))
+
     def test_in_transit_does_not_arrive_or_charge_twice(self):
         pipeline = server.turn_pipeline
         history = [{"speaker": "user", "content": "Tôi đi đến sân trường, trên đường nhìn quanh."}]
@@ -214,6 +266,14 @@ class SimulationTurnTests(unittest.TestCase):
         commit = next(event for event in events if event["type"] == "commit")
         self.assertEqual(commit["turn"]["speaker"], self.vy)
         self.assertEqual(commit["turn"]["user_events"][0]["witnesses"], ["user", self.vy])
+
+    def test_remote_writer_boundary_omits_local_location_and_bystanders(self):
+        self.state["active_channel"] = {"channel_type": "dm_text", "participants": ["user", self.khanh]}
+        boundary = server.simulation.writer_boundary(self.pack, self.state, {"speaker": self.khanh})
+        self.assertIn("Khánh", boundary)
+        self.assertNotIn("trạm xe buýt", boundary)
+        self.assertNotIn("Vy", boundary)
+        self.assertNotIn("Tuấn", boundary)
 
     def test_private_lore_and_old_summaries_do_not_reach_other_speaker(self):
         self.pack["lore"].append({"id": "private-test", "title": "Private", "content": "HOA-17",
@@ -283,6 +343,39 @@ class SimulationTurnTests(unittest.TestCase):
         with patch.object(server, "env", return_value=""), patch.object(server.turn_writer, "render_turn", side_effect=writer):
             handler._group_replay(replay_request)
         self.assertNotIn("HOA-17", json.dumps(captured, ensure_ascii=False))
+        self.assertEqual(result["body"]["messages"], captured["payload"]["messages"])
+
+
+    def test_ben_nghe_move_before_quoted_question_and_plans(self):
+        path = Path(__file__).resolve().parents[2] / "samples" / "dai_hoc_ben_nghe_world.json"
+        pack, _ = server.rpformat.load_world(json.loads(path.read_text(encoding="utf-8")))
+        initial = server.rpformat.bootstrap_session(pack)
+        initial["simulation_enabled"] = True
+        initial["entities"]["user"]["location_id"] = "tram_xe_buyt"
+        initial["entities"]["vy"]["location_id"] = "tram_xe_buyt"
+        initial["entities"]["khanh"]["location_id"] = "san_truong"
+        initial["active_channel"] = {"channel_type": "in_person", "participants": ["user", "vy"]}
+        text = 'Tôi đi đến sân trường và hỏi Khánh: "Lúc nãy Vy có nói cho chị biết mã đó chưa? Nếu chưa thì thôi nha."'
+        history = [{"speaker": "user", "content": text}]
+        decision, state, _ = server.turn_pipeline.route_turn(
+            "", "", "", pack, initial, history, source="user", channel_override="auto", mode="single", new_user_turn=True,
+        )
+        self.assertEqual(state["entities"]["user"]["location_id"], "san_truong")
+        self.assertEqual(decision["speaker"], "khanh")
+        self.assertEqual([event["kind"] for event in history[-1]["events"]], ["move", "speech"])
+        self.assertEqual(history[-1]["events"][-1]["witnesses"], ["user", "khanh"])
+        for plan in (
+            'Tôi định đi đến sân trường và hỏi Khánh: "Chị có biết không?"',
+            'Nếu tôi đi đến sân trường và hỏi Khánh: "Chị biết không?"',
+            'Tôi có đi đến sân trường và hỏi Khánh không?',
+            'Tôi hỏi Vy: "Tôi đi đến sân trường và hỏi Khánh nhé?"',
+        ):
+            with self.subTest(plan=plan):
+                history = [{"speaker": "user", "content": plan}]
+                _, state, _ = server.turn_pipeline.route_turn(
+                    "", "", "", pack, initial, history, source="user", channel_override="auto", mode="single", new_user_turn=True,
+                )
+                self.assertEqual(state["entities"]["user"]["location_id"], "tram_xe_buyt")
 
 
 if __name__ == "__main__":

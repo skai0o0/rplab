@@ -81,6 +81,32 @@ class PerceptionTests(unittest.TestCase):
         self.assertEqual(len(events), 1)
         self.assertEqual(events[0]["kind"], "speech")
 
+    def test_quoted_action_words_do_not_change_spoken_event(self):
+        before = copy.deepcopy(self.before)
+        before["entities"]["user"]["location_id"] = "yard"
+        after = copy.deepcopy(self.before)
+        text = 'Tôi đi đến trạm xe buýt trước cổng. Tôi hỏi Vy: "Vy ơi, lúc nãy tui thì thầm mã gì vậy? Nhắc lại cho tui với."'
+        events = build_events(self.pack, before, after, text, {"user_move_to": "bus", "move_status": "arrived"})
+        self.assertEqual([event["kind"] for event in events], ["move", "speech"])
+        self.assertEqual(events[1]["location_id"], "bus")
+        self.assertEqual(events[1]["target_id"], "vy")
+        self.assertEqual(events[1]["witnesses"], ["user", "vy", "tuan"])
+        self.assertIn("thì thầm", events[1]["text"])
+        for quote in ('"Tôi nghĩ thầm bí mật"', '“Tôi nói nhỏ bí mật”', '‘Tôi tự nhủ bí mật’'):
+            with self.subTest(quote=quote):
+                event = build_events(self.pack, after, after, f"Tôi hỏi Vy: {quote}", {})[0]
+                self.assertEqual(event["kind"], "speech")
+                self.assertEqual(event["witnesses"], ["user", "vy", "tuan"])
+
+    def test_quoted_speech_after_move_reaches_destination(self):
+        text = 'Tôi đi đến sân trường và hỏi Khánh: "Lúc nãy Vy có nói cho chị biết mã đó chưa? Nếu chưa thì thôi nha."'
+        events = build_events(self.pack, self.before, self.after, text, self.decision)
+        self.assertEqual([event["kind"] for event in events], ["move", "speech"])
+        self.assertEqual(events[1]["location_id"], "yard")
+        self.assertEqual(events[1]["target_id"], "khanh")
+        self.assertEqual(events[1]["witnesses"], ["user", "khanh"])
+        self.assertIn('Nếu chưa thì thôi nha.', events[1]["text"])
+
     def test_resolved_channel_controls_recipients_after_switch(self):
         after = copy.deepcopy(self.before)
         after["active_channel"] = {"channel_type": "dm_text", "participants": ["user", "khanh"]}

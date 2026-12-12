@@ -2988,7 +2988,7 @@ def update_state(
         },
     }
 
-    if ch_type == "in_person" and not is_single_chat:
+    if ch_type == "in_person" and not is_single_chat and state.get("simulation_enabled") is not True:
         for cid, c in cast.items():
             q[f"co_mat__{cid}"] = {
                 "type": "noul",
@@ -3002,7 +3002,8 @@ def update_state(
     on_page, _, _ = _resolve_character_mentions(cast, narrated)
     relevant = channel_npcs if ch_type != "in_person" else list(dict.fromkeys(channel_npcs + rpformat.co_located_npcs(pack, state)))
     state_actors = list(dict.fromkeys(actor_ids + [cid for cid in on_page if cid in relevant]))
-    npc_moves = _post_npc_moves(pack, state, passage, last_speaker, state_actors) if ch_type == "in_person" else {}
+    npc_moves = (_post_npc_moves(pack, state, passage, last_speaker, state_actors)
+                 if ch_type == "in_person" and state.get("simulation_enabled") is not True else {})
     locs = state.get("locations") or pack.get("locations") or {}
     for cid, target in npc_moves.items():
         q[f"location_after__{cid}"] = {
@@ -3030,7 +3031,9 @@ def update_state(
     q.update({key: question for key, (_, _, question) in relationship_checks.items()})
 
     # fact_reveal cho cac bi mat / su that chua lo het cho nguoi co mat / trong kenh (Case #14)
-    vis_pool = set(ch_participants) | set(rpformat.co_located_npcs(pack, state))
+    vis_pool = set(ch_participants)
+    if state.get("simulation_enabled") is not True:
+        vis_pool |= set(rpformat.co_located_npcs(pack, state))
     reveal_candidates = []
     for fact in state.get("hard_memory") or []:
         if fact.get("status") == "superseded":
@@ -3090,7 +3093,7 @@ def update_state(
         ent["entered_turn"] = len(history)
         location_updates[cid] = dest
 
-    if ch_type == "in_person" and (not is_single_chat or location_updates):
+    if ch_type == "in_person" and (not is_single_chat or location_updates) and state.get("simulation_enabled") is not True:
         for cid in cast:
             if cid in location_updates or is_single_chat:
                 continue
@@ -3180,7 +3183,8 @@ def update_state(
 
     # 5. fact_reveal -> mo rong known_by (bao gom ca nguoi co mat tai cho khi dua man hinh xem - Case #14)
     revealed_ids = []
-    reveal_viewers = list(dict.fromkeys(list(new_state["active_channel"]["participants"]) + list(new_present)))
+    reveal_viewers = (list(ch_participants) if state.get("simulation_enabled") is True
+                      else list(dict.fromkeys(list(new_state["active_channel"]["participants"]) + list(new_present))))
     for fact in new_state.get("hard_memory") or []:
         fid = fact["id"]
         if f"fact_reveal__{fid}" in a and float(a[f"fact_reveal__{fid}"].get("noul", 0)) >= 0.75:

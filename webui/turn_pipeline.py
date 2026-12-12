@@ -121,6 +121,10 @@ def _route_simulation(key, director, pack, state, history, source, channel_overr
 
     before = copy.deepcopy(state)
     decision = _fallback_decision(pack, state, history, source, channel_override, "single", None, None, "simulation")
+    if new_user_turn and decision.get("user_move_to") in (None, "stay", "new_place"):
+        movement = simulation.movement_before_speech(pack, state, history[-1]["content"], decision["channel_type"])
+        if movement:
+            decision.update(movement)
     decision.update({"speaker": group.NARRATOR, "seen_physical": [], "arriving": [],
                      "moving_companions": [], "owed": [], "requested_replies": []})
     if decision.get("channel_type") == "dm_text":
@@ -241,4 +245,6 @@ def compile_turn(pack, state, history, decision, lorebooks, options):
     use_translation = translator.is_enabled(options)
     if use_translation:
         messages = translator.apply_pivot_instruction(messages, pack, state, decision, options)
+    if simulation.enabled(state):
+        messages[-1]["content"] += "\n\n" + simulation.writer_boundary(pack, state, decision)
     return messages, active_lore, entries, tokens, use_translation

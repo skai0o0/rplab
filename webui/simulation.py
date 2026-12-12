@@ -6,6 +6,7 @@ import re
 import sys
 
 import group
+import rpformat
 
 ROOT = str(Path(__file__).resolve().parent.parent)
 if ROOT not in sys.path:
@@ -58,7 +59,46 @@ def _visible_entry(entry, viewers):
 def scoped_pack(pack, viewers):
     result = copy.deepcopy(pack)
     result["lore"] = [entry for entry in result.get("lore") or [] if _visible_entry(entry, viewers)]
+    opening = result.get("opening")
+    if isinstance(opening, dict):
+        opening["narration"] = ""
+    elif opening:
+        result["opening"] = ""
     return result
+
+
+def writer_boundary(pack, state, decision):
+    user = (state.get("entities") or {}).get("user") or {}
+    locations = state.get("locations") or pack.get("locations") or {}
+    channel = state.get("active_channel") or {}
+    if channel.get("channel_type", "in_person") == "in_person":
+        if user.get("transit"):
+            place = "đang di chuyển, chưa tới điểm đích"
+        else:
+            place = rpformat.location_breadcrumb(locations, user.get("location_id")) or "chưa xác định"
+        present = rpformat.co_located_npcs(pack, state)
+        names = ", ".join(group.name_of(pack, cid) for cid in present) or "không có NPC nào"
+        setting = f"Vị trí hiện tại của người chơi: {place}. NPC có mặt tại đó: {names}."
+        restriction = ("Chỉ mô tả người có mặt ở vị trí này; nhắc tên một người không đưa họ tới cảnh. "
+                       "Không tự chuyển địa điểm hay cho nhân vật vắng mặt xuất hiện.")
+    else:
+        participants = channel.get("participants") or []
+        names = ", ".join(group.name_of(pack, cid) for cid in participants) or "chưa xác định"
+        setting = f"Người tham gia kênh liên lạc: {names}."
+        restriction = ("Chỉ cho người thuộc kênh tham gia cuộc trao đổi. Không suy ra họ đang ở cùng địa điểm "
+                       "hoặc tự mô tả vị trí, người xung quanh của người khác khi thiếu bằng chứng.")
+    speaker = decision.get("speaker")
+    speaker_name = group.name_of(pack, speaker)
+    return (
+        "[RANH GIỚI CẢNH VÀ ĐIỀU NHÂN VẬT BIẾT]\n"
+        f"- {setting}\n"
+        f"- Góc nhìn lượt này: {speaker_name}. {restriction}\n"
+        "- Chỉ khẳng định nhân vật từng có mặt, nghe, thấy hoặc biết một sự việc khi các thông tin "
+        "được cung cấp trong lịch sử và ký ức của góc nhìn này chứng minh điều đó. "
+        "Một câu hỏi về nơi khác không chứng minh nhân vật đã ở đó hay đã nghe chuyện. "
+        "Khi thiếu bằng chứng, nhân vật có thể nói không biết, hỏi lại hoặc thừa nhận không chắc.\n"
+        "- Giữ vai, cách tự xưng và cách gọi theo quy tắc xưng hô của nhân vật ở trên."
+    )
 
 
 def scoped_lorebooks(books, viewers):
@@ -79,6 +119,23 @@ def visible_history(history, viewers):
         else:
             entries.append({key: value for key, value in message.items() if key != "witnesses"})
     return perception.visible_history(entries, viewers)
+
+
+def movement_before_speech(pack, state, text, channel_type):
+    """Resolve a narrated movement followed by a separate speech action."""
+    if channel_type != "in_person":
+        return None
+    narration = group._location_narration(text, channel_type).strip()
+    if narration.endswith("?"):
+        return None
+    pieces = re.split(
+        r"(?i)\s+và\s+(?=(?:(?:tôi|tui|mình|tớ)\s+)?(?:hỏi|nói|chào|gọi|nhắn|thì thầm)\b)",
+        narration,
+        maxsplit=1,
+    )
+    if len(pieces) != 2:
+        return None
+    return group.detect_location_change(pack, state, pieces[0] + ".", channel_type)
 
 
 def context(pack, state, history, decision, viewers=None):

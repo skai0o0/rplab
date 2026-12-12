@@ -92,13 +92,14 @@ def build_events(pack: dict[str, Any], before: dict[str, Any], after: dict[str, 
         if not fragment:
             return
         present = companions if in_transit and state is after else _present(pack, state, location)
+        action = _QUOTED.sub("", fragment)
         if movement:
             kind = "move"
-        elif _THOUGHT.search(fragment):
+        elif _THOUGHT.search(action):
             kind = "thought"
         elif channel != "in_person":
             kind = "message"
-        elif _WHISPER.search(fragment):
+        elif _WHISPER.search(action):
             kind = "whisper"
         else:
             kind = "speech"
