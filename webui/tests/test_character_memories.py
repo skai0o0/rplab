@@ -97,3 +97,78 @@ class CharacterMemoryTests(unittest.TestCase):
         self.assertNotIn("Khánh đã ở đó", prompt)
         self.assertNotIn("HOA-18", prompt)
         self.assertNotIn("người chơi nói (kể lại", prompt)
+
+    def test_conflicting_location_beliefs_are_scoped_and_do_not_move_player(self):
+        self.state["locations"].update({
+            "yard": {"name": "sân trường", "parent": None, "desc": "", "tags": [], "travel_min": 0, "lore_ids": []},
+            "bus": {"name": "trạm xe buýt", "parent": None, "desc": "", "tags": [], "travel_min": 0, "lore_ids": []},
+        })
+        self.state["entities"]["user"]["location_id"] = "yard"
+        self.state["entities"][self.tuan]["location_id"] = "yard"
+        self.state["entities"][self.vy]["location_id"] = "bus"
+        self.state["active_channel"] = {"channel_type": "in_person", "participants": ["user", self.tuan]}
+        edges = self.state["relationships"]["edges"].setdefault(self.tuan, {})
+        edges.setdefault(self.vy, {})["trust"] = 90
+        edges.setdefault("user", {})["trust"] = 20
+        self.pack.setdefault("relationships", {}).setdefault("edges", {}).setdefault(self.tuan, {}).setdefault(self.vy, {})["trust"] = 10
+        history = [
+            {"speaker": "user", "turn_id": 1, "events": [{"actor_id": "user", "kind": "whisper",
+             "text": 'Tôi nói với Vy “Nem đang ở trạm xe buýt”', "witnesses": ["user", self.vy]}]},
+            {"speaker": self.vy, "turn_id": 2, "events": [{"actor_id": self.vy, "kind": "speech",
+             "text": 'Vy nói “Nem đang ở trạm xe buýt”', "witnesses": [self.vy, self.tuan]}]},
+            {"speaker": "user", "turn_id": 3, "events": [{"actor_id": "user", "kind": "speech",
+             "text": 'Tôi nói “Nem ở sân trường”', "witnesses": ["user", self.tuan]}]},
+        ]
+        server.db.upsert_session("belief", "group", "Belief", self.pack, self.state, history)
+        result = self.endpoint({"session_id": "belief", "viewer": self.tuan, "query": "Nem"})
+        self.assertEqual(result["code"], 200)
+        items = result["body"]["memories"]
+        by_actor = {item["actor_id"]: item for item in items}
+        self.assertEqual((by_actor[self.vy]["belief"], by_actor[self.vy]["belief_reason"]), ("preferred", "trust"))
+        self.assertEqual((by_actor["user"]["belief"], by_actor["user"]["belief_reason"]), ("doubtful", "trust"))
+        self.assertNotIn('"trust":', json.dumps(result, ensure_ascii=False))
+        decision = {"speaker": self.tuan, "speaker_name": "Tuấn", "turn_type_label": "", "active_modules": []}
+        saved = copy.deepcopy(self.state)
+        for extra in (0, 100):
+            with self.subTest(extra=extra):
+                old = copy.deepcopy(history)
+                old.extend({"speaker": "user", "turn_id": n, "events": [{"actor_id": "user", "kind": "speech",
+                           "text": f"Chuyện thường ngày {n}", "witnesses": ["user", self.tuan]}]}
+                           for n in range(4, 4 + extra))
+                old.append({"speaker": "user", "turn_id": 104, "events": [{"actor_id": "user", "kind": "speech",
+                            "text": "Nem lúc trước ở đâu?", "witnesses": ["user", self.tuan]}]})
+                scoped, visible = server.simulation.context(self.pack, self.state, old, decision, recall=True)
+                messages, *_ = server.turn_pipeline.compile_turn(server.simulation.scoped_pack(self.pack, [self.tuan]),
+                                                                  scoped, visible, decision, [], {})
+                prompt = messages[-1]["content"]
+                self.assertIn("đang nghiêng về", prompt)
+                self.assertIn("nghi ngờ", prompt)
+                self.assertIn("độ tin cậy nguồn khác nhau", prompt)
+                self.assertNotIn('"trust"', prompt)
+                self.assertEqual(self.state, saved)
+                self.assertEqual(self.state["entities"]["user"]["location_id"], "yard")
+                if not extra:
+                    self.assertEqual(prompt.count("Nem đang ở trạm xe buýt"), 0)  # Recent content is in Zone 3.
+                else:
+                    self.assertIn("Nem đang ở trạm xe buýt", prompt)
+        group_state, _ = server.simulation.context(self.pack, self.state, history, decision,
+                                                   viewers=[self.tuan, self.vy], recall=True)
+        self.assertEqual(group_state["_simulation_recent_beliefs"], [])
+        self.assertTrue(all("belief" not in item for item in group_state["_simulation_recall"]))
+        stored = server.db.get_session("belief")
+        stored["state"]["relationships"]["edges"][self.tuan][self.vy].pop("trust")
+        server.db.upsert_session("belief", "group", "Belief", stored["pack"], stored["state"], stored["history"])
+        cleared = self.endpoint({"session_id": "belief", "viewer": self.tuan, "query": "Nem"})["body"]["memories"]
+        by_actor = {item["actor_id"]: item for item in cleared}
+        self.assertEqual((by_actor[self.vy]["belief"], by_actor["user"]["belief"]), ("doubtful", "preferred"))
+
+    def test_trust_state_precedence_and_no_level_inference(self):
+        self.pack.setdefault("relationships", {}).setdefault("edges", {}).setdefault(self.tuan, {})[self.vy] = {"trust": 77}
+        self.state["relationships"]["edges"].setdefault(self.tuan, {})[self.vy] = {"level": 5}
+        self.assertEqual(server.simulation.viewer_trust(self.pack, self.state, [self.tuan])[self.vy], 77)
+        self.state["relationships"]["edges"][self.tuan][self.vy]["trust"] = 33
+        self.assertEqual(server.simulation.viewer_trust(self.pack, self.state, [self.tuan])[self.vy], 33)
+        for invalid in (True, 10 ** 400, -1, 101, float("nan"), "90"):
+            self.state["relationships"]["edges"][self.tuan][self.vy]["trust"] = invalid
+            self.assertNotIn(self.vy, server.simulation.viewer_trust(self.pack, self.state, [self.tuan]))
+        self.assertIsNone(server.simulation.viewer_trust(self.pack, self.state, [self.tuan, self.vy]))

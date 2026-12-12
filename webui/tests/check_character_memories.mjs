@@ -15,9 +15,12 @@ function mockFetch() {
       if (h.fail) return Response.json({error:'Lỗi thử nghiệm'}, {status:400});
       if (h.defer) return new Promise(resolve => { h.release = resolve; });
       return Response.json({memories:[{turn_id:4, actor_id:'npc', text:'<img src=x onerror=alert(1)>',
-        source_type:'relay', status:'superseded', confidence:'reported', clock:{hour:8,minute:5}}]});
+        source_type:'relay', status:'active', confidence:'reported', belief:'preferred', belief_reason:'trust', clock:{hour:8,minute:5}}]});
     }
-    if (url === '/api/db/session' && opts?.method === 'POST') return Response.json({ok:true, simulation_revision:0});
+    if (url === '/api/db/session' && opts?.method === 'POST') {
+      const saved=JSON.parse(opts.body);saved.state.simulation_revision++;
+      h.sessions[saved.id]=saved;return Response.json({ok:true,simulation_revision:saved.state.simulation_revision});
+    }
     if (url.startsWith('/api/db/session?id=')) return Response.json({session:h.sessions[new URL(url, location.href).searchParams.get('id')]});
     if (url.startsWith('/api/db/sessions?')) return Response.json({sessions:[]}, {status:503});
     if (url.startsWith('/api/db/settings?') || url.startsWith('/api/db/lorebooks?')) return new Response(null,{status:503});
@@ -30,15 +33,17 @@ async function testPage() {
   const check=(ok,message)=>{if(!ok)throw new Error(message)};
   const fixtureState=(sim)=>({simulation_enabled:sim,simulation_revision:0,clock:{mode:'timeless',hour:8,minute:0},
     entities:{user:{location_id:'room'},npc:{location_id:'room'}},co_mat:['npc'],
-    locations:{room:{name:'Room'}},active_channel:{channel_type:'in_person',participants:['user','npc']}});
+    locations:{room:{name:'Room'}},active_channel:{channel_type:'in_person',participants:['user','npc']},
+    relationships:{edges:{npc:{user:{is_fallback:true,lock:null,level:50,tag:'quen biết',default:{self:'mình',call:'bạn'}}}}}});
   try {
-    pack={name:'Fixture',cast:[{id:'npc',name:'Vy'}]};state=fixtureState(true);history=[];sessionId='first';
+    pack={name:'Fixture',cast:[{id:'npc',name:'Vy'}],relationships:{edges:{npc:{user:{trust:77}}}}};state=fixtureState(true);history=[];sessionId='first';
     renderState();
     const box=$('characterMemoryBox');
     check(!box.hidden && $('characterMemoryViewer').value==='npc','simulation panel and viewer');
     box.open=true;await tick();await tick();
     check(h.requests.at(-1).session_id==='first' && h.requests.at(-1).viewer==='npc','session and viewer request');
-    check($('characterMemoryList').textContent.includes('Nghe kể lại') && $('characterMemoryList').textContent.includes('Đã được đính chính') &&
+    check($('characterMemoryList').textContent.includes('Nghe kể lại') && $('characterMemoryList').textContent.includes('Đang nghiêng về') &&
+      $('characterMemoryList').textContent.includes('độ tin cậy nguồn khác nhau') &&
       $('characterMemoryList').textContent.includes('08:05'), 'provenance and time rendered');
     check(!$('characterMemoryList').querySelector('img') && $('characterMemoryList').textContent.includes('<img'), 'content displayed as text');
     $('characterMemoryQuery').value='mã';$('characterMemorySearch').click();await tick();
@@ -65,6 +70,25 @@ async function testPage() {
     h.defer=false;h.sessions.third={id:'third',pack,state:fixtureState(true),history:[]};
     await loadSessionById('third');await tick();
     check(!box.hidden && h.requests.at(-1).session_id==='third','new simulation refreshes');
+    openRelModal('');
+    const edgeBefore=JSON.stringify(state.relationships.edges.npc.user), authoredBefore=JSON.stringify(pack.relationships||{});
+    const trust=$('relBody').querySelector('[data-source="npc"][data-target="user"] [data-f="trust"]');
+    check(trust && trust.placeholder==='50' && trust.value==='77','directed trust input with authored fallback');
+    trust.value='87';trust.dispatchEvent(new Event('change'));
+    for(let i=0;i<30 && !$('relStatus').textContent.includes('Đã lưu mức tin tưởng');i++)await tick();
+    const edgeAfter=structuredClone(state.relationships.edges.npc.user);delete edgeAfter.trust;
+    check(JSON.stringify(edgeAfter)===edgeBefore && state.relationships.edges.npc.user.trust===87,'trust leaves relationship and lock intact');
+    check(JSON.stringify(pack.relationships||{})===authoredBefore,'trust remains session-specific');
+    check(h.sessions.third.state.relationships.edges.npc.user.trust===87,'fallback edge trust saved');
+    const expectedRevision=state.simulation_revision;
+    await loadSessionById('third');await tick();
+    check(state.relationships.edges.npc.user.trust===87 && state.simulation_revision===expectedRevision,'trust survives reload');
+    openRelModal('');
+    const restored=$('relBody').querySelector('[data-source="npc"][data-target="user"] [data-f="trust"]');
+    restored.value='';restored.dispatchEvent(new Event('change'));
+    for(let i=0;i<30 && !$('relStatus').textContent.includes('Đã lưu mức tin tưởng');i++)await tick();
+    check(restored.value==='77' && !Object.hasOwn(state.relationships.edges.npc.user,'trust'),'clearing trust immediately restores authored fallback');
+    check(!Object.hasOwn(h.sessions.third.state.relationships.edges.npc.user,'trust'),'cleared override saved');
     await h.rawFetch('/report',{method:'POST',body:JSON.stringify({passed:['memory lookup, provenance, HTML escaping, errors, session switch and V2']})});
   } catch(e) { await h.rawFetch('/report',{method:'POST',body:JSON.stringify({error:e.message+'\n'+e.stack})}); }
 }

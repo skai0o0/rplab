@@ -1234,7 +1234,12 @@ async function refreshCharacterMemories() {
       const source = memory.source_type === 'relay' ? 'Nghe kể lại'
         : memory.source_type === 'correction' ? `Đính chính${memory.supersedes ? ' lượt ' + memory.supersedes.turn_id : ''}`
         : 'Nghe trực tiếp';
-      meta.textContent = source + (memory.status === 'superseded' ? ' · Đã được đính chính' : '');
+      const beliefs = {tentative:'Niềm tin tạm thời', preferred:'Đang nghiêng về', disputed:'Mâu thuẫn', doubtful:'Nghi ngờ'};
+      const reasons = {single_source:'chưa có lời đối lập', direct:'ưu tiên lời nghe trực tiếp khi mức tin ngang nhau',
+        trust:'độ tin cậy nguồn khác nhau', tie:'các nguồn có độ tin ngang nhau'};
+      const belief = beliefs[memory.belief], reason = reasons[memory.belief_reason];
+      meta.textContent = source + (memory.status === 'superseded' ? ' · Đã được đính chính' : '') +
+        (belief && reason ? ` · ${belief} (${reason})` : '');
       const text = document.createElement('div'); text.style.whiteSpace = 'pre-wrap'; text.textContent = memory.text;
       row.append(heading, meta, text); $('characterMemoryList').append(row);
     }
@@ -1696,7 +1701,14 @@ function syncRelToPack() {
   for (const [src, targets] of Object.entries(state.relationships.edges || {})) {
     for (const [tgt, edge] of Object.entries(targets || {})) {
       if (edge.is_fallback && !edge.lock) continue;
-      (copyEdges[src] ||= {})[tgt] = JSON.parse(JSON.stringify(edge));
+      if (state.simulation_enabled && Object.keys(edge).every(key => key === 'trust')) continue;
+      const copied = JSON.parse(JSON.stringify(edge));
+      if (state.simulation_enabled) {
+        const authored = (((pack.relationships || {}).edges || {})[src] || {})[tgt] || {};
+        if (Object.hasOwn(authored, 'trust')) copied.trust = authored.trust;
+        else delete copied.trust;
+      }
+      (copyEdges[src] ||= {})[tgt] = copied;
     }
   }
   pack.relationships = Object.assign({}, pack.relationships, { edges: copyEdges });
@@ -1717,14 +1729,19 @@ function openRelModal(statusMsg) {
   body.innerHTML = '';
   for (const src of ids) {
     const out = edges[src] || {};
-    const tgtIds = Object.keys(out);
+    const tgtIds = state.simulation_enabled && src !== 'user' ? ids.filter(id => id !== src) : Object.keys(out);
     if (!tgtIds.length) continue;
     const h3 = document.createElement('h3');
     h3.style.margin = '10px 0 6px';
     h3.textContent = `${nameOf(src)} → người khác`;
     body.append(h3);
     for (const tgt of tgtIds) {
-      const e = out[tgt];
+      const e = out[tgt] || {};
+      const ensureEdge = () => {
+        state.relationships ||= {};
+        state.relationships.edges ||= {};
+        (state.relationships.edges[src] ||= {})[tgt] = e;
+      };
       const ov = e.overrides || {};
       const row = document.createElement('div'); row.className = 'rel-row';
       row.innerHTML = `<div style="display:flex;gap:8px;align-items:center"><b>${esc(nameOf(src))} → ${esc(nameOf(tgt))}</b>`
@@ -1737,6 +1754,33 @@ function openRelModal(statusMsg) {
         + `<div><label>Công cộng (public_formal)</label><input data-f="f_self" value="${esc((ov.public_formal || {}).self || '')}" placeholder="xưng"><input data-f="f_call" value="${esc((ov.public_formal || {}).call || '')}" placeholder="gọi" style="margin-top:3px"></div>`
         + `<div><label>Căng thẳng (tense)</label><input data-f="t_self" value="${esc((ov.tense || {}).self || '')}" placeholder="xưng"><input data-f="t_call" value="${esc((ov.tense || {}).call || '')}" placeholder="gọi" style="margin-top:3px"></div>`
         + `</div>`;
+      row.dataset.source = src;
+      row.dataset.target = tgt;
+      if (state.simulation_enabled && src !== 'user') {
+        const trustLabel = document.createElement('label');
+        trustLabel.textContent = 'Mức tin tưởng (0–100)';
+        const trustInput = document.createElement('input');
+        trustInput.type = 'number'; trustInput.min = '0'; trustInput.max = '100'; trustInput.placeholder = '50';
+        trustInput.dataset.f = 'trust';
+        const authoredTrust = (((pack.relationships || {}).edges || {})[src] || {})[tgt]?.trust;
+        const trust = Object.hasOwn(e, 'trust') ? e.trust : authoredTrust;
+        trustInput.value = typeof trust === 'number' && Number.isFinite(trust) ? String(trust) : '';
+        trustInput.addEventListener('change', async () => {
+          const value = trustInput.value;
+          if (trustInput.validity.badInput || (value !== '' && (!Number.isFinite(Number(value)) || Number(value) < 0 || Number(value) > 100))) {
+            $('relStatus').textContent = 'Mức tin tưởng phải từ 0 đến 100.'; return;
+          }
+          if (value === '') delete e.trust;
+          else { ensureEdge(); e.trust = Number(value); }
+          saveAll();
+          const ok = await syncSessionToDB(true);
+          $('relStatus').textContent = ok ? '✓ Đã lưu mức tin tưởng' : 'Không lưu được mức tin tưởng.';
+          if (ok && value === '' && typeof authoredTrust === 'number' && Number.isFinite(authoredTrust))
+            trustInput.value = String(authoredTrust);
+          if (ok) renderMemoryControls();
+        });
+        trustLabel.append(trustInput); row.append(trustLabel);
+      }
       const lockBtn = row.querySelector('[data-f=lock_btn]');
       lockBtn.setAttribute('data-lock', `${src}->${tgt}`);
       const setLockBtnUI = (btn, lk) => {
@@ -1746,6 +1790,7 @@ function openRelModal(statusMsg) {
       const renderLockBtn = () => setLockBtnUI(lockBtn, e.lock);
       renderLockBtn();
       lockBtn.onclick = () => {
+        ensureEdge();
         if (e.lock) {
           e.lock = null;
         } else {
@@ -1757,6 +1802,7 @@ function openRelModal(statusMsg) {
         $('relStatus').textContent = '✓ Đã cập nhật khóa';
       };
       const bind = () => {
+        ensureEdge();
         e.tag = row.querySelector('[data-f=tag]').value;
         const level = row.querySelector('[data-f=level]').value;
         if (level !== '') e.level = Math.max(0, Math.min(100, Number(level)));
@@ -1772,7 +1818,7 @@ function openRelModal(statusMsg) {
         syncRelToPack();
         $('relStatus').textContent = '✓ Đã tự lưu';
       };
-      row.querySelectorAll('input').forEach(inp => inp.addEventListener('input', bind));
+      row.querySelectorAll('input:not([data-f=trust])').forEach(inp => inp.addEventListener('input', bind));
       body.append(row);
     }
   }

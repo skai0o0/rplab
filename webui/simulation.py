@@ -1,6 +1,7 @@
 """Visibility boundaries for the optional event-based group simulation."""
 
 import copy
+import math
 from pathlib import Path
 import re
 import sys
@@ -141,12 +142,32 @@ def movement_before_speech(pack, state, text, channel_type):
     return group.detect_location_change(pack, state, pieces[0] + ".", channel_type)
 
 
+def viewer_trust(pack, state, viewers):
+    """Read only explicit directed trust, with authored fallback for missing values."""
+    if not isinstance(viewers, (list, tuple)) or len(viewers) != 1:
+        return None
+    viewer = viewers[0]
+    state_edges = ((state.get("relationships") or {}).get("edges") or {}).get(viewer) or {}
+    pack_edges = ((pack.get("relationships") or {}).get("edges") or {}).get(viewer) or {}
+    if not isinstance(state_edges, dict) or not isinstance(pack_edges, dict):
+        return {}
+    result = {}
+    for actor in state_edges.keys() | pack_edges.keys():
+        saved = state_edges.get(actor) if isinstance(state_edges.get(actor), dict) else {}
+        authored = pack_edges.get(actor) if isinstance(pack_edges.get(actor), dict) else {}
+        value = saved.get("trust") if "trust" in saved else authored.get("trust")
+        if isinstance(value, (int, float)) and not isinstance(value, bool) and 0 <= value <= 100 and math.isfinite(value):
+            result[actor] = value
+    return result
+
+
 def context(pack, state, history, decision, viewers=None, *, recall=False):
     """Return model-visible data without unscoped summaries or private facts."""
     viewers = audience(pack, state, decision) if viewers is None else viewers
     visible = visible_history(history, viewers)
     snapshot = copy.deepcopy(state)
     snapshot.pop("_simulation_recall", None)
+    snapshot.pop("_simulation_recent_beliefs", None)
     snapshot.pop("_simulation_remote_projection", None)
     snapshot["story_arc"] = ""
     snapshot["recent_scenes"] = []
@@ -174,7 +195,11 @@ def context(pack, state, history, decision, viewers=None, *, recall=False):
         from iso_engine import event_memory
         query = next((m.get("content", "") for m in reversed(visible)
                       if m.get("speaker") == "user"), "")
-        snapshot["_simulation_recall"] = event_memory.recall(history, viewers, query, recent=WORKING_HISTORY_LIMIT, limit=5)
+        trust = viewer_trust(pack, state, viewers)
+        recalled, recent_beliefs = event_memory.memory_context(
+            history, viewers, query, recent=WORKING_HISTORY_LIMIT, trust=trust, recall_limit=5, recent_limit=5)
+        snapshot["_simulation_recall"] = recalled
+        snapshot["_simulation_recent_beliefs"] = recent_beliefs
         visible = visible[-WORKING_HISTORY_LIMIT:]
     return snapshot, visible
 
@@ -183,6 +208,7 @@ def merge_state(full_state, scoped_after, private_witnesses=None):
     """Retain facts and summaries omitted from the model's state snapshot."""
     result = copy.deepcopy(scoped_after)
     result.pop("_simulation_recall", None)
+    result.pop("_simulation_recent_beliefs", None)
     if result.pop("_simulation_remote_projection", False):
         result["locations"] = copy.deepcopy(full_state.get("locations") or {})
         for cid, entity in (result.get("entities") or {}).items():

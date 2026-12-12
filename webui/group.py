@@ -2673,6 +2673,16 @@ def compile_context_4zones(pack, state, history, dec, active_lore=None):
         z4_mem = ""
 
     z4_recall = ""
+    belief_labels = {"tentative": "niềm tin tạm thời", "preferred": "đang nghiêng về",
+                     "disputed": "mâu thuẫn", "doubtful": "nghi ngờ"}
+    belief_reasons = {"single_source": "chưa có lời đối lập", "direct": "ưu tiên lời nghe trực tiếp khi mức tin ngang nhau",
+                      "trust": "độ tin cậy nguồn khác nhau", "tie": "các nguồn có độ tin ngang nhau"}
+
+    def belief_hint(item):
+        label = belief_labels.get(item.get("belief"))
+        reason = belief_reasons.get(item.get("belief_reason"))
+        return f"{label} · {reason}" if label and reason else ""
+
     if state.get("simulation_enabled") is True and state.get("_simulation_recall"):
         kinds = {"speech": "nói", "whisper": "thì thầm", "message": "nhắn tin"}
         lines = []
@@ -2681,11 +2691,20 @@ def compile_context_4zones(pack, state, history, dec, active_lore=None):
             source = ("theo lời kể" if item.get("source_type") == "relay"
                       else "đính chính" if item.get("source_type") == "correction" else "nghe trực tiếp")
             status = ", đã được đính chính" if item.get("status") == "superseded" else ""
+            belief = belief_hint(item)
             lines.append(f"- Lượt {item['turn_id']}, {actor} {kinds.get(item['kind'], 'nói')} "
-                         f"({source}{status}): {item['text']}")
+                         f"({source}{status}): {item['text']}" + (f" [{belief}]" if belief else ""))
         z4_recall = ("[LỜI ĐÃ NGHE TỪ CÁC LƯỢT TRƯỚC]\n"
                      "Đây là lời đã nghe hoặc nhận được, nội dung chưa được kiểm chứng là sự thật.\n"
                      + "\n".join(lines))
+
+    z4_beliefs = ""
+    if state.get("simulation_enabled") is True:
+        hints = [f"- Lượt {item['turn_id']}: {belief_hint(item)}" for item in state.get("_simulation_recent_beliefs") or []
+                 if belief_hint(item)]
+        if hints:
+            z4_beliefs = ("[NIỀM TIN VỀ LỜI GẦN ĐÂY]\n"
+                          "Các nhận định dưới đây chỉ là niềm tin của góc nhìn này, chưa xác thực.\n" + "\n".join(hints))
 
     # 4. Pronouns & Relationships
     if sp in chars:
@@ -2822,7 +2841,7 @@ def compile_context_4zones(pack, state, history, dec, active_lore=None):
         tail_parts.append(prompts.get_text("writer.tail_narrator"))
     z4_tail = "\n\n".join(tail_parts)
 
-    zone4 = "\n\n".join(p for p in [z4_state, z4_lore, z4_mem, z4_recall, z4_dir, z4_speaker, z4_pronouns, z4_tail] if p)
+    zone4 = "\n\n".join(p for p in [z4_state, z4_lore, z4_mem, z4_recall, z4_beliefs, z4_dir, z4_speaker, z4_pronouns, z4_tail] if p)
 
     return [
         {"role": "system", "content": zone1},

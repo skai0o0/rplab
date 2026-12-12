@@ -1,7 +1,7 @@
 import copy
 import unittest
 
-from iso_engine.event_memory import inspect_memories, recall
+from iso_engine.event_memory import inspect_memories, memory_context, recall, recent_beliefs
 
 
 def event(text='Tôi nói nhỏ với Vy: "Mã là HOA-17"', **overrides):
@@ -25,7 +25,8 @@ class EventMemoryTests(unittest.TestCase):
                                     "kind": "whisper", "text": event()["text"],
                                     "clock": {"year": 2027, "day": 1, "hour": 8},
                                     "witnesses": ["user", "vy"], "source_type": "direct",
-                                    "confidence": "heard", "status": "active"})
+                                    "confidence": "heard", "status": "active",
+                                    "belief": "tentative", "belief_reason": "single_source"})
         for viewers in (["tuan"], ["khanh"], ["vy", "tuan"], []):
             with self.subTest(viewers=viewers):
                 self.assertEqual(recall(history, viewers, "mã là gì"), [])
@@ -91,7 +92,8 @@ class EventMemoryTests(unittest.TestCase):
         self.assertEqual(len(result), 1)
         self.assertEqual(result[0], {"turn_id": 2, "event_index": 0, "actor_id": "vy",
             "kind": "speech", "text": "Mã là HOA-17", "clock": {"hour": 9},
-            "witnesses": ["vy", "tuan"], "source_type": "relay", "confidence": "reported", "status": "active"})
+            "witnesses": ["vy", "tuan"], "source_type": "relay", "confidence": "reported", "status": "active",
+            "belief": "tentative", "belief_reason": "single_source"})
         self.assertNotIn("nhà Vy", str(result))
         self.assertNotIn("user", result[0]["witnesses"])
         self.assertEqual(recall(history, ["khanh"], "mã", recent=0), [])
@@ -229,10 +231,175 @@ class EventMemoryTests(unittest.TestCase):
         relay = {"speaker": "vy", "turn_id": 3, "events": [event(
             'Vy kể “Mã là HOA-17”', actor_id="vy", kind="speech", witnesses=["vy", "tuan"])]}
         memory = inspect_memories([first, correction, relay], "tuan")
-        self.assertEqual(memory[0]["source_type"], "relay")
-        self.assertEqual(memory[0]["status"], "superseded")
+        original = next(item for item in memory if item["turn_id"] == 1)
+        self.assertEqual(original["status"], "superseded")
         self.assertTrue(all("HOA-17" not in item["text"] for item in recall(
             [first, correction, relay], ["tuan"], "mã", recent=0)))
+
+    def test_relay_can_travel_multiple_hops_without_loops_or_hidden_sources(self):
+        history = [message(1, event('Tôi nói nhỏ “Mã là HOA-17”'))]
+        for number, speaker, recipient in ((2, "vy", "tuan"), (3, "tuan", "khanh"),
+                                           (4, "khanh", "vy"), (5, "vy", "tuan")):
+            history.append({"speaker": speaker, "turn_id": number, "events": [event(
+                f'{speaker} nói “Mã là HOA-17”', actor_id=speaker, kind="speech",
+                witnesses=[speaker, recipient], clock={"hour": number})]})
+        found = inspect_memories(history, "khanh", "mã")
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0]["actor_id"], "tuan")
+        self.assertEqual(found[0]["text"], "Mã là HOA-17")
+        self.assertNotIn("vy", str(found))
+        self.assertEqual(found[0]["belief"], "tentative")
+        self.assertEqual([item["turn_id"] for item in inspect_memories(history, "vy", "mã")], [1])
+        self.assertEqual([item["turn_id"] for item in inspect_memories(history, "tuan", "mã")], [2])
+
+    def test_correction_after_first_hop_invalidates_later_relay_for_informed_npc(self):
+        history = [message(1, event('Tôi nói “Mã là HOA-17”')),
+                   {"speaker": "vy", "turn_id": 2, "events": [event(
+                       'Vy nói “Mã là HOA-17”', actor_id="vy", witnesses=["vy", "tuan"])]},
+                   message(3, event('Đính chính: Mã là HOA-18.', witnesses=["user", "khanh"])),
+                   {"speaker": "tuan", "turn_id": 4, "events": [event(
+                       'Tuấn nói “Mã là HOA-17”', actor_id="tuan", witnesses=["tuan", "khanh"])]}]
+        found = inspect_memories(history, "khanh", "mã")
+        old = next(item for item in found if item["actor_id"] == "tuan")
+        self.assertEqual(old["status"], "superseded")
+        self.assertNotIn("belief", old)
+        self.assertTrue(all("HOA-17" not in item["text"] for item in recall(history, ["khanh"], "mã", recent=0)))
+
+    def test_belief_compares_conflicting_values_after_permissions_and_trust(self):
+        history = [message(1, event('Tôi nói “Mã là HOA-17”')),
+                   {"speaker": "vy", "turn_id": 2, "events": [event(
+                       'Vy kể “Mã là HOA-17”', actor_id="vy", witnesses=["vy", "tuan"])]},
+                   message(3, event('Tôi nói “Mã là HOA-18”', witnesses=["user", "tuan"]))]
+        found = recall(history, ["tuan"], "Mã HOA-18", recent=0)
+        beliefs = {item["actor_id"]: (item["belief"], item["belief_reason"]) for item in found}
+        self.assertEqual(beliefs, {"user": ("preferred", "direct"), "vy": ("doubtful", "direct")})
+        found = recall(history, ["tuan"], "mã", recent=0, trust={"vy": 80, "user": 50})
+        beliefs = {item["actor_id"]: (item["belief"], item["belief_reason"]) for item in found}
+        self.assertEqual(beliefs, {"user": ("doubtful", "trust"), "vy": ("preferred", "trust")})
+        found = recall(history, ["tuan"], "mã", recent=0, trust={"vy": 80, "user": 80})
+        self.assertEqual(next(item for item in found if item["actor_id"] == "user")["belief_reason"], "direct")
+        self.assertEqual(inspect_memories(history, "vy", "mã")[0]["belief"], "tentative")
+        for item in recall(history, ["vy", "tuan"], "mã", recent=0, trust={"vy": 100}):
+            self.assertNotIn("belief", item)
+
+    def test_equal_strength_direct_claims_are_disputed_and_repeats_do_not_vote(self):
+        history = [message(1, event('Tôi nói “Mã là HOA-17”')),
+                   message(2, event('Tôi nói “Mã là HOA-18”'))]
+        history.extend(message(n, event('Tôi nói “Mã là HOA-17”')) for n in range(3, 40))
+        found = recall(history, ["vy"], "HOA-18", recent=0)
+        self.assertTrue(any("HOA-17" in item["text"] for item in found))
+        self.assertTrue(any("HOA-18" in item["text"] for item in found))
+        self.assertTrue(all(item["belief"] == "disputed" and item["belief_reason"] == "tie" for item in found))
+
+    def test_recent_beliefs_and_joint_pass_use_scoped_recent_without_query(self):
+        history = [message(1, event('Tôi nói “Mã là HOA-17”')),
+                   message(2, event('Tôi nói “Mã là HOA-18”'))]
+        recent = recent_beliefs(history, ["vy"], recent=1)
+        self.assertEqual(len(recent), 1)
+        self.assertEqual(recent[0]["turn_id"], 2)
+        self.assertEqual(recent[0]["belief"], "disputed")
+        older, recent2 = memory_context(history, ["vy"], "câu hỏi không liên quan", recent=1)
+        self.assertEqual(older, [])
+        self.assertEqual(recent2, recent)
+        self.assertEqual(recent_beliefs(history, ["vy", "tuan"], recent=10), [])
+
+    def test_questions_do_not_become_beliefs_or_sources_for_relay(self):
+        for text in ("Mã là gì", "Mã là gì nhỉ", 'Tôi hỏi “Mã là HOA-17”?',
+                     'Tôi hỏi Vy “Mã là HOA-17”'):
+            with self.subTest(text=text):
+                history = [message(1, event(text)), {"speaker": "vy", "turn_id": 2, "events": [event(
+                    'Vy kể “Mã là HOA-17”', actor_id="vy", witnesses=["vy", "tuan"])]}]
+                self.assertNotIn("belief", inspect_memories(history, "vy")[0])
+                self.assertEqual(inspect_memories(history, "tuan"), [])
+
+    def test_invalid_trust_values_default_to_neutral(self):
+        history = [message(1, event('Tôi nói “Mã là HOA-17”')),
+                   message(2, event('Tôi nói “Mã là HOA-18”'))]
+        for value in (10 ** 400, -1, 101, float("nan"), True, "80"):
+            with self.subTest(value=type(value).__name__):
+                items = inspect_memories(history, "vy", trust={"user": value})
+                self.assertTrue(all(item["belief"] == "disputed" for item in items))
+
+    def test_named_location_beliefs_through_relay_and_correction(self):
+        history = [message(1, event('Tôi nói “Nem đang ở thư viện”')),
+                   {"speaker": "vy", "turn_id": 2, "events": [event(
+                       'Vy kể “Nem đang ở thư viện”', actor_id="vy", witnesses=["vy", "tuan"])]},
+                   message(3, event('Tôi nói “Nem ở sân trường”', witnesses=["user", "tuan"]))]
+        original = copy.deepcopy(history)
+        result = inspect_memories(history, "tuan", "Nem ở đâu")
+        beliefs = {item["actor_id"]: (item["belief"], item["belief_reason"]) for item in result}
+        self.assertEqual(beliefs, {"user": ("preferred", "direct"), "vy": ("doubtful", "direct")})
+        history.append(message(4, event('Đính chính: Nem ở sân trường.', witnesses=["user", "tuan"])))
+        result = inspect_memories(history, "tuan", "Nem ở đâu")
+        self.assertEqual(next(item for item in result if item["actor_id"] == "vy")["status"], "superseded")
+        self.assertEqual(history[:3], original)
+
+    def test_named_location_excludes_pronouns_other_times_negations_and_questions(self):
+        for text in ("Tôi ở thư viện", "Anh ở thư viện", "Nem sẽ ở thư viện", "Nem ở thư viện ngày mai",
+                     "Nem ở thư viện lúc 8 giờ", "Nem không ở thư viện", "Nem ở đâu", "Nem ở thư viện?"):
+            with self.subTest(text=text):
+                item = inspect_memories([message(1, event(text))], "vy")[0]
+                self.assertNotIn("belief", item)
+
+    def test_subject_specificity_distinguishes_door_code_and_ticket_code(self):
+        history = [message(1, event('Tôi nói “Mã cửa là A-12”')),
+                   message(2, event('Tôi nói “Mã vé là B-27”')),
+                   message(3, event('Tôi nói “Mã là C-39”'))]
+        for question, expected in (("Mã cửa là gì?", "A-12"), ("Mã vé là gì?", "B-27")):
+            with self.subTest(question=question):
+                result = recall(history, ["vy"], question, recent=0)
+                self.assertEqual(len(result), 1)
+                self.assertIn(expected, result[0]["text"])
+        generic_only = [message(3, event('Tôi nói “Mã là C-39”'))]
+        self.assertEqual(recall(generic_only, ["vy"], "Mã cửa là gì?", recent=0), [])
+
+    def test_generic_code_questions_do_not_invent_a_qualifier(self):
+        history = [message(1, event('Tôi nói “Mã là C-39”'))]
+        for question in ("mã mà Vy nghe là gì", "mã hôm trước là gì", "mã cũ là gì",
+                         "mã đúng là gì", "mã tui nói là gì"):
+            with self.subTest(question=question):
+                result = recall(history, ["vy"], question, recent=0)
+                self.assertEqual(len(result), 1)
+                self.assertIn("C-39", result[0]["text"])
+
+    def test_code_qualifier_can_come_from_an_explicit_subject(self):
+        history = [message(1, event('Tôi nói “Mã bưu điện là Z-54”')),
+                   message(2, event('Tôi nói “Mã là C-39”'))]
+        result = recall(history, ["vy"], "Mã bưu điện là gì?", recent=0)
+        self.assertEqual([item["turn_id"] for item in result], [1])
+
+    def test_common_synonyms_generalize_beyond_evaluation_fixture(self):
+        cases = [
+            ('Tên hàng là Ngọc', 'Danh xưng hàng là gì'),
+            ('Màu áo là tím', 'Sắc trang phục là gì'),
+            ('Giờ hẹn là 9 giờ', 'Thời gian hẹn là gì'),
+            ('An đang ở ga tàu', 'Vị trí nhân vật An lúc này'),
+            ('Mã là D-42', 'Ký hiệu bí mật là gì'),
+        ]
+        for claim, query in cases:
+            with self.subTest(claim=claim):
+                history = [message(1, event(f'Tôi nói “{claim}”'))]
+                history.extend(message(i, event("Tôi chào Vy", kind="speech")) for i in range(2, 102))
+                result = recall(history, ["vy"], query)
+                self.assertTrue(result)
+                self.assertEqual(result[0]["turn_id"], 1)
+                self.assertEqual(recall(history, ["khanh"], query), [])
+
+    def test_subject_priority_keeps_visible_conflicting_values(self):
+        history = [message(1, event('Tôi nói “Mã vé là A-12”')),
+                   message(2, event('Tôi nói “Mã vé là B-27”')),
+                   message(3, event('Tôi nói “Mã cửa là C-39”'))]
+        result = recall(history, ["vy"], "Mã vé A-12 đúng không?", recent=0)
+        self.assertEqual({item["turn_id"] for item in result}, {1, 2})
+        self.assertTrue(all(item["belief"] == "disputed" for item in result))
+
+    def test_named_location_question_does_not_match_another_person(self):
+        history = [message(1, event('Tôi nói với Vy “Nem ở thư viện”')),
+                   message(2, event('Tôi nói với Vy “An ở nhà ga”'))]
+        an = recall(history, ["vy"], "Vị trí của An ở đâu?", recent=0)
+        self.assertEqual([item["turn_id"] for item in an], [2])
+        unknown = recall(history, ["vy"], "Vị trí của Tuấn ở đâu?", recent=0)
+        self.assertEqual(unknown, [])
 
 
 if __name__ == "__main__":

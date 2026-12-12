@@ -1193,9 +1193,10 @@ class Handler(BaseHTTPRequestHandler):
                 if viewer not in cast or viewer not in (pack.get("characters") or {}):
                     raise ValueError("Nhân vật không thuộc phiên này.")
                 from iso_engine.event_memory import inspect_memories
-                memories = inspect_memories(group.rp_history(session.get("history") or []), viewer, query)
+                trust = simulation.viewer_trust(pack, session["state"], [viewer])
+                memories = inspect_memories(group.rp_history(session.get("history") or []), viewer, query, trust=trust)
                 fields = ("turn_id", "event_index", "actor_id", "kind", "text", "clock",
-                          "source_type", "status", "confidence", "supersedes")
+                          "source_type", "status", "confidence", "supersedes", "belief", "belief_reason")
                 self._json({"memories": [{field: item[field] for field in fields if field in item}
                                           for item in memories]})
             except (ValueError, TypeError, KeyError, json.JSONDecodeError):
