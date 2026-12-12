@@ -68,7 +68,8 @@ button:disabled{opacity:.5;cursor:default}
 .msg.dm{border-left:3px solid var(--accent)}
 .msg.grp{border-left:3px solid var(--ok)}
 .msg.cmd{border:1px dashed var(--accent);background:var(--soft);padding:8px 12px}
-details.cmd-box>summary{display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:600;font-size:13px;list-style:none}
+details.cmd-box>summary{display:flex;flex-wrap:wrap;align-items:center;gap:8px;cursor:pointer;font-weight:600;font-size:13px;list-style:none}
+details.cmd-box>summary>span:not(.acts){min-width:0;overflow-wrap:anywhere}
 details.cmd-box>summary::-webkit-details-marker{display:none}
 .cmd-arrow::before{content:'▸';color:var(--muted);display:inline-block;width:12px}
 details.cmd-box[open] .cmd-arrow::before{content:'▾'}
@@ -77,9 +78,11 @@ details.cmd-box[open] .cmd-arrow::before{content:'▾'}
 .cmd-chip{border:1px solid var(--line);background:var(--soft);color:var(--text);border-radius:999px;padding:2px 9px;font-size:12px;cursor:pointer}
 .cmd-chip:hover{border-color:var(--accent);color:var(--accent)}
 .cmd-chip b{font-weight:600}
-.who{font-size:12px;font-weight:700;margin-bottom:4px;display:flex;justify-content:space-between;align-items:center;gap:8px}
+.who{font-size:12px;font-weight:700;margin-bottom:4px;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px}
+.who>span:first-child{min-width:0;overflow-wrap:anywhere}
 .ch-pill{font-weight:400;font-size:11px;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:0 6px;margin-left:6px}
-.acts{display:flex;gap:4px;opacity:.35;transition:opacity .15s}.msg:hover .acts,.acts:focus-within{opacity:1}
+.acts{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:4px;opacity:.35;transition:opacity .15s}.msg:hover .acts,.acts:focus-within{opacity:1}
+.acts:has([data-a="del"]){opacity:1}
 .acts button{padding:0 7px;font-size:12px;font-weight:400;color:var(--muted)}
 @media (hover:none){.acts{opacity:1}}
 .edit textarea{min-height:120px;margin:6px 0}
@@ -1629,15 +1632,17 @@ function msgEl(m) {
     + (hasXray ? `<button data-a="xray" title="Soi X-Ray (Prompt 4 Zone, Decision Traces, State Diff, Raw JSON)">🔍 X-Ray</button>` : '')
     + (simEditable && i >= 0 && ai && hasFb ? `<button data-a="regen_fb" title="Tạo lại lượt này bằng Model dự phòng (${esc(S.fallback_model)})">🔑 dự phòng</button>` : '')
     + (simEditable && i >= 0 && ai ? `<button data-a="regen" title="${(m.speaker === 'nguoi_dan_truyen' || m.speaker === 'toan_canh') ? 'Tạo lại lượt này' : `Tạo lại câu này, vẫn do ${esc(nameOf(m.speaker))} nói`}">↻ tạo lại</button>` : '')
-    + (simEditable && i >= 0 ? `<button data-a="edit">sửa</button><button data-a="del">xoá</button>` : '') + `</span></div>` + reaction + `<div class="body">${m.reaction_action === 'silent' && !m.content ? '<em>Im lặng quan sát.</em>' : fmt(m.content || '')}</div>` + eventDetails
+    + (simEditable && i >= 0 ? `<button data-a="edit">sửa</button>` : '')
+    + (i >= 0 ? `<button data-a="del" title="Xoá tin này">xoá</button>` : '') + `</span></div>` + reaction + `<div class="body">${m.reaction_action === 'silent' && !m.content ? '<em>Im lặng quan sát.</em>' : fmt(m.content || '')}</div>` + eventDetails
     + (m.error ? `<div class="err">${esc(m.error)}</div>` : '')
     + (m.request_budget || m.usage?.request_budget ? `<div class="request-budget-result">${esc(requestBudgetText(m.request_budget || m.usage.request_budget))}</div>` : '')
     + `<div class="metas">${metaHtml(m)}</div>`;
   const xrayBtn = div.querySelector('[data-a=xray]');
   if (xrayBtn) xrayBtn.onclick = () => openTurnXRay(m);
+  const delBtn = div.querySelector('[data-a=del]');
+  if (delBtn) delBtn.onclick = () => delMsg(i);
   if (i >= 0 && simEditable) {
     div.querySelector('[data-a=edit]').onclick = () => editMsg(div, i);
-    div.querySelector('[data-a=del]').onclick = () => delMsg(i);
     if (ai) {
       div.querySelector('[data-a=regen]').onclick = () => regenMsg(i);
       const rfb = div.querySelector('[data-a=regen_fb]');
@@ -1715,9 +1720,44 @@ function editMsg(div, i) {
   ok.onclick = () => { history[i].content = ta.value; history[i].edited = true; delete history[i].error; saveAll(); render({ preserveScroll: true }); };
   no.onclick = () => render({ preserveScroll: true });
 }
-function delMsg(i) {
-  if (busy || state?.simulation_enabled) return;
+async function delMsg(i) {
+  if (busy || !Number.isInteger(i) || i < 0 || i >= history.length) return;
   const target = history[i];
+  if (state?.simulation_enabled) {
+    if (!confirm('Chỉ xoá tin này và sự kiện đi kèm. Các tin khác và trạng thái thế giới đã diễn ra được giữ lại.')) return;
+    const savedSessionId = sessionId, savedHistory = history, savedPack = pack;
+    const sameSession = () => sessionId === savedSessionId && history === savedHistory && pack === savedPack;
+    busy = true; $('sendBtn').disabled = $('contBtn').disabled = true;
+    document.querySelectorAll('.reaction-goal, #threeRequestMode').forEach(control => { control.disabled = true; });
+    try {
+      if (!(await syncSessionToDB(true))) throw new Error('Không lưu được phiên trước khi xoá.');
+      if (!sameSession() || history[i] !== target) return;
+      const savedSnapshot = () => JSON.stringify({state, history: history.map(({_open, ...entry}) => entry)});
+      const baseline = savedSnapshot();
+      const response = await fetch('/api/group/delete-message', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({session_id: savedSessionId, simulation_revision: state.simulation_revision, index: i}),
+      });
+      const result = await response.json();
+      if (!response.ok || result.error) throw new Error(result.error || ('HTTP ' + response.status));
+      if (!sameSession()) return;
+      if (baseline !== savedSnapshot()) throw new Error('Ván đã thay đổi. Hãy tải lại phiên.');
+      if (!result.state || !Array.isArray(result.history)) throw new Error('Kết quả xoá không hợp lệ.');
+      state = result.state;
+      history = result.history;
+      simulationDirty = false;
+      pendingSimulationTurn = null;
+      saveAll({sync:false});
+      renderState({normalize:false}); render({preserveScroll:true});
+      setDbBadge('SQLite ✓', 'ok');
+    } catch (error) {
+      if (sameSession()) alert('Không xoá được tin. ' + error.message);
+    } finally {
+      busy = false; $('sendBtn').disabled = $('contBtn').disabled = false;
+      renderState({normalize:false});
+    }
+    return;
+  }
   if (i === history.length - 1 && target && target.stateBefore && (target.in_context !== false || target.mutatedState)) {
     state = target.stateBefore;
     ensureCastInState();
@@ -2084,7 +2124,9 @@ async function turn(userMsg, forceSpeaker, depth, forceReason, routeOverride) {
     session_id: sessionId,
     pack,
     state,
-    history: rpHist.map(m => ({ turn_id: m.turn_id, speaker: m.speaker, content: m.content, channel_type: m.channel_type, witnesses: m.witnesses, events: m.events, reaction_action: m.reaction_action })),
+    history: history.map(m => m.speaker === 'command' || m.in_context === false
+      ? {turn_id: m.turn_id, speaker: 'command', in_context: false}
+      : {turn_id: m.turn_id, speaker: m.speaker, content: m.content, channel_type: m.channel_type, witnesses: m.witnesses, events: m.events, reaction_action: m.reaction_action, in_context: m.in_context}),
     user_msg: userMsg,
     turn_source: turnSource,
     channel_override: chOverride,
@@ -2108,7 +2150,9 @@ async function turn(userMsg, forceSpeaker, depth, forceReason, routeOverride) {
     const op = document.createElement('div'); op.className = 'msg opening'; op.innerHTML = `<div class="body">${fmt(openingText())}</div>`; chat.append(op);
   }
   let userEntry = null, userEl = null;
-  let nextTid = rpHist.length + 1;
+  const hasLegacyIds = history.some(item => !Number.isSafeInteger(item?.turn_id) || item.turn_id < 0);
+  let nextTid = history.reduce((max, item) => Number.isSafeInteger(item?.turn_id) && item.turn_id >= 0
+    ? Math.max(max, item.turn_id) : max, hasLegacyIds ? rpHist.length : 0) + 1;
   if (userMsg) {
     userEntry = { turn_id: nextTid++, speaker: 'user', content: userMsg, stateBefore: snapshot };
     userEl = msgEl(userEntry); chat.append(userEl);
@@ -2738,7 +2782,9 @@ $('previewBtn').onclick = async () => {
         session_id: sessionId,
         pack,
         state,
-        history: rpHist.map(m => ({ turn_id: m.turn_id, speaker: m.speaker, content: m.content, channel_type: m.channel_type, witnesses: m.witnesses, events: m.events })),
+        history: history.map(m => m.speaker === 'command' || m.in_context === false
+          ? {turn_id: m.turn_id, speaker: 'command', in_context: false}
+          : {turn_id: m.turn_id, speaker: m.speaker, content: m.content, channel_type: m.channel_type, witnesses: m.witnesses, events: m.events, in_context: m.in_context}),
         user_msg: userMsg,
         channel_override: $('channelMode').value,
         options: collectOptions(),

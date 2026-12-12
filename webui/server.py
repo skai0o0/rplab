@@ -704,6 +704,7 @@ class Handler(BaseHTTPRequestHandler):
             o = {**o, "gate": False, "translate_enabled": False, "fallback_enabled": False,
                  "fallback_on_intimate": False, "or_fallbacks": False}
         lorebooks = [b for b in req.get("lorebooks", []) if b.get("enabled", True)]
+        next_id = group.next_turn_id(req.get("history", []))
         history = group.rp_history(req.get("history", []))
         history_before = copy.deepcopy(history)
         state_before = copy.deepcopy(state)
@@ -712,7 +713,8 @@ class Handler(BaseHTTPRequestHandler):
             self._group_command({**req, "command": commands.normalize_ooc_input(user_input)})
             return
         if user_input:
-            history.append({"speaker": "user", "content": user_input, "turn_id": len(history) + 1})
+            history.append({"speaker": "user", "content": user_input, "turn_id": next_id})
+            next_id += 1
 
         key = env("OPENROUTER_API_KEY")
         session_key = req.get("session_id") or pack.get("id") or "default"
@@ -751,11 +753,13 @@ class Handler(BaseHTTPRequestHandler):
                 raw_pack = stored["pack"]
                 pack = raw_pack if raw_pack.get("format") == "world-v2" else rpformat.load_world(raw_pack)[0]
                 state = group._ensure_v2_state(pack, copy.deepcopy(stored["state"]))
+                next_id = group.next_turn_id(stored.get("history") or [])
                 history = group.rp_history(copy.deepcopy(stored.get("history") or []))
                 history_before = copy.deepcopy(history)
                 state_before = copy.deepcopy(state)
                 if user_input:
-                    history.append({"speaker": "user", "content": user_input, "turn_id": len(history) + 1})
+                    history.append({"speaker": "user", "content": user_input, "turn_id": next_id})
+                    next_id += 1
             # Dau luot: hop nhat Async Scene Summary tu bo dem cho (neu da xong duoi SUMMARY_LOCK)
             merged_job = None
             with SUMMARY_LOCK:
@@ -801,7 +805,7 @@ class Handler(BaseHTTPRequestHandler):
                     if cid != "user" and isinstance(entity, dict):
                         entity["silence_turns"] = int(entity.get("silence_turns", 0)) + 1
                 state = rpformat.sync_legacy_state(pack, state)
-                turn_result = {"turn_id": len(history) + 1, "speaker": dec["speaker"],
+                turn_result = {"turn_id": next_id, "speaker": dec["speaker"],
                                "speaker_name": dec["speaker_name"], "content": "", "reaction_action": "silent",
                                "reaction_toward": dec.get("reaction_toward", "user"),
                                "channel_type": (state.get("active_channel") or {}).get("channel_type", "in_person"),
@@ -866,7 +870,7 @@ class Handler(BaseHTTPRequestHandler):
 
             turn_ch = (state.get("active_channel") or {}).get("channel_type", "in_person")
             turn_witnesses = list((state.get("active_channel") or {}).get("participants") or [])
-            ai_turn_id = len(history) + 1
+            ai_turn_id = next_id
             turn_result = {
                 "turn_id": ai_turn_id,
                 "speaker": dec["speaker"],
@@ -1152,10 +1156,11 @@ class Handler(BaseHTTPRequestHandler):
             raise RuntimeError("Không tìm thấy ngữ cảnh lưu lại (replay_ctx) cho lượt này.")
 
         state = group._ensure_v2_state(pack, copy.deepcopy(rctx["state_before"]))
+        next_id = group.next_turn_id(rctx.get("history_before") or [])
         history = group.rp_history(copy.deepcopy(rctx.get("history_before") or []))
         user_input = (rctx.get("user_msg") or "").strip()
         if user_input:
-            history.append({"speaker": "user", "content": user_input, "turn_id": len(history) + 1})
+            history.append({"speaker": "user", "content": user_input, "turn_id": next_id})
 
         from iso_engine import request_budget as rb
         budget = rb.current()
@@ -1312,6 +1317,29 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error(404)
 
     def do_POST(self):
+        if self.path == "/api/group/delete-message":
+            try:
+                req = json.loads(self._body().decode("utf-8-sig"))
+                if not isinstance(req, dict) or not isinstance(req.get("session_id"), str) or not req["session_id"].strip():
+                    raise ValueError("Yêu cầu xóa tin không hợp lệ.")
+                sid = prompts._safe_sid(req["session_id"])
+                with prompts._TRACE_LOCK:
+                    result = db.delete_simulation_message(req["session_id"], req.get("simulation_revision"), req.get("index"), sid)
+                    cutoff = result.pop("_trace_cutoff")
+                    for key in list(prompts._TRACE_MEM):
+                        if key[0] == sid and key[1] >= cutoff:
+                            prompts._TRACE_MEM.pop(key, None)
+                    prompts._LAST_PREFIX.pop(sid, None)
+                self._json(result)
+            except db.DeleteSessionNotFound as error:
+                self._json({"error": str(error)}, 404)
+            except db.DeleteRevisionConflict as error:
+                self._json({"error": str(error)}, 409)
+            except (ValueError, TypeError, json.JSONDecodeError) as error:
+                self._json({"error": str(error)}, 400)
+            except Exception:
+                self._json({"error": "Không thể xóa tin. Vui lòng thử lại."}, 500)
+            return
         if self.path == "/api/group/memories":
             try:
                 req = json.loads(self._body().decode("utf-8-sig"))
@@ -1494,10 +1522,11 @@ class Handler(BaseHTTPRequestHandler):
                 raw_pack = req["pack"]
                 pack = raw_pack if raw_pack.get("format") == "world-v2" else rpformat.load_world(raw_pack)[0]
                 state = group._ensure_v2_state(pack, dict(req.get("state") or {}))
+                next_id = group.next_turn_id(req.get("history", []))
                 history = group.rp_history(req.get("history", []))
                 user_input = (req.get("user_msg") or "").strip()
                 if user_input:
-                    history.append({"speaker": "user", "content": user_input, "turn_id": len(history) + 1})
+                    history.append({"speaker": "user", "content": user_input, "turn_id": next_id})
                 o = req.get("options", {})
                 if preview_budget:
                     o = {**o, "gate": False, "translate_enabled": False, "fallback_enabled": False,

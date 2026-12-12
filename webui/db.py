@@ -106,6 +106,11 @@ def init_db(db_path: str | None = None) -> str:
                     CREATE INDEX IF NOT EXISTS idx_traces_sid_turn
                         ON traces(session_id, turn_id DESC);
 
+                    CREATE TABLE IF NOT EXISTS trace_invalidations (
+                        session_id TEXT PRIMARY KEY,
+                        first_invalid_turn INTEGER NOT NULL
+                    );
+
                     CREATE TABLE IF NOT EXISTS simulation_commits (
                         session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
                         request_id TEXT NOT NULL,
@@ -281,6 +286,61 @@ def check_simulation_turn(session_id: str, request_id: str, revision: int, *, db
     with _LOCK, _db(db_path) as conn:
         _, _, response = _simulation_row(conn, session_id, request_id, revision)
         return response
+
+
+class DeleteSessionNotFound(ValueError):
+    pass
+
+
+class DeleteRevisionConflict(ValueError):
+    pass
+
+
+def delete_simulation_message(session_id, revision, index, trace_sid, *, db_path=None):
+    """Delete one message and invalidate derived data in the same CAS transaction."""
+    if (not isinstance(session_id, str) or not session_id.strip() or isinstance(revision, bool)
+            or not isinstance(revision, int) or revision < 0 or isinstance(index, bool)
+            or not isinstance(index, int) or index < 0):
+        raise ValueError("Phiên, revision hoặc chỉ số tin không hợp lệ.")
+    with _LOCK, _db(db_path) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute("SELECT mode, state_json, history_json FROM sessions WHERE id = ?", (session_id,)).fetchone()
+        state = _loads(row["state_json"], {}) if row else {}
+        if not row or row["mode"] != "group" or not isinstance(state, dict) or state.get("simulation_enabled") is not True:
+            raise DeleteSessionNotFound("Không tìm thấy phiên mô phỏng nhóm.")
+        if state.get("simulation_revision") != revision:
+            raise DeleteRevisionConflict("Phiên đã thay đổi. Hãy tải lại trước khi xóa.")
+        history = _loads(row["history_json"], [])
+        if not isinstance(history, list) or index >= len(history):
+            raise ValueError("Không tìm thấy tin tại vị trí này.")
+        message = history[index]
+        if not isinstance(message, dict):
+            raise ValueError("Tin cần xóa không hợp lệ.")
+        valid_ids = [entry.get("turn_id") for entry in history[index:] if isinstance(entry, dict)
+                     and isinstance(entry.get("turn_id"), int) and not isinstance(entry.get("turn_id"), bool)
+                     and entry.get("turn_id") >= 0]
+        cutoff = min(valid_ids) if valid_ids and len(valid_ids) == len(history[index:]) else 0
+        last_user = next((i for i in range(len(history) - 1, -1, -1)
+                          if isinstance(history[i], dict) and history[i].get("speaker") == "user"), len(history) - 1)
+        if index >= last_user:
+            state["owed"] = []
+            state["requested_replies"] = []
+        del history[index]
+        state["simulation_revision"] = revision + 1
+        conn.execute("UPDATE sessions SET state_json = ?, history_json = ?, turn_count = ?, updated_at = ? WHERE id = ?",
+                     (_dumps(state), _dumps(history), len(history), time.time(), session_id))
+        conn.execute("DELETE FROM simulation_commits WHERE session_id = ?", (session_id,))
+        conn.execute("DELETE FROM traces WHERE session_id = ? AND turn_id >= ?", (trace_sid, cutoff))
+        conn.execute("INSERT INTO trace_invalidations(session_id, first_invalid_turn) VALUES (?, ?) "
+                     "ON CONFLICT(session_id) DO UPDATE SET first_invalid_turn = MIN(first_invalid_turn, excluded.first_invalid_turn)",
+                     (trace_sid, cutoff))
+        return {"state": state, "history": history, "_trace_cutoff": cutoff}
+
+
+def legacy_trace_invalidated(session_id, turn_id, *, db_path=None):
+    with _LOCK, _db(db_path) as conn:
+        row = conn.execute("SELECT first_invalid_turn FROM trace_invalidations WHERE session_id = ?", (session_id,)).fetchone()
+    return bool(row and turn_id >= row["first_invalid_turn"])
 
 
 def commit_simulation_turn(session_id: str, request_id: str, revision: int,

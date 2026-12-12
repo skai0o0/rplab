@@ -577,6 +577,15 @@ def rp_history(history):
     return [m for m in (history or []) if m.get("in_context", True) and m.get("speaker") != "command"]
 
 
+def next_turn_id(history):
+    """Allocate after every persisted ID, including out-of-context commands."""
+    entries = [entry for entry in (history or []) if isinstance(entry, dict)]
+    ids = [entry.get("turn_id") for entry in entries]
+    valid = [value for value in ids if isinstance(value, int) and not isinstance(value, bool) and value >= 0]
+    legacy_floor = len(rp_history(entries)) if len(valid) != len(entries) else 0
+    return max([legacy_floor, *valid]) + 1
+
+
 def focus_target(history, speaker):
     """Người mà speaker đang đáp lời lượt này (tin gần nhất không phải của chính speaker/người dẫn truyện)."""
     for m in reversed(rp_history(history)):

@@ -229,12 +229,15 @@ Người chơi xem được toàn bộ tin của mình. Để thử **Quan sát*
 
 - Bộ tách câu dùng quy tắc tiếng Việt, ưu tiên câu có một lần di chuyển rõ đích. Đã kiểm tra nhiều chặng ở các lượt liên tiếp qua nửa đêm. Nhiều chặng trong cùng một câu, tín hiệu nghe qua vật cản và chuyển kênh phức tạp còn cần kiểm thử riêng.
 - Lịch sử V2 thiếu sự kiện vẫn hiện trên UI. Bộ lọc bỏ qua lời của người khác chưa xác định được người nhận, tóm tắt chung và lorebook ngoài thiếu quyền truy cập. Điều này có thể làm NPC nhớ ít hơn khi chơi tiếp từ bản sao.
-- Bản thử khóa sửa, xóa, tạo lại tin, hoàn tác và lệnh ngoài vai. Thiết lập model và số lần gọi API vẫn theo pipeline WebUI hiện tại. Chưa áp dụng ngân sách ba lần gọi.
+- Nút **xoá** ở góc phải mỗi tin của người chơi và NPC. Trong bản mô phỏng, xác nhận để xoá riêng tin đó cùng các sự kiện đi kèm. Khi dựng lại ký ức và lịch hẹn từ lịch sử, ứng dụng bỏ qua tin đã xoá. Các tin phía sau, thời gian, vị trí và quan hệ hiện tại vẫn giữ nguyên. Nếu phiên đã thay đổi ở cửa sổ khác, hãy mở lại phiên trước khi xoá. Trong V2, xoá tin cuối vẫn khôi phục trạng thái trước lượt nếu còn bản lưu.
+- Bản mô phỏng vẫn khoá sửa, tạo lại tin, hoàn tác và lệnh ngoài vai. Có thể bật giới hạn ba lần gọi cho từng phiên theo hướng dẫn P5.
 
 Các kiểm tra hồi quy dùng model giả lập và SQLite tạm. Từ thư mục dự án có thể chạy lại bằng các lệnh sau.
 
 ```powershell
-python -B -m unittest iso_engine.tests.test_mvp_engine iso_engine.tests.test_perception iso_engine.tests.test_event_memory iso_engine.tests.test_agenda iso_engine.tests.test_semantic_memory
+python -B -m unittest iso_engine.tests.test_mvp_engine iso_engine.tests.test_perception iso_engine.tests.test_event_memory iso_engine.tests.test_agenda iso_engine.tests.test_semantic_memory iso_engine.tests.test_reactions iso_engine.tests.test_request_budget iso_engine.tests.test_turn_logic
+python -B -m gate_eval.eval_reactions
+python -B -m gate_eval.eval_request_budget
 python -B -m iso_engine.tests.eval_memory_recall
 python -B -m iso_engine.tests.eval_semantic_memory
 python -B -m unittest discover -s webui/tests

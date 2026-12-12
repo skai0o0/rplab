@@ -417,11 +417,23 @@ def _last_prefix_from_disk(path):
     return None
 
 
+def _trace_still_current(session_id, trace_obj):
+    before = (trace_obj.get("replay_ctx") or {}).get("state_before") or {}
+    if before.get("simulation_enabled") is not True:
+        return True
+    revision = before.get("simulation_revision")
+    session = db.get_session(session_id)
+    return bool(isinstance(revision, int) and not isinstance(revision, bool) and session
+                and (session.get("state") or {}).get("simulation_revision") == revision + 1)
+
+
 def save_non_writer_trace(session_id, trace_obj):
     """Save replay metadata without changing the last Writer prompt prefix."""
     sid = _safe_sid(session_id)
     tid = int(trace_obj.get("turn_id") or 0)
     with _TRACE_LOCK:
+        if not _trace_still_current(session_id, trace_obj):
+            return {"cache_status": "stale", "prefix_hash": "", "prefix_tokens": 0, "total_tokens": 0}
         prefix = _LAST_PREFIX.get(sid) or db.get_last_prefix_hash(sid) or ""
         db.save_trace(sid, tid, trace_obj, prefix_hash=prefix)
         _TRACE_MEM[(sid, tid)] = trace_obj
@@ -437,9 +449,11 @@ def save_trace(session_id, trace_obj):
     zi = trace_obj.get("zones_info") or {}
     cur_hash = zi.get("prefix_hash") or ""
     with _TRACE_LOCK:
+        if not _trace_still_current(session_id, trace_obj):
+            return {"cache_status": "stale", "prefix_hash": "", "prefix_tokens": 0, "total_tokens": 0}
         prev_hash = _LAST_PREFIX.get(sid)
         if prev_hash is None:
-            prev_hash = db.get_last_prefix_hash(sid) or _last_prefix_from_disk(path)
+            prev_hash = db.get_last_prefix_hash(sid) or ("" if db.legacy_trace_invalidated(sid, 2**63 - 1) else _last_prefix_from_disk(path))
         if not prev_hash:
             cache_status = "first"
         elif prev_hash == cur_hash:
@@ -472,6 +486,8 @@ def load_trace(session_id, turn_id):
         if obj is not None:
             _TRACE_MEM[(sid, tid)] = obj
             return obj
+        if db.legacy_trace_invalidated(sid, tid):
+            return None
         path = os.path.join(TRACES_DIR, f"{sid}.jsonl")
         if not os.path.exists(path):
             return None

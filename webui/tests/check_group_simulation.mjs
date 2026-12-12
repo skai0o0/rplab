@@ -17,6 +17,19 @@ function mockFetch() {
     if (url.startsWith('/api/group/trace?')) {
       return Response.json({output:{reaction_action:'silent'},zones_info:null,requests:{}});
     }
+    if (url === '/api/group/delete-message') {
+      const req = JSON.parse(opts.body);
+      harness.deleteRequests = harness.deleteRequests || [];
+      harness.deleteRequests.push(req);
+      if (harness.failDelete) return Response.json({error:'revision conflict'}, {status:409});
+      if (harness.deferDelete) await new Promise(resolve => { harness.releaseDelete=resolve; });
+      const session = harness.sessions[req.session_id];
+      if (session.state.simulation_revision !== req.simulation_revision)
+        return Response.json({error:'revision conflict'}, {status:409});
+      session.history.splice(req.index, 1);
+      session.state.simulation_revision++;
+      return Response.json({state:structuredClone(session.state),history:structuredClone(session.history)});
+    }
     if (url === '/api/group/turn') {
       harness.turns = (harness.turns || 0) + 1;
       harness.request = JSON.parse(opts.body);
@@ -223,7 +236,9 @@ async function testPage() {
     check($('xrayBody').textContent.includes('không gửi yêu cầu tới Writer') &&
       !$('xrayBody').textContent.includes('Request Body dự kiến'), 'silent preview has no fake raw request');
     $('xrayDlg').close();
-    await openTurnXRay(history.at(-1));
+    const savedSilent = history.find(message => message.reaction_action === 'silent');
+    check(savedSilent, 'silent fixture remains in history for trace');
+    await openTurnXRay(savedSilent);
     check($('xrayBody').textContent.includes('đã im lặng') &&
       $('xrayBody').textContent.includes('không gửi yêu cầu tới Writer') &&
       !$('xrayBody').querySelector('.zone-box, .cache-bar'), 'saved silent trace has no zones');
@@ -231,6 +246,83 @@ async function testPage() {
     check($('xrayBody').textContent.includes('đã im lặng') &&
       !$('xrayBody').textContent.includes('Pass 1'), 'saved silent trace has no Writer request');
     $('xrayDlg').close();
+    const record = h.sessions[simId];
+    record.history = [
+      {turn_id:1,speaker:'user',content:'Tin người chơi',events:[{kind:'speech',text:'Tin người chơi'}]},
+      {turn_id:30,speaker:'npc',content:'Tin nhân vật',events:[{kind:'speech',text:'Tin nhân vật'}]},
+      {turn_id:50,speaker:'command',content:'Thẻ lệnh',in_context:false}
+    ];
+    await loadSessionById(simId);
+    const buttons = $('chat').querySelectorAll('[data-a=del]');
+    check(buttons.length === 3 && getComputedStyle(buttons[0].closest('.acts')).opacity === '1', 'delete controls visible for user, NPC and command');
+    const oldName=pack.cast[0].name;
+    pack.cast[0].name='TênNhânVậtRấtDàiKhôngCóKhoảngTrắngĐểThửNútXoáTrênMànHìnhNhỏ';
+    const narrow=document.createElement('div');narrow.style.width='180px';document.body.append(narrow);
+    narrow.append(msgEl(history[1]),msgEl({...history[2],summary:'ThẻLệnhRấtDàiKhôngCóKhoảngTrắngĐểThửNútXoá'}));
+    for (const button of narrow.querySelectorAll('[data-a=del]')) {
+      check(button.getBoundingClientRect().right <= narrow.getBoundingClientRect().right + 1,
+        'delete button remains within narrow viewport');
+    }
+    narrow.remove();pack.cast[0].name=oldName;
+    let confirmText='';
+    window.confirm = message => {confirmText=message;return false};
+    await delMsg(0);
+    check(confirmText.includes('Chỉ xoá tin này và sự kiện đi kèm') && !h.deleteRequests, 'cancel confirms scope without sending');
+    window.confirm=()=>true;
+    h.failDelete=true;let alerts=[];window.alert=message=>alerts.push(message);
+    const beforeError=JSON.stringify({state,history});
+    await delMsg(0);
+    check(JSON.stringify({state,history})===beforeError && alerts.at(-1).includes('revision conflict'), 'error leaves simulation untouched');
+    h.failDelete=false;
+    const oldRevision=state.simulation_revision;
+    pendingSimulationTurn={requestId:'previous'};
+    h.deferDelete=true;h.releaseDelete=null;
+    $('chat').querySelector('[data-a=del]').click();
+    for(let i=0;i<20 && !h.releaseDelete;i++) await tick();
+    history.at(-1)._open=true;
+    h.deferDelete=false;h.releaseDelete();
+    for(let i=0;i<20 && busy;i++) await tick();
+    check(history.length===2 && history[0].content==='Tin nhân vật' && state.simulation_revision===oldRevision+1 &&
+      pendingSimulationTurn===null, 'deleting player message keeps other turns and updates revision even if command expands');
+    check(h.deleteRequests.at(-1).index===0 && h.deleteRequests.at(-1).simulation_revision===oldRevision, 'delete posts saved revision and index');
+    $('chat').querySelector('.msg.cmd [data-a=del]').click();
+    for(let i=0;i<20 && busy;i++) await tick();
+    check(history.length===1 && history[0].turn_id===30, 'command card uses same endpoint');
+    await loadSessionById(simId);
+    check(history.length===1 && $('chat').querySelector('[data-a=del]'), 'deletion survives reload');
+    h.request=null;h.stream=null;
+    const idTurn=turn('Sau khi xoá',null,0);
+    for(let i=0;i<20 && !h.stream;i++) await tick();
+    check($('chat').textContent.includes('Sau khi xoá'), 'new pending message visible');
+    const simPending=$('chat').querySelectorAll('.msg.user');
+    check(simPending.length && simPending[simPending.length-1], 'new user message rendered');
+    h.stream.error(new Error('offline'));await idTurn;
+    state.simulation_enabled=false;
+    history=[{turn_id:40,speaker:'user',content:'Cũ'}, {turn_id:70,speaker:'npc',content:'Cũ hơn'}];
+    renderState();render();
+    check($('chat').querySelectorAll('[data-a=del]').length===2 && $('chat').querySelectorAll('[data-a=edit]').length===2,
+      'V2 retains edit and delete');
+    await delMsg(0);
+    check(history.length===1 && history[0].turn_id===70, 'V2 delete keeps legacy behavior');
+    history.push({turn_id:90,speaker:'command',content:'Lệnh',in_context:false});
+    render();
+    h.request=null;h.stream=null;
+    const v2turn=turn('Mới',null,0);
+    for(let i=0;i<20 && !h.stream;i++) await tick();
+    check(h.request.history.at(-1).turn_id===90 && h.request.history.at(-1).in_context===false &&
+      !Object.hasOwn(h.request.history.at(-1),'content'), 'V2 sends only command ID for allocation');
+    const expectedUser=91, expectedAssistant=92;
+    h.stream.enqueue(new TextEncoder().encode('data: '+JSON.stringify({type:'commit',state,turn:{turn_id:expectedAssistant,speaker:'npc',content:'Chào'},info:{}})+'\n\n'));
+    h.stream.close();await v2turn;
+    check(history.at(-2).turn_id===expectedUser, 'next player turn uses max ID after deletion');
+    history=[{speaker:'user',content:'A'},{speaker:'npc',content:'B'},{speaker:'user',content:'C'}];
+    render();
+    h.request=null;h.stream=null;
+    const legacyTurn=turn('Tin tiếp',null,0);
+    for(let i=0;i<20 && !h.stream;i++) await tick();
+    h.stream.enqueue(new TextEncoder().encode('data: '+JSON.stringify({type:'commit',state,turn:{turn_id:5,speaker:'npc',content:'Đáp'},info:{}})+'\n\n'));
+    h.stream.close();await legacyTurn;
+    check(history.at(-2).turn_id===4, 'legacy history without IDs uses history length floor');
     const abSilent=renderABBoxHtml({turn_id:5,original:{text:'Trước'},replay:{reaction_action:'silent',zones_info:[],text:''}});
     check(abSilent.includes('Im lặng. Không gửi yêu cầu tới Writer.') &&
       !abSilent.includes('Soi 4 Zone'), 'silent replay shows no Writer request');
