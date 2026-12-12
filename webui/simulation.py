@@ -32,6 +32,8 @@ def audience(pack, state, decision):
 
 
 def output_witnesses(pack, state, speaker, text, history):
+    if output_kind(text) == "thought":
+        return [speaker] if speaker in (pack.get("characters") or {}) else []
     participants = (state.get("active_channel") or {}).get("participants") or []
     is_private = bool(re.search(r"\b(?:thì thầm|nói nhỏ|nói khẽ|ghé tai|kề tai)\b", text, re.IGNORECASE))
     if speaker in (pack.get("characters") or {}):
@@ -47,6 +49,11 @@ def output_witnesses(pack, state, speaker, text, history):
     if is_private:
         return list(dict.fromkeys(["user"] + ([speaker] if speaker in (pack.get("characters") or {}) else [])))
     return list(dict.fromkeys(["user"] + list(participants)))
+
+
+def output_kind(text):
+    # A quoted secret inside narration of a thought is not spoken aloud.
+    return "thought" if perception.is_thought(text) else "speech"
 
 
 def _visible_entry(entry, viewers):

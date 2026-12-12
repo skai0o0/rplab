@@ -169,6 +169,29 @@ class PerceptionTests(unittest.TestCase):
         self.assertEqual(visible_history(legacy, ["user"], trust_legacy_witnesses=False),
                          [{"speaker": "user", "content": "tin cũ"}])
 
+    def test_simulation_hides_legacy_thoughts_from_other_viewers(self):
+        for event in (
+            {"kind": "speech", "text": 'Vy nghĩ thầm “Mã là HOA-17”',
+             "actor_id": "vy", "witnesses": ["vy", "tuan"]},
+            {"kind": "thought", "text": "Mã là HOA-17", "actor_id": "vy",
+             "witnesses": ["vy", "tuan"]},
+        ):
+            history = [{"speaker": "vy", "turn_id": 1, "events": [event]}]
+            with self.subTest(event=event):
+                self.assertTrue(visible_history(history, ["tuan"]))
+                self.assertEqual(visible_history(history, ["tuan"], trust_legacy_witnesses=False), [])
+                self.assertEqual(visible_history(history, ["vy", "tuan"], trust_legacy_witnesses=False), [])
+                self.assertIn("HOA-17", str(visible_history(history, ["vy"], trust_legacy_witnesses=False)))
+        quoted = [{"speaker": "vy", "events": [{"kind": "speech", "actor_id": "vy",
+                   "text": 'Vy nói “Tôi nghĩ thầm về hoa”', "witnesses": ["vy", "tuan"]}]}]
+        self.assertIn("hoa", str(visible_history(quoted, ["tuan"], trust_legacy_witnesses=False)))
+
+    def test_public_legacy_thought_is_never_public_in_simulation(self):
+        history = [{"speaker": "vy", "content": "Vy nghĩ thầm bí mật", "visibility": "public"}]
+        self.assertEqual(visible_history(history, [], trust_legacy_witnesses=False), [])
+        self.assertEqual(visible_history(history, ["tuan"], trust_legacy_witnesses=False), [])
+        self.assertTrue(visible_history(history, ["vy"], trust_legacy_witnesses=False))
+
     def test_projection_intersection_and_no_extra_fields(self):
         events = build_events(self.pack, self.before, self.after,
             'Tôi ghé tai Vy nói nhỏ “Mã là HOA-17”, rồi đi đến sân trường và chào Khánh.', self.decision)

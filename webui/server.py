@@ -805,7 +805,7 @@ class Handler(BaseHTTPRequestHandler):
             if sim:
                 output_witnesses = simulation.output_witnesses(pack, state, dec["speaker"], text, history)
                 turn_result["witnesses"] = output_witnesses
-                turn_result["events"] = [{"actor_id": dec["speaker"], "kind": "speech", "text": text.strip(),
+                turn_result["events"] = [{"actor_id": dec["speaker"], "kind": simulation.output_kind(text), "text": text.strip(),
                                           "witnesses": output_witnesses,
                                           "location_id": ((state.get("entities") or {}).get("user") or {}).get("location_id"),
                                           "clock": copy.deepcopy(state.get("clock") or {})}]
@@ -1174,6 +1174,35 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error(404)
 
     def do_POST(self):
+        if self.path == "/api/group/memories":
+            try:
+                req = json.loads(self._body().decode("utf-8-sig"))
+                if not isinstance(req, dict):
+                    raise ValueError("Yêu cầu không hợp lệ.")
+                sid, viewer, query = req.get("session_id"), req.get("viewer"), req.get("query", "")
+                if (not isinstance(sid, str) or not sid.strip() or not isinstance(viewer, str)
+                        or not viewer.strip() or not isinstance(query, str) or len(query) > 4096):
+                    raise ValueError("Phiên, nhân vật hoặc từ khóa không hợp lệ.")
+                session = db.get_session(sid)
+                if (not session or session.get("mode") != "group"
+                        or not simulation.enabled(session.get("state") or {})):
+                    raise ValueError("Không tìm thấy phiên mô phỏng nhóm đã lưu.")
+                raw_pack = session.get("pack") or {}
+                pack = raw_pack if raw_pack.get("format") == "world-v2" else rpformat.load_world(raw_pack)[0]
+                cast = {entry.get("char_id") for entry in pack.get("cast") or [] if isinstance(entry, dict)}
+                if viewer not in cast or viewer not in (pack.get("characters") or {}):
+                    raise ValueError("Nhân vật không thuộc phiên này.")
+                from iso_engine.event_memory import inspect_memories
+                memories = inspect_memories(group.rp_history(session.get("history") or []), viewer, query)
+                fields = ("turn_id", "event_index", "actor_id", "kind", "text", "clock",
+                          "source_type", "status", "confidence", "supersedes")
+                self._json({"memories": [{field: item[field] for field in fields if field in item}
+                                          for item in memories]})
+            except (ValueError, TypeError, KeyError, json.JSONDecodeError):
+                self._json({"error": "Không tra cứu được ký ức. Kiểm tra phiên, nhân vật và từ khóa."}, 400)
+            except Exception:
+                self._json({"error": "Không tra cứu được ký ức. Vui lòng thử lại."}, 500)
+            return
         if self.path == "/api/card":
             try:
                 self._json({"card": parse_card_bytes(self._body())})

@@ -104,6 +104,22 @@ class SimulationTurnTests(unittest.TestCase):
         self.assertEqual(set(commit["state"]["active_channel"]["participants"]), {"user", self.vy, self.tuan})
         self.assertFalse(any(fact["id"] == "new" for fact in commit["state"]["hard_memory"]))
 
+    def test_writer_thought_is_not_a_public_utterance(self):
+        with tempfile.TemporaryDirectory() as temporary, patch.object(server.db, "DB_PATH", str(Path(temporary) / "sim.db")):
+            server.db.upsert_session("simulation-test", "group", "Test", self.pack, self.state, [])
+            events, _ = self.run_turn("Chào Vy.", force=self.vy, real_db=True,
+                                      writer_text='Vy nghĩ thầm: “Mã là HOA-17”.')
+            commit = next(event for event in events if event["type"] == "commit")
+            self.assertEqual(commit["turn"]["events"][0]["kind"], "thought")
+            self.assertEqual(commit["turn"]["witnesses"], [self.vy])
+            saved = server.db.get_session("simulation-test")
+            self.state = saved["state"]
+            _, captured = self.run_turn("Tuấn ơi, chuyện gì vậy?", force=self.tuan, real_db=True,
+                                        request_id="thought-followup")
+            self.assertNotIn("HOA-17", json.dumps(captured, ensure_ascii=False))
+            from iso_engine.event_memory import inspect_memories
+            self.assertEqual(inspect_memories(saved["history"], self.tuan, "HOA-17"), [])
+
     def test_continuation_selects_present_speaker_and_keeps_hidden_memory(self):
         self.state["hard_memory"] = [{"id": "secret", "text": "HOA-17", "known_by": [self.vy]}]
         history = [{"speaker": "user", "content": "Mã HOA-17", "witnesses": ["user", self.vy]}]
@@ -390,7 +406,7 @@ class SimulationTurnTests(unittest.TestCase):
             self.assertIn("chưa được kiểm chứng", messages)
             zone4 = writer["messages"][-1]["content"]
             self.assertIn("người chơi thì thầm", zone4)
-            self.assertLess(zone4.index("[LỜI NGƯỜI CHƠI TỪ CÁC LƯỢT TRƯỚC]"), zone4.index("Tin vừa rồi cần đáp lại"))
+            self.assertLess(zone4.index("[LỜI ĐÃ NGHE TỪ CÁC LƯỢT TRƯỚC]"), zone4.index("Tin vừa rồi cần đáp lại"))
             self.assertLess(zone4.index("Tin vừa rồi cần đáp lại"), zone4.index("[RANH GIỚI CẢNH VÀ ĐIỀU NHÂN VẬT BIẾT]"))
             self.assertNotIn("KET_BIA_837", messages)
             self.assertNotIn("NOI_BIA_837", messages)

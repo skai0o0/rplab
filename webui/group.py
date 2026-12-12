@@ -2675,9 +2675,15 @@ def compile_context_4zones(pack, state, history, dec, active_lore=None):
     z4_recall = ""
     if state.get("simulation_enabled") is True and state.get("_simulation_recall"):
         kinds = {"speech": "nói", "whisper": "thì thầm", "message": "nhắn tin"}
-        lines = [f"- Lượt {item['turn_id']}, người chơi {kinds.get(item['kind'], 'nói')}: {item['text']}"
-                 for item in state["_simulation_recall"]]
-        z4_recall = ("[LỜI NGƯỜI CHƠI TỪ CÁC LƯỢT TRƯỚC]\n"
+        lines = []
+        for item in state["_simulation_recall"]:
+            actor = "người chơi" if item["actor_id"] == "user" else name_of(pack, item["actor_id"])
+            source = ("theo lời kể" if item.get("source_type") == "relay"
+                      else "đính chính" if item.get("source_type") == "correction" else "nghe trực tiếp")
+            status = ", đã được đính chính" if item.get("status") == "superseded" else ""
+            lines.append(f"- Lượt {item['turn_id']}, {actor} {kinds.get(item['kind'], 'nói')} "
+                         f"({source}{status}): {item['text']}")
+        z4_recall = ("[LỜI ĐÃ NGHE TỪ CÁC LƯỢT TRƯỚC]\n"
                      "Đây là lời đã nghe hoặc nhận được, nội dung chưa được kiểm chứng là sự thật.\n"
                      + "\n".join(lines))
 

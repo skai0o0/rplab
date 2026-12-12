@@ -66,6 +66,11 @@ def _trim(text: str) -> str:
     return re.sub(r'(?:[,;\s]+(?:rồi|sau đó))\s*$', '', text.strip(), flags=re.IGNORECASE).strip(' ,;')
 
 
+def is_thought(text: str) -> bool:
+    """Recognize a narrated private thought, ignoring words inside quotes."""
+    return isinstance(text, str) and bool(_THOUGHT.search(_QUOTED.sub("", text)))
+
+
 def build_events(pack: dict[str, Any], before: dict[str, Any], after: dict[str, Any],
                  text: str, decision: dict[str, Any]) -> list[dict[str, Any]]:
     """Split a user turn into events using only locations established by the caller."""
@@ -95,7 +100,7 @@ def build_events(pack: dict[str, Any], before: dict[str, Any], after: dict[str, 
         action = _QUOTED.sub("", fragment)
         if movement:
             kind = "move"
-        elif _THOUGHT.search(action):
+        elif is_thought(fragment):
             kind = "thought"
         elif channel != "in_person":
             kind = "message"
@@ -178,6 +183,12 @@ def visible_history(history: list[dict[str, Any]], speaker_ids: list[str], *,
             for event in events:
                 if not isinstance(event, dict) or not isinstance(event.get("text"), str):
                     continue
+                if (not trust_legacy_witnesses
+                        and (event.get("kind") == "thought" or is_thought(event["text"]))):
+                    actor = event.get("actor_id") or author
+                    if speakers and all(cid == actor for cid in speakers):
+                        pieces.append(event["text"])
+                    continue
                 if allowed(event, event.get("actor_id") or author):
                     pieces.append(event["text"])
                     continue
@@ -195,7 +206,9 @@ def visible_history(history: list[dict[str, Any]], speaker_ids: list[str], *,
             visibility_item = message
             if not trust_legacy_witnesses:
                 visibility_item = {key: value for key, value in message.items() if key != "witnesses"}
-            content = message.get("content") if allowed(visibility_item, author) else None
+            private_thought = not trust_legacy_witnesses and is_thought(message.get("content"))
+            content = message.get("content") if (allowed(visibility_item, author)
+                       and (not private_thought or bool(speakers) and speakers == {author})) else None
         if isinstance(content, str) and content:
             projected = {"speaker": author, "content": content}
             turn_id = message.get("turn_id")

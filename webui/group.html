@@ -89,6 +89,10 @@ details.cmd-box[open] .cmd-arrow::before{content:'▾'}
 details.meta{font-size:12px;color:var(--muted);margin-top:6px}
 details.meta summary{cursor:pointer}
 details.meta div{margin:3px 0 0 10px}
+#characterMemoryBox .memory-search{display:flex;gap:6px;margin-left:0}
+#characterMemoryBox .memory-search input{flex:1;min-width:0}
+#characterMemoryBox .memory-search button{flex:none;width:auto}
+#characterMemoryList{max-height:280px;overflow-y:auto;overflow-wrap:anywhere}
 .err{color:var(--err);font-size:13px;white-space:pre-wrap}
 .book{display:flex;align-items:center;gap:6px;padding:6px 0;border-bottom:1px solid var(--line);font-size:13px}
 .book b{font-weight:600}
@@ -252,6 +256,15 @@ details.side-sec .sec-body>*:first-child{margin-top:0}
       <div class="box" id="stateBox">Chưa nạp gói.</div>
       <div style="margin-top:6px"><button id="relBtn" class="small" style="width:100%">⚙ Quan hệ &amp; Xưng hô (Turn 0)</button></div>
       <div class="cast" id="castBox"></div>
+      <details class="meta" id="characterMemoryBox" hidden>
+        <summary>Ký ức nhân vật</summary>
+        <label for="characterMemoryViewer">Nhân vật</label>
+        <select id="characterMemoryViewer"></select>
+        <label for="characterMemoryQuery">Tìm từ khóa</label>
+        <div class="memory-search"><input id="characterMemoryQuery" type="search" placeholder="Để trống để xem gần đây"><button id="characterMemorySearch" type="button">Tìm</button></div>
+        <div id="characterMemoryStatus" role="status"></div>
+        <div id="characterMemoryList"></div>
+      </details>
       <details class="meta" id="memBox" style="display:none"><summary>Trí nhớ cứng (<span id="memCount">0</span> mục)</summary><div id="memList"></div></details>
       <details class="meta" id="summaryBox" style="display:none"><summary>Tóm tắt cảnh &amp; Cốt truyện</summary><div id="summaryText" style="white-space:pre-wrap"></div></details>
     </div>
@@ -1166,7 +1179,77 @@ function updateSidebarMeta() {
   }
 }
 
+let memoryRequestSequence = 0;
+function renderMemoryControls() {
+  const box = $('characterMemoryBox');
+  const enabled = !!(pack && state?.simulation_enabled && sessionId);
+  box.hidden = !enabled;
+  const signature = enabled ? sessionId + '|' + castList().map(c => c.id).join('|') : '';
+  const revision = enabled ? String(state.simulation_revision ?? '') : '';
+  if (box.dataset.session !== signature) {
+    memoryRequestSequence++;
+    box.dataset.session = signature;
+    box.dataset.revision = revision;
+    $('characterMemoryViewer').replaceChildren();
+    $('characterMemoryQuery').value = '';
+    $('characterMemoryList').replaceChildren();
+    $('characterMemoryStatus').textContent = '';
+    for (const c of (enabled ? castList() : [])) {
+      const option = document.createElement('option');
+      option.value = c.id;
+      option.textContent = c.name;
+      $('characterMemoryViewer').append(option);
+    }
+    if (enabled && box.open) refreshCharacterMemories();
+  } else if (box.dataset.revision !== revision) {
+    box.dataset.revision = revision;
+    if (enabled && box.open) refreshCharacterMemories();
+  }
+}
+async function refreshCharacterMemories() {
+  const box = $('characterMemoryBox'), viewer = $('characterMemoryViewer').value;
+  if (box.hidden || !viewer || !sessionId) return;
+  const seq = ++memoryRequestSequence, selectedSession = sessionId;
+  const query = $('characterMemoryQuery').value;
+  $('characterMemoryList').replaceChildren();
+  $('characterMemoryStatus').textContent = 'Đang tải ký ức…';
+  try {
+    const response = await fetch('/api/group/memories', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({session_id: selectedSession, viewer, query}),
+    });
+    const result = await response.json();
+    if (seq !== memoryRequestSequence || sessionId !== selectedSession || box.hidden) return;
+    if (!response.ok || result.error || !Array.isArray(result.memories)) throw new Error(result.error || 'Không tải được ký ức.');
+    $('characterMemoryStatus').textContent = result.memories.length ? `${result.memories.length} mục · Nội dung chưa xác thực` : 'Không tìm thấy ký ức phù hợp.';
+    for (const memory of result.memories) {
+      const row = document.createElement('div'); row.className = 'box';
+      const heading = document.createElement('strong');
+      const clock = memory.clock || {};
+      const date = [clock.day, clock.month, clock.year].every(Number.isInteger) ? `${clock.day}/${clock.month}/${clock.year} ` : '';
+      const time = Number.isInteger(clock.hour) && Number.isInteger(clock.minute)
+        ? `${String(clock.hour).padStart(2,'0')}:${String(clock.minute).padStart(2,'0')}` : 'Chưa rõ giờ';
+      heading.textContent = `Lượt ${memory.turn_id} · ${memory.actor_id === 'user' ? userName() : nameOf(memory.actor_id)} · ${date}${time}`;
+      const meta = document.createElement('div');
+      const source = memory.source_type === 'relay' ? 'Nghe kể lại'
+        : memory.source_type === 'correction' ? `Đính chính${memory.supersedes ? ' lượt ' + memory.supersedes.turn_id : ''}`
+        : 'Nghe trực tiếp';
+      meta.textContent = source + (memory.status === 'superseded' ? ' · Đã được đính chính' : '');
+      const text = document.createElement('div'); text.style.whiteSpace = 'pre-wrap'; text.textContent = memory.text;
+      row.append(heading, meta, text); $('characterMemoryList').append(row);
+    }
+  } catch (err) {
+    if (seq === memoryRequestSequence && sessionId === selectedSession && !box.hidden)
+      $('characterMemoryStatus').textContent = 'Không tải được ký ức. ' + err.message;
+  }
+}
+$('characterMemoryBox').addEventListener('toggle', () => { if ($('characterMemoryBox').open) refreshCharacterMemories(); });
+$('characterMemoryViewer').addEventListener('change', refreshCharacterMemories);
+$('characterMemorySearch').addEventListener('click', refreshCharacterMemories);
+$('characterMemoryQuery').addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); refreshCharacterMemories(); } });
+
 function renderState({ normalize = true } = {}) {
+  renderMemoryControls();
   const readOnly = sidebarPreviewState !== null;
   $('undoBtn').disabled = !!state?.simulation_enabled;
   $('undoBtn').title = state?.simulation_enabled ? 'Chưa hỗ trợ hoàn tác trong phiên mô phỏng' : 'Hoàn tác lượt cuối (khôi phục cả trạng thái)';
