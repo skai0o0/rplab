@@ -71,7 +71,8 @@ function setBusy(value) {
 async function post(payload) {
   const response=await fetch('/api/group/player',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
   const body=await response.json();
-  if(!response.ok || body.error) throw new Error(body.error || 'Không thể xử lý yêu cầu.');
+  if(!response.ok || body.error) throw new Error(body.error_kind==='no_reaction'
+    ? 'Không còn nhân vật phù hợp để tiếp diễn.' : (body.error || 'Không thể xử lý yêu cầu.'));
   return body;
 }
 async function play(text) {

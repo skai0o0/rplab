@@ -16,6 +16,16 @@ Bản thử dùng `webui/data/playtest.db` riêng. Lần khởi động đầu t
 
 Nếu muốn bỏ một thay đổi lớn, chọn checkpoint tự lưu ngay trước lần can thiệp rồi **Khôi phục**. Đổi giờ trong God Mode có thể bỏ qua tác vụ đến hạn. Dùng Tua giờ để chạy từng sự kiện.
 
+## P9 · Chấm A/B
+
+Nếu đang mở P8, có thể chạy `Choi_thu_RPLab.bat --port 7879` từ thư mục bản mới. Trong giao diện nhóm, chọn **Chấm A/B**. Nút minh họa cho xem tình huống một NPC im lặng nhiều lần, không ghi điểm vào các phiên thật.
+
+1. Chọn hai bản **Xuất JSON** từ cùng một kịch bản, một phiên V2 và một bản mô phỏng. Giữ nguyên lời của người chơi ở mỗi lượt. Mỗi tệp tối đa 20 MB. Nếu có thư mục `Mau_AB` trong bản đóng gói, có thể chọn hai tệp `v2.json` và `simulation.json` trong đó để thử ngay mà không gọi API. Cặp đầu tương ứng S01 đổi tên nhân vật sang Bến Nghé, cặp sau là S09.
+2. Mỗi khối gồm lời người chơi và các phản ứng tiếp theo. Chọn tình huống hoặc **Khác**. Chấm từ 1 đến 5 cho từng mục, điểm càng cao càng tốt. Đánh dấu riêng lỗi biết thông tin trái quyền hoặc từ chối nhầm. Bấm **Lưu điểm cặp này** trước khi sang cặp tiếp theo.
+3. Nạp lại cùng hai tệp trên cùng trình duyệt và cổng để tiếp tục. Trang chỉ đọc tệp cục bộ. Điểm và ghi chú lưu trong trình duyệt, vì vậy không ghi bí mật vào ghi chú. Chấm hết để mở kết quả và tải phiếu JSON. Chỉ gửi phiếu đã kiểm tra cho người khác, tránh chia sẻ hai tệp xuất phiên.
+
+Có thể tổng hợp nhiều phiếu bằng `python -B -m gate_eval.quality_report phieu1.json phieu2.json`. Mỗi cặp được tính một lần trên mỗi phiếu. Không tính mục **Khác** vào số cảnh trong bộ 30 cảnh. Xem [ghi nhận thử nghiệm P9](docs/P9_ROLEPLAY_QUALITY.md) sau khi chấm để tránh biết trước nguồn.
+
 ## Ghi nhận kết quả
 
 Ghi tên cảnh, model, người được phép biết, người thực sự trả lời, điều xảy ra và điều mong đợi. Nếu so hai bản, giấu tên model và chấm giọng riêng, xưng hô, hàm ý, tính chủ động, nhịp, mạch truyện và độ lặp. Tránh chia sẻ khoá, trace thô hoặc dữ liệu riêng của phiên thật.

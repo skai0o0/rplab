@@ -19,6 +19,22 @@ _NEGATED_GOAL = re.compile(r"\b(?:không|chẳng|chưa|đừng|tránh)\s+(?:còn
 _SILENT_TURN = re.compile(r"^\s*(?:tôi|tui|mình|tớ|em|anh|chị)\s+im lặng[.!\s]*$", re.I)
 _URGENT = re.compile(r"\b(?:cháy nhà|nhà cháy|cháy rồi|hỏa hoạn|cứu với|cấp cứu|bất tỉnh|ngất xỉu|gọi cứu thương|động đất)\b", re.I)
 _NEGATED_URGENT = re.compile(r"\b(?:không|chẳng|chưa|hết|dập tắt)\b", re.I)
+_QUOTE = re.compile(r'“[^”]*”|"[^"]*"|‘[^’]*’|\'[^\']*\'')
+
+
+def _public_question(event):
+    """Recognize a question spoken by the player, including directly quoted dialogue."""
+    if event.get("kind") != "speech":
+        return False
+    text = event.get("text", "").strip()
+    if "?" in _QUOTE.sub("", text):
+        return True
+    unwrapped = text.strip("* ")
+    if _QUOTE.fullmatch(unwrapped):
+        return "?" in unwrapped
+    match = _QUOTE.search(unwrapped)
+    return bool(match and "?" in match.group() and re.match(
+        r"^(?:tôi|tui|mình|tớ|em|anh|chị)\s+hỏi\b", unwrapped, re.I))
 
 
 def _goal(entry, entity):
@@ -104,8 +120,14 @@ def choose(pack, state, history, available, *, target=None, force=None, suggeste
     owed = [cid for cid in owed if cid in candidates]
     valid_suggestion = (isinstance(suggested_action, dict) and suggested in candidates
                         and suggested_action.get(suggested) in ("reply", "ask", "silent"))
+    public_question = {cid: bool(new_user_turn and any(_public_question(event)
+                       for event in _heard_events(latest, cid))) for cid in candidates}
+    question_suggestions = (isinstance(suggested_action, dict)
+                            and any(public_question[cid] and suggested_action.get(cid) in ("reply", "ask", "silent")
+                                    for cid in candidates))
     if (not explicit and not owed and not valid_suggestion
-            and not any(urgency.values()) and all(goal == "auto" for goal in goals.values())):
+            and not question_suggestions and not any(urgency.values())
+            and all(goal == "auto" for goal in goals.values())):
         return None
     previous = latest.get("speaker") if latest.get("speaker") in candidates else None
     prior = history[-2] if len(history) > 1 and isinstance(history[-2], dict) else {}
@@ -141,11 +163,16 @@ def choose(pack, state, history, available, *, target=None, force=None, suggeste
                 and isinstance(suggested_action, dict)
                 and suggested_action.get(cid) in ("reply", "ask", "silent")):
             action = suggested_action[cid]
+            if action == "silent" and public_question[cid]:
+                action = "ask"
         score = {"auto": 0, "protect": 2, "verify": 3, "engage": 4, "observe": -3}[goal]
         score += 100 if cid == explicit else 0
         score += 30 if cid in owed else 0
         score += 12 if urgency[cid] and goal != "observe" else 0
         score += 2 if cid == suggested else 0
+        if (public_question[cid] and goal == "auto" and isinstance(suggested_action, dict)
+                and suggested_action.get(cid) in ("reply", "ask")):
+            score += 6
         score += 2 if question else 0
         q = quiet.get(cid, 0)
         if isinstance(q, (int, float)) and not isinstance(q, bool) and math.isfinite(q):

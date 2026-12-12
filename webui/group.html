@@ -240,6 +240,7 @@ details.side-sec .sec-body>*:first-child{margin-top:0}
   <nav class="aside-nav">
     <a href="/prompts">Prompt Studio</a><span>·</span>
     <a href="/editor">Soạn bộ</a><span>·</span>
+    <a href="/quality">Chấm A/B</a><span>·</span>
     <a href="/">← Chat đơn</a>
   </nav>
   <div style="font-size:12px;color:var(--muted)">Engine 5 pha: State Machine + Decision Sensors + Context 4 Zone + Hard Memory.</div>
@@ -2580,9 +2581,10 @@ async function turn(userMsg, forceSpeaker, depth, forceReason, routeOverride) {
             errorBudget = ev.request_budget || null;
             if (!committed) {
               const kinds = {technical:'Lỗi kỹ thuật', invalid_output:'Kết quả không đúng định dạng',
-                refusal:'Nhà cung cấp từ chối', budget:'Đã hết giới hạn request'};
+                refusal:'Nhà cung cấp từ chối', budget:'Đã hết giới hạn request', no_reaction:'Không còn nhân vật phù hợp để tiếp diễn'};
               const kind = Object.hasOwn(kinds, ev.error_kind) ? kinds[ev.error_kind] : '';
-              streamError = [kind, ev.text || 'Lượt chưa hoàn tất. Vui lòng thử lại.'].filter(Boolean).join(' · ');
+              const errorText = ev.text || 'Lượt chưa hoàn tất. Vui lòng thử lại.';
+              streamError = kind && kind !== errorText.replace(/[.!]$/, '') ? kind + ' · ' + errorText : errorText;
               rollbackPreview();
             }
           }

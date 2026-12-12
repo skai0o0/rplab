@@ -251,6 +251,14 @@ async function testPage() {
     h.stream.close();await continuation;
     check($('chat').textContent.includes('Đã hết giới hạn request') &&
       $('chat').textContent.includes('Request ngoài: 2/3'), 'error shows category and budget');
+    h.request=null;h.stream=null;
+    const beforeNoReaction=JSON.stringify({state,history});
+    const noReaction=turn('',null,0);
+    for(let i=0;i<20 && !h.stream;i++) await tick();
+    h.stream.enqueue(new TextEncoder().encode('data: '+JSON.stringify({type:'error',error_kind:'no_reaction',text:'Không còn nhân vật phù hợp để tiếp diễn.'})+'\n\n'));
+    h.stream.close();await noReaction;
+    check(JSON.stringify({state,history})===beforeNoReaction &&
+      $('chat').textContent.includes('Không còn nhân vật phù hợp để tiếp diễn.'), 'no-reaction continue leaves no fake turn');
     h.request=null;h.stream=null; $('input').value='';
     const failedText=turn('Giữ câu này',null,0);
     for(let i=0;i<20 && !h.stream;i++) await tick();

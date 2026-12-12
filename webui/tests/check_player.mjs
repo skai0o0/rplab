@@ -12,6 +12,7 @@ function mockFetch() {
   window.fetch=async(url,opts)=>{
     if(url!=='/api/group/player') throw Error('unexpected endpoint '+url);
     const req=JSON.parse(opts.body);h.requests.push(req);
+    if(h.noReaction) return Response.json({error:'Không còn nhân vật phù hợp để tiếp diễn.',error_kind:'no_reaction'},{status:409});
     if(h.fail) return Response.json({error:'Không thể hoàn tất lượt chơi.'},{status:409});
     return Response.json({session_id:'fixture',title:'Ván thử',simulation_revision:req.action==='view'?4:5,
       clock:{mode:'day_counter',day:1,hour:8,minute:15},location:'Sân trường',participants:['Vy'],
@@ -40,6 +41,11 @@ async function testPage() {
     check(h.requests.at(-1).request_id===first.request_id && input.value==='', 'retry reuses ID and clears trimmed input');
     document.getElementById('continue').click();await tick();await tick();
     check(h.requests.at(-1).user_msg==='' && h.requests.at(-1).simulation_revision===5, 'continue uses updated revision');
+    const beforeNoReaction=document.querySelector('#history').textContent;
+    h.noReaction=true;document.getElementById('continue').click();await tick();await tick();
+    check(document.getElementById('status').textContent.includes('Không còn nhân vật phù hợp') &&
+      document.querySelector('#history').textContent===beforeNoReaction, 'no reaction shown without a fake turn');
+    h.noReaction=false;
     const count=h.requests.length;
     input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',shiftKey:true,bubbles:true,cancelable:true}));await tick();
     check(h.requests.length===count, 'Shift Enter does not send');

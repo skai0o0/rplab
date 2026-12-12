@@ -211,6 +211,39 @@ class ReactionTests(unittest.TestCase):
         self.assertEqual(result["toward"], "user")
         self.assertNotIn("cue", result)
 
+    def test_public_question_responds_when_all_auto_suggestions_are_silent(self):
+        self.history = [message("user", "Ủa vậy ai trong lớp mình bị đồn là thích bà Ngân nhỉ? Hiền à?",
+                                ["user", "vy", "tuan"])]
+        result = self.choose(suggested="vy", suggested_action={"vy": "silent", "tuan": "silent"})
+        self.assertIn(result["speaker"], self.available)
+        self.assertEqual(result["action"], "ask")
+        self.assertNotIn("Hiền", str(result))
+        preferred = self.choose(suggested="vy", suggested_action={"vy": "silent", "tuan": "reply"})
+        self.assertEqual((preferred["speaker"], preferred["action"]), ("tuan", "reply"))
+
+    def test_questions_inside_quotes_and_nonquestions(self):
+        for text in ('“Ai biết chuyện đó?”', '"Ai biết chuyện đó?"', 'Tôi hỏi “Ai biết chuyện đó?”'):
+            with self.subTest(text=text):
+                self.history = [message("user", text, ["user", "vy", "tuan"])]
+                self.assertEqual(self.choose(suggested="vy", suggested_action={"vy": "silent"})["action"], "ask")
+        for text in ('Tôi nhớ Vy nói “Ai biết chuyện đó?” rồi lặng im.', 'Tôi nhìn cả phòng.'):
+            with self.subTest(text=text):
+                self.history = [message("user", text, ["user", "vy", "tuan"])]
+                self.assertEqual(self.choose(suggested="vy", suggested_action={"vy": "silent"})["action"], "silent")
+
+    def test_question_keeps_observe_private_force_and_hearing_boundaries(self):
+        self.state["entities"]["vy"]["reaction_goal"] = "observe"
+        self.state["entities"]["tuan"]["reaction_goal"] = "observe"
+        self.assertEqual(self.choose(suggested="vy", suggested_action={"vy": "silent"})["action"], "silent")
+        self.state["entities"]["vy"]["reaction_goal"] = "auto"
+        self.state["entities"]["tuan"]["reaction_goal"] = "auto"
+        self.history = [message("user", "Ai biết mã?", ["user", "vy"], "whisper")]
+        result = self.choose(suggested="vy", suggested_action={"vy": "silent", "tuan": "reply"})
+        self.assertEqual((result["speaker"], result["action"]), ("vy", "silent"))
+        self.assertEqual(self.choose(force="vy", suggested_action={"vy": "silent"})["action"], "reply")
+        self.history = [message("user", "Tôi nghĩ thầm ai biết mã?", ["user"], "thought")]
+        self.assertIsNone(self.choose(suggested="vy", suggested_action={"vy": "reply"}))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -8,6 +8,33 @@ import simulation
 import translator
 
 
+class NoEligibleReaction(ValueError):
+    """No remaining participant can react to the last audible event."""
+
+
+def _after_silence_candidates(history, available):
+    """Limit a continuation to listeners who have not already stayed silent."""
+    if not history or history[-1].get("reaction_action") != "silent":
+        return None
+    silent = set()
+    index = len(history) - 1
+    while index >= 0 and history[index].get("reaction_action") == "silent":
+        silent.add(history[index].get("speaker"))
+        index -= 1
+    if index < 0:
+        return []
+    events = history[index].get("events")
+    if not isinstance(events, list):
+        return []
+    event = next((item for item in reversed(events) if isinstance(item, dict)
+                  and item.get("kind") in ("speech", "whisper", "message")), None)
+    witnesses = event.get("witnesses") if event else None
+    if not isinstance(witnesses, list):
+        return []
+    actor = event.get("actor_id") if event else None
+    return [cid for cid in available if cid in witnesses and cid not in silent and cid != actor]
+
+
 def decision_models(options):
     director = (options.get("director_model") or "").strip() or "microsoft/microsoft-decision-1"
     ex_prov = (options.get("extract_provider") or "openrouter").strip().lower()
@@ -177,7 +204,7 @@ def _route_simulation(key, director, extractor, pack, state, history, source, ch
         clock = group._detect_narration_clock(history[-1]["content"], state.get("clock"), is_opening=len(history) <= 1)
         if clock:
             decision.update({"user_time_delta": "explicit_time", "explicit_time_override": clock})
-    if source == "user" and (rb.current() is None or new_user_turn):
+    if source == "user" and new_user_turn:
         state, _ = group.apply_pre_render_updates("", "", pack, state, history, decision)
     entities = state.get("entities") or {}
     user_entity = entities.get("user") or {}
@@ -192,6 +219,11 @@ def _route_simulation(key, director, extractor, pack, state, history, source, ch
     if isinstance(state.get("background"), dict):
         _process_background(pack, state, history, before)
     available, channel = _refresh_simulation_channel(pack, state)
+    continuation_candidates = _after_silence_candidates(history, available) if not new_user_turn else None
+    if continuation_candidates is not None:
+        if not continuation_candidates:
+            raise NoEligibleReaction("Không còn nhân vật phù hợp để tiếp diễn.")
+        force = force if force in continuation_candidates else None
 
     if new_user_turn:
         events = simulation.perception.build_events(pack, before, state, history[-1]["content"], decision)
@@ -215,8 +247,15 @@ def _route_simulation(key, director, extractor, pack, state, history, source, ch
     else:
         events = []
 
+    def explicitly_addressed(event):
+        target_id = event.get("target_id")
+        if target_id not in available:
+            return False
+        if event.get("kind") in ("whisper", "message"):
+            return True
+        return target_id in (group.resolve_addressees(pack, event.get("text") or "").get("addressed") or [])
     target = next((event.get("target_id") for event in (events if rb.current() is not None else reversed(events))
-                   if event.get("target_id") in available), None)
+                   if explicitly_addressed(event)), None)
     public_decision = {"speaker": group.SCENE_SPEAKER if available else group.NARRATOR}
     director_state, director_history = simulation.context(pack, state, history, public_decision)
     director_pack = simulation.scoped_pack(pack, simulation.audience(pack, state, public_decision))
@@ -250,15 +289,15 @@ def _route_simulation(key, director, extractor, pack, state, history, source, ch
         witnesses = [set(event.get("witnesses") or []) for event in events]
         history[-1]["witnesses"] = sorted(set.intersection(*witnesses)) if witnesses else []
         target = next((event.get("target_id") for event in (events if rb.current() is not None else reversed(events))
-                       if event.get("target_id") in available), None)
+                       if explicitly_addressed(event)), None)
     directed_speaker = directed.get("speaker")
-    eligible = available
+    eligible = continuation_candidates if continuation_candidates is not None else available
     if source == "npc_chain":
         already_spoken = set(group.recent_chain_speakers(history))
         last_events = history[-1].get("events") or [] if history else []
         listeners = {cid for event in last_events if event.get("kind") in ("speech", "whisper", "message")
                      for cid in event.get("witnesses") or []}
-        eligible = [cid for cid in available if cid not in already_spoken and cid in listeners]
+        eligible = [cid for cid in eligible if cid not in already_spoken and cid in listeners]
     if new_user_turn and events and all(event.get("kind") in ("whisper", "message", "thought") for event in events):
         eligible = [cid for cid in available if any(event.get("kind") in ("whisper", "message")
                     and cid in (event.get("witnesses") or []) for event in events)]
@@ -301,20 +340,17 @@ def _route_simulation(key, director, extractor, pack, state, history, source, ch
     elif (new_user_turn and available and not eligible and events) or (source == "npc_chain" and not eligible):
         decision["reaction_action"] = "silent"
         decision["reaction_toward"] = "user"
-    owed_source = state.get("owed") if source == "npc_chain" or (rb.current() is not None and not new_user_turn) else directed.get("owed")
+    owed_source = state.get("owed") if source == "npc_chain" or not new_user_turn else directed.get("owed")
     if rb.current() is not None and new_user_turn:
         owed_source = list(dict.fromkeys(event.get("target_id") for event in events
-                                        if event.get("target_id") in eligible and event.get("target_id") != speaker))
+                                        if explicitly_addressed(event) and event.get("target_id") in eligible
+                                        and event.get("target_id") != speaker))
     decision["owed"] = [cid for cid in (owed_source or []) if cid in available and cid != speaker]
     decision["requested_replies"] = [cid for cid in (directed.get("requested_replies") or [])
                                      if cid in available and cid != speaker]
     if decision.get("reaction_action") == "silent":
-        if rb.current() is not None:
-            decision["owed"] = [cid for cid in decision["owed"] if cid != speaker]
-            decision["requested_replies"] = [cid for cid in decision["requested_replies"] if cid != speaker]
-        else:
-            decision["owed"] = []
-            decision["requested_replies"] = []
+        decision["owed"] = [cid for cid in decision["owed"] if cid != speaker]
+        decision["requested_replies"] = [cid for cid in decision["requested_replies"] if cid != speaker]
     state["owed"] = list(decision["owed"])
     state["requested_replies"] = list(decision["requested_replies"])
     for name in ("turn_type", "turn_type_label", "scene_vibe", "speaker_conf", "speaker_probs", "active_modules", "lore_used"):

@@ -798,12 +798,8 @@ class Handler(BaseHTTPRequestHandler):
             emit({"type": "director", **{k: v for k, v in dec.items() if k != "decision_trace" and not k.startswith("_")}})
 
             if sim and dec.get("reaction_action") == "silent":
-                if budget:
-                    state["owed"] = [cid for cid in state.get("owed") or [] if cid != dec["speaker"]]
-                    state["requested_replies"] = [cid for cid in state.get("requested_replies") or [] if cid != dec["speaker"]]
-                else:
-                    state["owed"] = []
-                    state["requested_replies"] = []
+                state["owed"] = [cid for cid in state.get("owed") or [] if cid != dec["speaker"]]
+                state["requested_replies"] = [cid for cid in state.get("requested_replies") or [] if cid != dec["speaker"]]
                 for cid in (state.get("active_channel") or {}).get("participants") or []:
                     entity = (state.get("entities") or {}).get(cid)
                     if cid != "user" and isinstance(entity, dict):
@@ -1040,6 +1036,9 @@ class Handler(BaseHTTPRequestHandler):
 
             emit({"type": "phase", "phase": "done", "label": ""})
             emit({**usage_out, "type": "usage", **({"request_budget": budget.report()} if budget else {})})
+        except turn_pipeline.NoEligibleReaction as error:
+            emit({"type": "error", "error_kind": "no_reaction", "text": str(error)})
+            return
         except (BrokenPipeError, ConnectionResetError):
             return
         except Exception as e:
@@ -1255,9 +1254,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path_only = self.path.split("?", 1)[0]
-        if path_only in ("/", "/index.html", "/group", "/group.html", "/editor", "/editor.html", "/prompts", "/prompts.html", "/player", "/player.html"):
+        if path_only in ("/", "/index.html", "/group", "/group.html", "/editor", "/editor.html", "/prompts", "/prompts.html", "/player", "/player.html", "/quality", "/quality.html"):
             page = (
-                "player.html" if path_only.startswith("/player")
+                "quality.html" if path_only.startswith("/quality")
+                else "player.html" if path_only.startswith("/player")
                 else "group.html" if path_only.startswith("/group")
                 else "editor.html" if path_only.startswith("/editor")
                 else "prompts.html" if path_only.startswith("/prompts")
@@ -1269,6 +1269,12 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(b)))
             self.end_headers()
             self.wfile.write(b)
+        elif path_only == "/api/group/quality-scenes":
+            try:
+                with open(os.path.join(HERE, "..", "gate_eval", "quality_scenes.json"), encoding="utf-8") as source:
+                    self._json(json.load(source))
+            except (OSError, ValueError):
+                self._json({"error": "Không tải được danh sách cảnh."}, 404)
         elif path_only == "/api/prompts":
             self._json(prompts.get_studio_payload())
         elif path_only.startswith("/api/db/"):
@@ -1386,6 +1392,8 @@ class Handler(BaseHTTPRequestHandler):
                     def record_commit(event):
                         if event.get("type") == "commit":
                             outcome["committed"] = True
+                        elif event.get("type") == "error" and event.get("error_kind") == "no_reaction":
+                            outcome["no_reaction"] = True
                     state = copy.deepcopy(session["state"])
                     state["simulation_revision"] = revision
                     self._group_turn({"session_id": sid, "request_id": request_id, "state": state,
@@ -1393,7 +1401,10 @@ class Handler(BaseHTTPRequestHandler):
                                           "channel_override": channel, "options": db.get_settings("group"),
                                           "lorebooks": db.get_lorebooks("group")}, emit_callback=record_commit)
                     if not outcome["committed"]:
-                        self._json({"error": "Không thể hoàn tất lượt chơi. Hãy tải lại hoặc thử lại."}, 409)
+                        if outcome.get("no_reaction"):
+                            self._json({"error": "Không còn nhân vật phù hợp để tiếp diễn.", "error_kind": "no_reaction"}, 409)
+                        else:
+                            self._json({"error": "Không thể hoàn tất lượt chơi. Hãy tải lại hoặc thử lại."}, 409)
                         return
                     session = db.get_session(sid)
                     if not session:
@@ -1718,6 +1729,8 @@ class Handler(BaseHTTPRequestHandler):
                     "messages": msgs,
                     "request_preview": req_preview,
                 })
+            except turn_pipeline.NoEligibleReaction as error:
+                self._json({"error": str(error), "error_kind": "no_reaction"}, 409)
             except Exception as e:
                 self._json({"error": str(e)}, 400)
             return

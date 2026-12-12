@@ -2,6 +2,14 @@
 
 Mốc đối chiếu V2 là `ec10a6f`. Xem [kiến trúc WebUI](ARCHITECTURE_CURRENT.md), [hành vi nhập vai cần giữ](ROLEPLAY_BEHAVIORAL_CORE.md) và [kế hoạch đánh giá Chronicle](MERGE_READINESS.md).
 
+## P9 · Chất lượng nhập vai và vòng lặp im lặng · 13/12/2026
+
+[Kết quả thử Writer thật và giới hạn phép đo](P9_ROLEPLAY_QUALITY.md) · [Cách tự chấm hai phiên](../CHOI_THU.md)
+
+Trong Director, chọn **Chấm A/B**. Trang đọc tệp xuất V2 và mô phỏng trên trình duyệt, ghép các khối có cùng lời người chơi và đổi thứ tự A/B. Có 30 tình huống gợi ý và 7 tiêu chí chấm. Hoàn tất các cặp để xem nguồn, điểm trung bình và số lỗi. Có thể tải kết quả về để tổng hợp nhiều phiếu.
+
+Trong mô phỏng, người nghe câu hỏi công khai có thể hỏi lại khi Decision đề xuất im lặng. Vẫn tôn trọng mục tiêu chỉ quan sát. Sau chuỗi im lặng, Tiếp diễn bỏ qua người đã im lặng và người không nghe được sự kiện gần nhất. Hết người phù hợp thì dừng trước lần gọi model kế tiếp. Những thẻ đã lưu trong lịch sử cũ được giữ nguyên.
+
 ## P8 · Bản chơi thử tổng hợp · 13/12/2026
 
 Mở [hướng dẫn chơi thử](../CHOI_THU.md) và chạy [Choi_thu_RPLab.bat](../Choi_thu_RPLab.bat) trên Windows. Trình khởi chạy dùng cổng 7878 trên máy cá nhân và SQLite riêng. [Bộ đánh giá offline](../gate_eval/eval_playtest.py) ghi lại mã băm của các tệp tạo prompt, loại fixture và thống kê độ trễ p50/p95, token và chi phí giả lập.
@@ -321,6 +329,7 @@ Khi mở lại phiên, mọi nhân vật vẫn giữ đúng những gì từng n
 | P6 | Thế giới tiếp diễn khi người chơi vắng mặt hoặc tua giờ | P5 | Mô phỏng nền |
 | P7 | Player, Director, God Mode và nhánh thời gian | P1–P6 | Bản đủ tính năng |
 | P8 | So sánh chất lượng, chi phí và khả năng phục hồi | Tất cả | Quyết định phát hành |
+| P9 | Chấm ẩn tên câu trả lời V2 và mô phỏng, kiểm tra tiếng Việt và xử lý vòng lặp im lặng | P4–P8 | Bản thử đánh giá chất lượng |
 
 ### P0 · Đóng băng mốc đánh giá
 
@@ -413,6 +422,10 @@ Khi mở lại phiên, mọi nhân vật vẫn giữ đúng những gì từng n
 - So cùng bộ cảnh tiếng Việt giữa V2 và pipeline mới. Đề xuất ít nhất 30 cảnh, mỗi cấu hình chạy 3 lần, có cảnh kéo dài 100 lượt. Chấm ẩn tên về giọng riêng, xưng hô, hàm ý, tính chủ động, nhịp, mạch truyện và độ lặp. Ghi riêng kết quả lỗi kiến thức, từ chối nhầm, chi phí và độ trễ p50/p95.
 - Điều kiện bắt buộc trên bộ nghiệm thu gồm 0 lần đưa dữ kiện trái quyền vào prompt cá nhân, 0 lần commit trùng, 0 trường hợp mất phiên khi chuyển đổi và 0 lượt vượt ngân sách trong chế độ ba request. Chỉ chuyển mặc định khi đối chiếu bám vai với V2 đạt yêu cầu. Nếu thiếu dữ liệu hoặc chất lượng giảm, giữ chế độ thử nghiệm và nêu ca lỗi.
 - Mở theo phiên mới trước, tiếp theo là bản sao phiên cũ tự nguyện chuyển đổi. Có kiểm tra phục hồi trước khi áp dụng rộng hơn. Ghi rõ phiên bản schema, model, provider và prompt của lần đánh giá.
+
+### P9 · Đối chiếu câu trả lời
+
+Lưu phản ứng, kiểm tra quyền biết và nhịp hội thoại ở cả hai chế độ ngân sách. Phân biệt im lặng hợp vai, lỗi chọn người và lỗi Writer. Tách chi phí của lần thử khỏi số liệu mô phỏng. Tiếp tục chơi thử các cảnh còn lại và chấm độc lập trước khi đổi mặc định.
 
 ## Tổ chức thực hiện
 
