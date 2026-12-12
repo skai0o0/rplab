@@ -3,6 +3,7 @@
 import group
 import lore
 import rpformat
+import simulation
 import translator
 
 
@@ -93,6 +94,8 @@ def _fallback_decision(pack, state, history, source, channel_override, mode, for
 def route_turn(key, director, extractor, pack, state, history, *, source, channel_override, mode,
                force=None, reason=None, new_user_turn=False):
     """Run Phase 1 and apply the pre-render state transition on user turns."""
+    if simulation.enabled(state):
+        return _route_simulation(key, director, pack, state, history, source, channel_override, mode, force, new_user_turn)
     try:
         decision = group.direct(
             key, director, pack, state, history, force_speaker=force, force_reason=reason,
@@ -110,6 +113,117 @@ def route_turn(key, director, extractor, pack, state, history, *, source, channe
             history[-1]["channel_type"] = channel["channel_type"]
             history[-1]["witnesses"] = list(channel["participants"])
     return decision, state, cost
+
+
+def _route_simulation(key, director, pack, state, history, source, channel_override, mode, force, new_user_turn):
+    """Resolve movement locally before choosing a speaker and recording visibility."""
+    import copy
+
+    before = copy.deepcopy(state)
+    decision = _fallback_decision(pack, state, history, source, channel_override, "single", None, None, "simulation")
+    decision.update({"speaker": group.NARRATOR, "seen_physical": [], "arriving": [],
+                     "moving_companions": [], "owed": [], "requested_replies": []})
+    if decision.get("channel_type") == "dm_text":
+        active = state.get("active_channel") or {}
+        existing = [cid for cid in active.get("participants") or [] if cid in (pack.get("characters") or {})]
+        if active.get("channel_type") != "dm_text":
+            existing = []
+        text = history[-1].get("content", "") if history and history[-1].get("speaker") == "user" else ""
+        named = group.resolve_addressees(pack, text).get("addressed") if text else []
+        targets = existing or ([force] if force in (pack.get("characters") or {}) else named)
+        if len(targets) != 1:
+            raise ValueError("Hãy chọn chính xác một người nhận trước khi gửi tin nhắn riêng.")
+        decision["addressee"] = targets[0]
+    prior_transit = copy.deepcopy(((before.get("entities") or {}).get("user") or {}).get("transit"))
+    if new_user_turn and not group._is_pure_dialogue_time_mention(history[-1]["content"]):
+        clock = group._detect_narration_clock(history[-1]["content"], state.get("clock"), is_opening=len(history) <= 1)
+        if clock:
+            decision.update({"user_time_delta": "explicit_time", "explicit_time_override": clock})
+    if source == "user":
+        state, _ = group.apply_pre_render_updates("", "", pack, state, history, decision)
+    entities = state.get("entities") or {}
+    user_entity = entities.get("user") or {}
+    if decision.get("move_status") == "in_transit" and user_entity.get("transit"):
+        user_entity["location_id"] = user_entity["transit"].get("from")
+    elif prior_transit and decision.get("user_move_to") in (None, "stay"):
+        user_entity["transit"] = prior_transit
+        user_entity["location_id"] = prior_transit.get("from")
+    elif (prior_transit and decision.get("user_move_to") == prior_transit.get("to")
+          and decision.get("user_time_delta") == "instant"):
+        state["clock"] = copy.deepcopy(before.get("clock") or {})
+    user_loc = user_entity.get("location_id")
+    available = [
+        entry["char_id"] for entry in pack.get("cast") or []
+        if not user_entity.get("transit")
+        and (entities.get(entry["char_id"]) or {}).get("location_id") == user_loc
+        and not (entities.get(entry["char_id"]) or {}).get("transit")
+        and not (entities.get(entry["char_id"]) or {}).get("at_door")
+    ]
+    channel = state.get("active_channel") or {}
+    if channel.get("channel_type", "in_person") == "in_person":
+        channel["participants"] = ["user"] + available
+    else:
+        available = [cid for cid in channel.get("participants", []) if cid in (pack.get("characters") or {})]
+
+    if new_user_turn:
+        events = simulation.perception.build_events(pack, before, state, history[-1]["content"], decision)
+        history[-1]["events"] = events
+        history[-1]["channel_type"] = channel.get("channel_type", "in_person")
+        witnesses = [set(event.get("witnesses") or []) for event in events]
+        history[-1]["witnesses"] = sorted(set.intersection(*witnesses)) if witnesses else []
+    else:
+        events = []
+
+    target = next((event.get("target_id") for event in reversed(events)
+                   if event.get("target_id") in available), None)
+    public_decision = {"speaker": group.SCENE_SPEAKER if available else group.NARRATOR}
+    director_state, director_history = simulation.context(pack, state, history, public_decision)
+    director_pack = simulation.scoped_pack(pack, simulation.audience(pack, state, public_decision))
+    directed = {}
+    if key:
+        try:
+            directed = group.direct(key, director, director_pack, director_state, director_history,
+                                    force_speaker=force if force in available else None,
+                                    turn_source=source, channel_override=channel_override, group_mode=mode)
+        except Exception:
+            pass
+    directed_delta = directed.get("user_time_delta")
+    if (new_user_turn and decision.get("user_time_delta") == "instant"
+            and directed_delta in (*rpformat.TIME_DELTAS, "next_morning")
+            and directed_delta != "instant"
+            and not group._is_pure_dialogue_time_mention(history[-1]["content"])):
+        state["clock"] = rpformat.apply_time_delta(state.get("clock"), directed_delta)
+        decision["user_time_delta"] = directed_delta
+        events = simulation.perception.build_events(pack, before, state, history[-1]["content"], decision)
+        history[-1]["events"] = events
+    directed_speaker = directed.get("speaker")
+    speaker = force if force in available else target or (directed_speaker if directed_speaker in available else None)
+    speaker = speaker or (available[0] if available else group.NARRATOR)
+    common_history = simulation.visible_history(history, available)
+    asymmetric = any(simulation.visible_history(history, [cid]) != common_history for cid in available)
+    asymmetric = asymmetric or any(
+        "all" not in (fact.get("known_by") or [])
+        and any(cid in (fact.get("known_by") or []) for cid in available)
+        and not all(cid in (fact.get("known_by") or []) for cid in available)
+        for fact in state.get("hard_memory") or []
+    )
+    if mode == "scene" and not force and not target and len(available) > 1 and not asymmetric:
+        speaker = group.SCENE_SPEAKER
+    if mode == "scene" and speaker != group.SCENE_SPEAKER:
+        mode = "single"
+    decision.update({"speaker": speaker, "speaker_name": group.name_of(pack, speaker),
+                     "speaker_why": "Định tuyến theo phạm vi tiếp nhận", "group_mode": mode,
+                     "addressee": target, "ambiguous_mentions": []})
+    owed_source = state.get("owed") if source == "npc_chain" else directed.get("owed")
+    decision["owed"] = [cid for cid in (owed_source or []) if cid in available and cid != speaker]
+    decision["requested_replies"] = [cid for cid in (directed.get("requested_replies") or [])
+                                     if cid in available and cid != speaker]
+    state["owed"] = list(decision["owed"])
+    state["requested_replies"] = list(decision["requested_replies"])
+    for name in ("turn_type", "turn_type_label", "scene_vibe", "speaker_conf", "speaker_probs", "active_modules", "lore_used"):
+        if name in directed:
+            decision[name] = directed[name]
+    return decision, rpformat.sync_legacy_state(pack, state), float(directed.get("cost") or 0)
 
 
 def compile_turn(pack, state, history, decision, lorebooks, options):

@@ -239,6 +239,7 @@ details.side-sec .sec-body>*:first-child{margin-top:0}
     <select id="sessionSelect"></select>
     <div class="sess-acts">
       <button type="button" id="newSessBtn" title="Tạo ván lưu mới với gói thế giới hiện tại">+ Mới</button>
+      <button type="button" id="simulationCopyBtn">Tạo bản mô phỏng</button>
       <button type="button" id="renSessBtn" title="Đổi tên ván đang chọn">Đổi tên</button>
       <button type="button" id="delSessBtn" title="Xóa ván đang chọn khỏi SQLite">Xóa</button>
     </div>
@@ -627,6 +628,11 @@ if (books === null) {
 }
 let busy = false;
 let sidebarPreviewState = null; // Display only; never used for requests or persistence.
+let simulationSave = Promise.resolve(true);
+let simulationDirty = false;
+let pendingSimulationTurn = null;
+const SIM_EVENT_LABELS = { speech: 'Lời nói', whisper: 'Thì thầm', move: 'Di chuyển',
+  thought: 'Suy nghĩ', message: 'Tin nhắn', action: 'Hành động' };
 const DB_MODE = 'group';
 let currentSessionTitle = '';
 let _dbSessions = [];
@@ -913,6 +919,48 @@ function syncSettingsToDB() {
 function syncSessionToDB(immediate = false) {
   if (_sessSyncTimer) { clearTimeout(_sessSyncTimer); _sessSyncTimer = null; }
   if (!pack) { refreshSessionList(); return Promise.resolve(null); }
+  if (state?.simulation_enabled) {
+    const savedSessionId = sessionId;
+    const runSimulationSave = async () => {
+      if (!simulationDirty || sessionId !== savedSessionId) return true;
+      simulationDirty = false;
+      const savedState = JSON.parse(JSON.stringify(state));
+      const savedHistory = history.map(({ _open, ...rest }) => rest);
+      const savedPack = JSON.parse(JSON.stringify(pack));
+      setDbBadge('Đang lưu…', 'saving');
+      try {
+        const r = await fetch('/api/db/session', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: savedSessionId, mode: DB_MODE, title: currentSessionTitle || packTitle(),
+            pack: savedPack, state: savedState, history: savedHistory }),
+        });
+        const result = await r.json();
+        if (!r.ok || result.error) throw new Error(result.error || ('HTTP ' + r.status));
+        if (sessionId === savedSessionId && state?.simulation_enabled) {
+          state.simulation_revision = result.simulation_revision ?? state.simulation_revision;
+          store.set('state', state);
+        }
+        setDbBadge('SQLite ✓', 'ok');
+        return true;
+      } catch (error) {
+        simulationDirty = true;
+        setDbBadge('Lỗi SQLite', 'err');
+        console.error('Không lưu được phiên mô phỏng', error);
+        return false;
+      }
+    };
+    if (!immediate) {
+      _sessSyncTimer = setTimeout(() => { _sessSyncTimer = null; syncSessionToDB(true); }, 300);
+      return simulationSave;
+    }
+    simulationSave = simulationSave.then(async () => {
+      do {
+        if (!(await runSimulationSave())) return false;
+      } while (simulationDirty && sessionId === savedSessionId);
+      return true;
+    });
+    return simulationSave;
+  }
   const runSave = async () => {
     setDbBadge('Đang lưu…', 'saving');
     try {
@@ -939,6 +987,10 @@ function syncSessionToDB(immediate = false) {
 async function loadSessionById(id) {
   if (!id) return;
   if (_sessSyncTimer && id !== sessionId && pack) await syncSessionToDB(true);
+  if (state?.simulation_enabled && id !== sessionId) {
+    const saved = await syncSessionToDB(true);
+    if (!saved) { alert('Không lưu được phiên mô phỏng hiện tại.'); return; }
+  }
   try {
     const r = await fetch('/api/db/session?id=' + encodeURIComponent(id));
     const j = await r.json();
@@ -950,6 +1002,8 @@ async function loadSessionById(id) {
     state = s.state || (pack ? JSON.parse(JSON.stringify(pack.state || {})) : null);
     history = Array.isArray(s.history) ? s.history : [];
     sessionId = s.id;
+    simulationDirty = false;
+    pendingSimulationTurn = null;
     currentSessionTitle = s.title || '';
     store.set('sessionId', sessionId);
     store.set('pack', pack);
@@ -1009,7 +1063,7 @@ async function initFromSQLite() {
 }
 
 function saveBooks() { store.set('lorebooks', books); syncBooksToDB(); }
-function saveAll() {
+function saveAll({ sync = true } = {}) {
   // Ring Buffer: chi giu stateBefore cho 18 luot gan nhat de khong tran localStorage
   const cutoff = history.length - 18;
   for (let i = 0; i < cutoff; i++) {
@@ -1019,7 +1073,10 @@ function saveAll() {
   store.set('state', state);
   store.set('history', history.map(({ _open, ...rest }) => rest));
   saveBooks();
-  syncSessionToDB();
+  if (sync) {
+    if (state?.simulation_enabled) simulationDirty = true;
+    syncSessionToDB();
+  }
 }
 
 function show(title, obj) { $('dlgTitle').textContent = title; $('dlgBody').textContent = typeof obj === 'string' ? obj : JSON.stringify(obj, null, 2); $('dlg').showModal(); }
@@ -1068,7 +1125,16 @@ function ensureCastInState() {
       state.entities[c.id] = { location_id: sloc, mood: 'normal', outfit: raw.start_outfit || 'default', activity: '', silence_turns: 0, entered_turn: 0 };
     }
   }
-  if (userLoc) {
+  if (state.simulation_enabled) {
+    const user = state.entities.user || {};
+    state.co_mat = user.transit || !user.location_id ? [] : castList().filter(c => {
+      const entity = state.entities[c.id] || {};
+      return entity.location_id === user.location_id && !entity.transit && !entity.at_door;
+    }).map(c => c.id);
+    if (state.active_channel?.channel_type === 'in_person') {
+      state.active_channel.participants = ['user', ...state.co_mat];
+    }
+  } else if (userLoc) {
     state.co_mat = castList().filter(c => (state.entities[c.id] || {}).location_id === userLoc).map(c => c.id);
   }
 }
@@ -1102,6 +1168,8 @@ function updateSidebarMeta() {
 
 function renderState({ normalize = true } = {}) {
   const readOnly = sidebarPreviewState !== null;
+  $('undoBtn').disabled = !!state?.simulation_enabled;
+  $('undoBtn').title = state?.simulation_enabled ? 'Chưa hỗ trợ hoàn tác trong phiên mô phỏng' : 'Hoàn tác lượt cuối (khôi phục cả trạng thái)';
   const status = $('sidebarPreviewStatus');
   const label = readOnly ? 'Xem trước · Chờ lưu lượt' : '';
   if (status.textContent !== label) status.textContent = label;
@@ -1121,6 +1189,8 @@ function renderState({ normalize = true } = {}) {
   const userLoc = (viewState.entities && viewState.entities.user && viewState.entities.user.location_id) || viewState.dia_diem;
   const coMat = viewState.co_mat || [];
   const ch = viewState.active_channel || { channel_type: 'in_person', participants: ['user', ...coMat] };
+  const sim = viewState.simulation_enabled === true;
+  $('simulationCopyBtn').disabled = readOnly;
   const loreCount = (pack.lore || pack.lorebook || []).length;
   const edges = (viewState.relationships && viewState.relationships.edges) || {};
   const relationRows = ['user', ...castList().map(c => c.id)].flatMap(src =>
@@ -1132,9 +1202,11 @@ function renderState({ normalize = true } = {}) {
   ).join('');
 
   $('stateBox').innerHTML =
-    `<div><b>Đồng hồ:</b> ${esc(formatClock(viewState.clock, viewState))}</div>`
+    (sim ? '<div><b>Phiên mô phỏng</b></div>' : '')
+    + `<div><b>Đồng hồ:</b> ${esc(formatClock(viewState.clock, viewState))}</div>`
     + `<div><b>Địa điểm:</b> ${esc(locationPath(userLoc, viewState).join(' > '))}</div>`
     + `<div><b>Kênh:</b> <span class="chip ch">${esc(CH_LABELS[ch.channel_type] || ch.channel_type)}</span> ${esc((ch.participants || []).map(nameOf).join(', '))}</div>`
+    + (sim && viewState.entities?.user?.transit ? `<div><b>Đang di chuyển:</b> ${esc(locationPath(viewState.entities.user.transit.from, viewState).pop() || '?')} → ${esc(locationPath(viewState.entities.user.transit.to, viewState).pop() || '?')}</div>` : '')
     + `<div><b>Độ căng:</b> <select id="vibeSelect" aria-label="Độ căng"${readOnly ? ' disabled' : ''} style="width:auto;padding:2px 6px;font-size:12px">${vibeOpts}</select></div>`
     + (relationRows ? `<details><summary>Quan hệ</summary>${relationRows}</details>` : '')
     + (loreCount ? `<div><b>Lore thế giới:</b> ${loreCount} mục</div>` : '')
@@ -1179,6 +1251,10 @@ function renderState({ normalize = true } = {}) {
     if (btn.dataset.act === 'toggle') {
       btn.onclick = () => {
         if (sidebarPreviewState || !state || !pack) return;
+        if (state.simulation_enabled && state.entities?.user?.transit) {
+          alert('Không thể thay đổi người có mặt khi người chơi đang di chuyển.');
+          return;
+        }
         state.entities = state.entities || {};
         state.entities[cid] = state.entities[cid] || { location_id: userLoc, mood: 'normal', outfit: 'default', activity: '', silence_turns: 0, entered_turn: history.length };
         const here = (state.co_mat || []).includes(cid);
@@ -1190,6 +1266,10 @@ function renderState({ normalize = true } = {}) {
           }
         } else {
           state.entities[cid].location_id = userLoc;
+          if (state.simulation_enabled) {
+            delete state.entities[cid].transit;
+            delete state.entities[cid].at_door;
+          }
           state.co_mat = [...new Set([...(state.co_mat || []), cid])];
           state.active_channel = state.active_channel || { channel_type: 'in_person', medium: 'spoken', participants: ['user'] };
           if ((state.active_channel.channel_type || 'in_person') === 'in_person') {
@@ -1363,15 +1443,26 @@ function msgEl(m) {
     : '';
   const hasFb = !!(S.fallback_model || '').trim();
   const hasXray = i >= 0 && ai && (m.turn_id != null || m.xray || m.director || m.usage);
+  const simEditable = !(state?.simulation_enabled);
+  const eventDetails = state?.simulation_enabled && Array.isArray(m.events) && m.events.length
+    ? `<details class="meta"><summary>Sự kiện trong lượt</summary>${m.events.map(event => {
+        const place = event.location_id ? locationPath(event.location_id).pop() : 'Đang di chuyển';
+        const destination = event.destination_id ? ' → ' + (locationPath(event.destination_id).pop() || '?') : '';
+        const heard = (event.witnesses || []).map(nameOf).join(', ') || 'Không rõ';
+        const saw = (event.observers || []).map(nameOf).join(', ') || 'Không có';
+        const target = event.target_id ? ' · Hướng tới: ' + nameOf(event.target_id) : '';
+        return `<div>${esc(SIM_EVENT_LABELS[event.kind] || 'Sự kiện')} · ${esc(formatClock(event.clock))} · ${esc(place + destination + target)}<br>Tiếp nhận: ${esc(heard)} · Quan sát: ${esc(saw)}</div>`;
+      }).join('')}</details>`
+    : '';
   div.innerHTML = `<div class="who" style="color:${colorOf(m.speaker)}"><span>${esc(speakerLabel(m.speaker))}${chBadge}${wrPill}${cachePill}</span><span class="acts">`
     + (hasXray ? `<button data-a="xray" title="Soi X-Ray (Prompt 4 Zone, Decision Traces, State Diff, Raw JSON)">🔍 X-Ray</button>` : '')
-    + (i >= 0 && ai && hasFb ? `<button data-a="regen_fb" title="Tạo lại lượt này bằng Model dự phòng (${esc(S.fallback_model)})">🔑 dự phòng</button>` : '')
-    + (i >= 0 && ai ? `<button data-a="regen" title="${(m.speaker === 'nguoi_dan_truyen' || m.speaker === 'toan_canh') ? 'Tạo lại lượt này' : `Tạo lại câu này, vẫn do ${esc(nameOf(m.speaker))} nói`}">↻ tạo lại</button>` : '')
-    + (i >= 0 ? `<button data-a="edit">sửa</button><button data-a="del">xoá</button>` : '') + `</span></div><div class="body">${fmt(m.content || '')}</div>`
+    + (simEditable && i >= 0 && ai && hasFb ? `<button data-a="regen_fb" title="Tạo lại lượt này bằng Model dự phòng (${esc(S.fallback_model)})">🔑 dự phòng</button>` : '')
+    + (simEditable && i >= 0 && ai ? `<button data-a="regen" title="${(m.speaker === 'nguoi_dan_truyen' || m.speaker === 'toan_canh') ? 'Tạo lại lượt này' : `Tạo lại câu này, vẫn do ${esc(nameOf(m.speaker))} nói`}">↻ tạo lại</button>` : '')
+    + (simEditable && i >= 0 ? `<button data-a="edit">sửa</button><button data-a="del">xoá</button>` : '') + `</span></div><div class="body">${fmt(m.content || '')}</div>` + eventDetails
     + (m.error ? `<div class="err">${esc(m.error)}</div>` : '') + `<div class="metas">${metaHtml(m)}</div>`;
   const xrayBtn = div.querySelector('[data-a=xray]');
   if (xrayBtn) xrayBtn.onclick = () => openTurnXRay(m);
-  if (i >= 0) {
+  if (i >= 0 && simEditable) {
     div.querySelector('[data-a=edit]').onclick = () => editMsg(div, i);
     div.querySelector('[data-a=del]').onclick = () => delMsg(i);
     if (ai) {
@@ -1441,7 +1532,7 @@ function scrollToBottom(force = false) {
 })();
 
 function editMsg(div, i) {
-  if (busy) return;
+  if (busy || state?.simulation_enabled) return;
   const body = div.querySelector('.body'); body.innerHTML = '';
   const ta = document.createElement('textarea'); ta.value = history[i].content || '';
   const ok = document.createElement('button'); ok.textContent = 'Lưu'; ok.className = 'primary';
@@ -1452,7 +1543,7 @@ function editMsg(div, i) {
   no.onclick = () => render({ preserveScroll: true });
 }
 function delMsg(i) {
-  if (busy) return;
+  if (busy || state?.simulation_enabled) return;
   const target = history[i];
   if (i === history.length - 1 && target && target.stateBefore && (target.in_context !== false || target.mutatedState)) {
     state = target.stateBefore;
@@ -1461,7 +1552,7 @@ function delMsg(i) {
   history.splice(i, 1); saveAll(); renderState(); render({ preserveScroll: true });
 }
 function regenMsg(i, routeOverride) {
-  if (busy) return;
+  if (busy || state?.simulation_enabled) return;
   const m = history[i], after = history.length - 1 - i;
   if (after && !confirm(`Tạo lại câu này sẽ xoá ${after} tin phía sau. Tiếp tục?`)) return;
   if (m.stateBefore) { state = m.stateBefore; ensureCastInState(); }
@@ -1490,13 +1581,19 @@ function render(opts = {}) {
     scrollToBottom(true);
   }
 }
-function startPack(p) {
+async function startPack(p) {
+  if (state?.simulation_enabled && !(await syncSessionToDB(true))) {
+    alert('Không lưu được phiên mô phỏng hiện tại.');
+    return;
+  }
   sidebarPreviewState = null;
   setPhase('');
   pack = p;
   state = JSON.parse(JSON.stringify(p.state || {}));
   history = [];
   sessionId = 'sess_' + Math.random().toString(36).slice(2, 10);
+  simulationDirty = false;
+  pendingSimulationTurn = null;
   currentSessionTitle = '';
   store.set('sessionId', sessionId);
   S.translate_mode = 'outline'; store.set('settings', S); syncUI(); syncSettingsToDB();
@@ -1627,11 +1724,11 @@ $('relBootstrapBtn').onclick = async () => {
 
 $('loadSample').onclick = async () => {
   if (history.length && !confirm('Bỏ cuộc chơi hiện tại và nạp bộ mẫu Hoa Phượng?')) return;
-  startPack(await (await fetch('/api/group/sample')).json());
+  await startPack(await (await fetch('/api/group/sample')).json());
 };
 $('loadBenNghe').onclick = async () => {
   if (history.length && !confirm('Bỏ cuộc chơi hiện tại và nạp bộ mẫu ĐH Bến Nghé?')) return;
-  startPack(await (await fetch('/api/group/sample?world=ben_nghe')).json());
+  await startPack(await (await fetch('/api/group/sample?world=ben_nghe')).json());
 };
 
 function setCardNote(msg, cls) {
@@ -1711,7 +1808,7 @@ $('packFile').onchange = async e => {
   try {
     const r = await fetch('/api/group/load', { method: 'POST', body: await f.arrayBuffer() }); const j = await r.json();
     if (j.error) throw new Error(j.error);
-    startPack(j.pack);
+    await startPack(j.pack);
     if (j.warnings && j.warnings.length) alert('Lưu ý:\n' + j.warnings.join('\n'));
   } catch (err) { alert('File thế giới không hợp lệ: ' + err.message); }
   e.target.value = '';
@@ -1742,6 +1839,13 @@ async function turn(userMsg, forceSpeaker, depth, forceReason, routeOverride) {
   depth = depth || 0;
   if (busy || !pack) return;
   busy = true; $('sendBtn').disabled = $('contBtn').disabled = true;
+  if (state?.simulation_enabled) {
+    if (!(await syncSessionToDB(true))) {
+      alert('Không lưu được phiên mô phỏng. Hãy tải lại phiên trước khi gửi.');
+      busy = false; $('sendBtn').disabled = $('contBtn').disabled = false;
+      return;
+    }
+  }
   if (depth === 0) { autoScroll = true; }
   updateJumpBtn();
   const snapshot = JSON.parse(JSON.stringify(state));
@@ -1765,7 +1869,7 @@ async function turn(userMsg, forceSpeaker, depth, forceReason, routeOverride) {
     session_id: sessionId,
     pack,
     state,
-    history: rpHist.map(m => ({ turn_id: m.turn_id, speaker: m.speaker, content: m.content, channel_type: m.channel_type, witnesses: m.witnesses })),
+    history: rpHist.map(m => ({ turn_id: m.turn_id, speaker: m.speaker, content: m.content, channel_type: m.channel_type, witnesses: m.witnesses, events: m.events })),
     user_msg: userMsg,
     turn_source: turnSource,
     channel_override: chOverride,
@@ -1774,6 +1878,13 @@ async function turn(userMsg, forceSpeaker, depth, forceReason, routeOverride) {
     options: turnOpts,
     lorebooks: books.filter(b => b.enabled),
   };
+  if (state?.simulation_enabled) {
+    const signature = JSON.stringify({ sessionId, revision: state.simulation_revision, userMsg, forceSpeaker, depth, forceReason, routeOverride });
+    if (!pendingSimulationTurn || pendingSimulationTurn.signature !== signature) {
+      pendingSimulationTurn = { signature, requestId: crypto.randomUUID() };
+    }
+    body.request_id = pendingSimulationTurn.requestId;
+  }
   const chat = $('chat');
   chat.querySelectorAll('.turn-error').forEach(node => node.remove());
   const emptyTip = chat.querySelector('.empty-tip');
@@ -1906,9 +2017,11 @@ async function turn(userMsg, forceSpeaker, depth, forceReason, routeOverride) {
           }
           if (!ev.turn || !ev.turn.content || !ev.state) throw new Error('Kết quả lượt không hợp lệ.');
           Object.assign(m, ev.turn);
+          delete m.user_events;
           if (userEntry) {
             userEntry.channel_type = ev.turn.channel_type;
             userEntry.witnesses = ev.turn.user_witnesses || [];
+            if (Array.isArray(ev.turn.user_events)) userEntry.events = ev.turn.user_events;
             history.push(userEntry);
             userEl.replaceWith(msgEl(userEntry));
           }
@@ -1916,9 +2029,10 @@ async function turn(userMsg, forceSpeaker, depth, forceReason, routeOverride) {
           state = ev.state;
           sidebarPreviewState = null;
           committed = true;
+          pendingSimulationTurn = null;
           const userLoc = (state.entities && state.entities.user && state.entities.user.location_id) || state.dia_diem;
           m.stateInfo = Object.assign({}, ev.info, { after: locationPath(userLoc).pop() + ' · ' + formatClock(state.clock) });
-          renderState({ normalize: false }); refresh(); saveAll();
+          renderState({ normalize: false }); refresh(); saveAll({ sync: !state.simulation_enabled });
         }
         else if (ev.type === 'usage') { m.usage = ev; refresh(); }
         else if (ev.type === 'xray') { m.xray = ev; refresh(); }
@@ -1958,7 +2072,7 @@ async function turn(userMsg, forceSpeaker, depth, forceReason, routeOverride) {
   }
   busy = false; $('sendBtn').disabled = $('contBtn').disabled = false;
   refresh(true);
-  saveAll();
+  saveAll({ sync: !state?.simulation_enabled });
   updateJumpBtn();
   if (isFirstRpTurn && !m.error && m.content && S.translate_mode === 'outline') {
     S.translate_mode = 'classic'; store.set('settings', S); syncUI();
@@ -2018,7 +2132,7 @@ async function runCommand(rawCmd) {
       method: 'POST',
       body: JSON.stringify({
         pack, state, command: rawCmd,
-        history: rpHist.map(x => ({ turn_id: x.turn_id, speaker: x.speaker, content: x.content, channel_type: x.channel_type, witnesses: x.witnesses })),
+        history: rpHist.map(x => ({ turn_id: x.turn_id, speaker: x.speaker, content: x.content, channel_type: x.channel_type, witnesses: x.witnesses, events: x.events })),
         options: Object.assign(collectOptions(), { temperature: 0.4, max_tokens: 600 }),
       }),
     });
@@ -2162,7 +2276,7 @@ $('input').addEventListener('keydown', e => {
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('sendBtn').click(); }
 });
 $('undoBtn').onclick = () => {
-  if (busy || !history.length) return;
+  if (busy || state?.simulation_enabled || !history.length) return;
   let idx = -1;
   for (let i = history.length - 1; i >= 0; i--) {
     if (history[i].in_context !== false && history[i].speaker !== 'command') { idx = i; break; }
@@ -2181,7 +2295,7 @@ $('undoBtn').onclick = () => {
   if (removed.stateBefore) { state = removed.stateBefore; ensureCastInState(); }
   saveAll(); renderState(); render({ preserveScroll: true });
 };
-$('resetBtn').onclick = () => { if (!pack || (history.length && !confirm('Chơi lại từ đầu với gói hiện tại?'))) return; startPack(pack); };
+$('resetBtn').onclick = async () => { if (!pack || (history.length && !confirm('Chơi lại từ đầu với gói hiện tại?'))) return; await startPack(pack); };
 $('exportBtn').onclick = () => {
   const blob = new Blob([JSON.stringify({ pack: packTitle(), state, history }, null, 2)], { type: 'application/json' });
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'rplab-group-' + Date.now() + '.json'; a.click();
@@ -2401,7 +2515,7 @@ $('previewBtn').onclick = async () => {
       body: JSON.stringify({
         pack,
         state,
-        history: rpHist.map(m => ({ turn_id: m.turn_id, speaker: m.speaker, content: m.content, channel_type: m.channel_type, witnesses: m.witnesses })),
+        history: rpHist.map(m => ({ turn_id: m.turn_id, speaker: m.speaker, content: m.content, channel_type: m.channel_type, witnesses: m.witnesses, events: m.events })),
         user_msg: userMsg,
         channel_override: $('channelMode').value,
         options: collectOptions(),
@@ -2449,10 +2563,49 @@ $('replayBtn').onclick = async () => {
 };
 
 $('sessionSelect').onchange = () => loadSessionById($('sessionSelect').value);
-$('newSessBtn').onclick = () => {
+$('simulationCopyBtn').onclick = async () => {
+  if (busy || !pack || !state) { alert('Hãy nạp thế giới trước khi tạo bản mô phỏng.'); return; }
+  busy = true;
+  $('simulationCopyBtn').disabled = true;
+  try {
+    if (state.simulation_enabled && !(await syncSessionToDB(true))) {
+      throw new Error('Không lưu được phiên mô phỏng hiện tại.');
+    }
+    const originalId = sessionId;
+    const copyId = 'sim_' + crypto.randomUUID();
+    const copyState = JSON.parse(JSON.stringify(state));
+    copyState.simulation_enabled = true;
+    copyState.simulation_revision = 0;
+    const copyHistory = history.map(({ _open, ...rest }) => rest);
+    const title = (currentSessionTitle || packTitle() || 'Thế giới') + ' · Mô phỏng';
+    const r = await fetch('/api/db/session', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: copyId, mode: DB_MODE, title, pack, state: copyState, history: copyHistory }),
+    });
+    const result = await r.json();
+    if (!r.ok || result.error) throw new Error(result.error || ('HTTP ' + r.status));
+    if (sessionId !== originalId) { await refreshSessionList(); return; }
+    copyState.simulation_revision = result.simulation_revision ?? 0;
+    state = copyState;
+    history = JSON.parse(JSON.stringify(copyHistory));
+    sessionId = copyId;
+    currentSessionTitle = title;
+    simulationDirty = false;
+    pendingSimulationTurn = null;
+    store.set('sessionId', sessionId);
+    saveAll({ sync: false });
+    renderState(); render(); await refreshSessionList();
+  } catch (error) {
+    alert('Không tạo được bản mô phỏng: ' + error.message);
+  } finally {
+    busy = false;
+    $('simulationCopyBtn').disabled = false;
+  }
+};
+$('newSessBtn').onclick = async () => {
   if (!pack) { alert('Hãy nạp gói thế giới trước để tạo ván mới.'); return; }
   if (history.length && !confirm('Tạo ván lưu mới với gói thế giới hiện tại?')) return;
-  startPack(pack);
+  await startPack(pack);
 };
 $('renSessBtn').onclick = async () => {
   if (!pack) { alert('Chưa có ván nào để đổi tên.'); return; }

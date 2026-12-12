@@ -20,6 +20,7 @@ import prompts  # noqa: E402
 import rpformat  # noqa: E402
 import translator  # noqa: E402
 import db  # noqa: E402
+import simulation  # noqa: E402
 import turn_pipeline  # noqa: E402
 import turn_writer  # noqa: E402
 
@@ -711,10 +712,34 @@ class Handler(BaseHTTPRequestHandler):
 
         t0, extra_cost = time.time(), 0.0
         try:
+            sim = simulation.enabled(state)
+            if sim:
+                if not req.get("session_id") or not req.get("request_id"):
+                    raise ValueError("Phiên mô phỏng cần session_id và request_id.")
+                revision = state.get("simulation_revision")
+                if isinstance(revision, bool) or not isinstance(revision, int) or revision < 0:
+                    raise ValueError("Phiên mô phỏng cần simulation_revision hợp lệ.")
+                cached = db.check_simulation_turn(session_key, req["request_id"], revision)
+                if cached:
+                    emit(cached)
+                    return
+                stored = db.get_session(session_key)
+                if not stored or not simulation.enabled(stored.get("state") or {}):
+                    raise ValueError("Không tìm thấy phiên mô phỏng đã lưu.")
+                if stored["state"].get("simulation_revision") != revision:
+                    raise ValueError("Phiên đã thay đổi. Hãy tải lại trước khi gửi.")
+                raw_pack = stored["pack"]
+                pack = raw_pack if raw_pack.get("format") == "world-v2" else rpformat.load_world(raw_pack)[0]
+                state = group._ensure_v2_state(pack, copy.deepcopy(stored["state"]))
+                history = group.rp_history(copy.deepcopy(stored.get("history") or []))
+                history_before = copy.deepcopy(history)
+                state_before = copy.deepcopy(state)
+                if user_input:
+                    history.append({"speaker": "user", "content": user_input, "turn_id": len(history) + 1})
             # Dau luot: hop nhat Async Scene Summary tu bo dem cho (neu da xong duoi SUMMARY_LOCK)
             merged_job = None
             with SUMMARY_LOCK:
-                job = SUMMARY_JOBS.get(session_key)
+                job = None if sim else SUMMARY_JOBS.get(session_key)
                 if job and job.get("done"):
                     merged_job = job
             if merged_job and not merged_job.get("error") and merged_job.get("body_text"):
@@ -745,8 +770,12 @@ class Handler(BaseHTTPRequestHandler):
             emit({"type": "director", **{k: v for k, v in dec.items() if k != "decision_trace"}})
 
             emit({"type": "phase", "phase": "2", "label": "Pha 2: Đang biên dịch ngữ cảnh 4 Zone..."})
+            scoped_state, scoped_history = simulation.context(pack, state, history, dec) if sim else (state, history)
+            viewers = simulation.audience(pack, state, dec) if sim else []
+            scoped_pack = simulation.scoped_pack(pack, viewers) if sim else pack
+            scoped_books = simulation.scoped_lorebooks(lorebooks, viewers) if sim else lorebooks
             msgs, active_lore, lore_log, lore_tokens, use_trans = turn_pipeline.compile_turn(
-                pack, state, history, dec, lorebooks, o,
+                scoped_pack, scoped_state, scoped_history, dec, scoped_books, o,
             )
             if lorebooks:
                 emit({"type": "lore", "entries": lore_log, "tokens": lore_tokens})
@@ -754,7 +783,7 @@ class Handler(BaseHTTPRequestHandler):
             gen = stream_fn_for(o.get("provider"))
             o = effective_writer_options(o)
             rendered = turn_writer.render_turn(
-                key, pack, state, history, dec, turn_source, o, gen, msgs, active_lore, use_trans, _writer_streams(), emit,
+                key, scoped_pack, scoped_state, scoped_history, dec, turn_source, o, gen, msgs, active_lore, use_trans, _writer_streams(), emit,
             )
             text = rendered["text"]
             extra_cost += rendered["cost"]
@@ -769,27 +798,56 @@ class Handler(BaseHTTPRequestHandler):
                 "content": text.strip(),
                 "channel_type": turn_ch,
                 "witnesses": turn_witnesses,
-                "user_witnesses": turn_witnesses if user_input else None,
+                "user_witnesses": (history[-1].get("witnesses", []) if sim else turn_witnesses) if user_input else None,
+                **({"user_events": history[-1].get("events", [])} if sim and user_input else {}),
                 **({"writer_route": rendered["writer_route"]} if rendered.get("writer_route") else {}),
             }
-            history.append({k: v for k, v in turn_result.items() if k not in ("speaker_name", "user_witnesses")})
+            if sim:
+                output_witnesses = simulation.output_witnesses(pack, state, dec["speaker"], text, history)
+                turn_result["witnesses"] = output_witnesses
+                turn_result["events"] = [{"actor_id": dec["speaker"], "kind": "speech", "text": text.strip(),
+                                          "witnesses": output_witnesses,
+                                          "location_id": ((state.get("entities") or {}).get("user") or {}).get("location_id"),
+                                          "clock": copy.deepcopy(state.get("clock") or {})}]
+            history.append({k: v for k, v in turn_result.items() if k not in ("speaker_name", "user_witnesses", "user_events")})
             emit({"type": "turn", **turn_result})
 
             emit({"type": "phase", "phase": "5", "label": "Pha 5: Đang cập nhật hệ quả & bộ nhớ..."})
             try:
+                update_viewers = [cid for cid in turn_result.get("witnesses", []) if cid in (pack.get("characters") or {})]
+                update_state, update_history = simulation.context(pack, state, history, dec, update_viewers) if sim else (state, history)
+                private_witnesses = None
+                if sim and set(turn_result["witnesses"]) != set((state.get("active_channel") or {}).get("participants") or []):
+                    private_witnesses = turn_result["witnesses"]
+                    update_state["active_channel"]["participants"] = list(private_witnesses)
+                if sim and not update_viewers:
+                    update_history.append({"speaker": dec["speaker"], "content": text.strip()})
+                update_pack = simulation.scoped_pack(pack, update_viewers) if sim else pack
                 new_state, sinfo = group.update_state(
-                    key, dmodel, extract_model, pack, state, history,
+                    key, dmodel, extract_model, update_pack, update_state, update_history,
                     owed=dec.get("owed", []), arriving=dec.get("arriving", []),
                     skip_chain=(group_mode == "scene" or dec["speaker"] == group.SCENE_SPEAKER),
                     turn_source=turn_source,
                 )
+                if sim:
+                    new_state = simulation.merge_state(state, update_state, new_state, private_witnesses)
+                    if private_witnesses is not None:
+                        for field in ("owed", "requested_replies"):
+                            new_state[field] = [cid for cid in new_state.get(field) or [] if cid in private_witnesses]
+                        if sinfo.get("next_speaker") not in private_witnesses:
+                            sinfo["next_speaker"] = None
             except Exception as e:
                 raise RuntimeError(f"Không cập nhật được trạng thái: {e}") from e
             sinfo_trace = sinfo.pop("decision_trace", None)
             extra_cost += sinfo.get("cost") or 0
             final_state = new_state
             emit({"type": "state", "state": new_state, "info": sinfo})
-            emit({"type": "commit", "state": new_state, "info": sinfo, "turn": turn_result})
+            commit = {"type": "commit", "state": new_state, "info": sinfo, "turn": turn_result}
+            if sim:
+                commit = db.commit_simulation_turn(session_key, req["request_id"], state_before["simulation_revision"], commit, user_input)
+                new_state = commit["state"]
+                final_state = new_state
+            emit(commit)
             if merged_job:
                 with SUMMARY_LOCK:
                     if SUMMARY_JOBS.get(session_key) is merged_job:
@@ -797,7 +855,7 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 new_loc = (new_state.get("entities") or {}).get("user", {}).get("location_id")
                 new_day = (new_state.get("clock") or {}).get("day")
-                if group.summary_due(history, new_state, prev_loc=prev_loc, new_loc=new_loc, prev_day=prev_day, new_day=new_day):
+                if not sim and group.summary_due(history, new_state, prev_loc=prev_loc, new_loc=new_loc, prev_day=prev_day, new_day=new_day):
                     upto, end = group.summary_range(history, new_state, prev_loc=prev_loc, new_loc=new_loc, prev_day=prev_day, new_day=new_day)
                     if end > upto:
                         self._spawn_async_summary(session_key, pack, new_state, history, o, gen, end, prev_day=prev_day)
@@ -889,6 +947,14 @@ class Handler(BaseHTTPRequestHandler):
         pack = raw_pack if raw_pack.get("format") == "world-v2" else rpformat.load_world(raw_pack)[0]
         state = group._ensure_v2_state(pack, dict(req.get("state") or {}))
         o = req.get("options", {})
+        if simulation.enabled(state):
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+            self.end_headers()
+            self.wfile.write(("data: " + json.dumps({"type": "error", "text": "Lệnh ngoài vai chưa hỗ trợ trong phiên mô phỏng."}, ensure_ascii=False) + "\n\n").encode())
+            self.wfile.write(b'data: {"type": "done"}\n\n')
+            self.wfile.flush()
+            return
         res = commands.execute_command(req.get("command", ""), pack, state, req.get("history", []))
 
         self.send_response(200)
@@ -989,11 +1055,15 @@ class Handler(BaseHTTPRequestHandler):
             force=rctx.get("force_speaker"), reason="A/B Replay",
             new_user_turn=bool(user_input),
         )
-        msgs, active_lore, _, _, use_trans = turn_pipeline.compile_turn(pack, state, history, dec, lorebooks, o)
+        scoped_state, scoped_history = simulation.context(pack, state, history, dec) if simulation.enabled(state) else (state, history)
+        viewers = simulation.audience(pack, state, dec) if simulation.enabled(state) else []
+        scoped_pack = simulation.scoped_pack(pack, viewers) if simulation.enabled(state) else pack
+        scoped_books = simulation.scoped_lorebooks(lorebooks, viewers) if simulation.enabled(state) else lorebooks
+        msgs, active_lore, _, _, use_trans = turn_pipeline.compile_turn(scoped_pack, scoped_state, scoped_history, dec, scoped_books, o)
         gen = stream_fn_for(o.get("provider"))
         o = effective_writer_options(o)
         rendered = turn_writer.render_turn(
-            key, pack, state, history, dec, turn_source, o, gen, msgs, active_lore, use_trans, _writer_streams(),
+            key, scoped_pack, scoped_state, scoped_history, dec, turn_source, o, gen, msgs, active_lore, use_trans, _writer_streams(),
             emit=lambda event: None,
         )
         extra_cost = routing_cost + rendered["cost"]
@@ -1248,23 +1318,39 @@ class Handler(BaseHTTPRequestHandler):
                     history.append({"speaker": "user", "content": user_input, "turn_id": len(history) + 1})
                 o = req.get("options", {})
                 lorebooks = [b for b in req.get("lorebooks", []) if b.get("enabled", True)]
+                if simulation.enabled(state):
+                    dec, state, _ = turn_pipeline.route_turn(
+                        "", "", "", pack, state, history, source="user",
+                        channel_override=req.get("channel_override") or "auto",
+                        mode="scene" if o.get("group_mode") == "scene" else "single",
+                        force=req.get("force_speaker"), new_user_turn=bool(user_input),
+                    )
+                    sp = dec["speaker"]
+                    scoped_state, scoped_history = simulation.context(pack, state, history, dec)
+                else:
+                    scoped_state = scoped_history = None
                 channel_type = req.get("channel_override")
                 if channel_type not in group.CHANNEL_TYPES:
                     channel_type = (state.get("active_channel") or {}).get("channel_type", "in_person")
-                movement = group.detect_location_change(pack, state, user_input, channel_type) if user_input else None
-                if movement:
-                    state, _ = group.apply_pre_render_updates("", "", pack, state, history, {
-                        **movement, "channel_type": channel_type, "speaker": group.NARRATOR,
-                    })
-                sp = turn_pipeline.preview_speaker(pack, state, user_input, req.get("force_speaker"), o.get("group_mode"))
-                dec = {
-                    "speaker": sp,
-                    "speaker_name": group.name_of(pack, sp),
-                    "turn_type_label": "Đối thoại là chính (Xem trước)",
-                    "lore_used": [],
-                    "active_modules": [],
-                }
-                msgs, _, _, _, _ = turn_pipeline.compile_turn(pack, state, history, dec, lorebooks, o)
+                if not simulation.enabled(state):
+                    movement = group.detect_location_change(pack, state, user_input, channel_type) if user_input else None
+                    if movement:
+                        state, _ = group.apply_pre_render_updates("", "", pack, state, history, {
+                            **movement, "channel_type": channel_type, "speaker": group.NARRATOR,
+                        })
+                    sp = turn_pipeline.preview_speaker(pack, state, user_input, req.get("force_speaker"), o.get("group_mode"))
+                    dec = {
+                        "speaker": sp,
+                        "speaker_name": group.name_of(pack, sp),
+                        "turn_type_label": "Đối thoại là chính (Xem trước)",
+                        "lore_used": [],
+                        "active_modules": [],
+                    }
+                    scoped_state, scoped_history = state, history
+                viewers = simulation.audience(pack, state, dec) if simulation.enabled(state) else []
+                scoped_pack = simulation.scoped_pack(pack, viewers) if simulation.enabled(state) else pack
+                scoped_books = simulation.scoped_lorebooks(lorebooks, viewers) if simulation.enabled(state) else lorebooks
+                msgs, _, _, _, _ = turn_pipeline.compile_turn(scoped_pack, scoped_state, scoped_history, dec, scoped_books, o)
                 zi = prompts.split_4zones(msgs)
                 o, _, _ = turn_writer.resolve_initial_options(o, dec, state)
                 o = effective_writer_options(o)

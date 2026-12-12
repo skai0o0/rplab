@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from contextlib import closing, contextmanager
+import copy
 import json
 import os
 import sqlite3
@@ -104,6 +105,13 @@ def init_db(db_path: str | None = None) -> str:
                     );
                     CREATE INDEX IF NOT EXISTS idx_traces_sid_turn
                         ON traces(session_id, turn_id DESC);
+
+                    CREATE TABLE IF NOT EXISTS simulation_commits (
+                        session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
+                        request_id TEXT NOT NULL,
+                        source_revision INTEGER NOT NULL,
+                        response_json TEXT NOT NULL
+                    );
                     """
                 )
         _INITIALIZED_PATHS.add(path)
@@ -181,10 +189,28 @@ def upsert_session(
         raise ValueError("session_id is required")
     m = (mode or "single").strip()
     hist_list = history if isinstance(history, list) else []
+    stored_state = copy.deepcopy(state if isinstance(state, dict) else {})
+    simulation = stored_state.get("simulation_enabled") is True
     now = time.time()
     clean_title = (title or "").strip() or ("Cuộc trò chuyện mới" if m == "single" else "Ván group mới")
     with _LOCK, _db(db_path) as conn:
-        row = conn.execute("SELECT created_at FROM sessions WHERE id = ?", (sid,)).fetchone()
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute("SELECT created_at, state_json FROM sessions WHERE id = ?", (sid,)).fetchone()
+        existing = _loads(row["state_json"], {}) if row else {}
+        existing_simulation = isinstance(existing, dict) and existing.get("simulation_enabled") is True
+        if simulation or existing_simulation:
+            if simulation != existing_simulation and row:
+                raise ValueError("Không thể ghi đè phiên khác bằng phiên mô phỏng.")
+            revision = stored_state.get("simulation_revision")
+            if isinstance(revision, bool) or not isinstance(revision, int) or revision < 0:
+                raise ValueError("Revision phiên mô phỏng không hợp lệ.")
+            if row:
+                if revision != existing.get("simulation_revision"):
+                    raise ValueError("Phiên đã thay đổi. Hãy tải lại trước khi lưu.")
+                revision += 1
+            elif revision != 0:
+                raise ValueError("Phiên mô phỏng mới phải bắt đầu ở revision 0.")
+            stored_state["simulation_revision"] = revision
         created_at = float(row["created_at"]) if row else now
         conn.execute(
             """
@@ -204,14 +230,14 @@ def upsert_session(
                 m,
                 clean_title,
                 _dumps(pack),
-                _dumps(state if state is not None else {}),
+                _dumps(stored_state if simulation else (state if state is not None else {})),
                 _dumps(hist_list),
                 len(hist_list),
                 created_at,
                 now,
             ),
         )
-    return {
+    result = {
         "ok": True,
         "id": sid,
         "mode": m,
@@ -220,6 +246,94 @@ def upsert_session(
         "created_at": created_at,
         "updated_at": now,
     }
+    if simulation:
+        result["simulation_revision"] = stored_state["simulation_revision"]
+    return result
+
+
+def _simulation_row(conn: sqlite3.Connection, session_id: str, request_id: str, revision: int):
+    if not isinstance(session_id, str) or not session_id.strip():
+        raise ValueError("Thiếu mã phiên mô phỏng.")
+    if not isinstance(request_id, str) or not request_id.strip() or len(request_id) > 200:
+        raise ValueError("Mã yêu cầu không hợp lệ.")
+    if isinstance(revision, bool) or not isinstance(revision, int) or revision < 0:
+        raise ValueError("Revision phiên mô phỏng không hợp lệ.")
+    row = conn.execute("SELECT * FROM sessions WHERE id = ?", (session_id,)).fetchone()
+    state = _loads(row["state_json"], {}) if row else {}
+    if not isinstance(state, dict) or state.get("simulation_enabled") is not True:
+        raise ValueError("Không tìm thấy phiên mô phỏng. Hãy tạo hoặc tải lại phiên.")
+    prior = conn.execute(
+        "SELECT request_id, source_revision, response_json FROM simulation_commits WHERE session_id = ?",
+        (session_id,),
+    ).fetchone()
+    current = state.get("simulation_revision")
+    if prior and prior["request_id"] == request_id:
+        if prior["source_revision"] == revision and current == revision + 1:
+            return row, state, _loads(prior["response_json"], None)
+        raise ValueError("Yêu cầu này thuộc phiên bản phiên đã thay đổi. Hãy tải lại.")
+    if current != revision:
+        raise ValueError("Phiên đã thay đổi. Hãy tải lại trước khi tiếp tục.")
+    return row, state, None
+
+
+def check_simulation_turn(session_id: str, request_id: str, revision: int, *, db_path: str | None = None):
+    """Return an already committed response or reject a stale starting revision."""
+    with _LOCK, _db(db_path) as conn:
+        _, _, response = _simulation_row(conn, session_id, request_id, revision)
+        return response
+
+
+def commit_simulation_turn(session_id: str, request_id: str, revision: int,
+                           commit: dict, user_input: str, *, db_path: str | None = None) -> dict:
+    """Atomically save the turn and its response before publishing its commit event."""
+    with _LOCK, _db(db_path) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row, original_state, cached = _simulation_row(conn, session_id, request_id, revision)
+        if cached is not None:
+            return cached
+        if not isinstance(commit, dict) or commit.get("type") != "commit":
+            raise ValueError("Kết quả lượt mô phỏng không hợp lệ.")
+        turn = commit.get("turn")
+        new_state = commit.get("state")
+        if (not isinstance(turn, dict) or not isinstance(turn.get("content"), str)
+                or not turn["content"].strip() or not isinstance(new_state, dict)
+                or new_state.get("simulation_enabled") is not True):
+            raise ValueError("Kết quả lượt mô phỏng không hợp lệ.")
+        history = _loads(row["history_json"], [])
+        if not isinstance(history, list):
+            raise ValueError("Lịch sử phiên mô phỏng không hợp lệ.")
+        response = copy.deepcopy(commit)
+        response["state"]["simulation_revision"] = revision + 1
+        if user_input:
+            history.append({
+                "turn_id": turn.get("turn_id", len(history) + 2) - 1,
+                "speaker": "user",
+                "content": user_input,
+                "channel_type": turn.get("channel_type"),
+                "witnesses": copy.deepcopy(turn.get("user_witnesses") or []),
+                "events": copy.deepcopy(turn.get("user_events") or []),
+                "stateBefore": copy.deepcopy(original_state),
+            })
+        assistant_turn = {k: copy.deepcopy(v) for k, v in turn.items()
+                          if k not in ("user_witnesses", "user_events")}
+        assistant_turn["stateBefore"] = copy.deepcopy(original_state)
+        history.append(assistant_turn)
+        for old in history[:-18]:
+            if isinstance(old, dict):
+                old.pop("stateBefore", None)
+        conn.execute(
+            "UPDATE sessions SET state_json = ?, history_json = ?, turn_count = ?, updated_at = ? WHERE id = ?",
+            (_dumps(response["state"]), _dumps(history), len(history), time.time(), session_id),
+        )
+        conn.execute(
+            """INSERT INTO simulation_commits (session_id, request_id, source_revision, response_json)
+               VALUES (?, ?, ?, ?)
+               ON CONFLICT(session_id) DO UPDATE SET
+                 request_id=excluded.request_id, source_revision=excluded.source_revision,
+                 response_json=excluded.response_json""",
+            (session_id, request_id, revision, _dumps(response)),
+        )
+        return response
 
 
 def rename_session(session_id: str, title: str, *, db_path: str | None = None) -> dict | None:

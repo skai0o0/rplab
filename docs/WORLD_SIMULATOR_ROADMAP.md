@@ -1,0 +1,157 @@
+# Lộ trình phát triển RP Lab thành world simulator
+
+Bản kế hoạch dựa trên `ec10a6f`. Mỗi chặng dưới đây là công việc dự kiến. Điểm xuất phát là pipeline chat đơn và nhóm đang chạy trong [WebUI](ARCHITECTURE_CURRENT.md). Các cơ chế cần giữ được mô tả trong [Behavioral core](ROLEPLAY_BEHAVIORAL_CORE.md). Việc tích hợp Chronicle có [kế hoạch đánh giá riêng](MERGE_READINESS.md).
+
+## Bản thử trong chat nhóm
+
+Đợt đầu triển khai một phần P0–P2. Chế độ V2 vẫn là mặc định. Bản mô phỏng có ID phiên riêng và giữ bản gốc để so sánh. Chạy `python -B webui/server.py` từ thư mục dự án rồi mở [Chat nhóm](http://127.0.0.1:7861/group). Nếu dùng cấu hình API ở nơi khác, truyền thêm `--env-file` với đường dẫn cục bộ.
+
+### Thử tình huống Bến Nghé
+
+1. Mở **Mẫu ĐH Bến Nghé**, chọn **Tạo bản mô phỏng** và kiểm tra nhãn **Phiên mô phỏng**. Chọn kênh **Trực tiếp**.
+2. Gửi `Tôi đi đến trạm xe buýt trước cổng.` Khi đã đến trạm, bật nút tròn cạnh Vy trong danh sách nhân vật để đưa Vy tới đó. Để Khánh ở sân trường.
+3. Gửi nguyên một lượt `Tôi ghé tai Vy nói nhỏ “Mã là HOA-17”, rồi đi đến sân trường và chào Khánh.`
+4. Mở **Sự kiện trong lượt** dưới tin vừa gửi. Vy nhận lời thì thầm tại trạm. Khánh nhận lời chào ở sân trường. Các sự kiện ghi riêng giờ, địa điểm và người tiếp nhận. Mở lại phiên đã lưu để kiểm tra vị trí và lịch sử.
+
+Người chơi xem được toàn bộ tin của mình. Khi tạo lời đáp cho từng NPC, engine chỉ ghép các đoạn mà NPC đó được biết. Các mục **Quan sát** chưa tạo ký ức suy luận cho người đứng gần. Mỗi lượt được ghi cùng trạng thái trong một giao dịch SQLite. Khi gửi lại cùng mã yêu cầu cho lượt vừa lưu, server trả lại kết quả đã ghi. Nếu tab khác đã cập nhật phiên, hãy tải lại phiên trước khi tiếp tục.
+
+### Phạm vi thử nghiệm
+
+- Bộ tách câu dùng quy tắc tiếng Việt, ưu tiên câu có một lần di chuyển rõ đích. Nhiều chặng, tín hiệu nghe qua vật cản và chuyển kênh phức tạp còn cần kiểm thử riêng.
+- Lịch sử V2 thiếu sự kiện vẫn hiện trên UI. Bộ lọc bỏ qua lời của người khác chưa xác định được người nhận, tóm tắt chung và lorebook ngoài thiếu quyền truy cập. Điều này có thể làm NPC nhớ ít hơn khi chơi tiếp từ bản sao.
+- Bản thử khóa sửa, xóa, tạo lại tin, hoàn tác và lệnh ngoài vai. Thiết lập model và số lần gọi API vẫn theo pipeline WebUI hiện tại. Chưa áp dụng ngân sách ba lần gọi.
+
+Các kiểm tra hồi quy dùng model giả lập và SQLite tạm. Từ thư mục dự án có thể chạy lại bằng các lệnh sau.
+
+```powershell
+python -B -m unittest iso_engine.tests.test_perception
+python -B -m unittest discover -s webui/tests
+$env:CHROME_BIN = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
+node webui/tests/check_group_simulation.mjs
+```
+
+## Trải nghiệm đích
+
+Nem thì thầm với Vy ở trạm xe buýt, đi sang sân trường rồi gọi Khánh. Vy nghe câu đầu. Khánh nghe câu cuối khi Nem đến nơi. Tuấn nhìn thấy hai người nói chuyện từ xa, có thể nghi ngờ nhưng chưa biết nội dung. Tối đó Vy có thể kể lại cho Tuấn vì một động cơ riêng. Tuấn nhớ nguồn tin là Vy và có thể không tin cô ấy.
+
+Khi mở lại phiên, mọi nhân vật vẫn giữ đúng những gì từng người trải qua. Người chơi nhìn được giờ, vị trí, người hiện diện và phạm vi phát ngôn. Director có thể xem lý do từng NPC phản ứng. God Mode có thể tạo một nhánh khác từ trước cuộc gặp.
+
+## Quyết định thiết kế đề xuất
+
+- Đơn vị mô phỏng là **sự kiện có thứ tự**. Một tin nhắn có thể chứa nhiều lần nói, nhìn, di chuyển hoặc chờ. Mỗi sự kiện có thời điểm, nơi xảy ra và tập người tiếp nhận riêng.
+- Engine sở hữu thời gian, vị trí, điều kiện vật lý, quyền biết và giao dịch lưu. Model diễn giải đầu vào, đánh giá lựa chọn và thể hiện nhân vật. Mọi thay đổi có hệ quả đều phải được engine kiểm tra.
+- Mặc định lời nói trực tiếp chỉ đến người đủ điều kiện trong cùng địa điểm cụ thể. Cùng tòa nhà chưa đủ. Nghe qua cửa, gọi điện và loa ngoài cần đường truyền riêng được bật rõ ràng.
+- Ngân sách đề xuất là **tối đa ba request suy luận bên ngoài cho một lần người chơi bấm gửi hoặc Tiếp tục**, tính cả các NPC trả lời trong lần đó. Mỗi vai trò dùng tối đa một request. Mô phỏng nền, lập chỉ mục và truy xuất chạy nội bộ. Đo cả lần thử lỗi, retry, dịch, gate và tóm tắt phát sinh từ lượt.
+- Giữ luồng V2 làm đối chứng trong thời gian phát triển. Bật thử theo phiên. Dữ liệu cũ chỉ được chuyển trên bản sao có thể phục hồi. Mọi thay đổi khác biệt so với V2 phải có ca kiểm thử mô tả hành vi mong muốn.
+
+## Thứ tự triển khai
+
+| Chặng | Người chơi nhận được | Phụ thuộc | Mốc bàn giao |
+| --- | --- | --- | --- |
+| P0 | Bộ replay và tiêu chí giữ chất lượng bám vai | V2 | Đường cơ sở |
+| P1 | Đồng hồ, bản đồ, người có mặt và lịch sử sự kiện nhất quán | P0 | Nền mô phỏng |
+| P2 | Mỗi câu có đúng người nghe, người nhìn và người biết | P1 | Bản chơi thử thứ nhất |
+| P3 | NPC nhớ chuyện riêng, phân biệt sự thật, lời kể và niềm tin | P2 | Ký ức dài hạn |
+| P4 | Mỗi NPC có động cơ, cảm xúc và lựa chọn phản ứng riêng | P3 | Bản chơi thử thứ hai |
+| P5 | Một lượt nhóm trong ngân sách ba request | P1–P4 | Pipeline mới |
+| P6 | Thế giới tiếp diễn khi người chơi vắng mặt hoặc tua giờ | P5 | Mô phỏng nền |
+| P7 | Player, Director, God Mode và nhánh thời gian | P1–P6 | Bản đủ tính năng |
+| P8 | So sánh chất lượng, chi phí và khả năng phục hồi | Tất cả | Quyết định phát hành |
+
+### P0 · Đóng băng mốc đánh giá
+
+- Lấy fixture chat đơn, nhóm và thế giới Bến Nghé. Ghi lại input, state, cấu hình hiệu lực đã loại dữ liệu xác thực, prompt theo role, request thực tế, event SSE và snapshot sau commit. Khóa phiên bản prompt mặc định lẫn override.
+- Bổ sung ca tái hiện ba lỗi đã thấy ở V2. Lời riêng xuất hiện trong working history của người vắng mặt. Câu nói trước và sau di chuyển cùng nhận một tập nhân chứng. Nhân vật đang đi có thể được tính là đã ở đích.
+- Dùng [báo cáo cleanup](CLEANUP_REPORT.md) làm mốc. 56 test WebUI và 11 test ISO MVP đã đạt ở mốc đó. ISO E2E có 5 failure và 58 error trên 89 ca. Theo dõi riêng nguyên nhân và chỉ đưa phần ISO tái sử dụng vào phạm vi nghiệm thu tương ứng.
+- **Đạt khi** chạy lại được cùng một lượt bằng mock trên DB tạm, tái hiện được cả ba lỗi, có số liệu request mỗi lượt và có cách so lại giọng, xưng hô, tính chủ động, hàm ý và nhịp cảnh.
+
+### P1 · Thời gian, không gian và giao dịch lượt
+
+1. Thống nhất dữ liệu tối thiểu giữa backend và UI. Phiên có ID, nhánh và revision. Lượt có ID chống ghi trùng, revision gốc và danh sách sự kiện. Mỗi sự kiện có thứ tự, actor, loại, thời gian, vị trí và nguồn bằng chứng.
+2. Chuyển câu người chơi thành chuỗi sự kiện có cấu trúc. Thử trước bằng fixture Logic và cho phép người chơi xem cách engine diễn giải câu mơ hồ trong Director. Kiểm ID, thứ tự và điều kiện di chuyển trước khi áp dụng.
+3. Tính thời gian bằng lịch thế giới, thời lượng hoạt động và thời gian di chuyển. Phân biệt dự định, đang đi và đã đến. Trong lúc đi chỉ ghép người đi cùng hoặc ở cùng đoạn đường khi có dữ liệu phù hợp. Áp dụng mỗi khoảng thời gian một lần kể cả khi nhiều NPC cùng phản ứng.
+4. Backend kiểm revision và lưu sự kiện, history, state cùng một giao dịch SQLite trước khi xác nhận commit thành công. UI giữ preview tạm thời. Thống nhất lại đường save cũ để tránh hai bên cùng ghi một lượt. Cho phép tải lại kết quả theo ID nếu kết nối đứt sau khi lưu.
+5. Sidebar hiển thị giờ, ngày, đường dẫn địa điểm, trạng thái đang di chuyển, người hiện diện và kênh đang dùng.
+
+**Đạt khi** câu hẹn ngày mai không tự tua giờ, hành trình qua nửa đêm đến đúng ngày, hai tab gửi đồng thời không ghi đè nhau, retry không nhân đôi thời gian và reload giữa hành trình vẫn ở đúng trạng thái. Phiên cũ tiếp tục mở được qua luồng V2.
+
+### P2 · Quyền nghe, nhìn và tiếp nhận thông tin
+
+1. Tính riêng người hiện diện, người nghe rõ, người nghe một phần, người nhìn thấy và người được nhắm tới ở thời điểm từng sự kiện. Tách nội dung lời nói khỏi dấu hiệu quan sát được như hành động ghé tai.
+2. Hỗ trợ lời thường, thì thầm, độc thoại nội tâm, tin nhắn riêng, nhóm, gọi thoại, loa ngoài, cửa đóng/mở và tình huống đưa màn hình cho người khác xem. Mỗi ngoại lệ phải có điều kiện cụ thể. Trường hợp thiếu dữ liệu dùng phạm vi hẹp.
+3. Lọc lịch sử, câu nhắc cuối, summary, hard memory, lore riêng, kết quả RAG và dữ liệu chuyển cho model theo góc nhìn. Gắn phạm vi cho cả bản tóm tắt dẫn xuất. Lịch sử cũ thiếu nhân chứng được đánh dấu chưa rõ, tránh tự chia sẻ cho toàn bộ NPC.
+4. Sidebar cho người chơi xem phạm vi nghe dự kiến theo kênh, tránh tiết lộ NPC ẩn. Director có bảng kiểm từng sự kiện, người nhận và lý do. Cho phép đối chiếu nội dung thực sự đến từng NPC.
+5. Ở chế độ toàn cảnh, chỉ gửi dữ kiện chung được phép dùng và các ý định biểu đạt đã lọc. Khi chia sẻ prompt có thể làm lộ bí mật, chọn một góc nhìn cho lượt đó. Cảnh nhiều người có bí mật riêng được xử lý theo quy tắc ở P5.
+
+**Đạt khi** cùng một câu có thể được Vy nghe rõ, Tuấn chỉ thấy cử chỉ và Khánh hoàn toàn không biết. Chuỗi nói → đi → nói tạo hai danh sách người nghe riêng. Chuỗi ký tự đánh dấu bí mật xuất hiện **0 lần** trong mọi payload diễn vai trái quyền, kể cả sau tóm tắt, đổi cảnh, replay và tải phiên. Đây là bản chơi thử đầu tiên.
+
+### P3 · Database, ký ức cá nhân và RAG
+
+- Phân biệt sự kiện thực tế, điều NPC quan sát, điều được kể lại, niềm tin và dự định. Ghi nguồn sự kiện, người kể, thời điểm, mức tin cậy, người được biết và quan hệ thay thế hoặc đính chính giữa các ký ức.
+- Dùng SQLite lưu lịch sử và snapshot. Bổ sung tìm kiếm từ khóa, sau đó thử embedding đa ngôn ngữ chạy local. Lọc quyền theo phiên, nhánh, NPC và thời điểm trước khi xếp hạng. Cân nhắc độ liên quan, độ gần, tầm quan trọng cảm xúc và nguồn tin. Giới hạn số mục và token cho mỗi góc nhìn.
+- Ký ức làm việc, sự kiện, facts, cảm xúc, quan hệ và bí mật có vòng đời riêng. Lời hẹn có giờ đi vào lịch sự kiện. Dữ liệu gốc vẫn tra được khi tóm tắt hoặc xây lại chỉ mục.
+- Bổ sung màn hình kiểm tra NPC biết gì, nghe từ ai, đang tin gì và vì sao ký ức được gọi lại. Giữ lý do ngắn có bằng chứng.
+
+**Đạt khi** một lời nói dối có thể đổi niềm tin của Khánh mà vị trí thật của Nem vẫn đúng. Ký ức riêng chỉ lan truyền qua sự kiện hợp lệ. Sau 100 lượt và một lần restart, truy xuất được ký ức đã cài bằng câu hỏi diễn đạt khác. Mất chỉ mục vector vẫn chơi được bằng truy xuất từ khóa. Đo số ký ức đúng trong 5 kết quả đầu và số lần lộ dữ kiện.
+
+### P4 · Tâm lý và điều phối nhiều NPC
+
+- Phân biệt tính cách ổn định, cảm xúc tức thời, mục tiêu đang theo đuổi và quan hệ có hướng. Thử các chiều thiện cảm, tin tưởng, tôn trọng, oán giận, sợ hãi và hấp dẫn. Chỉ kích hoạt chiều có tác dụng rõ trên hành vi. Giữ thiết lập quan hệ do tác giả khóa và lớp tương thích với `level/tag`.
+- Từ dữ liệu từng NPC được phép biết, engine tạo vài lựa chọn khả thi như trả lời, né tránh, hỏi lại, quan sát, nói với NPC khác, rời đi hoặc im lặng. Decision đánh giá trên các dấu hiệu ngắn gọn. Engine xét người được gọi, lượt còn nợ, mức khẩn cấp, sự im lặng, ý định và giới hạn lặp.
+- Cho phép một người hỏi NPC khác, người thứ ba chen vào có lý do hoặc cả phòng im lặng. Quyết định có thể sinh cử chỉ thay vì lời thoại. Writer nhận hồ sơ, mẫu giọng, xưng hô, tâm trạng, ý định, hàm ý và ký ức liên quan.
+- Chỉ cập nhật quan hệ dựa trên hành động có bằng chứng. Kiểm độ bền cảm xúc qua nhiều lượt và ranh giới riêng tư/công khai.
+
+**Đạt khi** hai NPC có mục tiêu trái ngược phản ứng khác nhau trước cùng sự kiện, một NPC có thể quý nhưng chưa tin người chơi, NPC ngoài phạm vi không phản ứng với bí mật, và người chơi im lặng vẫn có thể dẫn tới hội thoại NPC–NPC hợp lý. Việc gọi tên không tự dịch chuyển NPC.
+
+### P5 · Ba request cho một lượt chơi
+
+| Thứ tự | Nhiệm vụ | Đầu ra và giới hạn |
+| --- | --- | --- |
+| 1. Logic | Hiểu lời người chơi, phân tách hành động, đối tượng, kênh và thời gian | Danh sách sự kiện có thứ tự, dẫn chứng và điểm chưa chắc. Engine xác minh và mô phỏng tạm. |
+| Nội bộ | Tính người tiếp nhận, truy xuất ký ức, lập danh sách lựa chọn | Loại người không đủ điều kiện. Dữ liệu riêng được rút thành tín hiệu cần thiết trước khi gom câu hỏi. |
+| 2. Decision | Chấm các lựa chọn hợp lệ trong một request | Điểm và lựa chọn theo ID. Engine xử lý hòa điểm, mâu thuẫn, ý định và thứ tự phát ngôn. |
+| 3. Writer | Viết một phản ứng hoặc một cảnh nhiều người | Nội dung theo speaker và mã hành động được duyệt. Giữ chất giọng và khoảng trống sáng tạo trong giới hạn sự kiện. |
+| Nội bộ | Kiểm định, lưu và phát commit | Kiểm ID, phạm vi biết, giới hạn thay đổi, dữ kiện có bằng chứng, revision và ngân sách. |
+
+- Một request chung đưa toàn bộ nội dung trong đó cho cùng model. Giới hạn dữ liệu ngay trước khi gửi. Với cảnh có thông tin bất đối xứng, engine chỉ truyền cue không chứa bí mật cho góc nhìn chung. Nếu chi tiết riêng là bắt buộc, ưu tiên một speaker, lưu phản ứng còn nợ cho lượt Tiếp tục.
+- Tránh chạy lại cả pipeline cho từng NPC. Chỉ gộp những phản ứng có thể lập kế hoạch từ thông tin đã biết. Nếu câu của NPC thứ hai phụ thuộc chi tiết mới do Writer vừa tạo, để sự kiện đó dẫn sang lượt sau.
+- Gate bằng model, viết lại, dịch riêng và summary qua API có thể vượt ngân sách. Ở chế độ ba request, dùng kiểm tra nội bộ và tóm tắt cục bộ. Với Logic hỏng, giữ nguyên các thay đổi mơ hồ. Với Decision hỏng, dùng rule chọn người nói hợp lệ. Với Writer lỗi hoặc từ chối, giữ input và snapshot để người chơi chọn thử lại hoặc chuyển cảnh. Ghi nhận lần thử vào số liệu chi phí.
+- Hỗ trợ cấu hình nội dung trưởng thành giữa người lớn theo phạm vi provider. Đánh giá từ chối nhầm trên cảnh tình cảm, xung đột và hội thoại hợp lệ. Phân biệt lỗi kỹ thuật, output sai định dạng và từ chối nội dung trong giao diện.
+- Thử DeepSeek V4.1 Flash, GLM-5.3 Flash, Qwen4 35B A3B cho Logic. Thử Microsoft Decision, Jev 1.13/1.14, Gemini Decision và GPT-6 Luna Decisions trên cùng bộ câu hỏi. So Gemma 4 26B A4B với 31B và Writer V2 bằng đánh giá ẩn tên. Kiểm model ID, khả năng nhận schema và provider đang khả dụng tại thời điểm chạy.
+
+**Đạt khi** bộ đếm tại lớp gửi request xác nhận tối đa 3 lần gọi bên ngoài cho từng thao tác, kể cả ca lỗi. Có số liệu thời gian tới chữ đầu, thời gian hoàn thành, token, chi phí và tỷ lệ thành công. Writer không tự tạo thay đổi lâu dài ngoài sự kiện được kiểm tra. So lại chất lượng bám vai trước khi chuyển mặc định.
+
+### P6 · Thế giới vận hành ngoài cảnh
+
+- Lịch sinh hoạt cá nhân, giờ hẹn, thời gian di chuyển, vị trí dự kiến, nhiệm vụ đang làm và tác động của việc trễ hẹn. Dùng đồng hồ trong truyện. Mặc định thế giới tiến lên theo lượt hoặc khi tua thời gian.
+- Hàng đợi theo thời điểm xử lý sự kiện đến hạn. Khi tua nhiều giờ, xử lý các mốc có ý nghĩa theo thứ tự. Mô phỏng đơn giản với NPC ở xa và chi tiết hơn khi có liên quan đến người chơi.
+- NPC có thể gặp nhau, trao đổi thông tin, đổi kế hoạch và tạo hậu quả ngoài màn hình. Lưu sự kiện và nguồn tin. Người chơi khám phá qua quan sát, lời kể hoặc tin nhắn sau đó.
+- Chống chạy trùng khi mở lại phiên, đặt giới hạn chuỗi phản ứng và bảo đảm công việc nền thuộc đúng nhánh. Dùng rule cục bộ cho hoạt động nền tự động.
+
+**Đạt khi** tua từ 8 giờ đến 11 giờ cho kết quả nhất quán với chạy từng mốc bằng cùng dữ liệu và seed. NPC không ở hai nơi cùng lúc. Lời hẹn chạy đúng một lần. Tin đồn có đường truyền kiểm tra được và NPC vắng mặt không tự biết sự kiện.
+
+### P7 · Quyền điều khiển và timeline
+
+| Chế độ | Khả năng |
+| --- | --- |
+| Player | Điều khiển bản thân, chọn hành động, kênh và âm lượng, quan sát những gì nhân vật được phép thấy. |
+| Director | Xem timeline, người chứng kiến, ký ức và động cơ, chọn người phản ứng, nhịp cảnh, điều phối ra vào, tua thời gian, xem trước tác động và soi prompt theo góc nhìn. |
+| God Mode | Chỉnh giờ, địa điểm, nhân vật, quan hệ, cảm xúc, facts, ký ức và lịch. Dịch chuyển, tạo checkpoint, hoàn tác, quay lại và tạo nhánh độc lập. |
+
+- Phân biệt hành động trong truyện và thao tác quản trị. Khi can thiệp có thể chọn ai nhận biết thay đổi. Việc xem bí mật hoặc nhập lệnh OOC không đưa bí mật vào lịch sử roleplay.
+- Các chỉnh sửa lớn có preview, diff và checkpoint. Khi rẽ nhánh, cô lập sự kiện, ký ức, cache, chỉ mục và tác vụ đang chờ. Luôn hiển thị rõ chế độ và nhánh hiện tại.
+
+**Đạt khi** quay lại trước một lần tiết lộ, tạo nhánh mới và chơi tiếp mà cả hai nhánh vẫn giữ đúng tri thức, lịch hẹn và quan hệ của mình. Director xem được nguồn quyết định. Player không nhận dữ liệu quản trị ẩn trong payload.
+
+### P8 · Đánh giá và phát hành
+
+- Mỗi chặng chạy regression cho chat đơn, nhóm, NPC–NPC, động cơ trái ngược, im lặng, thay đổi cảnh, cảm xúc và quan hệ nhiều lượt, recall, provider lỗi và save/load/resume. Dùng SQLite tạm và mock trước, sau đó mới đánh giá model thật trên fixture riêng.
+- So cùng bộ cảnh tiếng Việt giữa V2 và pipeline mới. Đề xuất ít nhất 30 cảnh, mỗi cấu hình chạy 3 lần, có cảnh kéo dài 100 lượt. Chấm ẩn tên về giọng riêng, xưng hô, hàm ý, tính chủ động, nhịp, mạch truyện và độ lặp. Ghi riêng kết quả lỗi kiến thức, từ chối nhầm, chi phí và độ trễ p50/p95.
+- Điều kiện bắt buộc trên bộ nghiệm thu gồm 0 lần đưa dữ kiện trái quyền vào prompt cá nhân, 0 lần commit trùng, 0 trường hợp mất phiên khi chuyển đổi và 0 lượt vượt ngân sách trong chế độ ba request. Chỉ chuyển mặc định khi đối chiếu bám vai với V2 đạt yêu cầu. Nếu thiếu dữ liệu hoặc chất lượng giảm, giữ chế độ thử nghiệm và nêu ca lỗi.
+- Mở theo phiên mới trước, tiếp theo là bản sao phiên cũ tự nguyện chuyển đổi. Có kiểm tra phục hồi trước khi áp dụng rộng hơn. Ghi rõ phiên bản schema, model, provider và prompt của lần đánh giá.
+
+## Tổ chức thực hiện
+
+Agent chính chốt schema, quyền sở hữu state và tiêu chí nghiệm thu trước mỗi chặng. `webui_dev` phụ trách giao diện, endpoint, pipeline WebUI và test đi kèm. `engine_dev` phụ trách phần engine độc lập và persistence thuộc phạm vi ISO khi được chọn tái sử dụng. Xem xét cơ chế nghe trong `iso_engine/engine.py` và checkpoint trước khi quyết định dùng chung. `qa` kiểm tra độc lập bằng dữ liệu tạm, đối chiếu lỗi với baseline. Mỗi tệp chỉ có một người sửa trong cùng đợt.
+
+**Đợt triển khai đầu tiên** gồm P0 và một luồng xuyên suốt P1–P2 với Vy ở trạm xe buýt, Khánh ở sân trường, câu nói riêng, hành trình, lời chào và thao tác tải lại phiên. Hoàn thành luồng này trước khi mở rộng RAG, số chiều tâm lý hoặc thay đổi Writer mặc định.

@@ -1506,7 +1506,8 @@ def sync_legacy_state(pack, state):
                     row[t_id] = _resolve_sparse_edge(pack, raw_edges, s_id, t_id)
                 elif t_id in (raw_edges.get(s_id) or {}) and row[t_id] == _resolve_sparse_edge(pack, {}, s_id, t_id):
                     row[t_id] = _resolve_sparse_edge(pack, raw_edges, s_id, t_id)
-    co_mat = [cid for cid in cast_ids if (entities.get(cid) or {}).get("location_id") == user_loc]
+    co_mat = (co_located_npcs(pack, s) if s.get("simulation_enabled") is True
+              else [cid for cid in cast_ids if (entities.get(cid) or {}).get("location_id") == user_loc])
     s["dia_diem"] = user_loc
     s["thoi_gian"] = format_clock(s.get("clock")) if isinstance(s.get("clock"), dict) else str(s.get("thoi_gian", "?"))
     s["co_mat"] = co_mat
@@ -1525,6 +1526,17 @@ def sync_legacy_state(pack, state):
 
 def co_located_npcs(pack, state):
     entities = state.get("entities") or {}
+    if state.get("simulation_enabled") is True:
+        user = entities.get("user") or {}
+        if user.get("transit"):
+            return []
+        user_loc = user.get("location_id")
+        if not user_loc:
+            return []
+        return [c["char_id"] for c in (pack.get("cast") or [])
+                if (entities.get(c["char_id"]) or {}).get("location_id") == user_loc
+                and not (entities.get(c["char_id"]) or {}).get("transit")
+                and not (entities.get(c["char_id"]) or {}).get("at_door")]
     user_loc = (entities.get("user") or {}).get("location_id") or state.get("dia_diem")
     return [c["char_id"] for c in (pack.get("cast") or []) if (entities.get(c["char_id"]) or {}).get("location_id") == user_loc]
 

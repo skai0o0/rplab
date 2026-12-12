@@ -1,0 +1,289 @@
+"""Offline regression tests for event visibility across the group turn boundary."""
+
+import copy
+from contextlib import nullcontext
+import io
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from webui.tests.test_group_turn_commit import server
+
+
+class SimulationTurnTests(unittest.TestCase):
+    def setUp(self):
+        path = Path(__file__).resolve().parents[2] / "samples" / "hoa_phuong_world.json"
+        self.pack, _ = server.rpformat.load_world(
+            json.loads(path.read_text(encoding="utf-8")), search_dirs=[str(path.parent / "chars")]
+        )
+        self.state = server.rpformat.bootstrap_session(self.pack)
+        self.vy, self.tuan = "vy", "tuan"
+        self.khanh = next(cid for cid in self.pack["characters"] if cid not in (self.vy, self.tuan))
+        for cid, name in ((self.vy, "Vy"), (self.tuan, "Tuấn"), (self.khanh, "Khánh")):
+            self.pack["characters"][cid]["meta"].update(name=name, aliases=[name])
+        self.state["locations"].update({
+            "bus": {"name": "trạm xe buýt", "parent": None, "desc": "", "tags": [], "travel_min": 0, "lore_ids": []},
+            "yard": {"name": "sân trường", "parent": None, "desc": "", "tags": [], "travel_min": 5, "lore_ids": []},
+        })
+        for cid, location in (("user", "bus"), (self.vy, "bus"), (self.tuan, "bus"), (self.khanh, "yard")):
+            self.state["entities"][cid]["location_id"] = location
+        self.state["active_channel"] = {"channel_type": "in_person", "participants": ["user", self.vy, self.tuan]}
+        self.state["simulation_enabled"] = True
+        self.state["simulation_revision"] = 0
+
+    def run_turn(self, text, history=None, force=None, *, real_db=False, request_id="request-1",
+                 writer_text="Chào bạn.", inject_fact=False, real_update=False, channel_override="auto"):
+        handler = object.__new__(server.Handler)
+        handler.wfile = io.BytesIO()
+        handler.send_response = lambda *_: None
+        handler.send_header = lambda *_: None
+        handler.end_headers = lambda: None
+        captured = {}
+
+        def writer(key, pack, state, history, decision, source, options, gen, messages, lore, use_trans, streams, emit):
+            captured["writer"] = {"history": copy.deepcopy(history), "messages": copy.deepcopy(messages), "state": copy.deepcopy(state)}
+            return {"text": writer_text, "cost": 0, "usage": {}, "judge": None, "rejudge": None,
+                    "translation": None, "pass1": None, "pass2": None, "draft": "", "reasoning": ""}
+
+        def update(key, director, extractor, pack, state, history, **kwargs):
+            captured["update"] = {"history": copy.deepcopy(history), "state": copy.deepcopy(state)}
+            result = copy.deepcopy(state)
+            if inject_fact:
+                result["hard_memory"].append({"id": "new", "text": "HOA-17", "known_by": ["user", self.vy, self.tuan, "all"]})
+            return result, {"next_speaker": None}
+
+        def commit(session_id, request_id, revision, event, user_input):
+            event = copy.deepcopy(event)
+            event["state"]["simulation_revision"] = revision + 1
+            return event
+
+        class FakeDecision:
+            def ask(self, state, questions):
+                return {"answers": {}, "cost": 0, "secs": 0, "model": "fixture"}
+
+        request = {"session_id": "simulation-test", "request_id": request_id, "pack": self.pack,
+                   "state": self.state, "history": history or [], "user_msg": text,
+                   "force_speaker": force, "channel_override": channel_override, "options": {}}
+        with patch.object(server, "env", return_value=""), \
+             patch.object(server, "_log_turn_error"), \
+             (nullcontext() if real_db else patch.object(server.db, "check_simulation_turn", return_value=None, create=True)), \
+             (nullcontext() if real_db else patch.object(server.db, "commit_simulation_turn", side_effect=commit, create=True)), \
+             (nullcontext() if real_db else patch.object(server.db, "get_session", return_value={"pack": self.pack, "state": self.state, "history": history or []})), \
+             patch.object(server.turn_writer, "render_turn", side_effect=writer), \
+             (nullcontext() if real_update else patch.object(server.group, "update_state", side_effect=update)), \
+             patch.object(server.group, "DecisionProvider", return_value=FakeDecision()), \
+             patch.object(server.prompts, "save_trace", return_value={}):
+            server.Handler._group_turn(handler, request)
+        events = [json.loads(line[6:]) for line in handler.wfile.getvalue().decode().splitlines() if line.startswith("data: ")]
+        return events, captured
+
+    def test_split_turn_does_not_give_khanh_the_whisper(self):
+        text = "Tôi ghé tai Vy nói nhỏ “Mã là HOA-17”, rồi đi đến sân trường và chào Khánh."
+        events, captured = self.run_turn(text)
+        errors = [event for event in events if event["type"] == "error"]
+        self.assertEqual(errors, [])
+        commit = next(event for event in events if event["type"] == "commit")
+        self.assertEqual(commit["turn"]["speaker"], self.khanh)
+        self.assertEqual([event["kind"] for event in commit["turn"]["user_events"]], ["whisper", "move", "speech"])
+        self.assertNotIn("HOA-17", json.dumps(captured, ensure_ascii=False))
+        self.assertEqual(commit["state"]["simulation_revision"], 1)
+
+    def test_answer_to_whisper_remains_private_without_explicit_marker(self):
+        events, captured = self.run_turn('Tôi ghé tai Vy nói nhỏ “Mã là HOA-17”.',
+                                         force=self.vy, writer_text="Ừ, HOA-17.", inject_fact=True)
+        commit = next(event for event in events if event["type"] == "commit")
+        self.assertEqual(commit["turn"]["witnesses"], ["user", self.vy])
+        self.assertEqual(captured["update"]["state"]["active_channel"]["participants"], ["user", self.vy])
+        self.assertEqual(set(commit["state"]["active_channel"]["participants"]), {"user", self.vy, self.tuan})
+        fact = next(fact for fact in commit["state"]["hard_memory"] if fact["id"] == "new")
+        self.assertEqual(set(fact["known_by"]), {"user", self.vy})
+
+    def test_continuation_selects_present_speaker_and_keeps_hidden_memory(self):
+        self.state["hard_memory"] = [{"id": "secret", "text": "HOA-17", "known_by": [self.vy]}]
+        history = [{"speaker": "user", "content": "Mã HOA-17", "witnesses": ["user", self.vy]}]
+        events, captured = self.run_turn("", history=history, force=self.tuan)
+        commit = next(event for event in events if event["type"] == "commit")
+        self.assertEqual(commit["turn"]["speaker"], self.tuan)
+        self.assertNotIn("HOA-17", json.dumps(captured, ensure_ascii=False))
+        self.assertEqual(commit["state"]["hard_memory"][0]["text"], "HOA-17")
+
+    def test_saved_events_resume_and_use_authoritative_snapshot(self):
+        text = "Tôi ghé tai Vy nói nhỏ “Mã là HOA-17”, rồi đi đến sân trường và chào Khánh."
+        with tempfile.TemporaryDirectory() as temporary, patch.object(server.db, "DB_PATH", str(Path(temporary) / "sim.db")):
+            server.db.upsert_session("simulation-test", "group", "Test", self.pack, self.state,
+                                     [{"speaker": "command", "content": "/state", "in_context": False}])
+            original = copy.deepcopy(self.state)
+            self.state["entities"][self.khanh]["location_id"] = "bus"
+            events, captured = self.run_turn(text, real_db=True)
+            commit = next(event for event in events if event["type"] == "commit")
+            self.assertEqual(commit["turn"]["speaker"], self.khanh)
+            saved = server.db.get_session("simulation-test")
+            self.assertEqual(saved["history"][0]["speaker"], "command")
+            self.assertEqual(saved["history"][1]["events"], commit["turn"]["user_events"])
+            self.assertNotIn("HOA-17", json.dumps(captured, ensure_ascii=False))
+            self.state = original
+            retry, _ = self.run_turn(text, real_db=True)
+            self.assertEqual(next(event for event in retry if event["type"] == "commit"), commit)
+            self.assertEqual(len(server.db.get_session("simulation-test")["history"]), 3)
+            self.state = saved["state"]
+            resumed, captured = self.run_turn("", force=self.khanh, real_db=True, request_id="request-2")
+            self.assertTrue(any(event["type"] == "commit" for event in resumed))
+            self.assertNotIn("HOA-17", json.dumps(captured, ensure_ascii=False))
+
+    def test_ben_nghe_sample_end_to_end_with_real_post_render(self):
+        path = Path(__file__).resolve().parents[2] / "samples" / "dai_hoc_ben_nghe_world.json"
+        self.pack, _ = server.rpformat.load_world(
+            json.loads(path.read_text(encoding="utf-8")), search_dirs=[str(path.parent / "chars")]
+        )
+        self.state = server.rpformat.bootstrap_session(self.pack)
+        self.vy, self.khanh, self.tuan = "vy", "khanh", "tuan"
+        self.state["entities"]["user"]["location_id"] = "tram_xe_buyt"
+        self.state["entities"]["vy"]["location_id"] = "tram_xe_buyt"
+        self.state["entities"]["khanh"]["location_id"] = "san_truong"
+        self.state["active_channel"] = {"channel_type": "in_person", "participants": ["user", "vy"]}
+        self.state["simulation_enabled"] = True
+        self.state["simulation_revision"] = 0
+        text = "Tôi ghé tai Vy nói nhỏ “Mã là HOA-17”, rồi đi đến sân trường và chào Khánh."
+        with tempfile.TemporaryDirectory() as temporary, patch.object(server.db, "DB_PATH", str(Path(temporary) / "sim.db")):
+            server.db.upsert_session("simulation-test", "group", "Bến Nghé", self.pack, self.state, [])
+            events, captured = self.run_turn(text, real_db=True, real_update=True)
+            errors = [event for event in events if event["type"] == "error"]
+            self.assertEqual(errors, [])
+            commit = next(event for event in events if event["type"] == "commit")
+            self.assertEqual(commit["turn"]["speaker"], "khanh")
+            self.assertEqual(commit["state"]["entities"]["user"]["location_id"], "san_truong")
+            self.assertEqual(commit["state"]["entities"]["vy"]["location_id"], "tram_xe_buyt")
+            self.assertNotIn("vy", commit["state"]["co_mat"])
+            self.assertNotIn("HOA-17", json.dumps(captured, ensure_ascii=False))
+            saved = server.db.get_session("simulation-test")
+            self.state = saved["state"]
+            resumed, captured = self.run_turn("", force="khanh", real_db=True,
+                                               real_update=True, request_id="request-2",
+                                               writer_text="Vy đang ở trạm xe buýt.")
+            resumed_commit = next(event for event in resumed if event["type"] == "commit")
+            self.assertEqual(resumed_commit["state"]["entities"]["vy"]["location_id"], "tram_xe_buyt")
+            self.assertNotIn("vy", resumed_commit["state"]["co_mat"])
+            self.assertNotIn("HOA-17", json.dumps(captured, ensure_ascii=False))
+
+    def test_in_transit_does_not_arrive_or_charge_twice(self):
+        pipeline = server.turn_pipeline
+        history = [{"speaker": "user", "content": "Tôi đi đến sân trường, trên đường nhìn quanh."}]
+        _, state, _ = pipeline.route_turn("", "", "", self.pack, self.state, history,
+                                          source="user", channel_override="auto", mode="single", new_user_turn=True)
+        self.assertEqual(state["entities"]["user"]["location_id"], "bus")
+        self.assertEqual(state["entities"]["user"]["transit"]["to"], "yard")
+        self.assertEqual(server.rpformat.co_located_npcs(self.pack, state), [])
+        self.assertEqual(state["co_mat"], [])
+        clock = copy.deepcopy(state["clock"])
+        history.append({"speaker": "user", "content": "Tôi nhìn quanh."})
+        _, state, _ = pipeline.route_turn("", "", "", self.pack, state, history,
+                                          source="user", channel_override="auto", mode="single", new_user_turn=True)
+        self.assertEqual(state["entities"]["user"]["transit"]["to"], "yard")
+        self.assertEqual(state["clock"], clock)
+        history.append({"speaker": "user", "content": "Tôi đi đến sân trường."})
+        _, state, _ = pipeline.route_turn("", "", "", self.pack, state, history,
+                                          source="user", channel_override="auto", mode="single", new_user_turn=True)
+        self.assertEqual(state["entities"]["user"]["location_id"], "yard")
+        self.assertFalse(state["entities"]["user"].get("transit"))
+        self.assertEqual(state["co_mat"], [self.khanh])
+        self.assertEqual(state["clock"], clock)
+
+    def test_transit_commit_reports_no_copresent_destination_character(self):
+        events, _ = self.run_turn("Tôi đi đến sân trường, trên đường nhìn quanh.")
+        commit = next(event for event in events if event["type"] == "commit")
+        self.assertEqual(commit["state"]["co_mat"], [])
+        self.assertNotIn(self.khanh, commit["state"]["active_channel"]["participants"])
+
+    def test_existing_dm_keeps_recipient_and_new_dm_requires_one(self):
+        self.state["active_channel"] = {"channel_type": "dm_text", "participants": ["user", self.vy]}
+        events, _ = self.run_turn("Chào nhé.", force=self.vy)
+        commit = next(event for event in events if event["type"] == "commit")
+        self.assertEqual(commit["turn"]["speaker"], self.vy)
+        self.assertEqual(commit["state"]["active_channel"]["participants"], ["user", self.vy])
+        self.assertEqual(commit["turn"]["user_events"][0]["witnesses"], ["user", self.vy])
+
+        self.state["active_channel"] = {"channel_type": "in_person", "participants": ["user", self.vy, self.tuan]}
+        events, _ = self.run_turn("Chào nhé.", channel_override="dm_text")
+        self.assertFalse(any(event["type"] == "commit" for event in events))
+        error = next(event for event in events if event["type"] == "error")
+        self.assertIn("người nhận", error["text"])
+
+        events, _ = self.run_turn("Chào nhé.", force=self.vy, channel_override="dm_text")
+        commit = next(event for event in events if event["type"] == "commit")
+        self.assertEqual(commit["turn"]["speaker"], self.vy)
+        self.assertEqual(commit["turn"]["user_events"][0]["witnesses"], ["user", self.vy])
+
+    def test_private_lore_and_old_summaries_do_not_reach_other_speaker(self):
+        self.pack["lore"].append({"id": "private-test", "title": "Private", "content": "HOA-17",
+                                  "activation": "constant", "known_by": [self.vy]})
+        self.state["story_arc"] = "HOA-17"
+        self.state["recent_scenes"] = ["HOA-17"]
+        events, captured = self.run_turn("Chào Tuấn.", force=self.tuan)
+        self.assertTrue(any(event["type"] == "commit" for event in events))
+        self.assertNotIn("HOA-17", json.dumps(captured, ensure_ascii=False))
+
+    def test_legacy_witness_lists_and_unscoped_lorebooks_fail_closed(self):
+        history = [{"speaker": "user", "content": "HOA-17", "witnesses": ["user", self.tuan]}]
+        visible = server.simulation.visible_history(history, [self.tuan])
+        self.assertEqual(visible, [])
+        books = [{"entries": [{"content": "HOA-17"}, {"content": "Công khai", "visibility": "public"}]}]
+        self.assertEqual(server.simulation.scoped_lorebooks(books, [self.tuan])[0]["entries"],
+                         [{"content": "Công khai", "visibility": "public"}])
+
+    def test_director_receives_common_history_and_cost_is_counted(self):
+        history = [{"speaker": "user", "content": "HOA-17", "witnesses": ["user", self.vy]},
+                   {"speaker": "user", "content": "Chào mọi người."}]
+        captured = {}
+        def direct(key, model, pack, state, visible, **kwargs):
+            captured["history"] = copy.deepcopy(visible)
+            return {"speaker": self.tuan, "cost": 0.25, "user_time_delta": "brief"}
+        with patch.object(server.group, "direct", side_effect=direct):
+            dec, state, cost = server.turn_pipeline.route_turn(
+                "fixture-key", "fake", "", self.pack, self.state, history,
+                source="user", channel_override="auto", mode="single", new_user_turn=True,
+            )
+        self.assertEqual(dec["speaker"], self.tuan)
+        self.assertEqual(cost, 0.25)
+        self.assertNotIn("HOA-17", json.dumps(captured, ensure_ascii=False))
+        self.assertNotEqual(state["clock"], self.state["clock"])
+
+    def test_future_appointment_does_not_advance_clock(self):
+        history = [{"speaker": "user", "content": 'Tôi nói với Vy: “Mai gặp nhau lúc 8 giờ nhé.”'}]
+        _, state, _ = server.turn_pipeline.route_turn(
+            "", "", "", self.pack, self.state, history,
+            source="user", channel_override="auto", mode="single", new_user_turn=True,
+        )
+        self.assertEqual(state["clock"], self.state["clock"])
+
+    def test_preview_and_replay_keep_private_event_out_of_prompt(self):
+        self.state["entities"]["user"]["location_id"] = "yard"
+        self.state["active_channel"]["participants"] = ["user", self.khanh]
+        old_history = [{"speaker": "user", "content": "Mã HOA-17",
+                        "events": [{"text": "Mã HOA-17", "witnesses": ["user", self.vy]}]}]
+        request = {"pack": self.pack, "state": self.state, "history": old_history,
+                   "user_msg": "Chào Khánh.", "options": {}, "force_speaker": self.khanh}
+        handler = object.__new__(server.Handler)
+        handler.path = "/api/group/preview"
+        handler._body = lambda: json.dumps(request, ensure_ascii=False).encode()
+        result = {}
+        handler._json = lambda body, code=200: result.update(body=body, code=code)
+        handler.do_POST()
+        self.assertEqual(result["code"], 200)
+        self.assertNotIn("HOA-17", json.dumps(result["body"]["messages"], ensure_ascii=False))
+
+        captured = {}
+        def writer(key, pack, state, history, decision, source, options, gen, messages, lore, use_trans, streams, emit):
+            captured["payload"] = {"history": history, "messages": messages, "state": state}
+            return {"text": "Chào.", "cost": 0, "usage": {}, "judge": None, "rejudge": None,
+                    "translation": None, "pass1": None, "pass2": None, "draft": "", "reasoning": ""}
+        replay_request = {**request, "replay_ctx": {"state_before": self.state, "history_before": old_history,
+                          "user_msg": "Chào Khánh.", "force_speaker": self.khanh}}
+        with patch.object(server, "env", return_value=""), patch.object(server.turn_writer, "render_turn", side_effect=writer):
+            handler._group_replay(replay_request)
+        self.assertNotIn("HOA-17", json.dumps(captured, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,169 @@
+// Offline UI regression: node webui/tests/check_group_simulation.mjs (Firefox or CHROME_BIN).
+import { createServer } from 'node:http';
+import { readFile, mkdtemp, realpath, rm } from 'node:fs/promises';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { join, resolve, sep } from 'node:path';
+import { tmpdir } from 'node:os';
+
+function mockFetch() {
+  const harness = window.harness = { rawFetch: window.fetch.bind(window), writes: [], sessions: {}, request: null };
+  window.fetch = async (url, opts) => {
+    if (url === '/api/group/turn') {
+      harness.request = JSON.parse(opts.body);
+      return new Response(new ReadableStream({ start(c) { harness.stream = c; } }));
+    }
+    if (url === '/api/db/session' && opts?.method === 'POST') {
+      const data = JSON.parse(opts.body); harness.writes.push(structuredClone(data));
+      const old = harness.sessions[data.id];
+      const rev = old ? old.state.simulation_revision + 1 : 0;
+      if (old && old.state.simulation_revision !== data.state.simulation_revision)
+        return Response.json({error:'stale'}, {status:409});
+      data.state.simulation_revision = rev; harness.sessions[data.id] = data;
+      return Response.json({ok:true, simulation_revision:rev, title:data.title});
+    }
+    if (url.startsWith('/api/db/session?id=')) {
+      const id = new URL(url, location.href).searchParams.get('id');
+      return Response.json({session:harness.sessions[id]});
+    }
+    if (url.startsWith('/api/db/sessions?')) return Response.json({sessions:[]}, {status:503});
+    if (url.startsWith('/api/db/settings?') || url.startsWith('/api/db/lorebooks?')) return new Response(null,{status:503});
+    return Response.json({});
+  };
+}
+
+
+async function testPage() {
+  const h=window.harness, tick=()=>new Promise(r=>setTimeout(r,0));
+  const check=(x,msg)=>{if(!x)throw new Error(msg)};
+  try {
+    state={clock:{mode:'timeless',hour:8,minute:0},entities:{user:{location_id:'old'},npc:{location_id:'old'}},
+      co_mat:['npc'],locations:{old:{name:'Trạm'},next:{name:'Sân'}},
+      active_channel:{channel_type:'in_person',participants:['user','npc']}};
+    pack={name:'Fixture',cast:[{id:'npc',name:'Vy'}],state:structuredClone(state)};
+    history=[{turn_id:1,speaker:'npc',content:'Trước'}];sessionId='original';
+    renderState();render();
+    await $('simulationCopyBtn').onclick();
+    const simId=sessionId;
+    check(simId.startsWith('sim_') && simId!=='original','copy new session ID');
+    check(state.simulation_revision===0 && state.simulation_enabled && history.length===1,'copy state and history');
+    check(h.writes.length===1 && h.writes[0].id===simId,'copy saves new ID only');
+    state.scene_vibe='awkward';saveAll();await syncSessionToDB(true);
+    check(state.simulation_revision===1 && h.writes.length===2,'manual save advances revision');
+    const turnPromise=turn('Tôi chào Vy',null,0);
+    for(let i=0;i<20 && !h.stream;i++) await tick();
+    check(h.request.request_id && h.request.state.simulation_revision===1,'turn carries revision and request ID');
+    check(h.request.history.length===1,'turn carries copy history');
+    const events=[{kind:'speech',text:'Tôi chào Vy',location_id:'old',clock:{hour:8,minute:0},witnesses:['user','npc'],observers:[]}];
+    const committedState={...structuredClone(state),simulation_revision:2};
+    const result={turn_id:3,speaker:'npc',content:'Chào bạn',channel_type:'in_person',witnesses:['user','npc'],
+      user_witnesses:['user','npc'],user_events:events};
+    h.sessions[simId]={...h.sessions[simId],state:committedState,
+      history:[...history,{turn_id:2,speaker:'user',content:'Tôi chào Vy',events},result]};
+    h.stream.enqueue(new TextEncoder().encode('data: '+JSON.stringify({type:'commit',state:committedState,turn:result,info:{}})+'\n\n'));
+    h.stream.close();await turnPromise;
+    check(state.simulation_revision===2 && history[1].events[0].text==='Tôi chào Vy','commit stores events and revision');
+    check(!history[2].user_events && h.writes.length===2,'commit does not double-save events or session');
+    check(document.querySelector('.msg.user details')?.textContent.includes('Lời nói'),'timeline appears');
+    check($('undoBtn').disabled, 'undo disabled for simulation');
+    const beforeUndo = JSON.stringify({state, history});
+    $('undoBtn').onclick();
+    check(JSON.stringify({state, history}) === beforeUndo, 'undo handler preserves simulation revision and history');
+    state.entities.user.transit = {from:'old',to:'next'};
+    state.entities.npc.location_id = 'old';
+    renderState();
+    check(state.co_mat.length === 0 && state.active_channel.participants.join() === 'user',
+      'travelling user does not share an in-person audience at origin');
+    delete state.entities.user.transit;
+    state.entities.npc.transit = {from:'old',to:'next'};
+    renderState();
+    check(state.co_mat.length === 0 && state.active_channel.participants.join() === 'user',
+      'travelling NPC does not share an in-person audience at origin');
+    state.active_channel = {channel_type:'dm_text',participants:['user','npc']};
+    renderState();
+    check(state.co_mat.length === 0 && state.active_channel.participants.join() === 'user,npc',
+      'presence normalization leaves DM participants unchanged');
+    delete state.entities.npc.transit;
+    state.active_channel = {channel_type:'in_person',participants:['user','npc']};
+    state.entities.user.location_id = 'next';
+    state.entities.npc.location_id = 'old';
+    state.dia_diem = 'next';
+    state.co_mat = [];
+    state.active_channel.participants = ['user'];
+    renderState();
+    document.querySelector('[data-act=toggle][data-cid=npc]').click();
+    await syncSessionToDB(true);
+    check(state.entities.npc.location_id === 'next' && state.co_mat.includes('npc'),
+      'bring NPC to the current location and save');
+    check(state.simulation_revision === 3, 'presence edit advances revision');
+    const firstRequestId=h.request.request_id;
+    const second=turn('Tiếp',null,0);
+    for(let i=0;i<20 && h.request.request_id===firstRequestId;i++) await tick();
+    const retryId=h.request.request_id;
+    check(h.request.history.some(m=>m.events?.length),'next turn sends event history');
+    h.stream.error(new Error('offline'));await second;
+    h.request=null; h.stream=null;
+    const retry=turn('Tiếp',null,0);
+    for(let i=0;i<20 && !h.request;i++) await tick();
+    check(h.request.request_id===retryId,'ambiguous retry reuses ID');
+    h.stream.error(new Error('offline'));await retry;
+    await loadSessionById(simId);
+    check(state.simulation_revision===3 && history[1].events[0].kind==='speech','reload persists committed events');
+    check(state.entities.npc.location_id==='next', 'reload restores changed presence');
+    check($('undoBtn').disabled, 'undo remains disabled after reload');
+    state.scene_vibe='relaxed'; saveAll();
+    h.sessions[simId].state.simulation_revision += 1;
+    check(!(await syncSessionToDB(true)), 'stale save is rejected');
+    check(state.simulation_revision===3 && simulationDirty, 'stale save preserves unsaved state');
+    check($('dbBadge').textContent.includes('Lỗi'), 'stale save shows error');
+    simulationDirty = false;
+    await h.rawFetch('/report',{method:'POST',body:JSON.stringify({passed:['copy, CAS, turn commit and events, retry, reload']})});
+  } catch(e) {
+    await h.rawFetch('/report',{method:'POST',body:JSON.stringify({error:e.message+'\n'+e.stack})});
+  }
+}
+
+const original = await readFile(new URL('../group.html', import.meta.url), 'utf8');
+const document = original.replace('<script>', `<script>(${mockFetch})()</script><script>`).replace('</body>', `<script>(${testPage})()</script></body>`);
+const profile = await mkdtemp(join(tmpdir(), 'rplab-simulation-browser-'));
+const resolvedTemp = resolve(await realpath(tmpdir()));
+const resolvedProfile = resolve(await realpath(profile));
+if (!resolvedProfile.startsWith(resolvedTemp + sep)) throw new Error('Profile is outside the temporary directory');
+let receive;
+const report = new Promise(resolve => { receive = resolve; });
+const server = createServer(async (req, res) => {
+  if (req.url === '/report' && req.method === 'POST') {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    receive(JSON.parse(Buffer.concat(chunks)));
+    res.writeHead(204).end();
+  } else if (req.url === '/') {
+    res.writeHead(200, {'Content-Type':'text/html; charset=utf-8'}).end(document);
+  } else res.writeHead(404).end();
+});
+server.listen(0, '127.0.0.1');
+await once(server, 'listening');
+const address = `http://127.0.0.1:${server.address().port}/`;
+const chrome = process.env.CHROME_BIN;
+const browser = chrome || process.env.FIREFOX_BIN || 'firefox';
+const browserArgs = chrome
+  ? ['--headless=new', '--disable-background-networking', '--disable-gpu', '--disable-extensions',
+      '--no-first-run', '--no-default-browser-check', `--user-data-dir=${profile}`, address]
+  : ['--headless', '--no-remote', '--profile', profile, address];
+const child = spawn(browser, browserArgs, {stdio:'ignore'});
+const childExit = once(child, 'exit');
+let timer;
+try {
+  const result = await Promise.race([report, childExit.then(([code]) => ({error:`Browser exited: ${code}`})), new Promise(r => { timer = setTimeout(() => r({error:'Timed out waiting for browser'}), 12000); })]);
+  console.log(JSON.stringify(result, null, 2));
+  if (result.error) process.exitCode = 1;
+} finally {
+  clearTimeout(timer);
+  server.close();
+  if (child.exitCode === null) child.kill();
+  await childExit;
+  if (resolve(await realpath(profile)) !== resolvedProfile || !resolvedProfile.startsWith(resolvedTemp + sep)) {
+    throw new Error('Refusing to remove profile outside the temporary directory');
+  }
+  await rm(resolvedProfile, {recursive:true, force:true});
+}
