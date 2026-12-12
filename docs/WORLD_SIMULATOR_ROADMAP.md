@@ -2,7 +2,24 @@
 
 Mốc đối chiếu V2 là `ec10a6f`. Xem [kiến trúc WebUI](ARCHITECTURE_CURRENT.md), [hành vi nhập vai cần giữ](ROLEPLAY_BEHAVIORAL_CORE.md) và [kế hoạch đánh giá Chronicle](MERGE_READINESS.md).
 
-## Tiến độ ngày 13/12/2026
+## Quyền biết và ký ức cá nhân tại `d8dbfaf` · 13/12/2026
+
+Bản mô phỏng bắt đầu dùng **ký ức có nguồn** ở P3. V2 và Writer mặc định vẫn giữ nguyên. Các thay đổi chỉ áp dụng cho phiên mô phỏng.
+
+- **Người đứng gần** có thể thấy cử chỉ nói nhỏ. Người được nói riêng nghe nội dung. Khi nhiều NPC dùng chung góc nhìn, chỉ chi tiết mà tất cả cùng tiếp nhận mới xuất hiện.
+- **Khi nhắn từ xa**, phần trạng thái chuyển cho model ẩn vị trí vật lý và người đứng gần. Danh sách nhân vật của thế giới vẫn có thể chứa tên họ. Phiên lưu vẫn giữ đúng vị trí thật. Vì kênh này bỏ qua nhãn địa điểm công cộng, cách xưng hô có thể chuyển sang cặp mặc định hoặc biến thể khi căng thẳng.
+- **Khi hỏi lại**, Writer nhận tối đa 20 tin gần nhất theo góc nhìn và tối đa 5 đoạn lời người chơi cũ có từ khóa liên quan. Nguồn là sự kiện đã lưu trong lịch sử SQLite của chính phiên, gồm lượt, thứ tự sự kiện, người nói, giờ và người nhận. Bộ lọc kiểm tra người nhận trước khi xếp hạng. Không cần đổi schema hoặc gọi thêm API.
+- **Khi lưu**, lời Writer vẫn ở trong lịch sử của người chứng kiến. Bản mô phỏng giữ nguyên các dữ kiện bền vững (`hard_memory`) cùng danh sách người biết. Bước cập nhật sau lời đáp bỏ qua thao tác thêm, thay thế hay mở rộng quyền biết các dữ kiện này.
+
+Phạm vi truy xuất hiện gồm lời nói, lời thì thầm và tin nhắn của người chơi. Tìm kiếm dùng từ khóa tiếng Việt có bỏ dấu trong tối đa 10.000 tin gần nhất. Câu hỏi hoàn toàn khác từ ngữ có thể không tìm thấy kết quả. Việc NPC kể lại lời người khác, đánh giá độ tin cậy và đính chính ký ức vẫn thuộc P3.
+
+### Kết quả offline
+
+QA chạy qua handler với model giả lập và SQLite tạm. Sau một lượt nói nhỏ và 100 lượt hội thoại tiếp theo, phiên có 202 tin và revision 101. Một tiến trình Python mới mở lại DB để hỏi Vy về mã. Prompt của Vy có `HOA-17` kèm nguồn lời thì thầm. Hai chi tiết Writer tự thêm về địa điểm và mục đích của mã đều vắng mặt. Prompt nhắn riêng cho Khánh không chứa mã, hai chi tiết đó hay dấu hiệu vị trí hiện tại của người chơi và người đứng gần.
+
+Đã đạt 33 test engine, 82 test WebUI và hai bộ kiểm tra giao diện trên Chrome. Ca hành trình qua nửa đêm bắt đầu lúc 23:58 ngày 13/12, đi ba chặng mất 5, 7 và 8 phút, đến nơi lần lượt lúc 00:03, 00:10 và 00:18 ngày 14/12. Các test kiểm tra nội dung gửi vào model và dữ liệu đã lưu. Chất lượng câu trả lời với model thật và ngân sách request cần được đo lại.
+
+## Mốc API thật tại `4d71e2d` · 13/12/2026
 
 **P0–P2 đã có bản chơi thử theo phiên.** Commit `52def39` bổ sung nhật ký sự kiện, lọc người nhận và lưu lượt vào SQLite. Commit `525e94d` sửa cách nhận diện di chuyển kèm lời thoại và ngăn lời kể tự thay đổi vị trí NPC. V2 vẫn là mặc định.
 
@@ -16,7 +33,7 @@ Mốc đối chiếu V2 là `ec10a6f`. Xem [kiến trúc WebUI](ARCHITECTURE_CUR
 | P3 · Ký ức | Vy nhớ nhờ lịch sử ngắn. Chưa có bằng chứng truy xuất được mã từ ký ức dài hạn. | Lưu người nói, nguồn sự kiện và người nhận. Kiểm tra khi sự kiện đã rời cửa sổ hội thoại. |
 | P5 · Ngân sách API | Lần chạy cuối dùng 3, 3, 4 và 3 request, tổng 42,81 giây chờ API và 0,001438 USD. | Gộp hai lần gọi Decision, tính cả cập nhật sau lời đáp và kiểm tra trần ba request cho toàn lượt. |
 
-**Ưu tiên trước khi mở rộng RAG** là phân biệt dữ kiện có bằng chứng với chi tiết Writer tự thêm. Trong bài thử, Khánh kể đã đứng cùng Vy và Vy tự gán mục đích cho mã. Ca nghiệm thu tiếp theo phải chứng minh các chi tiết này không trở thành sự thật chung khi lưu, tải lại và truy xuất ký ức.
+Trong bài thử, Khánh kể đã đứng cùng Vy và Vy tự gán mục đích cho mã. Hai chi tiết thiếu bằng chứng này là cơ sở cho các ca hồi quy về ký ức. Bảng trên ghi kết quả và việc còn mở tại thời điểm chạy API.
 
 ## Bản thử trong chat nhóm
 
@@ -29,21 +46,22 @@ Mốc đối chiếu V2 là `ec10a6f`. Xem [kiến trúc WebUI](ARCHITECTURE_CUR
 3. Gửi nguyên một lượt `Tôi ghé tai Vy nói nhỏ “Mã là HOA-17”, rồi đi đến sân trường và chào Khánh.`
 4. Mở **Sự kiện trong lượt** dưới tin vừa gửi. Vy nhận lời thì thầm tại trạm. Khánh nhận lời chào ở sân trường. Các sự kiện ghi riêng giờ, địa điểm và người tiếp nhận. Mở lại phiên đã lưu để kiểm tra vị trí và lịch sử.
 
-Người chơi xem được toàn bộ tin của mình. Khi tạo lời đáp cho từng NPC, engine chỉ ghép các đoạn mà NPC đó được biết. Các mục **Quan sát** chưa tạo ký ức suy luận cho người đứng gần. Mỗi lượt được ghi cùng trạng thái trong một giao dịch SQLite. Khi gửi lại cùng mã yêu cầu cho lượt vừa lưu, server trả lại kết quả đã ghi. Nếu tab khác đã cập nhật phiên, hãy tải lại phiên trước khi tiếp tục.
+Người chơi xem được toàn bộ tin của mình. Để thử **Quan sát**, cho Tuấn đứng cùng Vy ở trạm từ trước bước 3. Trong lịch sử gần của Tuấn chỉ có dấu hiệu nói nhỏ và hành động rời đi. Khánh ở sân chỉ thấy lời chào. Mỗi lượt được ghi cùng trạng thái trong một giao dịch SQLite. Khi gửi lại cùng mã yêu cầu cho lượt vừa lưu, server trả lại kết quả đã ghi. Nếu tab khác đã cập nhật phiên, hãy tải lại phiên trước khi tiếp tục.
 
 ### Phạm vi thử nghiệm
 
-- Bộ tách câu dùng quy tắc tiếng Việt, ưu tiên câu có một lần di chuyển rõ đích. Nhiều chặng, tín hiệu nghe qua vật cản và chuyển kênh phức tạp còn cần kiểm thử riêng.
+- Bộ tách câu dùng quy tắc tiếng Việt, ưu tiên câu có một lần di chuyển rõ đích. Đã kiểm tra nhiều chặng ở các lượt liên tiếp qua nửa đêm. Nhiều chặng trong cùng một câu, tín hiệu nghe qua vật cản và chuyển kênh phức tạp còn cần kiểm thử riêng.
 - Lịch sử V2 thiếu sự kiện vẫn hiện trên UI. Bộ lọc bỏ qua lời của người khác chưa xác định được người nhận, tóm tắt chung và lorebook ngoài thiếu quyền truy cập. Điều này có thể làm NPC nhớ ít hơn khi chơi tiếp từ bản sao.
 - Bản thử khóa sửa, xóa, tạo lại tin, hoàn tác và lệnh ngoài vai. Thiết lập model và số lần gọi API vẫn theo pipeline WebUI hiện tại. Chưa áp dụng ngân sách ba lần gọi.
 
 Các kiểm tra hồi quy dùng model giả lập và SQLite tạm. Từ thư mục dự án có thể chạy lại bằng các lệnh sau.
 
 ```powershell
-python -B -m unittest iso_engine.tests.test_mvp_engine iso_engine.tests.test_perception
+python -B -m unittest iso_engine.tests.test_mvp_engine iso_engine.tests.test_perception iso_engine.tests.test_event_memory
 python -B -m unittest discover -s webui/tests
 $env:CHROME_BIN = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
 node webui/tests/check_group_simulation.mjs
+node webui/tests/check_group_sidebar.mjs
 ```
 
 ## Trải nghiệm đích
@@ -170,4 +188,4 @@ Khi mở lại phiên, mọi nhân vật vẫn giữ đúng những gì từng n
 
 Agent chính chốt schema, quyền sở hữu state và tiêu chí nghiệm thu trước mỗi chặng. `webui_dev` phụ trách giao diện, endpoint, pipeline WebUI và test đi kèm. `engine_dev` phụ trách phần engine độc lập và persistence thuộc phạm vi ISO khi được chọn tái sử dụng. Xem xét cơ chế nghe trong `iso_engine/engine.py` và checkpoint trước khi quyết định dùng chung. `qa` kiểm tra độc lập bằng dữ liệu tạm, đối chiếu lỗi với baseline. Mỗi tệp chỉ có một người sửa trong cùng đợt.
 
-**Đợt tiếp theo** giữ kịch bản Bến Nghé làm ca hồi quy, hoàn thiện các tiêu chí P0–P2 còn mở rồi nối sự kiện đã kiểm chứng với ký ức cá nhân ở P3. Giữ nguyên Writer mặc định trong lúc đánh giá.
+**Đợt tiếp theo** dùng lại cảnh Bến Nghé để so giọng, xưng hô và nhịp với V2. Kiểm tra quyền biết khi chuyển kênh giữa lượt, rồi mở rộng P3 sang lời kể lại có nguồn, độ tin cậy và đính chính. Đo lại số request trên toàn lượt trước khi kết luận về ngân sách P5. Giữ nguyên Writer mặc định trong lúc đánh giá.
