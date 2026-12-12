@@ -238,11 +238,33 @@ flowchart TD
 
 ---
 
-## 8. Trạng thái hoàn thành (`Bản 0 → Bản 4 + Domain 7`) trên nhánh `v3/world-simulator`
+## 8. Domain 2B — Character Location Tracking, Question Pool & Occupied-Locations Map
 
-Toàn bộ kiến trúc V3 đã được triển khai trên nhánh `v3/world-simulator` (tách từ `ec10a6f`):
+Để theo dõi chính xác vị trí từng nhân vật trực tiếp từ diễn biến chat và hiển thị trực quan theo nguyên tắc **"địa điểm nào có người thì hiển thị ra"**, V3 bổ sung **Domain 2B**:
 
-- **Lõi Engine (`sim_v3/`):** [pools.py](../sim_v3/pools.py), [spatial.py](../sim_v3/spatial.py), [presence.py](../sim_v3/presence.py), [embeddings.py](../sim_v3/embeddings.py), [continuity.py](../sim_v3/continuity.py), [responder.py](../sim_v3/responder.py), [epistemic.py](../sim_v3/epistemic.py), [stage1_logic.py](../sim_v3/stage1_logic.py), [memory.py](../sim_v3/memory.py), [living_world.py](../sim_v3/living_world.py), [timeline.py](../sim_v3/timeline.py), [pipeline.py](../sim_v3/pipeline.py), [request_budget.py](../sim_v3/request_budget.py), [benchmark.py](../sim_v3/benchmark.py).
+1. **`SPATIAL_TRANSITION_POOL` (7 trạng thái chuyển dịch vị trí trong [pools.py](../sim_v3/pools.py)):**
+   - `stay_here` (giữ nguyên — chặn đứng mọi trường hợp chỉ mới hỏi/rủ rê/hẹn tương lai trong lời thoại).
+   - `shift_subzone` (đổi góc đứng trong cùng phòng).
+   - `at_doorway` (đứng ngoài ngưỡng cửa / gõ cửa).
+   - `depart_in_transit` (đang trên đường đi tới đích).
+   - `arrive_known` (đã di chuyển tới địa điểm có sẵn trong cây không gian).
+   - `arrive_new_place` (đã di chuyển tới địa điểm mới phát sinh từ chat → tự động mở rộng cây `state["locations"]`).
+   - `depart_unspecified` (nhân vật tạm biệt rời khỏi phòng/ra về → chuyển sang node lối ra / `Bên Ngoài / Trên Đường Về`, không để `location_id = null`).
+2. **Character Location Question Pool & Dual-Point Chat Tracker ([location_tracker.py](../sim_v3/location_tracker.py)):**
+   - `build_character_location_questions()`: sinh bộ câu hỏi chuẩn `loc_transition__<actor>` + `loc_destination__<actor>` cho cả Stage 1 và Decision API (`run_decision_location_check`).
+   - `extract_chat_movements()` + `apply_tracked_movements()` chạy ở **cả 2 chiều**:
+     - **Lượt người chơi (Stage 1):** bắt di chuyển của người chơi, bạn đồng hành đi cùng (`Tôi và Ánh đi về phòng trọ`), hoặc lời kể về NPC bước vào/rời đi (`Hiển đẩy cửa bước vào phòng 302`).
+     - **Lượt phản hồi của NPC (`commit_v3_npc_reply`):** bắt di chuyển tự thân của NPC trong lời dẫn hành động (ví dụ *Ngân đeo balo mở cửa bước ra ngoài về ký túc xá*), tự động phát sự kiện chứng kiến (`departure` / `arrival`) và cập nhật `interaction_frame`.
+3. **Bản đồ Địa điểm Đang Có Người (`occupied_locations_summary` & Sidebar UI trong [group.html](../webui/group.html)):**
+   - Chỉ render những địa điểm hiện có `>= 1` thực thể (`present`, `at_door`, hoặc `in_transit`), ghim địa điểm của người chơi lên đầu (`Tại đây`), ẩn toàn bộ địa điểm trống, và hỗ trợ đổi/tạo nhanh địa điểm từng nhân vật ngay trên danh sách cast.
+
+---
+
+## 9. Trạng thái hoàn thành (`Bản 0 → Bản 4 + Domain 7 + Time Engine + Domain 2B`)
+
+Toàn bộ kiến trúc V3 đã được triển khai trên nhánh `main` / `v3/world-simulator`:
+
+- **Lõi Engine (`sim_v3/`):** [pools.py](../sim_v3/pools.py), [spatial.py](../sim_v3/spatial.py), [presence.py](../sim_v3/presence.py), [location_tracker.py](../sim_v3/location_tracker.py), [time_engine.py](../sim_v3/time_engine.py), [embeddings.py](../sim_v3/embeddings.py), [continuity.py](../sim_v3/continuity.py), [responder.py](../sim_v3/responder.py), [epistemic.py](../sim_v3/epistemic.py), [stage1_logic.py](../sim_v3/stage1_logic.py), [memory.py](../sim_v3/memory.py), [living_world.py](../sim_v3/living_world.py), [timeline.py](../sim_v3/timeline.py), [pipeline.py](../sim_v3/pipeline.py), [request_budget.py](../sim_v3/request_budget.py), [benchmark.py](../sim_v3/benchmark.py).
 - **WebUI & SQLite:** [db.py](../webui/db.py), [turn_pipeline.py](../webui/turn_pipeline.py), [turn_writer.py](../webui/turn_writer.py), [group.py](../webui/group.py), [server.py](../webui/server.py), [group.html](../webui/group.html), [player.html](../webui/player.html), [quality.html](../webui/quality.html).
 - **Lệnh kiểm thử & đối chiếu:**
   ```powershell

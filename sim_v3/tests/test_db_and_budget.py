@@ -72,6 +72,72 @@ class DbAndBudgetTests(unittest.TestCase):
             self.assertEqual(report["embedding_calls"], 1)
             self.assertEqual(report["embedding_tokens"], 32)
 
+    def test_upsert_session_allows_v2_to_v3_upgrade_and_revision_increments(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = str(Path(tmp) / "upgrade.db")
+            db.init_db(db_path)
+            pack = {"id": "k25", "meta": {"name": "K25"}}
+            history = [{"turn_id": 1, "speaker": "user", "content": "Chào mọi người"}]
+
+            # 1. Legacy V2 save (no simulation_enabled)
+            r_v2 = db.upsert_session("sess_v2", "group", "K25", pack, {"dia_diem": "phong_302"}, history, db_path=db_path)
+            self.assertTrue(r_v2["ok"])
+            self.assertNotIn("simulation_revision", r_v2)
+
+            # 2. In-place V2 -> V3 upgrade (even without prior simulation_revision)
+            r_v3_1 = db.upsert_session(
+                "sess_v2",
+                "group",
+                "K25",
+                pack,
+                {"dia_diem": "phong_302", "simulation_enabled": True, "engine_version": "v3"},
+                history,
+                db_path=db_path,
+            )
+            self.assertTrue(r_v3_1["ok"])
+            self.assertEqual(r_v3_1["simulation_revision"], 0)
+
+            # 3. Subsequent V3 save using returned revision increments cleanly
+            r_v3_2 = db.upsert_session(
+                "sess_v2",
+                "group",
+                "K25",
+                pack,
+                {
+                    "dia_diem": "phong_302",
+                    "simulation_enabled": True,
+                    "engine_version": "v3",
+                    "simulation_revision": r_v3_1["simulation_revision"],
+                },
+                history + [{"turn_id": 2, "speaker": "kim_ngan", "content": "Chào"}],
+                db_path=db_path,
+            )
+            self.assertEqual(r_v3_2["simulation_revision"], 1)
+
+            # 4. Stale revision still rejected cleanly
+            with self.assertRaises(ValueError):
+                db.upsert_session(
+                    "sess_v2",
+                    "group",
+                    "K25",
+                    pack,
+                    {"simulation_enabled": True, "simulation_revision": 0},
+                    history,
+                    db_path=db_path,
+                )
+
+            # 5. Explicit downgrade back to V2 succeeds
+            r_back = db.upsert_session(
+                "sess_v2",
+                "group",
+                "K25",
+                pack,
+                {"dia_diem": "phong_302", "simulation_enabled": False, "engine_version": "v2"},
+                history,
+                db_path=db_path,
+            )
+            self.assertTrue(r_back["ok"])
+
 
 if __name__ == "__main__":
     unittest.main()

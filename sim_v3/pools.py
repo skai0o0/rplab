@@ -127,6 +127,84 @@ ACTION_DURATION_POOL: dict[str, dict] = {
         "interruptible": True,
         "tags": ["sleep", "nap", "rest", "ngu", "nghi_ngoi", "qua_dem"],
     },
+    "brief_pause": {
+        "id": "brief_pause",
+        "label": "Chốc lát / lát sau / một lúc sau (5–15 phút)",
+        "description": (
+            "Khoảng lặng hoặc tua ngắn trong cảnh: một lát sau, một lúc sau, chốc lát, vài phút sau. "
+            "Brief narrative pause or short lapse such as a few minutes or a short while later."
+        ),
+        "min_min": 5,
+        "max_min": 15,
+        "default_min": 10,
+        "interruptible": True,
+        "tags": ["pause", "lat_sau", "mot_luc", "choc_lat", "vai_phut", "short_skip", "later"],
+    },
+    "extended_pause": {
+        "id": "extended_pause",
+        "label": "Hồi lâu / nửa tiếng sau (20–45 phút)",
+        "description": (
+            "Khoảng thời gian trôi qua đáng kể giữa cảnh: hồi lâu sau, khá lâu sau, nửa tiếng sau. "
+            "Extended narrative lapse around twenty to forty-five minutes."
+        ),
+        "min_min": 20,
+        "max_min": 45,
+        "default_min": 30,
+        "interruptible": True,
+        "tags": ["extended_pause", "hoi_lau", "nua_tieng", "kha_lau", "half_hour"],
+    },
+    "multi_hour_lapse": {
+        "id": "multi_hour_lapse",
+        "label": "Vài tiếng sau / nửa buổi (60–240 phút)",
+        "description": (
+            "Khoảng trôi dài nhiều giờ: vài tiếng sau, mấy tiếng sau, hết cả buổi. "
+            "Multi-hour narrative lapse or half-day block."
+        ),
+        "min_min": 60,
+        "max_min": 240,
+        "default_min": 120,
+        "interruptible": True,
+        "tags": ["hours", "vai_tieng", "may_tieng", "ca_buoi", "het_buoi"],
+    },
+    "day_part_shift": {
+        "id": "day_part_shift",
+        "label": "Chuyển buổi / sang ngày hôm sau (60–960 phút)",
+        "description": (
+            "Nhảy cảnh sang buổi khác trong ngày hoặc ngày hôm sau: đến trưa, chiều muộn, tối hôm đó, sáng hôm sau. "
+            "Shift to another part of day or next morning."
+        ),
+        "min_min": 60,
+        "max_min": 960,
+        "default_min": 180,
+        "interruptible": False,
+        "tags": ["day_part", "den_chieu", "toi_hom_do", "sang_hom_sau", "hom_sau", "morning", "evening"],
+    },
+    "explicit_duration_skip": {
+        "id": "explicit_duration_skip",
+        "label": "Tua đúng khoảng thời gian nêu rõ (1–10080 phút)",
+        "description": (
+            "Người chơi nêu rõ thời lượng trôi qua trong lời kể: sau 1 tiếng 30 phút, 2 tiếng sau, 15 phút sau, 2 ngày sau. "
+            "Explicit numeric duration skip written in narration."
+        ),
+        "min_min": 1,
+        "max_min": 10080,
+        "default_min": 30,
+        "interruptible": False,
+        "tags": ["explicit", "skip", "tieng", "gio", "phut", "ngay", "sau"],
+    },
+    "explicit_clock_jump": {
+        "id": "explicit_clock_jump",
+        "label": "Nhảy tới mốc giờ cụ thể (1–1440 phút)",
+        "description": (
+            "Người chơi chuyển thẳng tới một mốc giờ cụ thể trong lời kể: đến 17h30, tới 8 giờ tối. "
+            "Explicit jump to a concrete wall-clock time."
+        ),
+        "min_min": 1,
+        "max_min": 1440,
+        "default_min": 60,
+        "interruptible": False,
+        "tags": ["clock", "moc_gio", "den_gio", "luc_gio"],
+    },
 }
 
 
@@ -172,6 +250,96 @@ BARRIER_POOL: dict[str, dict] = {
 }
 
 DEFAULT_SUBZONES: tuple[str, ...] = ("main_area", "corner", "doorway", "window_balcony")
+
+SPATIAL_TRANSITION_POOL: dict[str, dict] = {
+    "stay_here": {
+        "id": "stay_here",
+        "label": "Giữ nguyên vị trí tại chỗ",
+        "description": (
+            "Nhân vật hoặc người chơi tiếp tục ở tại địa điểm hiện tại, không bước sang phòng/khu khác "
+            "(kể cả khi chỉ nói về địa điểm khác hoặc hẹn đi sau). "
+            "Remain at the current location; mere mentions or future plans do not move the actor."
+        ),
+        "changes_location": False,
+        "creates_place": False,
+        "presence_mode": "present",
+        "tags": ["stay", "unchanged", "o_lai", "tai_cho"],
+    },
+    "shift_subzone": {
+        "id": "shift_subzone",
+        "label": "Đổi góc / vùng đứng trong cùng địa điểm",
+        "description": (
+            "Chỉ di chuyển bên trong cùng một phòng/địa điểm (ra góc phòng, lại bàn, ra ban công, tới gần cửa). "
+            "Move to another sub-zone inside the same room without leaving the location."
+        ),
+        "changes_location": False,
+        "creates_place": False,
+        "presence_mode": "present",
+        "tags": ["subzone", "corner", "balcony", "goc_phong", "ban_cong"],
+    },
+    "at_doorway": {
+        "id": "at_doorway",
+        "label": "Đứng ngoài ngưỡng cửa địa điểm",
+        "description": (
+            "Nhân vật tiến tới ngay ngoài cửa phòng (gõ cửa, đứng chờ ngoài cửa, hé cửa nhìn vào) nhưng chưa bước hẳn vào trong. "
+            "Standing right outside the doorway or knocking without having entered yet."
+        ),
+        "changes_location": True,
+        "creates_place": False,
+        "presence_mode": "at_door",
+        "tags": ["door", "knock", "ngoai_cua", "go_cua", "nguong_cua"],
+    },
+    "depart_in_transit": {
+        "id": "depart_in_transit",
+        "label": "Vừa rời đi và đang trên đường tới đích",
+        "description": (
+            "Nhân vật vừa rời khỏi nơi cũ và đang trên đường di chuyển sang địa điểm khác, chưa tới đích hoàn toàn. "
+            "Departed origin and currently in transit toward destination."
+        ),
+        "changes_location": True,
+        "creates_place": False,
+        "presence_mode": "in_transit",
+        "tags": ["transit", "walking", "dang_di", "tren_duong"],
+    },
+    "arrive_known": {
+        "id": "arrive_known",
+        "label": "Đã di chuyển tới một địa điểm đã có trong bản đồ",
+        "description": (
+            "Nhân vật hoặc người chơi thực sự bước vào / về tới một địa điểm đã tồn tại trong cây không gian. "
+            "Actually arrived at an existing location node in the spatial graph."
+        ),
+        "changes_location": True,
+        "creates_place": False,
+        "presence_mode": "present",
+        "tags": ["arrive", "enter", "buoc_vao", "di_toi", "den_noi"],
+    },
+    "arrive_new_place": {
+        "id": "arrive_new_place",
+        "label": "Di chuyển tới địa điểm mới phát sinh trong hội thoại",
+        "description": (
+            "Nhân vật hoặc người chơi thực sự đi tới một địa điểm mới chưa có trong bản đồ (như phòng trọ, ký túc xá, quán nước đầu ngõ); "
+            "hệ thống tự động tạo node địa điểm mới gắn vào cây không gian. "
+            "Arrived at a newly introduced location dynamically added to the spatial tree."
+        ),
+        "changes_location": True,
+        "creates_place": True,
+        "presence_mode": "present",
+        "tags": ["new_place", "dynamic_location", "dia_diem_moi", "phong_tro", "quan_moi"],
+    },
+    "depart_unspecified": {
+        "id": "depart_unspecified",
+        "label": "Rời khỏi phòng / ra về ngoài cảnh hiện tại",
+        "description": (
+            "Nhân vật tạm biệt, mở cửa bước ra ngoài hoặc ra về mà chưa nêu tên địa điểm cụ thể trong bản đồ; "
+            "chuyển sang không gian lối ra / trên đường về thay vì để trống vị trí. "
+            "Character leaves the current room or heads home without a specific mapped destination."
+        ),
+        "changes_location": True,
+        "creates_place": True,
+        "presence_mode": "present",
+        "tags": ["leave", "depart", "roi_di", "ra_ve", "buoc_ra"],
+    },
+}
 
 
 # -----------------------------------------------------------------------------
@@ -542,6 +710,22 @@ RESPONDER_ROLE_POOL: dict[str, dict] = {
         "decision_threshold": 0.45,
         "tags": ["frame", "sticky", "continuity", "tiep_dien", "thi_tham", "dm"],
     },
+    "collective_member": {
+        "id": "collective_member",
+        "label": "Thành viên tập thể được gọi chung ('mọi người')",
+        "description": (
+            "Thành viên đang có mặt (hoặc trong nhóm chat) khi người chơi gọi/chào/hỏi tập thể "
+            "('mọi người', 'cả nhóm', 'tất cả'); tất cả thành viên đều có quyền phản hồi nối tiếp theo thứ tự. "
+            "Co-located member collectively addressed as part of 'everyone / the whole group'."
+        ),
+        "beat1_allowed": True,
+        "chain_allowed": True,
+        "requires_public_exposure": False,
+        "base_weight": 75.0,
+        "chain_weight": 85.0,
+        "decision_threshold": 0.25,
+        "tags": ["collective", "member", "moi_nguoi", "ca_nhom", "all_present"],
+    },
     "intended_audience": {
         "id": "intended_audience",
         "label": "Khán giả mục tiêu chờ hành động công khai",
@@ -700,6 +884,21 @@ RESPONDER_TRIGGER_POOL: dict[str, dict] = {
         "tags": ["disruption", "shock", "sudden", "bat_ngo", "su_co"],
         "cues": ["đổ nước", "làm rơi", "hét lên", "bật dậy", "xông vào"],
     },
+    "collective_all_present": {
+        "id": "collective_all_present",
+        "label": "Gọi / nói chuyện với toàn bộ mọi người có mặt",
+        "description": (
+            "Người chơi chào, tạm biệt, thông báo hoặc hỏi tập thể cả nhóm ('mọi người', 'cả nhóm', 'tất cả', 'các cậu'), "
+            "kể cả khi có gọi thêm tên riêng 1 người; toàn bộ nhân vật có mặt đều được gọi nối tiếp (ưu tiên người được nhắc tên trước). "
+            "Collective address targeting all co-located members sequentially."
+        ),
+        "max_responders": 8,
+        "allows_chain": True,
+        "conditional_handoff": False,
+        "override_chain_cap": True,
+        "tags": ["collective", "all_present", "moi_nguoi", "ca_nhom", "ca_phong", "tat_ca", "everyone"],
+        "cues": ["mọi người", "cả nhóm", "cả phòng", "tất cả", "các bạn", "các cậu", "mấy đứa", "cả nhà", "anh em"],
+    },
 }
 
 
@@ -768,6 +967,15 @@ def pool_documents(pool_name: str) -> list[tuple[str, str]]:
                 f"{spec['description']} Tags: {', '.join(spec.get('tags') or [])}",
             )
             for rid, spec in RESPONDER_ROLE_POOL.items()
+        ]
+    if pool_name == "spatial_transitions":
+        return [
+            (
+                tid,
+                f"{spec['label']} (changes={spec['changes_location']}, mode={spec['presence_mode']}). "
+                f"{spec['description']} Tags: {', '.join(spec.get('tags') or [])}",
+            )
+            for tid, spec in SPATIAL_TRANSITION_POOL.items()
         ]
     raise ValueError(f"Unknown pool name: {pool_name}")
 

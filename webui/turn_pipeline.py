@@ -19,8 +19,6 @@ def decision_models(options):
     ex_prov = (options.get("extract_provider") or "openrouter").strip().lower()
     ex_model = (options.get("extract_model") or "").strip()
     if ex_prov == "openrouter":
-        if not ex_model and options.get("provider") == "openrouter":
-            ex_model = options.get("model")
         return director, ex_model or "deepseek/deepseek-v4.1-flash-1017"
     fallback_default = "gpt-6-luna" if ex_prov == "agy_byom" else (options.get("model") or "")
     return director, {
@@ -103,8 +101,16 @@ def route_turn(key, director, extractor, pack, state, history, *, source, channe
                extract_fn=None, direct_fn=None, embedder=None):
     """Run Phase 1 and apply the pre-render state transition on user turns."""
     if state.get("simulation_enabled") is True:
+        opts = options or {}
+        logic_reasoning = str(opts.get("extract_reasoning") or "medium").strip().lower()
+        try:
+            logic_max_tokens = max(900, min(16000, int(opts.get("extract_max_tokens") or 3200)))
+        except (TypeError, ValueError):
+            logic_max_tokens = 3200
         if extract_fn is None and group._has_extract_auth(key, extractor):
-            extract_fn = lambda sys_p, u_txt: group.extract_json(key, extractor, sys_p, u_txt, max_tokens=900)
+            extract_fn = lambda sys_p, u_txt: group.extract_json(
+                key, extractor, sys_p, u_txt, max_tokens=logic_max_tokens, reasoning=logic_reasoning,
+            )
         if direct_fn is None and key:
             direct_fn = lambda s2_pack, s2_state, s2_hist: group.direct(
                 key, director, s2_pack, s2_state, s2_hist,

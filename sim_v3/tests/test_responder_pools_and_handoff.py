@@ -178,6 +178,224 @@ class ResponderPoolsAndHandoffTests(unittest.TestCase):
         self.assertEqual(t_pass["handoff"]["next_speaker"], "kim_ngan")
         self.assertIn("npc_passes_ball", t_pass["handoff"]["next_why"])
 
+    def test_collective_all_present_mixed_with_named_callout_calls_all_4_members(self):
+        pack, state = _k25_all_present()
+        history = [{"turn_id": 1, "speaker": "user", "content": '"vậy tạm biệt mọi người nhé! chào Ngân nha!"'}]
+
+        d1, state, _ = route_v3_turn(
+            "k", "d", "e", pack, state, history,
+            new_user_turn=True, options={"chain_max": 2, "use_logic_llm": False},
+        )
+        self.assertEqual(d1["v3_meta"]["responder_trigger"], "collective_all_present")
+        self.assertEqual(d1["speaker"], "kim_ngan")
+        self.assertTrue(d1["v3_meta"]["responder"]["collective_all"])
+        roles_map = {r["id"]: r["role"] for r in d1["v3_meta"]["participant_roles"]}
+        self.assertEqual(roles_map["kim_ngan"], "direct_addressee")
+        self.assertEqual(roles_map["duong_ngoc_anh"], "collective_member")
+        self.assertEqual(roles_map["nguyen_minh_hien"], "collective_member")
+        self.assertEqual(roles_map["nguyen_thanh_binh"], "collective_member")
+        self.assertEqual(set(d1["v3_meta"]["queued_responders"]), {"duong_ngoc_anh", "nguyen_minh_hien", "nguyen_thanh_binh"})
+
+        spoken = [d1["speaker"]]
+        cur_dec = d1
+        for beat in range(2, 5):
+            t_reply, state = commit_v3_npc_reply(
+                pack, state, history, cur_dec,
+                f'*{cur_dec["speaker_name"]} vẫy tay chào.* "Về cẩn thận nhé!"',
+                chain_max=2,
+            )
+            history.append(t_reply)
+            nxt = t_reply["handoff"]["next_speaker"]
+            self.assertIsNotNone(nxt, f"Expected handoff on beat {beat - 1}")
+            self.assertTrue(t_reply["handoff"]["collective_all"])
+            cur_dec, state, _ = route_v3_turn(
+                "k", "d", "e", pack, state, history,
+                source="npc_chain", force=nxt, new_user_turn=False, options={"chain_max": 2},
+            )
+            spoken.append(cur_dec["speaker"])
+
+        t_last, state = commit_v3_npc_reply(
+            pack, state, history, cur_dec,
+            f'*{cur_dec["speaker_name"]} gật đầu chào.* "Mai gặp lại nhé."',
+            chain_max=2,
+        )
+        self.assertEqual(set(spoken), {"kim_ngan", "duong_ngoc_anh", "nguyen_minh_hien", "nguyen_thanh_binh"})
+        self.assertEqual(len(spoken), 4)
+        self.assertIsNone(t_last["handoff"]["next_speaker"])
+
+    def test_collective_all_present_turn1_mixed_callout_anh_and_3rd_person_guard(self):
+        pack, state = _k25_all_present()
+        u1 = '"Xong rồi nhỉ, về thôi mọi người! Ánh có ghé trọ tao không hay cút?"'
+        h1 = [{"turn_id": 1, "speaker": "user", "content": u1}]
+        d1, st1, _ = route_v3_turn(
+            "k", "d", "e", pack, copy.deepcopy(state), h1,
+            new_user_turn=True, options={"chain_max": 2, "use_logic_llm": False},
+        )
+        self.assertEqual(d1["v3_meta"]["responder_trigger"], "collective_all_present")
+        self.assertEqual(d1["speaker"], "duong_ngoc_anh")
+        self.assertEqual(len(d1["v3_meta"]["queued_responders"]), 3)
+
+        # 3rd-person mention ("trước mặt mọi người") inside whisper MUST stay whisper & single partner!
+        h_priv = [{"turn_id": 1, "speaker": "user", "content": '*tôi ghé tai Bình thì thầm* "Đừng trêu mình trước mặt mọi người nhé!"'}]
+        d_priv, _, _ = route_v3_turn(
+            "k", "d", "e", pack, copy.deepcopy(state), h_priv,
+            new_user_turn=True, options={"chain_max": 2, "use_logic_llm": False},
+        )
+        self.assertEqual(d_priv["v3_meta"]["active_frame"]["state_id"], "private_whisper")
+        self.assertEqual(d_priv["speaker"], "nguyen_thanh_binh")
+        self.assertEqual(d_priv["v3_meta"]["queued_responders"], [])
+
+        # chain_max=0 still suppresses collective chain
+        d_z, st_z, _ = route_v3_turn(
+            "k", "d", "e", pack, copy.deepcopy(state), h1,
+            new_user_turn=True, options={"chain_max": 0, "use_logic_llm": False},
+        )
+        t_z, _ = commit_v3_npc_reply(pack, st_z, h1, d_z, '"Ừ ghé!"', chain_max=0)
+        self.assertIsNone(t_z["handoff"]["next_speaker"])
+
+    def test_manual_continue_drains_collective_queue_and_never_repeats_last_speaker(self):
+        pack, state = _k25_all_present()
+        h = [{"turn_id": 1, "speaker": "user", "content": '"vậy tạm biệt mọi người nhé! chào Ngân nha!"'}]
+
+        # Turn 1 (User): kim_ngan responds first
+        d1, st, _ = route_v3_turn(
+            "k", "d", "e", pack, state, h,
+            new_user_turn=True, options={"chain_max": 0, "use_logic_llm": False},
+        )
+        self.assertEqual(d1["speaker"], "kim_ngan")
+        t2, st = commit_v3_npc_reply(pack, st, h, d1, '"Chào mọi người. Tạm biệt ông."', chain_max=0)
+        h.append(t2)
+
+        # Manual "▶ Tiếp diễn" (new_user_turn=False, source="user") pops the remaining collective members without repeating kim_ngan
+        seen = [d1["speaker"]]
+        for _ in range(3):
+            dn, st, _ = route_v3_turn(
+                "k", "d", "e", pack, st, h,
+                source="user", new_user_turn=False, options={"chain_max": 0, "use_logic_llm": False},
+            )
+            sp = dn["speaker"]
+            self.assertNotEqual(sp, seen[-1])
+            self.assertNotIn(sp, seen)
+            seen.append(sp)
+            tn, st = commit_v3_npc_reply(pack, st, h, dn, f'"Tạm biệt nhé!"', chain_max=0)
+            h.append(tn)
+
+        self.assertEqual(
+            set(seen),
+            {"kim_ngan", "duong_ngoc_anh", "nguyen_minh_hien", "nguyen_thanh_binh"},
+        )
+
+    def test_manual_continue_after_deleting_npc_reply_runs_stage1_on_unanswered_user_turn(self):
+        pack, state = _k25_all_present()
+        state["clock"] = {"day": 1, "hour": 14, "minute": 30, "mode": "clock"}
+        # Simulate user having sent a turn and then deleted the old NPC reply before clicking "▶ Tiếp diễn"
+        h = [{
+            "turn_id": 1,
+            "speaker": "user",
+            "content": "*Lát sau, Ngân đang đi trên hành lang trường thì tôi quay sang hỏi Bình.* \"Bình ơi xong chưa?\"",
+        }]
+        d1, st1, _ = route_v3_turn(
+            "k", "d", "e", pack, state, h,
+            source="user", new_user_turn=False, options={"use_logic_llm": False},
+        )
+        self.assertNotEqual(d1["v3_meta"]["stage1_source"], "continuation")
+        self.assertGreaterEqual(d1["v3_meta"]["duration_minutes"], 10)
+        self.assertEqual(d1["speaker"], "nguyen_thanh_binh")
+
+    def test_offscreen_dyad_pronouns_scope_to_partner_without_user_bleed_or_false_surgery(self):
+        from webui import group, judge, rpformat
+
+        pack, state = _k25_all_present()
+        state["locations"]["hanh_lang_3"] = {
+            "name": "Hành Lang Tầng 3", "parent": None, "tags": ["public"], "travel_min": 1,
+        }
+        state["locations"]["nha_xe"] = {
+            "name": "Nhà Xe", "parent": None, "tags": ["public"], "travel_min": 3, "dynamic": True,
+        }
+        state["entities"]["user"]["location_id"] = "hanh_lang_3"
+        state["entities"]["duong_ngoc_anh"]["location_id"] = "nha_xe"
+        state["entities"]["kim_ngan"]["location_id"] = "hanh_lang_3"
+        state["entities"]["nguyen_minh_hien"]["location_id"] = "hanh_lang_3"
+        state["entities"]["nguyen_thanh_binh"]["location_id"] = "phong_302"
+
+        edges = state.setdefault("relationships", {}).setdefault("edges", {})
+        edges.setdefault("nguyen_minh_hien", {})["user"] = {
+            "tag": "bạn thân", "level": 78, "default": {"self": "tao", "call": "mày"}, "lock": "observed",
+        }
+        edges["nguyen_minh_hien"]["kim_ngan"] = {
+            "tag": "lớp phó", "level": 42,
+            "default": {"self": "tôi", "call": "bà"},
+            "overrides": {"public_formal": {"self": "tôi", "call": "cậu"}},
+        }
+        edges.setdefault("kim_ngan", {})["user"] = {
+            "tag": "tôn sùng", "level": 98, "default": {"self": "tui", "call": "ông"}, "lock": "observed",
+        }
+        edges["kim_ngan"]["nguyen_minh_hien"] = {
+            "tag": "bạn cùng nhóm", "level": 40,
+            "default": {"self": "tôi", "call": "cậu"},
+            "overrides": {"tense": {"self": "tôi", "call": "bạn"}},
+        }
+
+        h = [{
+            "turn_id": 1,
+            "speaker": "user",
+            "content": "*Tôi nhìn sang Hiển đang giải thích với Ngân trên hành lang tầng 3.*",
+        }]
+        d1, st1, _ = route_v3_turn(
+            "k", "d", "e", pack, state, h,
+            new_user_turn=True, force="nguyen_minh_hien", options={"use_logic_llm": False},
+        )
+        self.assertEqual(d1["speaker"], "nguyen_minh_hien")
+        self.assertEqual(d1["reaction_toward"], "kim_ngan")
+        # Move user away to nha_xe (off-screen dyad): user MUST NOT bleed into Hien/Ngan pronoun context
+        st_away = copy.deepcopy(st1)
+        st_away["entities"]["user"]["location_id"] = "nha_xe"
+        eff_hien, focus_hien = group.speaker_pronoun_context(
+            pack, st_away, h, "nguyen_minh_hien", ["user"], dec=d1,
+        )
+        self.assertNotIn("user", eff_hien)
+        self.assertIn("kim_ngan", eff_hien)
+        self.assertEqual(focus_hien, "kim_ngan")
+        self.assertIsNone(
+            judge.detect_pronoun_slip(
+                '"Vụ lúc nãy... bà đừng có tin nó."',
+                pack, st_away, "nguyen_minh_hien", eff_hien, focus_hien,
+            )
+        )
+
+        # Beat 2: Kim Ngan replies to Hien
+        hien_reply = '*Hiển gãi đầu.* "Vụ lúc nãy... bà đừng có tin thằng Nem."'
+        t2, st2 = commit_v3_npc_reply(pack, st1, h, d1, hien_reply)
+        h.append(t2)
+        d2, st2, _ = route_v3_turn(
+            "k", "d", "e", pack, st2, h,
+            source="npc_chain", new_user_turn=False, force="kim_ngan", options={"use_logic_llm": False},
+        )
+        self.assertEqual(d2["reaction_toward"], "nguyen_minh_hien")
+        st2_away = copy.deepcopy(st2)
+        st2_away["entities"]["user"]["location_id"] = "nha_xe"
+        eff_ngan, focus_ngan = group.speaker_pronoun_context(
+            pack, st2_away, h, "kim_ngan", ["user"], dec=d2,
+        )
+        self.assertNotIn("user", eff_ngan)
+        self.assertEqual(focus_ngan, "nguyen_minh_hien")
+        pr_ngan = rpformat.resolve_pronouns(pack, st2_away, "kim_ngan", eff_ngan, focus_id=focus_ngan)
+        self.assertEqual(pr_ngan["focus_pair"]["self"], "tôi")
+        self.assertEqual(pr_ngan["focus_pair"]["call"], "cậu")
+        # Catch "tui" bleed onto "tôi - cậu", while allowing proper "tôi - cậu"
+        slip_bad = judge.detect_pronoun_slip(
+            '"Cậu không cần giải thích đâu. Tui không quan tâm."',
+            pack, st2_away, "kim_ngan", eff_ngan, focus_ngan,
+        )
+        self.assertIsNotNone(slip_bad)
+        self.assertEqual(slip_bad["slipped"], "tui")
+        self.assertIsNone(
+            judge.detect_pronoun_slip(
+                '"Cậu không cần giải thích đâu. Tôi không quan tâm."',
+                pack, st2_away, "kim_ngan", eff_ngan, focus_ngan,
+            )
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

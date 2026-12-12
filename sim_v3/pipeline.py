@@ -9,6 +9,7 @@ from . import (
     continuity,
     epistemic,
     living_world,
+    location_tracker,
     memory,
     pools,
     presence,
@@ -16,6 +17,7 @@ from . import (
     responder,
     spatial,
     stage1_logic,
+    time_engine,
 )
 from .embeddings import DEFAULT_EMBED_MODEL, HybridRetriever, OpenRouterEmbedder
 
@@ -172,28 +174,86 @@ def build_micro_context_pack(
     viewers = [speaker] if speaker in (pack.get("characters") or {}) else ["user"]
     frame = continuity.get_active_frame(pack, state)
     locations = state.get("locations") or pack.get("locations") or {}
-    user_ent = (state.get("entities") or {}).get("user") or {}
+    chars = pack.get("characters") or {}
+    entities = state.get("entities") or {}
+    user_ent = entities.get("user") or {}
+    user_loc = user_ent.get("location_id")
     ch_type = (state.get("active_channel") or {}).get("channel_type", "in_person")
+    time_info = decision.get("_v3_time_info") or {}
+    clock_str = time_engine.format_clock_rich(state.get("clock"))
+
+    lines = [
+        "[NHẬN THỨC THỜI GIAN & KHÔNG GIAN HIỆN TẠI]",
+        f"- Thời điểm hiện tại: {clock_str}.",
+    ]
+    mins_elapsed = int(time_info.get("duration_minutes") or 0)
+    if mins_elapsed > 0:
+        b_short = time_engine.format_clock_short(time_info.get("clock_before"))
+        a_short = time_engine.format_clock_short(time_info.get("clock_after") or state.get("clock"))
+        reason_t = str(time_info.get("reason") or "").strip()
+        span = f"{b_short} → {a_short}" if (b_short and a_short) else ""
+        detail = " · ".join(x for x in (span, reason_t) if x)
+        lines.append(f"- Thời gian vừa trôi qua ở lượt này: +{mins_elapsed} phút" + (f" ({detail})." if detail else "."))
 
     if ch_type == "in_person":
-        loc_id = user_ent.get("location_id")
-        loc_name = (locations.get(loc_id) or {}).get("name") or loc_id or "chưa rõ"
+        loc_id = ((entities.get(speaker) or {}).get("location_id") if speaker in chars else None) or user_loc
+        loc_bc = time_engine.location_breadcrumb(locations, loc_id)
+        loc_node = locations.get(loc_id) or {}
+        loc_desc = str(loc_node.get("desc") or "").strip()
         sub_zone = frame.get("sub_zone", "main_area")
         present = presence.co_located_npcs(pack, state, loc_id)
-        present_names = ", ".join(_name(pack, c) for c in present) or "chỉ có người chơi"
-        place_line = f"Địa điểm: {loc_name} (khu vực: {sub_zone}). Có mặt tại phòng: {present_names}."
+        at_door = presence.at_door_npcs(pack, state, loc_id)
+        here_names = (([_name(pack, "user")] if user_loc == loc_id else []) + [_name(pack, c) for c in present])
+        present_names = ", ".join(here_names) or ("chỉ có một mình " + _name(pack, speaker) if speaker in chars else "chỉ có người chơi")
+        lines.append(f"- Địa điểm hiện tại của {_name(pack, speaker)}: {loc_bc} (khu vực: {sub_zone}). Đang có mặt cùng chỗ: {present_names}.")
+        if at_door:
+            lines.append(f"- Đang đứng ngoài cửa: {', '.join(_name(pack, c) for c in at_door)}.")
+        if loc_desc:
+            lines.append(f"- Mô tả không gian: {loc_desc}.")
+        adj_names = []
+        for edge in loc_node.get("adjacent") or []:
+            tgt = edge.get("to") if isinstance(edge, dict) else edge
+            if isinstance(tgt, str) and tgt in locations:
+                adj_names.append(str((locations.get(tgt) or {}).get("name") or tgt))
+        if adj_names:
+            lines.append(f"- Lối/không gian kề cận: {', '.join(adj_names[:4])}.")
     else:
+        loc_id = user_loc
         part_names = ", ".join(_name(pack, c) for c in frame.get("participants") or [])
-        place_line = f"Kênh liên lạc từ xa ({ch_type}): {part_names}. Không suy diễn vị trí vật lý xung quanh."
+        lines.append(f"- Kênh liên lạc từ xa ({ch_type}): {part_names}. Không suy diễn vị trí vật lý xung quanh.")
+
+    toward = decision.get("reaction_toward") or "user"
+    if speaker in chars and (toward == "user" or toward in chars) and toward != speaker and isinstance(pack.get("user"), dict) and pack["user"].get("name"):
+        try:
+            from webui import rpformat
+
+            local_ch = (["user"] if (ch_type != "in_person" or user_loc == loc_id) else []) + [
+                c for c in presence.co_located_npcs(pack, state, loc_id) if c != speaker
+            ]
+            if toward not in local_ch:
+                local_ch.append(toward)
+            pr_focus = rpformat.resolve_pronouns(pack, state, speaker, local_ch, focus_id=toward)
+            fp = pr_focus.get("focus_pair")
+            if fp:
+                lines.append(
+                    f"- Xưng hô trọng tâm lượt này: Khi nói với {fp['target_name']}, {_name(pack, speaker)} xưng '{fp['self']}' – gọi '{fp['call']}'."
+                )
+        except Exception:
+            pass
+
+    lines.append(
+        "- Nhận thức thực tế: Nhân vật ý thức rõ giờ giấc, buổi trong ngày và không gian đang đứng; "
+        "nếu thời gian vừa trôi qua đáng kể (như lát sau, hàng chục phút hay chuyển buổi), hãy phản ánh tự nhiên qua nhịp cảnh, tiến độ việc đang làm hoặc lời thoại."
+    )
 
     state_spec = pools.INTERACTION_STATE_POOL.get(frame["state_id"]) or pools.INTERACTION_STATE_POOL["public_room"]
     witness_names = ", ".join(_name(pack, c) for c in frame.get("participants") or [])
-    lines = [
+    lines.extend([
+        "",
         "[TRẠNG THÁI TƯƠNG TÁC & RANH GIỚI TIẾP NHẬN]",
-        f"- {place_line}",
         f"- Chế độ hiện tại: {state_spec['label']} (`{frame['state_id']}`) — người tiếp nhận: {witness_names}.",
         f"- Góc nhìn lượt này: {_name(pack, speaker)}. Chỉ dùng dữ kiện thuộc lịch sử/ký ức của góc nhìn này; không bịa sự kiện ở nơi khác hay tiết lộ điều chưa chứng kiến.",
-    ]
+    ])
 
     # Witness-filtered Memory + Belief + Agenda RAG
     last_user_text = next((m.get("content", "") for m in reversed(history or []) if m.get("speaker") == "user"), "")
@@ -241,7 +301,49 @@ def build_micro_context_pack(
         )
         if decision.get("_group_answer"):
             lines.append("- Đáp lại câu hỏi chung ngắn gọn, tự nhiên; nếu không biết thì nói chưa rõ, không bịa tin đồn.")
+        if decision.get("_collective_all"):
+            lines.append("- Lượt gọi 'mọi người/cả nhóm': chỉ viết phản ứng/lời chào của riêng nhân vật lượt này, KHÔNG viết hộ lời thoại của các thành viên khác vì họ sẽ tự đáp nối tiếp.")
     return "\n".join(lines)
+
+
+def _resolve_reaction_toward(
+    pack: dict,
+    state: dict,
+    history: list[dict],
+    speaker: str,
+    reaction: dict,
+    source: str,
+    effective_user_turn: bool,
+) -> str:
+    """Resolve who `speaker` is primarily addressing in this turn (`user` or partner `char_id`)."""
+    chars = pack.get("characters") or {}
+    if speaker not in chars:
+        return "user"
+    roles = reaction.get("participant_roles") or []
+    trigger_id = reaction.get("trigger_id")
+    is_dyad = trigger_id == "observed_dyad_interaction" or any(
+        isinstance(r, dict) and r.get("id") == speaker and r.get("role") in ("scene_co_actor", "action_target")
+        for r in roles
+    )
+    if is_dyad:
+        for r in roles:
+            if not isinstance(r, dict):
+                continue
+            pid = r.get("id")
+            if pid and pid != speaker and pid in chars and r.get("role") in ("scene_co_actor", "action_target", "direct_addressee"):
+                return pid
+    if (source == "npc_chain" or not effective_user_turn) and history:
+        prev_sp = history[-1].get("speaker")
+        if prev_sp in chars and prev_sp != speaker:
+            return prev_sp
+    ch_type = (state.get("active_channel") or {}).get("channel_type", "in_person")
+    entities = state.get("entities") or {}
+    sp_loc = (entities.get(speaker) or {}).get("location_id")
+    user_loc = (entities.get("user") or {}).get("location_id")
+    if ch_type != "in_person" or (sp_loc and sp_loc == user_loc):
+        return "user"
+    others = [c for c in presence.co_located_npcs(pack, state, sp_loc) if c != speaker]
+    return others[0] if others else "user"
 
 
 def route_v3_turn(
@@ -277,14 +379,17 @@ def route_v3_turn(
     if embedder is None:
         embedder = make_embedder(key, opts, db_path=db_path)
 
+    effective_user_turn = bool(new_user_turn) or (
+        source != "npc_chain" and bool(history) and history[-1].get("speaker") == "user"
+    )
     embed_cost_before = float(getattr(embedder, "total_cost", 0.0) or 0.0) if embedder is not None else 0.0
     logic_cost = 0.0
     user_text = ""
-    if new_user_turn and history and history[-1].get("speaker") == "user":
+    if effective_user_turn and history and history[-1].get("speaker") == "user":
         user_text = str(history[-1].get("content") or "")
 
     # ----------------------------------------------------------------- STAGE 1
-    if new_user_turn and user_text:
+    if effective_user_turn and user_text:
         st["v3_turn_queue"] = {"pending_responders": [], "deferred_audience": [], "trigger_id": None}
         use_logic = opts.get("use_logic_llm", True) is not False
         stage1 = stage1_logic.run_stage1(
@@ -344,14 +449,47 @@ def route_v3_turn(
         for cid in (ev.get("witnesses") or [])
         if cid in chars
     ))
-    if source == "npc_chain" and history:
-        already = set()
+    queued_reason: str | None = None
+    if not effective_user_turn and history:
+        already: set[str] = set()
         for m in reversed(history):
             if m.get("speaker") == "user":
                 break
             if m.get("speaker") in chars:
                 already.add(m["speaker"])
-        stage2_viewers = [c for c in stage2_viewers if c not in already]
+        last_npc = history[-1].get("speaker") if history[-1].get("speaker") in chars else None
+
+        if not force:
+            q = st.get("v3_turn_queue") or {}
+            pending = q.get("pending_responders") or []
+            for idx, item in enumerate(pending):
+                cand_id = item.get("id") if isinstance(item, dict) else None
+                if cand_id and cand_id in stage2_viewers and cand_id not in already:
+                    pending.pop(idx)
+                    force = cand_id
+                    queued_reason = item.get("reason") or "queued_continuation"
+                    break
+
+        if not force and stage2_viewers:
+            unspoken = [c for c in stage2_viewers if c not in already]
+            if not unspoken and last_npc in stage2_viewers and len(stage2_viewers) > 1:
+                unspoken = [c for c in stage2_viewers if c != last_npc]
+            if unspoken:
+                stage2_viewers = unspoken
+                unspoken_set = set(unspoken)
+                stage1 = {
+                    **stage1,
+                    "events": [
+                        {
+                            **ev,
+                            "witnesses": [
+                                w for w in (ev.get("witnesses") or [])
+                                if w == "user" or w in unspoken_set
+                            ],
+                        }
+                        for ev in (stage1.get("events") or [])
+                    ],
+                }
 
     directed: dict = {}
     decision_cost = 0.0
@@ -392,14 +530,18 @@ def route_v3_turn(
         chain_max=chain_max,
         source=source,
     )
-    if new_user_turn:
+    if queued_reason:
+        reaction["reason"] = queued_reason
+    if effective_user_turn:
         st["v3_turn_queue"] = {
             "pending_responders": copy.deepcopy(reaction.get("queue") or []),
             "deferred_audience": copy.deepcopy(reaction.get("deferred_audience") or []),
             "trigger_id": reaction.get("trigger_id"),
+            "collective_all": bool(reaction.get("collective_all")),
         }
 
     speaker = reaction.get("speaker") or NARRATOR
+    reaction_toward = _resolve_reaction_toward(pack, st, history, speaker, reaction, source, effective_user_turn)
     active_frame = stage1["active_frame"]
     v3_meta = {
         "engine": "v3",
@@ -416,7 +558,13 @@ def route_v3_turn(
         "queued_responders": [q.get("id") for q in (reaction.get("queue") or [])],
         "deferred_audience": [d.get("id") for d in (reaction.get("deferred_audience") or [])],
         "duration_minutes": stage1.get("duration_minutes", 0),
+        "action_duration_group": stage1.get("action_duration_group"),
+        "time_reason": stage1.get("time_reason") or "",
+        "clock_before": stage1.get("clock_before"),
+        "clock_after": stage1.get("clock_after") or copy.deepcopy(st.get("clock")),
         "created_location": stage1.get("created_location"),
+        "entity_moves": list(stage1.get("entity_moves") or []),
+        "occupied_locations": presence.occupied_locations_summary(pack, st),
         "stage2_viewers": stage2_viewers,
         "living_world_events": lw_events,
         "responder": {k: v for k, v in reaction.items() if k not in ("queue", "deferred_audience", "participant_roles", "candidates_debug")},
@@ -438,8 +586,9 @@ def route_v3_turn(
         "speaker_conf": directed.get("speaker_conf", 1.0 if speaker != NARRATOR else 0.0),
         "speaker_probs": directed.get("speaker_probs") or {},
         "reaction_action": reaction.get("action", "reply"),
-        "reaction_toward": "user",
+        "reaction_toward": reaction_toward,
         "_group_answer": bool(reaction.get("is_group_question")),
+        "_collective_all": bool(reaction.get("collective_all")),
         "owed": [],
         "requested_replies": [],
         "arriving": [],
@@ -456,6 +605,13 @@ def route_v3_turn(
         "cost": total_cost,
         "v3_meta": v3_meta,
         "_v3_query_vec": stage1.get("query_vec"),
+        "_v3_time_info": {
+            "duration_minutes": stage1.get("duration_minutes", 0),
+            "group": stage1.get("action_duration_group"),
+            "reason": stage1.get("time_reason") or "",
+            "clock_before": stage1.get("clock_before"),
+            "clock_after": stage1.get("clock_after") or copy.deepcopy(st.get("clock")),
+        },
     }
     st = sync_legacy_fields(pack, st)
     return decision, st, total_cost
@@ -515,6 +671,14 @@ def commit_v3_npc_reply(
         if isinstance(ent, dict):
             ent["silence_turns"] = 0 if cid == speaker else int(ent.get("silence_turns") or 0) + 1
 
+    # Track post-reply NPC movements from the NPC's own reply narration
+    applied_post_moves: list[dict] = []
+    if speaker in (pack.get("characters") or {}):
+        raw_post_moves = location_tracker.extract_chat_movements(pack, st, text, actor_id=speaker)
+        _, applied_post_moves, _ = location_tracker.apply_tracked_movements(
+            pack, st, raw_post_moves, clock=st.get("clock"),
+        )
+
     # Embed new episodic events into SQLite cache once at commit time (if embedder active)
     if embedder is not None and session_id:
         to_cache: list[tuple[str, str]] = []
@@ -545,6 +709,7 @@ def commit_v3_npc_reply(
         "observers": list(reply_ev["observers"]),
         "events": [reply_ev],
         "reaction_action": decision.get("reaction_action", "reply"),
+        "post_reply_moves": applied_post_moves,
         "v3_meta": decision.get("v3_meta"),
     }
     handoff = responder.evaluate_post_reply_handoff(
@@ -553,4 +718,7 @@ def commit_v3_npc_reply(
     turn_result["handoff"] = handoff
     if isinstance(decision.get("v3_meta"), dict):
         decision["v3_meta"]["handoff"] = copy.deepcopy(handoff)
+        if applied_post_moves:
+            decision["v3_meta"]["post_reply_moves"] = copy.deepcopy(applied_post_moves)
+        decision["v3_meta"]["occupied_locations"] = presence.occupied_locations_summary(pack, st)
     return turn_result, sync_legacy_fields(pack, st)

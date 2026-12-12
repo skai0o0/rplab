@@ -7,7 +7,7 @@ import datetime
 import json
 from typing import Any, Callable
 
-from . import continuity, epistemic, pools, presence, request_budget as rb, spatial
+from . import continuity, epistemic, location_tracker, pools, presence, request_budget as rb, spatial
 from .embeddings import HybridRetriever, OpenRouterEmbedder
 
 STAGE1_SYSTEM_PROMPT = (
@@ -19,19 +19,26 @@ STAGE1_SYSTEM_PROMPT = (
     '"delivery_state":"<state_id trong candidate_states>",'
     '"target_ids":["<char_id>"],'
     '"responder_trigger":"<trigger_id trong candidate_triggers>",'
-    '"participant_roles":[{"id":"<char_id>","role":"direct_addressee|scene_co_actor|action_target|frame_partner|intended_audience|bystander_witness|mentioned_only","priority":1,"reason":"..."}],'
+    '"participant_roles":[{"id":"<char_id>","role":"direct_addressee|scene_co_actor|action_target|frame_partner|collective_member|intended_audience|bystander_witness|mentioned_only","priority":1,"reason":"..."}],'
     '"sub_zone":"main_area|corner|doorway|window_balcony|<tên ngắn>",'
     '"time_continuity":"simultaneous|sequential|ongoing_activity|time_skip|future_mention_only",'
     '"action_duration_group":"<group_id trong candidate_durations>",'
     '"duration_minutes":<số nguyên trong [min_min, max_min]>,'
     '"move_to":null,"moving_companions":[],'
     '"new_location":null,'
+    '"entity_moves":[{"actor_id":"user|<char_id>","transition":"stay_here|shift_subzone|at_doorway|depart_in_transit|arrive_known|arrive_new_place|depart_unspecified","to_location_id":null,"new_location_name":null}],'
     '"events":[{"text":"<trích nguyên văn đoạn trong tin người chơi>","delivery_state":"<state_id>","target_ids":["<char_id>"]}],'
     '"claims":[{"subject":"...","predicate":"...","value":"...","evidence_quote":"<trích nguyên văn>"}],'
     '"plans":[{"text":"...","place_id":null,"with_actors":[],"due_hours":null,"evidence_quote":"<trích nguyên văn>"}]}\n'
     "Quy tắc cứng: không sửa chữ trong events[].text; không thêm nhân vật vắng mặt hoặc khán giả gián tiếp vào target_ids của sự kiện kín; "
+    "về vị trí (entity_moves/move_to): chỉ ghi nhận di chuyển khi nhân vật/người chơi THỰC SỰ bước đi/rời phòng/vào phòng trong lời kể, KHÔNG đổi vị trí khi mới chỉ hỏi hoặc rủ rê trong lời thoại; "
+    "nếu cùng 1 câu có nhiều nhóm nhân vật ở các nơi khác nhau, tách rõ từng actor trong entity_moves theo đúng vị trí của họ và đặt move_to đúng điểm đến của riêng user; "
     "nếu nhắn/nói riêng cho A làm trò cho B coi thì đặt A là direct_addressee (trong target_ids) và B là intended_audience (NGOÀI target_ids); "
     "nếu người chơi quan sát 2 nhân vật A và B đang tương tác trực tiếp với nhau thì đặt cả A và B là scene_co_actor; "
+    "nếu người chơi nói với 'mọi người / cả nhóm / cả phòng / tất cả / các cậu' (kể cả khi gọi thêm tên riêng 1 người như 'tạm biệt mọi người, chào Ngân nha!'), "
+    "đặt responder_trigger='collective_all_present', người được gọi tên riêng là 'direct_addressee', và TẤT CẢ nhân vật có mặt còn lại là 'collective_member'; "
+    "về thời gian: lời trao đổi/hành động thực tế luôn trôi >= 1 phút (dialogue_turn 1-4p), 'lát sau/một lúc sau' dùng brief_pause (5-15p), "
+    "'sau 1 tiếng 30 phút/2 tiếng' dùng explicit_duration_skip với đúng tổng phút, chuyển buổi dùng day_part_shift; "
     "nếu không có dấu hiệu thoát/đổi trạng thái rõ ràng thì giữ continuity_action='continue' với active_frame."
 )
 
@@ -344,17 +351,40 @@ def run_stage1(
     else:
         result = continuity.deterministic_stage1(pack, st, history, user_text, embedder=embedder, query_vec=query_vec)
 
-    # Validate optional user move + advance clock monotonically
-    moved_to = None
-    if proposal and isinstance(proposal, dict):
-        new_mins, moved_to = _apply_validated_movement(
-            pack, result["state"], proposal, duration_minutes=result["duration_minutes"],
-        )
-        result["duration_minutes"] = new_mins
-        if moved_to:
-            result["active_frame"] = copy.deepcopy(result["state"]["interaction_frame"])
+    # Validate user & NPC chat movements (both Logic LLM proposals and deterministic narration)
+    raw_moves = location_tracker.extract_chat_movements(
+        pack, result["state"], user_text, actor_id="user", llm_proposal=proposal if isinstance(proposal, dict) else None,
+    )
+    travel_min, applied_moves, move_events = location_tracker.apply_tracked_movements(
+        pack, result["state"], raw_moves, clock=result["state"].get("clock"),
+    )
+    moved_to = next((m["to"] for m in applied_moves if m["actor_id"] == "user"), None)
+    if applied_moves:
+        result["duration_minutes"] = max(result["duration_minutes"], travel_min)
+        result["active_frame"] = copy.deepcopy(result["state"]["interaction_frame"])
+        if not result.get("created_location"):
+            result["created_location"] = next(
+                (m["created_location"] for m in applied_moves if m.get("created_location")), None,
+            )
+        # Refresh reception on last event so newly arrived NPCs or new destination witnesses are immediately active
+        last_ev = result["events"][-1]
+        u_loc_now = (result["state"].get("entities") or {}).get("user", {}).get("location_id")
+        last_ev["location_id"] = u_loc_now
+        present_now = presence.co_located_npcs(pack, result["state"], u_loc_now)
+        if last_ev.get("delivery_state") == "public_room":
+            voc_now = continuity.resolve_vocative_addressees(pack, user_text, present_now)
+            w_now, o_now, cue_now = continuity.compute_reception(pack, result["state"], "public_room", "user", voc_now)
+            last_ev["witnesses"] = w_now
+            last_ev["observers"] = o_now
+            if voc_now:
+                last_ev["target_ids"] = voc_now
+            result["vocatives"] = voc_now
+            result["participant_roles"] = []
 
-    result["state"]["clock"] = advance_clock(result["state"].get("clock"), result["duration_minutes"])
+    clock_before = copy.deepcopy(result["state"].get("clock"))
+    result["state"]["clock"] = advance_clock(clock_before, result["duration_minutes"])
+    result["clock_before"] = clock_before
+    result["clock_after"] = copy.deepcopy(result["state"]["clock"])
     for ev in result["events"]:
         ev["clock"] = copy.deepcopy(result["state"]["clock"])
 
@@ -385,6 +415,8 @@ def run_stage1(
 
     result["plans"] = plans
     result["moved_to"] = moved_to
+    result["entity_moves"] = applied_moves
+    result["move_events"] = move_events
     result["stage1_source"] = source
     result["logic_error"] = logic_error
     result["logic_cost"] = round(stage1_cost, 7)

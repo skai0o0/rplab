@@ -260,3 +260,100 @@ def apply_npc_move(
         "observers": [],
     })
     return events
+
+
+def _breadcrumb(locations: dict[str, dict], loc_id: str | None) -> list[str]:
+    if not loc_id:
+        return ["Chưa rõ vị trí"]
+    chain: list[str] = []
+    seen: set[str] = set()
+    cur: str | None = loc_id
+    while cur and cur not in seen and cur in locations:
+        seen.add(cur)
+        node = locations.get(cur) or {}
+        chain.append(str(node.get("name") or cur))
+        cur = node.get("parent")
+    return list(reversed(chain)) if chain else [str(loc_id)]
+
+
+def occupied_locations_summary(pack: dict, state: dict) -> list[dict]:
+    """Return ONLY locations that currently contain >= 1 entity (User or Cast NPC), user's location first."""
+    locations = (state.get("locations") or pack.get("locations") or {}) if isinstance(state, dict) else {}
+    entities = (state.get("entities") or {}) if isinstance(state, dict) else {}
+    user_ent = entities.get("user") or {}
+    user_loc = user_ent.get("location_id")
+
+    cast_ids = [
+        e["char_id"]
+        for e in (pack.get("cast") or [])
+        if isinstance(e, dict) and isinstance(e.get("char_id"), str)
+    ]
+    for cid in (pack.get("characters") or {}):
+        if cid not in cast_ids:
+            cast_ids.append(cid)
+
+    buckets: dict[str, dict] = {}
+
+    def _bucket(lid: str) -> dict:
+        if lid not in buckets:
+            path = _breadcrumb(locations, lid)
+            node = locations.get(lid) or {}
+            buckets[lid] = {
+                "location_id": lid,
+                "name": path[-1],
+                "breadcrumb": " > ".join(path),
+                "is_user_here": (lid == user_loc and not user_ent.get("transit")),
+                "dynamic": bool(node.get("dynamic")),
+                "occupants": [],
+                "at_door": [],
+                "in_transit": [],
+            }
+        return buckets[lid]
+
+    for actor_id in ["user", *cast_ids]:
+        ent = entities.get(actor_id)
+        if not isinstance(ent, dict):
+            continue
+        transit = ent.get("transit") if isinstance(ent.get("transit"), dict) else None
+        mode = ent.get("presence_mode", "present")
+        at_door_loc = ent.get("at_door") if isinstance(ent.get("at_door"), str) else None
+        loc_id = ent.get("location_id")
+
+        info = {
+            "id": actor_id,
+            "name": _char_name(pack, actor_id),
+            "is_user": actor_id == "user",
+            "sub_zone": ent.get("sub_zone", "main_area"),
+            "presence_mode": mode,
+            "activity": str(ent.get("activity") or ""),
+            "mood": str(ent.get("mood") or "normal"),
+            "last_move": copy.deepcopy(ent.get("last_move")) if isinstance(ent.get("last_move"), dict) else None,
+        }
+
+        if transit and (transit.get("to") or loc_id):
+            target_lid = str(transit.get("to") or loc_id)
+            from_lid = str(transit.get("from") or loc_id or "")
+            b = _bucket(target_lid)
+            b["in_transit"].append({
+                **info,
+                "from_id": from_lid,
+                "from_name": _loc_name(locations, from_lid) if from_lid else "",
+                "to_id": target_lid,
+                "to_name": _loc_name(locations, target_lid),
+                "remaining_min": transit.get("remaining_min"),
+            })
+        elif at_door_loc or mode == "at_door":
+            door_lid = str(at_door_loc or loc_id or user_loc or "__unmapped__")
+            _bucket(door_lid)["at_door"].append(info)
+        elif loc_id:
+            _bucket(str(loc_id))["occupants"].append(info)
+
+    ordered = sorted(
+        buckets.values(),
+        key=lambda b: (
+            0 if b["is_user_here"] else 1,
+            -(len(b["occupants"]) + len(b["at_door"]) + len(b["in_transit"])),
+            b["name"],
+        ),
+    )
+    return [b for b in ordered if (b["occupants"] or b["at_door"] or b["in_transit"])]

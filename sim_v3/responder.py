@@ -118,6 +118,7 @@ def infer_participant_roles(
     last_ev = events[-1] if events else {"delivery_state": active_frame.get("state_id", "public_room")}
     dstate = last_ev.get("delivery_state") or "public_room"
     voc_list = [cid for cid in (vocatives or []) if cid in witness_set]
+    collective_addr = (dstate in ("public_room", "remote_group")) and continuity.has_collective_address(user_text)
 
     # Use valid Stage 1 Logic LLM roles when provided and structurally sound
     if proposed_trigger in pools.RESPONDER_TRIGGER_POOL and proposed_roles:
@@ -139,16 +140,22 @@ def infer_participant_roles(
                 "priority": int(row.get("priority", len(normalized_roles) + 1) or (len(normalized_roles) + 1)),
                 "reason": str(row.get("reason") or "stage1_logic"),
             })
+        if collective_addr:
+            for row in normalized_roles:
+                if row["id"] in witness_set and row["role"] == "bystander_witness":
+                    row["role"] = "collective_member"
+                    row["reason"] = "được gọi chung trong 'mọi người / cả nhóm'"
         for cid in beat1_witnesses:
             if cid not in seen:
                 normalized_roles.append({
                     "id": cid,
-                    "role": "bystander_witness",
+                    "role": "collective_member" if collective_addr else "bystander_witness",
                     "priority": len(normalized_roles) + 1,
-                    "reason": "witness_default",
+                    "reason": "được gọi chung trong 'mọi người / cả nhóm'" if collective_addr else "witness_default",
                 })
         if normalized_roles:
-            return proposed_trigger, normalized_roles
+            effective_trigger = "collective_all_present" if collective_addr else proposed_trigger
+            return effective_trigger, normalized_roles
 
     # Structural & linguistic inference (works cleanly with or without Logic LLM)
     role_entries: list[dict] = []
@@ -194,6 +201,12 @@ def infer_participant_roles(
         trigger_id = "social_disruption_or_shock"
         for cid in (explicit_targets or continuity._find_names(pack, unquoted, beat1_witnesses)):
             _add(cid, "action_target", "chịu tác động trực tiếp từ sự cố công khai")
+    elif collective_addr and beat1_witnesses:
+        trigger_id = "collective_all_present"
+        for cid in (explicit_targets or voc_list):
+            _add(cid, "direct_addressee", "được nhắc tên riêng trong lượt gọi cả nhóm")
+        for cid in beat1_witnesses:
+            _add(cid, "collective_member", "được gọi chung trong 'mọi người / cả nhóm'")
     elif len(explicit_targets) >= 2 or len(voc_list) >= 2:
         trigger_id = "direct_address_multi"
         for cid in (explicit_targets or voc_list):
@@ -206,11 +219,14 @@ def infer_participant_roles(
         trigger_id = "open_group_prompt"
 
     # Override trigger if Stage 1 Logic LLM chose another valid trigger matching the witness set
-    if proposed_trigger in pools.RESPONDER_TRIGGER_POOL and not audience_npcs:
+    if proposed_trigger in pools.RESPONDER_TRIGGER_POOL and not audience_npcs and not collective_addr:
         trigger_id = proposed_trigger
 
     for cid in beat1_witnesses:
-        _add(cid, "bystander_witness", "chứng kiến công khai trong phòng/kênh")
+        if collective_addr:
+            _add(cid, "collective_member", "được gọi chung trong 'mọi người / cả nhóm'")
+        else:
+            _add(cid, "bystander_witness", "chứng kiến công khai trong phòng/kênh")
 
     # Any present NPC explicitly mentioned in text outside Beat 1 witnesses who isn't intended_audience
     for cid in continuity._find_names(pack, user_text, list(chars.keys())):
@@ -448,11 +464,14 @@ def select_responders(
     max_followups = max(0, int(chain_max))
 
     if source == "user" and trigger_spec.get("allows_chain") and max_followups > 0:
-        primary_roles_count = sum(
-            1 for r in participant_roles if r["role"] in ("direct_addressee", "scene_co_actor", "action_target")
-        )
-        max_total = max(int(trigger_spec.get("max_responders", 1)), primary_roles_count)
-        cap = min(max_followups, max(0, max_total - 1))
+        if trigger_spec.get("override_chain_cap"):
+            cap = min(7, max(0, len(scored) - 1))
+        else:
+            primary_roles_count = sum(
+                1 for r in participant_roles if r["role"] in ("direct_addressee", "scene_co_actor", "action_target")
+            )
+            max_total = max(int(trigger_spec.get("max_responders", 1)), primary_roles_count)
+            cap = min(max_followups, max(0, max_total - 1))
 
         for sc, _, cid, _, role in scored[1:]:
             if len(queue) >= cap:
@@ -461,7 +480,7 @@ def select_responders(
             if not rspec.get("chain_allowed") or rspec.get("requires_public_exposure"):
                 continue
             dprob = score_map[cid][3]
-            if role in ("scene_co_actor", "direct_addressee", "action_target"):
+            if role in ("scene_co_actor", "direct_addressee", "action_target", "collective_member"):
                 queue.append({
                     "id": cid,
                     "role": role,
@@ -513,6 +532,7 @@ def select_responders(
         "is_group_question": is_public_question,
         "eligible": eligible,
         "trigger_id": trigger_id,
+        "collective_all": (trigger_id == "collective_all_present"),
         "participant_roles": participant_roles,
         "queue": queue,
         "deferred_audience": deferred_audience,
@@ -604,16 +624,32 @@ def evaluate_post_reply_handoff(
     already_spoken = set(chain_speakers)
     followups_done = max(0, len(chain_speakers) - 1)
     max_followups = max(0, int(chain_max))
+    is_collective = bool(q_state.get("collective_all") or q_state.get("trigger_id") == "collective_all_present")
+    pending_raw = [p for p in (q_state.get("pending_responders") or []) if isinstance(p, dict) and p.get("id") in chars]
 
-    if max_followups <= 0 or followups_done >= max_followups:
+    if max_followups <= 0:
         q_state["pending_responders"] = []
         q_state["deferred_audience"] = []
         return {
             "next_speaker": None,
             "next_why": None,
             "next_requested": False,
-            "stop_reason": "chain_disabled" if max_followups <= 0 else "chain_limit_reached",
+            "stop_reason": "chain_disabled",
             "pending_responders": [],
+            "collective_all": False,
+        }
+
+    effective_limit = min(7, max(max_followups, len(pending_raw) + followups_done)) if is_collective else max_followups
+    if followups_done >= effective_limit:
+        q_state["pending_responders"] = []
+        q_state["deferred_audience"] = []
+        return {
+            "next_speaker": None,
+            "next_why": None,
+            "next_requested": False,
+            "stop_reason": "chain_limit_reached",
+            "pending_responders": [],
+            "collective_all": False,
         }
 
     # 1. Deferred intended_audience -> promote ONLY if reply produced a visible/audible public event they witnessed
@@ -672,6 +708,7 @@ def evaluate_post_reply_handoff(
             "next_requested": True,
             "stop_reason": None,
             "pending_responders": [p["id"] for p in pending],
+            "collective_all": is_collective,
         }
     q_state["pending_responders"] = []
 
@@ -699,4 +736,5 @@ def evaluate_post_reply_handoff(
         "next_requested": False,
         "stop_reason": "queue_complete",
         "pending_responders": [],
+        "collective_all": False,
     }

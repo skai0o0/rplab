@@ -186,7 +186,7 @@ def _stream_for(opts, primary_opts, default_gen, stream_map):
     return stream_map["gemini"] if opts.get("provider") in ("google", "vertex", "agy_byom") else stream_map["openai"]
 
 
-def _resolve_turn_pronouns(pack, state, history, speaker_id, ch_parts):
+def _resolve_turn_pronouns(pack, state, history, speaker_id, ch_parts, dec=None):
     if speaker_id == group.NARRATOR:
         return {}, None
     if speaker_id == group.SCENE_SPEAKER:
@@ -202,8 +202,10 @@ def _resolve_turn_pronouns(pack, state, history, speaker_id, ch_parts):
                 lines.append(f"* {group.name_of(pack, cid)}:")
                 lines.extend(f"  {l}" for l in c_lines)
         return {"lines": lines, "focus_rule_text": "", "focus_pair": None}, None
-    focus_id = group.focus_target(history, speaker_id)
-    return rpformat.resolve_pronouns(pack, state, speaker_id, ch_parts, focus_id=focus_id), focus_id
+    eff_parts, focus_id = group.speaker_pronoun_context(pack, state, history, speaker_id, ch_parts, dec=dec)
+    pr = rpformat.resolve_pronouns(pack, state, speaker_id, eff_parts, focus_id=focus_id)
+    pr["_eff_parts"] = eff_parts
+    return pr, focus_id
 
 
 def _gate_inputs(pack, state, history, dec, turn_source):
@@ -337,7 +339,8 @@ def render_turn(key, pack, state, history, dec, turn_source, o, gen,
     ch_parts = (state.get("active_channel") or {}).get("participants") or []
     is_narr = dec["speaker"] == group.NARRATOR
     is_scene_all = dec["speaker"] == group.SCENE_SPEAKER
-    pr_info, focus_id = _resolve_turn_pronouns(pack, state, history, dec["speaker"], ch_parts)
+    pr_info, focus_id = _resolve_turn_pronouns(pack, state, history, dec["speaker"], ch_parts, dec)
+    eff_ch_parts = pr_info.get("_eff_parts") or ch_parts
     pronoun_rule_text = pr_info.get("focus_rule_text", "")
     focus_pair = pr_info.get("focus_pair")
 
@@ -378,7 +381,7 @@ def render_turn(key, pack, state, history, dec, turn_source, o, gen,
         jthresh = float(o.get("judge_threshold", 0.6))
 
         emit({"type": "phase", "phase": "4", "label": "Pha 4: Đang rà soát cổng chấm..."})
-        slip = judge.detect_pronoun_slip(draft, pack, state, dec["speaker"], ch_parts, focus_id) if (not is_narr and not is_scene_all) else None
+        slip = judge.detect_pronoun_slip(draft, pack, state, dec["speaker"], eff_ch_parts, focus_id) if (not is_narr and not is_scene_all) else None
         jr = judge.judge(
             key, o.get("judge_model") or judge.JUDGE_MODELS[0], prev, user_msg, draft,
             dec["speaker_name"], user_display, jthresh, skip=skip,
@@ -475,7 +478,7 @@ def render_turn(key, pack, state, history, dec, turn_source, o, gen,
             text, final_reasoning, usage, req_pass1, _, _ = _call_writer(
                 msgs, active_opts, stream_as="content", emit_direct_non_content=True,
             )
-        slip = judge.detect_pronoun_slip(text, pack, state, dec["speaker"], ch_parts, focus_id) if (not is_narr and not is_scene_all and text.strip()) else None
+        slip = judge.detect_pronoun_slip(text, pack, state, dec["speaker"], eff_ch_parts, focus_id) if (not is_narr and not is_scene_all and text.strip()) else None
         if slip:
             emit({"type": "notice", "text": f"Phát hiện trượt đại từ '{slip['slipped']}' → đang sửa phẫu thuật..."})
             emit({"type": "reset_content"})

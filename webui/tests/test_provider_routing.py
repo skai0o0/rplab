@@ -175,6 +175,23 @@ class ProviderRoutingTests(unittest.TestCase):
         self.assertEqual(r_or, {"place": "Cafe"})
         self.assertAlmostEqual(c_or, 0.0001)
 
+        # Empty extract_model on openrouter must default to deepseek-v4.1-flash-1017, NOT Writer's model
+        _, ex_default = turn_pipeline.decision_models({
+            "provider": "openrouter",
+            "model": "google/gemma-4-31b-it",
+            "extract_provider": "openrouter",
+            "extract_model": "",
+        })
+        self.assertEqual(ex_default, "deepseek/deepseek-v4.1-flash-1017")
+
+        # extract_json enables reasoning and bumps max_tokens when reasoning='medium'
+        called_reason = []
+        with patch.object(group, "_post_headers", side_effect=lambda u, h, b, timeout=60: (called_reason.append(b) or {"choices": [{"message": {"content": '{"ok":true}'}}], "usage": {"cost": 0.0002}})):
+            res_r, _ = group.extract_json("ok-key", "deepseek/deepseek-v4.1-flash-1017", "sys", "usr", max_tokens=900, reasoning="medium")
+        self.assertEqual(res_r, {"ok": True})
+        self.assertEqual(called_reason[0]["reasoning"], {"enabled": True, "effort": "medium"})
+        self.assertGreaterEqual(called_reason[0]["max_tokens"], 3200)
+
     def _base_turn_args(self, options, gate=False):
         pack = {
             "format": "world-v2",

@@ -8,7 +8,7 @@ key khong bao gio gui ve trinh duyet. Rieng "OpenAI-compatible tuy chinh" nhan b
 Ghep prompt tu character card giong SillyTavern (giong rp_chat.py): system_prompt + mo ta + tinh cach + boi canh
 + lorebook (constant + theo tu khoa) + vi du hoi thoai; first_mes + lich su; depth_prompt; post_history.
 """
-import argparse, base64, copy, json, os, struct, sys, threading, time, urllib.error, urllib.parse, urllib.request, uuid
+import argparse, base64, copy, json, os, socket, struct, sys, threading, time, urllib.error, urllib.parse, urllib.request, uuid
 from contextlib import nullcontext
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -705,6 +705,7 @@ class Handler(BaseHTTPRequestHandler):
         session_id = (req.get("session_id") or "").strip()
         request_id = (req.get("request_id") or "").strip()
         session_row = db.get_session(session_id) if (sim and session_id) else None
+        db_is_sim = bool(session_row and (session_row.get("state") or {}).get("simulation_enabled") is True)
         if sim and session_row:
             db_state = session_row.get("state") or {}
             if db_state.get("simulation_enabled") is True:
@@ -750,7 +751,7 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.flush()
 
         # Idempotent replay check for committed V3 simulation turns
-        if sim and session_row and request_id:
+        if sim and db_is_sim and request_id:
             revision = state.get("simulation_revision")
             if isinstance(revision, int) and not isinstance(revision, bool):
                 try:
@@ -829,7 +830,7 @@ class Handler(BaseHTTPRequestHandler):
                     emit({"type": "turn", **turn_result})
                     sinfo = {"next_speaker": None, "silent": True}
                     commit_payload = {"type": "commit", "state": final_state, "info": sinfo, "turn": turn_result}
-                    if session_row and request_id:
+                    if db_is_sim and request_id:
                         rev = int(state_before.get("simulation_revision") or 0)
                         commit_payload = db.commit_simulation_turn(
                             session_id, request_id, rev, commit_payload, user_input,
@@ -886,17 +887,22 @@ class Handler(BaseHTTPRequestHandler):
                     history.append({k: v for k, v in turn_result.items() if k not in ("speaker_name", "user_witnesses", "user_events")})
                     emit({"type": "turn", **turn_result})
                     handoff = turn_result.get("handoff") or {}
+                    v3_m = dec.get("v3_meta") or {}
+                    turn_moves = list(v3_m.get("entity_moves") or []) + list(turn_result.get("post_reply_moves") or [])
                     sinfo = {
                         "engine": "v3",
                         "next_speaker": handoff.get("next_speaker"),
                         "next_why": handoff.get("next_why"),
                         "next_requested": bool(handoff.get("next_requested")),
+                        "collective_all": bool(handoff.get("collective_all")),
                         "stop_reason": handoff.get("stop_reason"),
                         "pending_responders": handoff.get("pending_responders") or [],
+                        "moves": turn_moves,
+                        "occupied_locations": v3_m.get("occupied_locations") or [],
                     }
                     sinfo_trace = None
                     commit_payload = {"type": "commit", "state": final_state, "info": sinfo, "turn": turn_result}
-                    if session_row and request_id:
+                    if db_is_sim and request_id:
                         rev = int(state_before.get("simulation_revision") or 0)
                         commit_payload = db.commit_simulation_turn(
                             session_id, request_id, rev, commit_payload, user_input,
@@ -1222,6 +1228,7 @@ class Handler(BaseHTTPRequestHandler):
                 b = fh.read()
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
             self.send_header("Content-Length", str(len(b)))
             self.end_headers()
             self.wfile.write(b)
@@ -1817,6 +1824,17 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"error": str(e)}, 400)
 
 
+class ExclusiveThreadingHTTPServer(ThreadingHTTPServer):
+    """Prevent silent Windows SO_REUSEADDR port shadowing when another instance already owns the port."""
+
+    allow_reuse_address = os.name != "nt"
+
+    def server_bind(self):
+        if os.name == "nt" and hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
+
 def main():
     for s in (sys.stdout, sys.stderr):  # console Windows (cp1252) khong in duoc tieng Viet
         try:
@@ -1837,7 +1855,16 @@ def main():
         ENV_PATHS[:] = [env_path]
     host = "0.0.0.0" if a.listen else a.host
     db.init_db()
-    srv = ThreadingHTTPServer((host, a.port), Handler)
+    try:
+        srv = ExclusiveThreadingHTTPServer((host, a.port), Handler)
+    except OSError as e:
+        print(
+            f"[LOI] Cong {a.port} dang bi tien trinh khac chiem giu hoac khong bind duoc ({e}). "
+            "Hay tat ban webui/server.py cu roi khoi dong lai.",
+            file=sys.stderr,
+            flush=True,
+        )
+        sys.exit(1)
     if host not in ("127.0.0.1", "localhost"):
         print(f"[CANH BAO] Dang lang nghe tren {host}: server KHONG co dang nhap, ai vao duoc se dung duoc API key cua ban. "
               f"Chi nen mo qua Tailscale.", flush=True)

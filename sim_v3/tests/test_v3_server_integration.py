@@ -152,7 +152,10 @@ class V3ServerIntegrationTests(unittest.TestCase):
 
         embedder = OpenRouterEmbedder(api_key="test-key", db_path=self.db_path, post_fn=mock_post)
 
-        def fake_extract(key, model, sys_p, u_txt, max_tokens=900):
+        captured_extract = []
+
+        def fake_extract(key, model, sys_p, u_txt, max_tokens=900, **kwargs):
+            captured_extract.append({"max_tokens": max_tokens, **kwargs})
             return {
                 "continuity_action": "switch_state",
                 "delivery_state": "private_whisper",
@@ -196,6 +199,9 @@ class V3ServerIntegrationTests(unittest.TestCase):
         sse = [json.loads(line[6:]) for line in h.wfile.getvalue().decode().splitlines() if line.startswith("data: ")]
         usage_evs = [ev for ev in sse if ev.get("type") == "usage"]
         self.assertEqual(len(usage_evs), 1)
+        self.assertTrue(captured_extract)
+        self.assertEqual(captured_extract[0].get("reasoning"), "medium")
+        self.assertGreaterEqual(captured_extract[0]["max_tokens"], 3200)
         u = usage_evs[0]
         cb = u["cost_breakdown"]
         # Embedder runs twice before commit + once during commit_v3_npc_reply -> zero double counting!
@@ -266,6 +272,17 @@ class V3ServerIntegrationTests(unittest.TestCase):
         self.assertEqual(c3["turn"]["speaker"], "kim_ngan")
         self.assertEqual(c3["turn"]["delivery_state"], "public_room")
         self.assertEqual(c3["info"]["next_speaker"], "nguyen_minh_hien")
+
+        # 4. Collective address ('mọi người' + named callout 'Ngân') -> calls Ngan first, flags collective_all, queues all remaining!
+        c4 = run_sse(
+            '"vậy tạm biệt mọi người nhé! chào Ngân nha!"',
+            '*Ngân gật đầu.* "Chào ông nhé!"',
+            "req-collective-1",
+        )
+        self.assertEqual(c4["turn"]["speaker"], "kim_ngan")
+        self.assertTrue(c4["info"]["collective_all"])
+        self.assertIsNotNone(c4["info"]["next_speaker"])
+        self.assertEqual(len(c4["info"]["pending_responders"]), 2)
 
 
 def ensure_v3_state_helper(pack):

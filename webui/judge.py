@@ -303,11 +303,39 @@ def detect_pronoun_slip(draft, pack, state, speaker_id, ch_participants, focus_i
     valid_selfs = {p["self"].lower() for p in pr["pairs"] if p.get("self")}
     allowed_all = valid_calls | valid_selfs
 
+    # Allow each present target's configured default pair even on public locations
+    edges_sp = ((state.get("relationships") or {}).get("edges") or {}).get(speaker_id) or {}
+    world_sp = ((pack.get("relationships") or {}).get("edges") or {}).get(speaker_id) or {}
+    chars = pack.get("characters") or {}
+    for tid in ch_participants:
+        if tid == speaker_id:
+            continue
+        edge = edges_sp.get(tid) or world_sp.get(tid) or {}
+        dflt = edge.get("default") or {}
+        g_tid = rpformat.gender_of(pack, tid)
+        t_short = (
+            (pack.get("user") or {}).get("name", "")
+            if tid == "user"
+            else (chars.get(tid, {}).get("meta", {}).get("name") or tid).split()[-1]
+        )
+        if dflt.get("self"):
+            allowed_all.add(str(dflt["self"]).strip().lower())
+        if dflt.get("call"):
+            adapted_dflt = rpformat.adapt_call(dflt["call"], g_tid, t_short)
+            if adapted_dflt:
+                allowed_all.add(adapted_dflt.lower())
+                allowed_all.add(adapted_dflt.split()[0].lower())
+
     check_words = {"ông", "bà", "cậu", "tớ", "tôi"}
+    forb_words = list(focus_pair.get("forbidden") or [])
+    if str(focus_pair.get("self") or "").strip().lower() == "tôi":
+        check_words.add("tui")
+        if "tui" not in allowed_all and "tui" not in forb_words:
+            forb_words.append("tui")
     if len(pr["pairs"]) == 1:
         check_words.update(("anh", "chị", "tao", "mày"))
 
-    for w in focus_pair.get("forbidden") or []:
+    for w in forb_words:
         if w in check_words and w not in allowed_all and re.search(rf"\b{re.escape(w)}\b", cleaned, re.I):
             return {
                 "slipped": w,

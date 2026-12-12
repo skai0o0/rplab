@@ -341,11 +341,17 @@ def _has_extract_auth(api_key, extract_model):
     return False
 
 
-def extract_json(api_key, model, system_prompt, user_text, max_tokens=500):
+def extract_json(api_key, model, system_prompt, user_text, max_tokens=500, reasoning=None):
     """Tang 3 — Small JSON LLM goi co dieu kien (explicit_time, new_place, mem_worthy, bootstrap)."""
     spec = _extract_spec(api_key, model)
     prov = (spec.get("provider") or "openrouter").strip().lower()
     sys_msg = system_prompt + "\nChỉ trả về JSON minified hợp lệ trên 1 dòng (không markdown, không thụt dòng, không giải thích)."
+
+    eff_reasoning = str((reasoning if reasoning is not None else spec.get("reasoning")) or "off").strip().lower()
+    if eff_reasoning not in ("off", "auto", "minimal", "low", "medium", "high", "xhigh", "max"):
+        eff_reasoning = "off"
+    floors = {"off": 0, "auto": 2400, "minimal": 1600, "low": 2200, "medium": 3200, "high": 4800, "xhigh": 6400, "max": 6400}
+    eff_max_tokens = max(int(max_tokens or 500), floors.get(eff_reasoning, 2400))
 
     if prov == "openrouter":
         or_key = spec.get("api_key") or api_key
@@ -353,16 +359,23 @@ def extract_json(api_key, model, system_prompt, user_text, max_tokens=500):
             raise RuntimeError("Thiếu OPENROUTER_API_KEY để gọi Extractor")
         raw_model = spec.get("model")
         use_model = raw_model if (raw_model and raw_model != "cloudflare/clairic") else "deepseek/deepseek-v4.1-flash-1017"
+        if eff_reasoning == "off":
+            or_reason = {"enabled": False}
+        elif eff_reasoning == "auto":
+            or_reason = {"enabled": True}
+        else:
+            or_reason = {"enabled": True, "effort": ("xhigh" if eff_reasoning == "max" else eff_reasoning)}
         body = {
             "model": use_model,
             "messages": [{"role": "system", "content": sys_msg}, {"role": "user", "content": user_text}],
             "temperature": 0.1,
-            "max_tokens": max_tokens,
-            "reasoning": {"enabled": False},
+            "max_tokens": eff_max_tokens,
+            "reasoning": or_reason,
             "usage": {"include": True},
         }
         res = _post(OPENROUTER_CHAT_URL, or_key, body, timeout=60)
         raw = (((res.get("choices") or [{}])[0].get("message") or {}).get("content")) or "{}"
+        raw = re.sub(r"<(?:thought|think)>[\s\S]*?</(?:thought|think)>", "", raw, flags=re.I)
         parsed = _parse_or_repair_json(raw)
         return parsed, float((res.get("usage") or {}).get("cost") or 0)
 
@@ -381,11 +394,18 @@ def extract_json(api_key, model, system_prompt, user_text, max_tokens=500):
             "model": use_model,
             "messages": [{"role": "system", "content": sys_msg}, {"role": "user", "content": user_text}],
             "temperature": 0.1,
-            "max_tokens": max_tokens,
+            "max_tokens": eff_max_tokens,
         }
+        if eff_reasoning == "off":
+            body["thinking"] = {"type": "disabled"}
+        elif eff_reasoning == "auto":
+            body["thinking"] = {"type": "enabled"}
+        else:
+            body["thinking"] = {"type": "enabled"}
+            body["reasoning_effort"] = eff_reasoning
         res = _post_headers(base + "/chat/completions", headers, body, timeout=60)
         raw = (((res.get("choices") or [{}])[0].get("message") or {}).get("content")) or "{}"
-        raw = re.sub(r"<thought>[\s\S]*?</thought>", "", raw, flags=re.I)
+        raw = re.sub(r"<(?:thought|think)>[\s\S]*?</(?:thought|think)>", "", raw, flags=re.I)
         parsed = _parse_or_repair_json(raw)
         return parsed, 0.0
 
@@ -396,11 +416,27 @@ def extract_json(api_key, model, system_prompt, user_text, max_tokens=500):
         if not use_model:
             use_model = "gpt-6-luna" if prov == "agy_byom" else "gemini-2.5-flash"
         q_model = urllib.parse.quote(use_model, safe="/:")
-        gem_max_tok = max(int(max_tokens), 1500) if prov == "agy_byom" else int(max_tokens)
+        gem_max_tok = max(eff_max_tokens, 2400 if eff_reasoning != "off" else 1500) if prov == "agy_byom" else eff_max_tokens
+        gen_cfg = {"temperature": 0.1, "maxOutputTokens": gem_max_tok}
+        if prov == "agy_byom":
+            if eff_reasoning in ("low", "medium", "high", "xhigh", "max"):
+                gen_cfg["thinkingConfig"] = {"thinkingLevel": eff_reasoning, "includeThoughts": True}
+        elif prov in ("google", "vertex"):
+            is_25 = "gemini-2.5" in use_model.lower()
+            if eff_reasoning == "off":
+                if is_25:
+                    gen_cfg["thinkingConfig"] = {"thinkingBudget": 0}
+            elif eff_reasoning == "auto":
+                gen_cfg["thinkingConfig"] = {"includeThoughts": True}
+            elif is_25:
+                budgets = {"minimal": 512, "low": 1024, "medium": 2048, "high": 4096, "xhigh": 6144, "max": 8192}
+                gen_cfg["thinkingConfig"] = {"thinkingBudget": budgets.get(eff_reasoning, 2048), "includeThoughts": True}
+            else:
+                gen_cfg["thinkingConfig"] = {"thinkingLevel": ("high" if eff_reasoning == "max" else eff_reasoning), "includeThoughts": True}
         body = {
             "systemInstruction": {"parts": [{"text": sys_msg}]},
             "contents": [{"role": "user", "parts": [{"text": user_text}]}],
-            "generationConfig": {"temperature": 0.1, "maxOutputTokens": gem_max_tok},
+            "generationConfig": gen_cfg,
         }
         if prov == "agy_byom":
             byom_base = (spec.get("agy_byom_url") or "http://127.0.0.1:24180").strip().rstrip("/")
@@ -417,8 +453,6 @@ def extract_json(api_key, model, system_prompt, user_text, max_tokens=500):
                 raise RuntimeError("Thiếu GEMINI_API_KEY cho Extractor")
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{q_model}:generateContent"
         if prov in ("google", "vertex"):
-            if "gemini-2.5" in use_model.lower():
-                body["generationConfig"]["thinkingConfig"] = {"thinkingBudget": 0}
             body["safetySettings"] = [
                 {"category": c, "threshold": "BLOCK_NONE"}
                 for c in ("HARM_CATEGORY_HARASSMENT", "HARM_CATEGORY_HATE_SPEECH",
@@ -427,7 +461,7 @@ def extract_json(api_key, model, system_prompt, user_text, max_tokens=500):
         res = _post_headers(url, {"x-goog-api-key": gkey}, body, timeout=60)
         parts = (((res.get("candidates") or [{}])[0].get("content") or {}).get("parts") or [])
         raw = "".join(p.get("text") or "" for p in parts if p.get("text") and not p.get("thought"))
-        raw = re.sub(r"<thought>[\s\S]*?</thought>", "", raw, flags=re.I)
+        raw = re.sub(r"<(?:thought|think)>[\s\S]*?</(?:thought|think)>", "", raw, flags=re.I)
         parsed = _parse_or_repair_json(raw or "{}")
         return parsed, 0.0
 
@@ -590,6 +624,50 @@ def focus_target(history, speaker):
         if s and s not in (speaker, NARRATOR, SCENE_SPEAKER):
             return s
     return "user"
+
+
+def speaker_pronoun_context(pack, state, history, speaker_id, ch_participants=None, dec=None):
+    """Resolve local participants & primary addressee for `speaker_id` so off-screen dyads don't bleed `user` pronouns."""
+    chars = pack.get("characters") or {}
+    base_parts = list(ch_participants or [])
+    if speaker_id not in chars:
+        return base_parts, focus_target(history, speaker_id)
+
+    ch = state.get("active_channel") or {}
+    ch_type = ch.get("channel_type", "in_person")
+    entities = state.get("entities") or {}
+    sp_loc = (entities.get(speaker_id) or {}).get("location_id")
+    user_loc = (entities.get("user") or {}).get("location_id") or state.get("dia_diem")
+    toward = (dec or {}).get("reaction_toward")
+    if toward == speaker_id or (toward != "user" and toward not in chars):
+        toward = None
+
+    if ch_type == "in_person" and sp_loc:
+        local_parts = (["user"] if user_loc == sp_loc else []) + [
+            c.get("char_id")
+            for c in (pack.get("cast") or [])
+            if c.get("char_id")
+            and c.get("char_id") != speaker_id
+            and (entities.get(c["char_id"]) or {}).get("location_id") == sp_loc
+        ]
+        if toward and toward not in local_parts and (toward != "user" or user_loc == sp_loc or not local_parts):
+            local_parts.append(toward)
+        eff_parts = local_parts if local_parts else base_parts
+    else:
+        eff_parts = list(base_parts)
+        if toward and toward not in eff_parts:
+            eff_parts.append(toward)
+
+    hist_focus = focus_target(history, speaker_id)
+    if toward and toward in eff_parts:
+        eff_focus = toward
+    elif hist_focus in eff_parts:
+        eff_focus = hist_focus
+    elif eff_parts:
+        eff_focus = eff_parts[0]
+    else:
+        eff_focus = hist_focus
+    return eff_parts, eff_focus
 
 
 def is_pronoun_locked(state, char_id):
@@ -2674,7 +2752,8 @@ def compile_context_4zones(pack, state, history, dec, active_lore=None):
 
     # 4. Pronouns & Relationships
     if sp in chars:
-        pr = rpformat.resolve_pronouns(pack, state, sp, ch_participants, focus_id=focus_target(history, sp))
+        eff_parts, eff_focus = speaker_pronoun_context(pack, state, history, sp, ch_participants, dec=dec)
+        pr = rpformat.resolve_pronouns(pack, state, sp, eff_parts, focus_id=eff_focus)
         z4_pronouns = "[XƯNG HÔ LƯỢT NÀY]\n" + ("\n".join(pr["lines"]) or "- Dùng xưng hô tự nhiên theo vai.")
     elif is_scene_all and scene_cids:
         sc_pr_lines = []

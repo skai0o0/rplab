@@ -6,7 +6,7 @@ import copy
 import re
 from typing import Any
 
-from . import pools, presence, spatial
+from . import pools, presence, spatial, time_engine
 from .embeddings import HybridRetriever, OpenRouterEmbedder
 
 _QUOTED_RE = re.compile(r'“[^”]*”|"[^"]*"|‘[^’]*’|\'[^\']*\'')
@@ -35,7 +35,12 @@ _AUDIENCE_PHRASE_RE = re.compile(
     r"(?:để\s+)?(?:cho|trước\s+mặt)\s+[^.!?\n]{1,40}?\b(?:coi|xem|thấy|nghe|biết|tức|ghen|chú\s*ý)\b",
     re.I,
 )
-_GROUP_ADDR_RE = re.compile(r"\b(?:mọi người|cả nhóm|cả phòng|các bạn|các cậu|cả nhà|tất cả)\b", re.I)
+_GROUP_ADDR_RE = re.compile(
+    r"\b(?:mọi người|cả nhóm|cả phòng|các bạn|các cậu|cả nhà|tất cả|mấy đứa|mấy ông|mấy bà|anh em|các em|everyone|everybody|all of you)\b",
+    re.I,
+)
+_GROUP_3P_BEFORE_RE = re.compile(r"(?:trước\s+mặt|đừng\s+để|giữa|bởi|như)\s+$", re.I)
+_GROUP_3P_AFTER_RE = re.compile(r"^\s+(?:trong\s+lớp|ngoài\s+kia|ở\s+ngoài|đồn|nói\s+rằng|biết\s+rằng)\b", re.I)
 _MULTI_SUBGROUP_RE = re.compile(r"\b(?:hai đứa|ba đứa|mấy đứa|kéo nhau)\b", re.I)
 _SUBGROUP_CUES_RE = re.compile(r"\b(?:kéo ra góc|ra ban công|hai đứa|ba đứa|mấy đứa)\b", re.I)
 
@@ -132,11 +137,18 @@ def resolve_vocative_addressees(
     # 3. Leading vocative at the start of text OR inside each quoted dialogue span
     #    e.g. '"Bình ơi, ..."' or '"Ê Bình, ..."' or 'Bình ơi, ...'
     vocative_hits: list[str] = []
-    spans = [raw]
+    raw_spans = [raw]
     for qm in _QUOTED_RE.finditer(raw):
         inner = qm.group(0)[1:-1].strip()
         if inner:
-            spans.append(inner)
+            raw_spans.append(inner)
+    spans: list[str] = []
+    for sp in raw_spans:
+        spans.append(sp)
+        for seg in re.split(r"[.!?\n]+", sp):
+            seg = seg.strip()
+            if seg and seg != sp:
+                spans.append(seg)
     for span in spans:
         # Strip leading quotes/punctuation/filler particles ("Ê ", "Này ", "Ủa ")
         cleaned = re.sub(r'^[\s"“\'‘*—-]+', "", span)
@@ -145,9 +157,12 @@ def resolve_vocative_addressees(
             for alias in sorted(_char_aliases(pack, cid), key=len, reverse=True):
                 pat = (
                     r"^" + re.escape(alias)
-                    + r"(?:\s+ơi\b|\s*[,:;!]|\s+(?:này|nè|à|ạ|nhé|nha)\b(?:\s*[,:;!?])?)"
+                    + r"(?:\s+ơi\b|\s*[,:;!]|\s+(?:này|nè|à|ạ|nhé|nha)\b(?:\s*[,:;!?])?|\s+có\b)"
                 )
-                if re.match(pat, cleaned, re.I):
+                greet_pat = (
+                    r"\b(?:chào|tạm\s+biệt|bai|bye)\s+" + re.escape(alias) + r"(?!\w)"
+                )
+                if re.match(pat, cleaned, re.I) or re.search(greet_pat, cleaned, re.I):
                     vocative_hits.append(cid)
                     break
 
@@ -183,6 +198,18 @@ def resolve_dm_recipient(pack: dict, text: str, allowed_ids: list[str] | set[str
 def strip_audience_phrases(text: str) -> str:
     """Remove indirect audience clauses (`để cho <B> coi`) when isolating Beat 1 addressee."""
     return _AUDIENCE_PHRASE_RE.sub(" ", str(text or ""))
+
+
+def has_collective_address(text: str) -> bool:
+    """Return True when text addresses everyone present ('mọi người', 'cả nhóm', ...) rather than 3rd-person gossip."""
+    raw = str(text or "")
+    for m in _GROUP_ADDR_RE.finditer(raw):
+        before = raw[max(0, m.start() - 20):m.start()]
+        after = raw[m.end():min(len(raw), m.end() + 28)]
+        if _GROUP_3P_BEFORE_RE.search(before) or _GROUP_3P_AFTER_RE.match(after):
+            continue
+        return True
+    return False
 
 
 def default_state_for_channel(channel_type: str) -> str:
@@ -416,7 +443,17 @@ def build_continuity_questions(
             "criteria": dict(_SPATIAL_CONTINUITY_CHOICES),
             "instructions": "Kiểm tra tiếp diễn vị trí/không gian hiện tại của người chơi.",
         },
+        **_lazy_location_questions(pack, state, user_text),
     }
+
+
+def _lazy_location_questions(pack: dict, state: dict, user_text: str) -> dict[str, dict]:
+    from . import location_tracker
+
+    chars = pack.get("characters") or {}
+    mentioned = _find_names(pack, _strip_quotes(user_text), list(chars.keys()))
+    actors = ["user"] + [cid for cid in mentioned if cid != "user"]
+    return location_tracker.build_character_location_questions(pack, state, actors, context_stage="stage1")
 
 
 def _detect_rule_state(
@@ -607,17 +644,10 @@ def validate_stage1_proposal(
         }
     st["interaction_frame"] = next_frame
 
-    # 5. Clamp time duration strictly within [min, max] of Action Duration Pool
-    time_cont = proposal.get("time_continuity")
-    if time_cont not in _TIME_CONTINUITY_CHOICES:
-        time_cont = "sequential"
-    dur_group = proposal.get("action_duration_group")
-    if dur_group not in pools.ACTION_DURATION_POOL:
-        dur_group = "micro_beat" if last_state_id in ("private_whisper", "inner_thought", "written_note", "nonverbal_signal") else "dialogue_turn"
-    if time_cont in ("simultaneous", "future_mention_only"):
-        duration_minutes = 0
-    else:
-        duration_minutes = pools.clamp_duration(dur_group, proposal.get("duration_minutes"))
+    # 5. Quantitative Time Lapse & Monotonic Duration Resolution
+    time_cont, dur_group, duration_minutes, time_reason = time_engine.resolve_turn_duration(
+        user_text, st.get("clock"), proposal, last_state_id,
+    )
 
     # 6. Validate responder_trigger and participant_roles against Beat 1 witnesses
     chars = pack.get("characters") or {}
@@ -687,6 +717,7 @@ def validate_stage1_proposal(
         "time_continuity": time_cont,
         "action_duration_group": dur_group,
         "duration_minutes": duration_minutes,
+        "time_reason": time_reason,
         "created_location": created_location,
         "claims": claims,
         "responder_trigger": validated_trigger,
@@ -729,7 +760,7 @@ def deterministic_stage1(
     voc_text = strip_audience_phrases(user_text) if (dm_recipient or _WHISPER_RE.search(_strip_quotes(user_text))) else user_text
     vocatives = resolve_vocative_addressees(pack, voc_text, allowed)
     unquoted = _strip_quotes(user_text)
-    group_addr = bool(_GROUP_ADDR_RE.search(user_text)) and not vocatives
+    group_addr = has_collective_address(user_text)
     next_state_id, cont_action = _detect_rule_state(
         user_text, ch_type, active_frame, vocatives, group_addr, dm_recipient=dm_recipient,
     )
@@ -761,14 +792,11 @@ def deterministic_stage1(
     else:
         target_ids = vocatives
 
-    dur_group = "micro_beat" if next_state_id in ("private_whisper", "inner_thought", "written_note", "nonverbal_signal") else "dialogue_turn"
     proposal = {
         "continuity_action": cont_action,
         "delivery_state": next_state_id,
         "target_ids": target_ids,
         "sub_zone": sub_zone,
-        "time_continuity": "sequential",
-        "action_duration_group": dur_group,
         "events": [{"text": user_text.strip(), "delivery_state": next_state_id, "target_ids": target_ids}],
     }
     validated = validate_stage1_proposal(pack, st, user_text, proposal)

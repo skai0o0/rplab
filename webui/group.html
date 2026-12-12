@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>RP Lab Group v2</title>
+<title>RP Lab · Group V3</title>
 <style>
 :root{--bg:#f6f6f4;--panel:#fff;--soft:#efefec;--line:#dddcd7;--text:#1d1d1b;--muted:#6b6a65;--accent:#2f6fd6;--accent-ink:#fff;--user:#e8f0fd;--quote:#9a5b00;--err:#b3261e;--ok:#2e9e57;--warn:#b45309;color-scheme:light dark}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#151514;--panel:#1d1d1c;--soft:#262624;--line:#353532;--text:#ecebe7;--muted:#9c9b95;--accent:#6ea3ff;--accent-ink:#0d1a33;--user:#1f2a3d;--quote:#e7b45a;--err:#ff8a80;--ok:#5fd18a;--warn:#fbbf24;color-scheme:dark}}
@@ -166,6 +166,15 @@ details.side-sec .sec-body>*:first-child{margin-top:0}
 .cast-row .cast-info{flex:1;min-width:0}
 .cast-row .cast-acts{display:flex;gap:4px;flex:0 0 auto}
 .cast-row .cast-acts button{padding:1px 6px;font-size:11.5px;min-height:24px}
+.occ-map{display:flex;flex-direction:column;gap:5px;margin:4px 0 6px}
+.occ-card{border:1px solid var(--line);border-radius:7px;padding:5px 7px;background:var(--soft);font-size:12px}
+.occ-card.here{border-color:var(--accent);background:rgba(47,111,214,.08)}
+.occ-head{display:flex;align-items:center;gap:5px;font-weight:600;margin-bottom:3px;flex-wrap:wrap}
+.occ-tag{font-size:10px;font-weight:600;padding:0 5px;border-radius:99px;border:1px solid var(--line);color:var(--muted)}
+.occ-tag.here{border-color:var(--accent);color:var(--accent);background:rgba(47,111,214,.12)}
+.occ-tag.dyn{border-color:#10b981;color:#059669}
+.occ-sub{font-size:11px;color:var(--muted);margin-top:2px}
+.loc-sel{width:auto;max-width:150px;padding:1px 4px;font-size:11px;height:22px;display:inline-block;margin-left:3px}
 .import-note{font-size:12px;margin-top:6px;padding:6px 8px;border-radius:6px;background:var(--soft);border:1px solid var(--line);color:var(--muted)}
 .import-note.ok{border-color:#86efac;color:var(--ok)}
 .import-note.err{border-color:rgba(220,38,38,.4);color:var(--err)}
@@ -219,7 +228,7 @@ details.side-sec .sec-body>*:first-child{margin-top:0}
 <div id="drawerBackdrop" class="drawer-backdrop"></div>
 <aside>
   <div class="aside-head">
-    <h1>RP Lab · Group v2</h1>
+    <h1>RP Lab · Group V3</h1>
     <div style="display:flex;gap:6px;align-items:center">
       <button id="themeBtn" class="small" title="Đổi giao diện sáng/tối">◐</button>
       <button id="closeDrawerBtn" class="small" title="Đóng menu">✕</button>
@@ -230,7 +239,7 @@ details.side-sec .sec-body>*:first-child{margin-top:0}
     <a href="/editor">Soạn bộ</a><span>·</span>
     <a href="/">← Chat đơn</a>
   </nav>
-  <div style="font-size:12px;color:var(--muted)">Engine 5 pha: State Machine + Decision Sensors + Context 4 Zone + Hard Memory.</div>
+  <div style="font-size:12px;color:var(--muted)">Engine V3 (6+1 Pool + Hybrid RAG) / V2 · Context 4 Zone + Hard Memory.</div>
   <div class="keys" id="keys">Đang kiểm tra kết nối &amp; gateway…</div>
   <div class="sess-bar">
     <div class="sess-head">
@@ -452,6 +461,20 @@ details.side-sec .sec-body>*:first-child{margin-top:0}
       <label>Model Extractor / Logic LLM (Stage 1)</label>
       <div class="row"><input id="extract_model" list="extractModelList" style="flex:1" placeholder="deepseek/deepseek-v4.1-flash-1017"><button type="button" id="loadExtractModels" style="flex:0 0 38px" title="Tải danh sách model Extractor">⟳</button></div>
       <datalist id="extractModelList"></datalist>
+      <div class="row">
+        <div>
+          <label>Reasoning Logic</label>
+          <select id="extract_reasoning">
+            <option value="off">Tắt (off)</option>
+            <option value="auto">Tự động</option>
+            <option value="low">low</option>
+            <option value="medium">medium (khuyên dùng)</option>
+            <option value="high">high</option>
+            <option value="xhigh">xhigh</option>
+          </select>
+        </div>
+        <div><label>Max tokens Logic</label><input id="extract_max_tokens" type="number" min="900" max="16000" step="200"></div>
+      </div>
       <div class="check"><input type="checkbox" id="use_logic_llm"><span>Dùng Logic LLM phân rã ngữ cảnh ở Stage 1 (V3)</span></div>
       <label>Model Embedding RAG (OpenRouter VI+EN)</label>
       <input id="embed_model" list="embedModelList" placeholder="qwen/qwen3-embedding-8b">
@@ -563,6 +586,7 @@ const DEF = {
   translate_fallback_provider: '', translate_fallback_model: '', translate_temperature: 0.7, translate_or_providers: '',
   director_model: 'microsoft/microsoft-decision-1',
   extract_provider: 'openrouter', extract_model: 'deepseek/deepseek-v4.1-flash-1017', extract_base_url: '', extract_api_key: '',
+  extract_reasoning: 'medium', extract_max_tokens: 3200,
   use_logic_llm: true, embed_model: 'qwen/qwen3-embedding-8b', rag_embedding_enabled: true,
   gate: true, judge_model: 'microsoft/microsoft-decision-1',
   judge_threshold: 0.6, chain_max: 2, group_mode: 'single', lore_recursive: true, lore_whole_words: true, lore_scan_depth: 4, lore_budget: 6000,
@@ -651,6 +675,7 @@ const DB_MODE = 'group';
 let currentSessionTitle = '';
 let _dbSessions = [];
 let _sessSyncTimer = null;
+let _sessSyncInFlight = Promise.resolve();
 let _setSyncTimer = null;
 const COLORS = ['#c2410c', '#7c3aed', '#0f766e', '#be185d', '#1d4ed8', '#4d7c0f'];
 const TENSION = ['Rất thoải mái', 'Bình thường', 'Hơi căng', 'Căng thẳng', 'Rất căng'];
@@ -891,10 +916,11 @@ function formatClock(clk, viewState = state) {
   return `${wd}, ${dd}/${mo}/${dt.getFullYear()} · ${hh}:${mm} ${period}`;
 }
 
-function setDbBadge(text, cls) {
+function setDbBadge(text, cls, title) {
   const b = $('dbBadge'); if (!b) return;
   b.textContent = text;
   b.className = 'db-badge' + (cls ? ' ' + cls : '');
+  b.title = title || '';
 }
 async function refreshSessionList() {
   const sel = $('sessionSelect'); if (!sel) return;
@@ -933,28 +959,38 @@ function syncSettingsToDB() {
 function syncSessionToDB(immediate = false) {
   if (_sessSyncTimer) { clearTimeout(_sessSyncTimer); _sessSyncTimer = null; }
   if (!pack) { refreshSessionList(); return Promise.resolve(null); }
-  const runSave = async () => {
-    setDbBadge('Đang lưu…', 'saving');
-    try {
-      const cleanHist = history.map(({ _open, ...rest }) => rest);
-      const title = (currentSessionTitle || packTitle() || '').trim();
-      const r = await fetch('/api/db/session', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: sessionId, mode: DB_MODE, title, pack, state: state || {}, history: cleanHist }),
-      });
-      const j = await r.json();
-      if (!r.ok || j.error) throw new Error(j.error || ('HTTP ' + r.status));
-      if (!currentSessionTitle && j.title) currentSessionTitle = j.title;
-      setDbBadge('SQLite ✓', 'ok');
-      await refreshSessionList();
-      return j;
-    } catch {
-      setDbBadge('Lỗi SQLite', 'err');
-      return null;
-    }
+  const enqueueSave = () => {
+    const run = async () => {
+      const sidAtSave = sessionId;
+      setDbBadge('Đang lưu…', 'saving');
+      try {
+        const cleanHist = history.map(({ _open, ...rest }) => rest);
+        const title = (currentSessionTitle || packTitle() || '').trim();
+        const r = await fetch('/api/db/session', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: sidAtSave, mode: DB_MODE, title, pack, state: state || {}, history: cleanHist }),
+        });
+        const j = await r.json();
+        if (!r.ok || j.error) throw new Error(j.error || ('HTTP ' + r.status));
+        if (!currentSessionTitle && j.title) currentSessionTitle = j.title;
+        if (typeof j.simulation_revision === 'number' && state && sidAtSave === sessionId) {
+          state.simulation_revision = j.simulation_revision;
+          store.set('state', state);
+        }
+        setDbBadge('SQLite ✓', 'ok');
+        await refreshSessionList();
+        return j;
+      } catch (e) {
+        setDbBadge('Lỗi SQLite', 'err', (e && e.message) ? e.message : 'Lỗi SQLite');
+        return null;
+      }
+    };
+    const next = _sessSyncInFlight.then(run, run);
+    _sessSyncInFlight = next.catch(() => null);
+    return next;
   };
-  if (immediate) return runSave();
-  return new Promise(res => { _sessSyncTimer = setTimeout(() => { _sessSyncTimer = null; runSave().then(res); }, 300); });
+  if (immediate) return enqueueSave();
+  return new Promise(res => { _sessSyncTimer = setTimeout(() => { _sessSyncTimer = null; enqueueSave().then(res); }, 300); });
 }
 async function loadSessionById(id) {
   if (!id) return;
@@ -968,6 +1004,7 @@ async function loadSessionById(id) {
     setPhase('');
     pack = s.pack || null;
     state = s.state || (pack ? JSON.parse(JSON.stringify(pack.state || {})) : null);
+    const upgradedToV3 = ensureV3Default(state);
     history = Array.isArray(s.history) ? s.history : [];
     sessionId = s.id;
     currentSessionTitle = s.title || '';
@@ -978,6 +1015,7 @@ async function loadSessionById(id) {
     ensureCastInState();
     renderState(); render(); setDrawer(false);
     setDbBadge('SQLite ✓', 'ok');
+    if (upgradedToV3) syncSessionToDB(true);
     await refreshSessionList();
   } catch (e) {
     alert(e.message);
@@ -1029,7 +1067,7 @@ async function initFromSQLite() {
 }
 
 function saveBooks() { store.set('lorebooks', books); syncBooksToDB(); }
-function saveAll() {
+function saveAll(opts = {}) {
   // Ring Buffer: chi giu stateBefore cho 18 luot gan nhat de khong tran localStorage
   const cutoff = history.length - 18;
   for (let i = 0; i < cutoff; i++) {
@@ -1039,7 +1077,17 @@ function saveAll() {
   store.set('state', state);
   store.set('history', history.map(({ _open, ...rest }) => rest));
   saveBooks();
-  syncSessionToDB();
+  if (opts.syncDb !== false) syncSessionToDB();
+}
+function restoreStateFromSnapshot(snap) {
+  if (!snap || typeof snap !== 'object') return;
+  const curRev = (state && typeof state.simulation_revision === 'number' && state.simulation_revision >= 0) ? state.simulation_revision : 0;
+  state = JSON.parse(JSON.stringify(snap));
+  if (state.simulation_enabled === true || (state.engine_version !== 'v2' && ensureV3Default(state))) {
+    const snapRev = (typeof state.simulation_revision === 'number' && state.simulation_revision >= 0) ? state.simulation_revision : 0;
+    state.simulation_revision = Math.max(curRev, snapRev);
+  }
+  ensureCastInState();
 }
 
 function show(title, obj) { $('dlgTitle').textContent = title; $('dlgBody').textContent = typeof obj === 'string' ? obj : JSON.stringify(obj, null, 2); $('dlg').showModal(); }
@@ -1156,24 +1204,111 @@ function renderState({ normalize = true } = {}) {
   const frameParts = (frame.participants || []).filter(p => p !== 'user').map(nameOf).join(', ') || 'cả phòng';
   const v3Bar = isV3Sim
     ? `<div style="margin-top:4px;padding:4px 6px;border-radius:6px;background:rgba(47,111,214,.09);font-size:11.5px">`
-      + `<div><b>Phiên mô phỏng V3</b> · Frame: <code>${esc(frame.state_id || 'public_room')}</code> (${esc(frame.sub_zone || 'main_area')} · ${esc(frameParts)})</div>`
+      + `<div style="display:flex;align-items:center;justify-content:space-between;gap:6px"><b>Phiên mô phỏng V3</b>`
+      + (readOnly ? '' : `<button type="button" id="switchToV2Btn" class="small" style="padding:1px 6px;min-height:20px;font-size:10.5px;opacity:.78" title="Chuyển ván này về Engine V2 cũ">Về V2</button>`)
+      + `</div>`
+      + `<div style="margin-top:2px">Frame: <code>${esc(frame.state_id || 'public_room')}</code> (${esc(frame.sub_zone || 'main_area')} · ${esc(frameParts)})</div>`
       + `<label style="display:inline-flex;gap:4px;align-items:center;margin-right:10px;margin-top:3px"><input type="checkbox" id="threeReqToggle"${viewState.three_request_mode ? ' checked' : ''}${readOnly ? ' disabled' : ''}> Giới hạn 3 request</label>`
       + `<label style="display:inline-flex;gap:4px;align-items:center;margin-top:3px"><input type="checkbox" id="livingWorldToggle"${(viewState.living_world && viewState.living_world.enabled) ? ' checked' : ''}${readOnly ? ' disabled' : ''}> Living World</label>`
       + `</div>`
-    : '';
+    : `<div style="margin-top:4px;padding:4px 6px;border-radius:6px;background:rgba(245,158,11,.12);border:1px solid rgba(245,158,11,.35);font-size:11.5px;display:flex;align-items:center;justify-content:space-between;gap:6px">`
+      + `<span>Đang chạy <b>Engine V2</b></span>`
+      + (readOnly ? '' : `<button type="button" id="enableV3HereBtn" class="small" style="padding:1px 7px;min-height:22px;font-size:11px">Chuyển sang V3</button>`)
+      + `</div>`;
   if ($('openPlayerLink')) $('openPlayerLink').href = '/player?session_id=' + encodeURIComponent(sessionId || '');
+
+  const SUBZONE_LABELS = { main_area: '', corner: 'góc phòng', doorway: 'gần cửa', window_balcony: 'ban công/cửa sổ' };
+  const locsMap = Object.assign({}, (pack && pack.locations) || {}, (viewState && viewState.locations) || {});
+  const entsMap = (viewState && viewState.entities) || {};
+  const occBuckets = new Map();
+  const ensureBucket = lid => {
+    const key = lid || '__unmapped__';
+    if (!occBuckets.has(key)) {
+      const pathArr = lid ? locationPath(lid, viewState) : ['Ngoài cảnh / Chưa rõ'];
+      const node = (lid && locsMap[lid]) || {};
+      const uEnt = entsMap.user || {};
+      occBuckets.set(key, {
+        id: key,
+        name: pathArr[pathArr.length - 1] || key,
+        breadcrumb: pathArr.join(' > '),
+        isHere: !!(lid && lid === userLoc && !uEnt.transit),
+        dynamic: !!node.dynamic,
+        present: [],
+        atDoor: [],
+        transit: [],
+      });
+    }
+    return occBuckets.get(key);
+  };
+  const allActors = [{ id: 'user', isUser: true }, ...castList().map(c => ({ id: c.id, isUser: false }))];
+  for (const act of allActors) {
+    const ent = entsMap[act.id] || (act.isUser ? { location_id: userLoc } : {});
+    const lid = ent.location_id || (act.isUser ? userLoc : (coMat.includes(act.id) ? userLoc : null));
+    const tr = ent.transit && typeof ent.transit === 'object' ? ent.transit : null;
+    const doorLid = typeof ent.at_door === 'string' ? ent.at_door : (ent.presence_mode === 'at_door' ? lid : null);
+    const szLbl = SUBZONE_LABELS[ent.sub_zone] ?? (ent.sub_zone && ent.sub_zone !== 'main_area' ? ent.sub_zone : '');
+    if (tr && (tr.to || lid)) {
+      const toLid = tr.to || lid;
+      const fromName = tr.from ? locationPath(tr.from, viewState).pop() : '';
+      ensureBucket(toLid).transit.push({ id: act.id, isUser: act.isUser, fromName, rem: tr.remaining_min });
+    } else if (doorLid) {
+      ensureBucket(doorLid).atDoor.push({ id: act.id, isUser: act.isUser });
+    } else if (lid) {
+      ensureBucket(lid).present.push({ id: act.id, isUser: act.isUser, sz: szLbl, activity: ent.activity || '' });
+    }
+  }
+  const activeBuckets = [...occBuckets.values()]
+    .filter(b => b.present.length || b.atDoor.length || b.transit.length)
+    .sort((a, b) => (b.isHere - a.isHere) || ((b.present.length + b.atDoor.length + b.transit.length) - (a.present.length + a.atDoor.length + a.transit.length)));
+  const occMapHtml = `<div style="margin-top:3px"><b>Địa điểm đang có người (${activeBuckets.length}):</b>`
+    + `<div class="occ-map">${activeBuckets.map(b => {
+      const pChips = b.present.map(p => {
+        const metaBits = [p.sz, p.activity].filter(Boolean).join(' · ');
+        const suffix = metaBits ? ` <span style="opacity:.75;font-weight:400">(${esc(metaBits)})</span>` : '';
+        if (p.isUser) {
+          return `<span class="chip on" title="Vị trí của bạn">${esc(nameOf('user'))} (Bạn)${suffix}</span>`;
+        }
+        const canPick = !readOnly && b.isHere;
+        return `<span class="chip${canPick ? ' pick' : ''} ${b.isHere ? 'on' : ''}"${canPick ? ` data-cid="${esc(p.id)}" title="Bấm để gọi ${esc(speakerLabel(p.id))} nói lượt tiếp theo"` : ''} style="border-color:${colorOf(p.id)}55"><b style="color:${colorOf(p.id)}">${esc(speakerLabel(p.id))}</b>${suffix}</span>`;
+      }).join('');
+      const doorHtml = b.atDoor.length ? `<div class="occ-sub">🚪 Ngoài cửa: ${esc(b.atDoor.map(x => nameOf(x.id)).join(', '))}</div>` : '';
+      const trHtml = b.transit.length ? `<div class="occ-sub">🚶 Đang tới: ${esc(b.transit.map(x => nameOf(x.id) + (x.fromName ? ' (từ ' + x.fromName + (x.rem != null ? ', còn ' + x.rem + 'p' : '') + ')' : '')).join(', '))}</div>` : '';
+      return `<div class="occ-card${b.isHere ? ' here' : ''}">`
+        + `<div class="occ-head"><span title="${esc(b.breadcrumb)}">📍 ${esc(b.breadcrumb)}</span>`
+        + (b.isHere ? `<span class="occ-tag here">Tại đây</span>` : '')
+        + (b.dynamic ? `<span class="occ-tag dyn">mới</span>` : '')
+        + `</div>`
+        + (pChips ? `<div class="chips" style="margin-top:2px">${pChips}</div>` : '')
+        + doorHtml + trHtml
+        + `</div>`;
+    }).join('')}</div></div>`;
 
   $('stateBox').innerHTML =
     `<div><b>Đồng hồ:</b> ${esc(formatClock(viewState.clock, viewState))}</div>`
-    + `<div><b>Địa điểm:</b> ${esc(locationPath(userLoc, viewState).join(' > '))}</div>`
+    + occMapHtml
     + `<div><b>Kênh:</b> <span class="chip ch">${esc(CH_LABELS[ch.channel_type] || ch.channel_type)}</span> ${esc((ch.participants || []).map(nameOf).join(', '))}</div>`
     + v3Bar
     + `<div><b>Độ căng:</b> <select id="vibeSelect" aria-label="Độ căng"${readOnly ? ' disabled' : ''} style="width:auto;padding:2px 6px;font-size:12px">${vibeOpts}</select></div>`
     + (relationRows ? `<details><summary>Quan hệ</summary>${relationRows}</details>` : '')
-    + (loreCount ? `<div><b>Lore thế giới:</b> ${loreCount} mục</div>` : '')
-    + `<div class="chips">${castList().map(c => `<span class="chip${readOnly ? '' : ' pick'} ${coMat.includes(c.id) ? 'on' : ''}"${readOnly ? '' : ` data-cid="${esc(c.id)}" title="Bấm để gọi ${esc(speakerLabel(c.id))} nói lượt tiếp theo"`}>${esc(speakerLabel(c.id))}${coMat.includes(c.id) ? ' ●' : ''}</span>`).join('')}</div>`;
+    + (loreCount ? `<div><b>Lore thế giới:</b> ${loreCount} mục</div>` : '');
   if ($('threeReqToggle') && !readOnly) $('threeReqToggle').onchange = () => { state.three_request_mode = $('threeReqToggle').checked; saveAll(); };
   if ($('livingWorldToggle') && !readOnly) $('livingWorldToggle').onchange = () => { (state.living_world ||= {}).enabled = $('livingWorldToggle').checked; saveAll(); };
+  if ($('enableV3HereBtn') && !readOnly) $('enableV3HereBtn').onclick = () => {
+    state.simulation_enabled = true;
+    state.engine_version = 'v3';
+    state.living_world = Object.assign({ enabled: true }, state.living_world || {});
+    if (typeof state.simulation_revision !== 'number' || state.simulation_revision < 0) state.simulation_revision = 0;
+    saveAll();
+    renderState();
+    syncSessionToDB(true);
+  };
+  if ($('switchToV2Btn') && !readOnly) $('switchToV2Btn').onclick = () => {
+    state.simulation_enabled = false;
+    state.engine_version = 'v2';
+    saveAll();
+    renderState();
+    syncSessionToDB(true);
+  };
   $('stateBox').querySelectorAll('.chip[data-cid]').forEach(chip => {
     chip.onclick = () => {
       if (sidebarPreviewState) return;
@@ -1194,44 +1329,81 @@ function renderState({ normalize = true } = {}) {
     renderState();
   };
 
+  const locEntries = Object.entries(locsMap);
   $('castBox').innerHTML = castList().map(c => {
     const ent = (viewState.entities && viewState.entities[c.id]) || {};
-    const locName = ent.location_id ? locationPath(ent.location_id, viewState).pop() : 'Chưa rõ vị trí';
+    const curLid = ent.location_id || '';
+    const locName = curLid ? locationPath(curLid, viewState).pop() : 'Ngoài cảnh';
     const mood = ent.mood && ent.mood !== 'normal' ? ` · ${MOOD_LABELS[ent.mood] || ent.mood}` : '';
     const activity = ent.activity ? ` · ${ent.activity}` : '';
     const outfit = ent.outfit ? ` · trang phục: ${ent.outfit}` : '';
     const sil = ent.silence_turns ? ` · im ${ent.silence_turns} lượt` : '';
     const here = coMat.includes(c.id);
+    const locOpts = locEntries.map(([lid, node]) => `<option value="${esc(lid)}"${lid === curLid ? ' selected' : ''}>${esc((node && node.name) || lid)}</option>`).join('')
+      + `<option value="__new__">+ Địa điểm mới…</option>`;
+    const locCtrl = readOnly
+      ? esc(locName || '?')
+      : `<select class="loc-sel" data-act="loc-pick" data-cid="${esc(c.id)}" title="Đổi địa điểm của ${esc(c.name)}">${!curLid ? '<option value="" selected>Ngoài cảnh</option>' : ''}${locOpts}</select>`;
     return `<div class="cast-row"><div class="cast-info"><b style="color:${colorOf(c.id)}">${esc(speakerLabel(c.id))}</b> `
-      + `<span style="color:var(--muted)">(${esc(locName || '?')}${esc(mood)}${esc(activity)}${esc(outfit)}${esc(sil)})</span> — ${esc(fillUser(c.short))}</div>`
+      + `${locCtrl}<span style="color:var(--muted)">(${esc(mood.replace(/^ · /, '') || 'bình thường')}${esc(activity)}${esc(outfit)}${esc(sil)})</span> — ${esc(fillUser(c.short))}</div>`
       + `<span class="cast-acts">`
-      + `<button type="button" data-act="toggle" data-cid="${esc(c.id)}"${readOnly ? ' disabled' : ''} title="${here ? 'Cho tạm rời khỏi cảnh hiện tại' : 'Đưa có mặt tại cảnh hiện tại'}">${here ? '●' : '○'}</button>`
+      + `<button type="button" data-act="toggle" data-cid="${esc(c.id)}"${readOnly ? ' disabled' : ''} title="${here ? 'Cho rời sang khu khác' : 'Đưa tới chỗ người chơi'}">${here ? '●' : '○'}</button>`
       + `<button type="button" data-act="del" data-cid="${esc(c.id)}"${readOnly ? ' disabled' : ''} title="Gỡ ${esc(c.name)} khỏi ván này">✕</button>`
       + `</span></div>`;
   }).join('');
+  const moveCharToLoc = (cid, targetLid) => {
+    if (sidebarPreviewState || !state || !pack) return;
+    state.entities = state.entities || {};
+    state.entities[cid] = state.entities[cid] || { mood: 'normal', outfit: 'default', activity: '', silence_turns: 0 };
+    state.entities[cid].location_id = targetLid;
+    state.entities[cid].presence_mode = 'present';
+    delete state.entities[cid].transit;
+    delete state.entities[cid].at_door;
+    const nowUserLoc = (state.entities.user && state.entities.user.location_id) || state.dia_diem;
+    const nowCoMat = castList().map(x => x.id).filter(id => ((state.entities[id] || {}).location_id) === nowUserLoc);
+    state.co_mat = nowCoMat;
+    if (state.active_channel && (state.active_channel.channel_type || 'in_person') === 'in_person') {
+      state.active_channel.participants = ['user', ...nowCoMat];
+    }
+    if (state.interaction_frame && state.interaction_frame.channel_type === 'in_person' && state.interaction_frame.state_id === 'public_room') {
+      state.interaction_frame.participants = ['user', ...nowCoMat];
+    }
+    saveAll(); renderState(); syncSessionToDB(true);
+  };
+  $('castBox').querySelectorAll('select[data-act="loc-pick"]:not(:disabled)').forEach(sel => {
+    sel.onchange = () => {
+      const cid = sel.dataset.cid;
+      let val = sel.value;
+      if (val === '__new__') {
+        const rawName = prompt('Tên địa điểm mới cho ' + nameOf(cid) + ':');
+        if (!rawName || !rawName.trim()) { renderState(); return; }
+        const slug = rawName.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || ('loc_' + Date.now());
+        state.locations = Object.assign({}, (pack && pack.locations) || {}, state.locations || {});
+        if (!state.locations[slug]) {
+          state.locations[slug] = { name: rawName.trim(), parent: null, travel_min: 3, tags: ['public'], dynamic: true };
+        }
+        val = slug;
+      }
+      if (val) moveCharToLoc(cid, val);
+    };
+  });
   $('castBox').querySelectorAll('button[data-act]:not(:disabled)').forEach(btn => {
     const cid = btn.dataset.cid;
     if (btn.dataset.act === 'toggle') {
       btn.onclick = () => {
         if (sidebarPreviewState || !state || !pack) return;
-        state.entities = state.entities || {};
-        state.entities[cid] = state.entities[cid] || { location_id: userLoc, mood: 'normal', outfit: 'default', activity: '', silence_turns: 0, entered_turn: history.length };
         const here = (state.co_mat || []).includes(cid);
         if (here) {
-          state.entities[cid].location_id = null;
-          state.co_mat = (state.co_mat || []).filter(x => x !== cid);
-          if (state.active_channel && (state.active_channel.channel_type || 'in_person') === 'in_person') {
-            state.active_channel.participants = (state.active_channel.participants || ['user']).filter(x => x !== cid);
+          state.locations = Object.assign({}, (pack && pack.locations) || {}, state.locations || {});
+          let altLoc = Object.keys(state.locations).find(k => k !== userLoc);
+          if (!altLoc) {
+            altLoc = 'ben_ngoai_khu_vuc';
+            state.locations[altLoc] = { name: 'Bên Ngoài / Khu Khác', parent: null, travel_min: 3, tags: ['public'], dynamic: true };
           }
+          moveCharToLoc(cid, altLoc);
         } else {
-          state.entities[cid].location_id = userLoc;
-          state.co_mat = [...new Set([...(state.co_mat || []), cid])];
-          state.active_channel = state.active_channel || { channel_type: 'in_person', medium: 'spoken', participants: ['user'] };
-          if ((state.active_channel.channel_type || 'in_person') === 'in_person') {
-            state.active_channel.participants = [...new Set([...(state.active_channel.participants || ['user']), cid])];
-          }
+          moveCharToLoc(cid, userLoc);
         }
-        saveAll(); renderState();
       };
     } else if (btn.dataset.act === 'del') {
       btn.onclick = () => {
@@ -1398,10 +1570,24 @@ function metaHtml(m) {
       `<div>• [${esc(ev.delivery_state || ev.kind || '?')}] nghe: ${esc((ev.witnesses || []).map(nameOf).join(', ') || '—')}`
       + `${(ev.observers || []).length ? ' · chỉ thấy cử chỉ: ' + esc(ev.observers.map(nameOf).join(', ')) : ''}</div>`
     ).join('');
+    const fmtClk = c => (c && c.hour != null) ? `${String(c.hour).padStart(2, '0')}:${String(c.minute ?? 0).padStart(2, '0')}` : '';
+    const tSpan = (vm.clock_before && vm.clock_after) ? `${fmtClk(vm.clock_before)} → ${fmtClk(vm.clock_after)}` : '';
+    const tDesc = [tSpan, vm.action_duration_group, vm.time_reason].filter(Boolean).join(' · ');
+    const allMoves = [].concat(vm.entity_moves || [], m.post_reply_moves || vm.post_reply_moves || []);
+    const seenMv = new Set();
+    const mvRow = allMoves.length
+      ? `<div>Di chuyển vị trí: ` + allMoves.filter(mv => {
+          const k = `${mv.actor_id}:${mv.from}->${mv.to}`;
+          if (seenMv.has(k)) return false;
+          seenMv.add(k);
+          return true;
+        }).map(mv => `${esc(mv.actor_name || nameOf(mv.actor_id))}: ${esc(mv.from_name || mv.from || '?')} → <b>${esc(mv.to_name || mv.to)}</b>`).join(' · ') + `</div>`
+      : '';
     h += `<details class="meta"><summary>V3 Continuity &amp; Sự kiện (${esc(vm.stage1_source || 'event')} · ${esc(vm.continuity_action || '—')} · frame: ${esc(af.state_id || m.delivery_state || '—')}${vm.responder_trigger ? ' · ' + esc(vm.responder_trigger) : ''})</summary>`
       + errRow
       + (vm.candidate_states ? `<div>State Pool ứng viên: ${esc(vm.candidate_states.join(', '))}</div>` : '')
-      + (vm.duration_minutes != null ? `<div>Thời gian trôi: +${esc(String(vm.duration_minutes))} phút</div>` : '')
+      + (vm.duration_minutes != null ? `<div>Thời gian trôi: +${esc(String(vm.duration_minutes))} phút${tDesc ? ' (' + esc(tDesc) + ')' : ''}</div>` : '')
+      + mvRow
       + candRow
       + hoRow
       + embRow
@@ -1589,8 +1775,7 @@ function delMsg(i) {
   if (busy) return;
   const target = history[i];
   if (i === history.length - 1 && target && target.stateBefore && (target.in_context !== false || target.mutatedState)) {
-    state = target.stateBefore;
-    ensureCastInState();
+    restoreStateFromSnapshot(target.stateBefore);
   }
   history.splice(i, 1); saveAll(); renderState(); render({ preserveScroll: true });
 }
@@ -1598,7 +1783,7 @@ function regenMsg(i, routeOverride) {
   if (busy) return;
   const m = history[i], after = history.length - 1 - i;
   if (after && !confirm(`Tạo lại câu này sẽ xoá ${after} tin phía sau. Tiếp tục?`)) return;
-  if (m.stateBefore) { state = m.stateBefore; ensureCastInState(); }
+  if (m.stateBefore) restoreStateFromSnapshot(m.stateBefore);
   history = history.slice(0, i); saveAll(); renderState(); render();
   const keepSpeaker = m.speaker && m.speaker !== 'nguoi_dan_truyen' && m.speaker !== 'toan_canh';
   turn('', keepSpeaker ? m.speaker : null, 0, keepSpeaker ? 'tạo lại (giữ người nói)' : null, routeOverride);
@@ -1625,11 +1810,28 @@ function render(opts = {}) {
     scrollToBottom(true);
   }
 }
+function ensureV3Default(st) {
+  if (!st || typeof st !== 'object') return false;
+  let changed = false;
+  if (st.simulation_enabled !== true && st.engine_version !== 'v2') {
+    st.simulation_enabled = true;
+    st.engine_version = 'v3';
+    st.living_world = Object.assign({ enabled: true }, st.living_world || {});
+    changed = true;
+  }
+  if (st.simulation_enabled === true && (typeof st.simulation_revision !== 'number' || st.simulation_revision < 0)) {
+    st.simulation_revision = 0;
+    changed = true;
+  }
+  return changed;
+}
+
 function startPack(p) {
   sidebarPreviewState = null;
   setPhase('');
   pack = p;
   state = JSON.parse(JSON.stringify(p.state || {}));
+  ensureV3Default(state);
   history = [];
   sessionId = 'sess_' + Math.random().toString(36).slice(2, 10);
   currentSessionTitle = '';
@@ -1886,6 +2088,7 @@ function collectOptions() {
     translate_temperature: S.translate_temperature ?? 0.7, translate_or_providers: S.translate_or_providers || '',
     director_model: S.director_model, extract_provider: S.extract_provider || 'openrouter', extract_model: S.extract_model,
     extract_base_url: S.extract_base_url || '', extract_api_key: S.extract_api_key || '',
+    extract_reasoning: S.extract_reasoning || 'medium', extract_max_tokens: +S.extract_max_tokens || 3200,
     use_logic_llm: S.use_logic_llm !== false, embed_model: S.embed_model || 'qwen/qwen3-embedding-8b', rag_embedding_enabled: S.rag_embedding_enabled !== false,
     gate: S.gate, judge_model: S.judge_model, judge_threshold: S.judge_threshold, group_mode: S.group_mode || 'single',
     chain_max: +S.chain_max || 0,
@@ -1897,6 +2100,12 @@ async function turn(userMsg, forceSpeaker, depth, forceReason, routeOverride) {
   depth = depth || 0;
   if (busy || !pack) return;
   busy = true; $('sendBtn').disabled = $('contBtn').disabled = true;
+  if (_sessSyncTimer) {
+    await syncSessionToDB(true);
+  } else {
+    await _sessSyncInFlight;
+  }
+  if (!pack) { busy = false; $('sendBtn').disabled = $('contBtn').disabled = false; return; }
   if (depth === 0) { autoScroll = true; }
   updateJumpBtn();
   const snapshot = JSON.parse(JSON.stringify(state));
@@ -2081,18 +2290,19 @@ async function turn(userMsg, forceSpeaker, depth, forceReason, routeOverride) {
           committed = true;
           const userLoc = (state.entities && state.entities.user && state.entities.user.location_id) || state.dia_diem;
           m.stateInfo = Object.assign({}, ev.info, { after: locationPath(userLoc).pop() + ' · ' + formatClock(state.clock) });
-          renderState({ normalize: false }); refresh(); saveAll();
+          renderState({ normalize: false }); refresh(); saveAll({ syncDb: false });
         }
         else if (ev.type === 'usage') { m.usage = ev; refresh(); updateSessionCost(); }
         else if (ev.type === 'xray') { m.xray = ev; refresh(); }
-        else if (ev.type === 'notice' || ev.type === 'error') {
-          if (ev.type === 'notice' && ev.text && !streamNotices.includes(ev.text)) streamNotices.push(ev.text);
-          if (ev.type === 'error') {
-            fatalError = true;
-            if (!committed) {
-              streamError = ev.text || 'Lượt chưa hoàn tất. Vui lòng thử lại.';
-              rollbackPreview();
-            }
+        else if (ev.type === 'notice') {
+          if (ev.text && !streamNotices.includes(ev.text)) streamNotices.push(ev.text);
+          if (ev.text) setPhase(ev.text);
+        }
+        else if (ev.type === 'error') {
+          fatalError = true;
+          if (!committed) {
+            streamError = ev.text || 'Lượt chưa hoàn tất. Vui lòng thử lại.';
+            rollbackPreview();
           }
           m.error = (m.error ? m.error + '\n' : '') + ev.text; refresh();
         }
@@ -2119,16 +2329,17 @@ async function turn(userMsg, forceSpeaker, depth, forceReason, routeOverride) {
     updateJumpBtn();
     return;
   }
-  busy = false; $('sendBtn').disabled = $('contBtn').disabled = false;
   refresh(true);
-  saveAll();
+  saveAll({ syncDb: false });
+  await syncSessionToDB(true);
   updateJumpBtn();
+  busy = false; $('sendBtn').disabled = $('contBtn').disabled = false;
   if (isFirstRpTurn && !m.error && m.content && S.translate_mode === 'outline') {
     S.translate_mode = 'classic'; store.set('settings', S); syncUI();
   }
   const nxt = m.stateInfo && m.stateInfo.next_speaker;
   const chainLimit = +S.chain_max || 0;
-  const canChain = m.stateInfo && (m.stateInfo.engine === 'v3' ? depth < chainLimit : (m.stateInfo.next_requested || depth < chainLimit));
+  const canChain = m.stateInfo && (m.stateInfo.engine === 'v3' ? (depth < chainLimit || (!!m.stateInfo.collective_all && depth < 7)) : (m.stateInfo.next_requested || depth < chainLimit));
   if (!fatalError && S.group_mode !== 'scene' && nxt && chainLimit > 0 && canChain) {
     turn('', nxt, depth + 1, 'phản ứng dây chuyền: ' + (m.stateInfo.next_why || 'chen vào sau lượt trước'));
   }
@@ -2333,7 +2544,7 @@ $('undoBtn').onclick = () => {
   }
   if (idx < 0) {
     const lastCmd = history.pop();
-    if (lastCmd && lastCmd.stateBefore && lastCmd.mutatedState) { state = lastCmd.stateBefore; ensureCastInState(); }
+    if (lastCmd && lastCmd.stateBefore && lastCmd.mutatedState) restoreStateFromSnapshot(lastCmd.stateBefore);
     saveAll(); renderState(); render({ preserveScroll: true });
     return;
   }
@@ -2342,7 +2553,7 @@ $('undoBtn').onclick = () => {
       && JSON.stringify(history[idx - 1].stateBefore) === JSON.stringify(removed.stateBefore)) {
     $('input').value = history.splice(idx - 1, 1)[0].content;
   }
-  if (removed.stateBefore) { state = removed.stateBefore; ensureCastInState(); }
+  if (removed.stateBefore) restoreStateFromSnapshot(removed.stateBefore);
   saveAll(); renderState(); render({ preserveScroll: true });
 };
 $('resetBtn').onclick = () => { if (!pack || (history.length && !confirm('Chơi lại từ đầu với gói hiện tại?'))) return; startPack(pack); };
@@ -2519,8 +2730,14 @@ function renderXRayBody() {
       const hoTxt = ho
         ? `<div style="font-size:12px;margin-top:6px"><b>Handoff sau lượt:</b> ${ho.next_speaker ? `→ ${esc(nameOf(ho.next_speaker))} (${esc(ho.next_why || '')})` : `dừng (${esc(ho.stop_reason || 'hoàn tất')})`}</div>`
         : '';
+      const fmtClk = c => (c && c.hour != null) ? `${String(c.hour).padStart(2, '0')}:${String(c.minute ?? 0).padStart(2, '0')}` : '';
+      const tSpan = (vm.clock_before && vm.clock_after) ? `${fmtClk(vm.clock_before)} → ${fmtClk(vm.clock_after)}` : '';
+      const tLine = vm.duration_minutes != null
+        ? `<div style="font-size:12px;margin-bottom:4px"><b>Thời gian trôi:</b> +${esc(String(vm.duration_minutes))} phút${(tSpan || vm.action_duration_group || vm.time_reason) ? ' (' + esc([tSpan, vm.action_duration_group, vm.time_reason].filter(Boolean).join(' · ')) + ')' : ''}</div>`
+        : '';
       v3Card = `<div class="trace-card"><h4><span>V3 Engine · Stage 1, Vai trò &amp; Chi phí</span><small style="color:var(--muted)">${esc([vm.stage1_source, vm.continuity_action, vm.responder_trigger, outUsage.cost != null ? '$' + (+outUsage.cost).toFixed(5) : null].filter(Boolean).join(' · '))}</small></h4>`
         + (vm.logic_error ? `<div style="color:#b45309;font-size:12px;margin-bottom:4px">⚠ Logic LLM lỗi (fallback rule): ${esc(vm.logic_error)}</div>` : '')
+        + tLine
         + (cb ? `<div style="font-size:12px;margin-bottom:4px"><b>Breakdown:</b> ${esc(formatCostBreakdown(cb) || '—')}</div>` : '')
         + (emb && (emb.calls > 0 || emb.cache_hits > 0 || emb.last_error) ? `<div style="font-size:12px;color:var(--muted)">Embedding (${esc(emb.model || '')}): ${emb.calls || 0} gọi · ${emb.tokens || 0} tok · cache ${emb.cache_hits || 0}/${(emb.cache_hits || 0) + (emb.cache_misses || 0)}${emb.cost ? ' · $' + (+emb.cost).toFixed(5) : ''}${emb.last_error ? ' · ⚠ ' + esc(emb.last_error) : ''}</div>` : '')
         + candTbl + hoTxt
@@ -2676,6 +2893,7 @@ $('delSessBtn').onclick = async () => {
   }
 };
 
+if (state) ensureV3Default(state);
 renderState(); render(); renderBooks();
 initFromSQLite();
 </script>

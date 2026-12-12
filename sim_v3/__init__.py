@@ -27,6 +27,13 @@ from .living_world import (
     enqueue_npc_move,
     tick as living_world_tick,
 )
+from .location_tracker import (
+    apply_tracked_movements,
+    build_character_location_questions,
+    extract_chat_movements,
+    resolve_location_mention,
+    run_decision_location_check,
+)
 from .memory import (
     active_agenda_for_viewers,
     collect_searchable_items,
@@ -55,6 +62,7 @@ from .pools import (
     REACTION_GOALS,
     RESPONDER_ROLE_POOL,
     RESPONDER_TRIGGER_POOL,
+    SPATIAL_TRANSITION_POOL,
     clamp_duration,
 )
 from .responder import (
@@ -69,6 +77,7 @@ from .presence import (
     at_door_npcs,
     co_located_npcs,
     ensure_v3_state,
+    occupied_locations_summary,
     present_entities_at,
 )
 from .spatial import (
@@ -91,6 +100,12 @@ from .timeline import (
     player_view,
     preview_god_edit,
 )
+from .time_engine import (
+    format_clock_rich,
+    format_clock_short,
+    parse_narration_time_lapse,
+    resolve_turn_duration,
+)
 
 __all__ = [
     "ACTION_DURATION_POOL",
@@ -106,6 +121,7 @@ __all__ = [
     "RECOMMENDED_EMBED_MODELS",
     "RESPONDER_ROLE_POOL",
     "RESPONDER_TRIGGER_POOL",
+    "SPATIAL_TRANSITION_POOL",
     "STAGE1_SYSTEM_PROMPT",
     "HybridRetriever",
     "OpenRouterEmbedder",
@@ -113,8 +129,10 @@ __all__ = [
     "advance_clock",
     "apply_god_edit",
     "apply_npc_move",
+    "apply_tracked_movements",
     "at_door_npcs",
     "barrier_between",
+    "build_character_location_questions",
     "build_continuity_questions",
     "build_micro_context_pack",
     "build_npc_reply_event",
@@ -131,6 +149,9 @@ __all__ = [
     "ensure_v3_state",
     "enqueue_npc_move",
     "evaluate_post_reply_handoff",
+    "extract_chat_movements",
+    "format_clock_rich",
+    "format_clock_short",
     "get_active_frame",
     "infer_participant_roles",
     "ingest_stage1_extractions",
@@ -141,16 +162,21 @@ __all__ = [
     "normalize_locations",
     "normalize_subzone",
     "normalize_vi_en",
+    "occupied_locations_summary",
     "parse_directed_probs",
+    "parse_narration_time_lapse",
     "player_view",
     "present_entities_at",
     "preview_god_edit",
     "project_history",
     "proximity",
     "resolve_beliefs_for_viewer",
+    "resolve_location_mention",
+    "resolve_turn_duration",
     "resolve_vocative_addressees",
     "route_v3_turn",
     "run_decision_continuity",
+    "run_decision_location_check",
     "run_stage1",
     "scoped_lorebooks",
     "scoped_pack",

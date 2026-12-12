@@ -228,18 +228,24 @@ def upsert_session(
         row = conn.execute("SELECT created_at, state_json FROM sessions WHERE id = ?", (sid,)).fetchone()
         existing = _loads(row["state_json"], {}) if row else {}
         existing_simulation = isinstance(existing, dict) and existing.get("simulation_enabled") is True
-        if simulation or existing_simulation:
-            if simulation != existing_simulation and row:
-                raise ValueError("Không thể ghi đè phiên khác bằng phiên mô phỏng.")
+        if simulation:
             revision = stored_state.get("simulation_revision")
-            if isinstance(revision, bool) or not isinstance(revision, int) or revision < 0:
-                raise ValueError("Revision phiên mô phỏng không hợp lệ.")
-            if row:
+            if row and existing_simulation:
+                if isinstance(revision, bool) or not isinstance(revision, int) or revision < 0:
+                    raise ValueError("Revision phiên mô phỏng không hợp lệ.")
                 if revision != existing.get("simulation_revision"):
                     raise ValueError("Phiên đã thay đổi. Hãy tải lại trước khi lưu.")
                 revision += 1
-            elif revision != 0:
-                raise ValueError("Phiên mô phỏng mới phải bắt đầu ở revision 0.")
+            elif row and not existing_simulation:
+                # Smooth in-place V2 -> V3 upgrade on an existing SQLite session
+                if revision is None or isinstance(revision, bool) or not isinstance(revision, int) or revision < 0:
+                    revision = 0
+            else:
+                # Brand-new V3 simulation session
+                if revision is None:
+                    revision = 0
+                elif isinstance(revision, bool) or not isinstance(revision, int) or revision != 0:
+                    raise ValueError("Phiên mô phỏng mới phải bắt đầu ở revision 0.")
             stored_state["simulation_revision"] = revision
         created_at = float(row["created_at"]) if row else now
         conn.execute(
