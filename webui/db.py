@@ -288,6 +288,23 @@ def check_simulation_turn(session_id: str, request_id: str, revision: int, *, db
         return response
 
 
+def update_background_state(session_id, revision, state, *, db_path=None):
+    """CAS an existing simulation state without replacing its history or pack."""
+    with _LOCK, _db(db_path) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute("SELECT mode, state_json FROM sessions WHERE id = ?", (session_id,)).fetchone()
+        current = _loads(row["state_json"], {}) if row else {}
+        if not row or row["mode"] != "group" or current.get("simulation_enabled") is not True:
+            raise DeleteSessionNotFound("Không tìm thấy phiên mô phỏng nhóm.")
+        if current.get("simulation_revision") != revision:
+            raise DeleteRevisionConflict("Phiên đã thay đổi. Hãy tải lại trước khi tiếp tục.")
+        updated = copy.deepcopy(state)
+        updated["simulation_revision"] = revision + 1
+        conn.execute("UPDATE sessions SET state_json = ?, updated_at = ? WHERE id = ?",
+                     (_dumps(updated), time.time(), session_id))
+        return updated
+
+
 class DeleteSessionNotFound(ValueError):
     pass
 

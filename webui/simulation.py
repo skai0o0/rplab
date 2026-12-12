@@ -186,13 +186,19 @@ def context(pack, state, history, decision, viewers=None, *, recall=False):
     viewers = audience(pack, state, decision) if viewers is None else viewers
     visible = visible_history(history, viewers)
     snapshot = copy.deepcopy(state)
+    background_state = snapshot.pop("background", None)
     for cid, entity in (snapshot.get("entities") or {}).items():
         if (len(viewers) != 1 or cid not in viewers) and isinstance(entity, dict):
             entity.pop("reaction_goal", None)
+        if isinstance(background_state, dict) and cid != "user" and cid not in viewers and isinstance(entity, dict):
+            entity.pop("activity", None)
+            if entity.get("transit"):
+                entity["transit"] = {"active": True}
     snapshot.pop("_simulation_recall", None)
     snapshot.pop("_simulation_recent_beliefs", None)
     snapshot.pop("_simulation_agenda", None)
     snapshot.pop("_simulation_remote_projection", None)
+    snapshot.pop("_simulation_background_log", None)
     snapshot["story_arc"] = ""
     snapshot["recent_scenes"] = []
     snapshot["summarized_upto"] = 0
@@ -216,6 +222,12 @@ def context(pack, state, history, decision, viewers=None, *, recall=False):
                 entity.pop("transit", None)
                 entity.pop("at_door", None)
     if recall:
+        entries = (background_state or {}).get("log") if isinstance(background_state, dict) else []
+        if isinstance(entries, list) and viewers:
+            snapshot["_simulation_background_log"] = [{key: copy.deepcopy(item.get(key)) for key in ("text", "actor_id", "location_id", "clock")}
+                for item in entries[-100:]
+                if isinstance(item, dict) and isinstance(item.get("text"), str) and item.get("text").strip()
+                and isinstance(item.get("witnesses"), list) and set(viewers).issubset(item["witnesses"])][-20:]
         from iso_engine import event_memory, agenda
         query = next((m.get("content", "") for m in reversed(visible)
                       if m.get("speaker") == "user"), "")
@@ -241,9 +253,20 @@ def merge_state(full_state, scoped_after, private_witnesses=None):
                 entity["reaction_goal"] = copy.deepcopy(original["reaction_goal"])
             else:
                 entity.pop("reaction_goal", None)
+            if isinstance(full_state.get("background"), dict):
+                for field in ("activity", "transit"):
+                    if field in original:
+                        entity[field] = copy.deepcopy(original[field])
+                    else:
+                        entity.pop(field, None)
     result.pop("_simulation_recall", None)
     result.pop("_simulation_recent_beliefs", None)
     result.pop("_simulation_agenda", None)
+    result.pop("_simulation_background_log", None)
+    if "background" in full_state:
+        result["background"] = copy.deepcopy(full_state["background"])
+    else:
+        result.pop("background", None)
     if result.pop("_simulation_remote_projection", False):
         result["locations"] = copy.deepcopy(full_state.get("locations") or {})
         for cid, entity in (result.get("entities") or {}).items():

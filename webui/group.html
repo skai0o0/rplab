@@ -265,6 +265,28 @@ details.side-sec .sec-body>*:first-child{margin-top:0}
       <div class="box" id="stateBox">Chưa nạp gói.</div>
       <div style="margin-top:6px"><button id="relBtn" class="small" style="width:100%">⚙ Quan hệ &amp; Xưng hô (Turn 0)</button></div>
       <div class="cast" id="castBox"></div>
+      <details class="meta" id="backgroundBox" hidden>
+        <summary>Thế giới ngoài cảnh · góc quản trị</summary>
+        <p style="color:var(--muted)">Nhật ký bên dưới có thể chứa sự kiện người chơi chưa chứng kiến.</p>
+        <fieldset id="backgroundFields" style="border:0;padding:0;margin:0">
+          <div id="backgroundClock"></div>
+          <label for="backgroundMinutes">Tua số phút (1–1440)</label>
+          <input id="backgroundMinutes" type="number" min="1" max="1440" step="1" value="30">
+          <div class="row"><button type="button" id="backgroundAdvance">Tua giờ</button><button type="button" id="background30">+30 phút</button><button type="button" id="background180">+3 giờ</button></div>
+          <div class="side-sub">Đặt kế hoạch cho NPC</div>
+          <label for="backgroundActor">Nhân vật</label><select id="backgroundActor"></select>
+          <label for="backgroundPlace">Điểm đến</label><select id="backgroundPlace"></select>
+          <label for="backgroundDelay">Bắt đầu đi sau (phút)</label>
+          <input id="backgroundDelay" type="number" min="1" max="1440" step="1" value="30">
+          <small style="color:var(--muted)">Giờ đến nơi tính thêm thời gian di chuyển tới điểm đến.</small>
+          <label for="backgroundActivity">Hoạt động tại nơi đến</label><input id="backgroundActivity" maxlength="240">
+          <label for="backgroundShare">Lời nhắn cho người cùng nơi (không bắt buộc)</label><input id="backgroundShare" maxlength="240">
+          <button type="button" id="backgroundSchedule">Lên kế hoạch</button>
+          <div class="side-sub">Hàng đợi</div><div id="backgroundQueue"></div>
+        </fieldset>
+        <div class="side-sub">Nhật ký · góc quản trị</div><div id="backgroundLog"></div>
+        <div id="backgroundStatus" role="status"></div>
+      </details>
       <details class="meta" id="characterMemoryBox" hidden>
         <summary>Ký ức nhân vật</summary>
         <label for="characterMemoryViewer">Nhân vật</label>
@@ -1295,6 +1317,103 @@ $('characterMemoryViewer').addEventListener('change', refreshCharacterMemories);
 $('characterMemorySearch').addEventListener('click', refreshCharacterMemories);
 $('characterMemoryQuery').addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); refreshCharacterMemories(); } });
 
+function renderBackground(viewState, readOnly) {
+  const box = $('backgroundBox');
+  const active = !!pack && viewState?.simulation_enabled === true;
+  box.hidden = !active;
+  if (!active) return;
+  $('backgroundFields').disabled = !!readOnly || busy;
+  $('backgroundClock').textContent = 'Giờ trong truyện: ' + formatClock(viewState.clock, viewState);
+  const fillOptions = (select, options) => {
+    const prior = select.value;
+    select.innerHTML = options.map(([id, label]) => `<option value="${esc(id)}">${esc(label)}</option>`).join('');
+    if (options.some(([id]) => id === prior)) select.value = prior;
+  };
+  fillOptions($('backgroundActor'), castList().map(c => [c.id, speakerLabel(c.id)]));
+  fillOptions($('backgroundPlace'), Object.keys(viewState.locations || pack.locations || {})
+    .map(id => [id, locationPath(id, viewState).join(' > ')]));
+  const data = viewState.background || {};
+  const queue = Array.isArray(data.queue) ? data.queue : [];
+  $('backgroundQueue').innerHTML = queue.length ? queue.map(task => {
+    const name = nameOf(task.actor_id);
+    const place = locationPath(task.location_id, viewState).join(' > ');
+    const phase = task.phase === 'arrive' ? 'Đang đi · đến lúc' : 'Chờ khởi hành lúc';
+    const button = task.phase === 'depart' ? ` <button type="button" data-task-id="${esc(task.id)}">Hủy</button>` : '';
+    return `<div><b>${esc(name)}</b> · ${esc(phase)} · ${esc(formatClock(task.due, viewState))} · ${esc(place)}${task.activity ? ' · ' + esc(task.activity) : ''}${task.share ? ' · Lời nhắn: ' + esc(task.share) : ''}${button}</div>`;
+  }).join('') : '<div>Chưa có kế hoạch.</div>';
+  $('backgroundQueue').querySelectorAll('[data-task-id]').forEach(button => {
+    button.onclick = () => backgroundAction('cancel', {task_id: button.dataset.taskId});
+  });
+  const log = Array.isArray(data.log) ? data.log.slice(-20).reverse() : [];
+  $('backgroundLog').innerHTML = log.length ? log.map(entry => {
+    const observers = Array.isArray(entry.witnesses) ? entry.witnesses.map(nameOf).join(', ') : '';
+    return `<div><b>${esc(formatClock(entry.clock, viewState))}</b> · ${esc(nameOf(entry.actor_id))} · ${esc(locationPath(entry.location_id, viewState).join(' > '))}${entry.text ? ' · ' + esc(entry.text) : ''}<br><small>Chứng kiến: ${esc(observers || 'không có')}</small></div>`;
+  }).join('') : '<div>Chưa có sự kiện.</div>';
+}
+
+async function backgroundAction(action, fields = {}) {
+  if (busy || sidebarPreviewState || !state?.simulation_enabled || !sessionId) return;
+  const savedSessionId = sessionId, savedHistory = history, savedPack = pack;
+  const sameSession = () => sessionId === savedSessionId && history === savedHistory && pack === savedPack;
+  busy = true;
+  $('sendBtn').disabled = $('contBtn').disabled = true;
+  renderState({normalize:false});
+  $('backgroundStatus').textContent = 'Đang lưu…';
+  try {
+    if (!(await syncSessionToDB(true))) throw new Error('Không lưu được phiên trước thao tác.');
+    if (!sameSession()) return;
+    const snapshot = JSON.stringify({state, history: history.map(({_open, ...entry}) => entry)});
+    const response = await fetch('/api/group/background', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({session_id: savedSessionId, simulation_revision: state.simulation_revision, action, ...fields}),
+    });
+    const result = await response.json();
+    if (!response.ok || result.error) throw new Error(result.error || ('HTTP ' + response.status));
+    if (!sameSession()) return;
+    if (snapshot !== JSON.stringify({state, history: history.map(({_open, ...entry}) => entry)}))
+      throw new Error('Ván đã thay đổi. Hãy tải lại phiên.');
+    if (!result.state || typeof result.state !== 'object') throw new Error('Kết quả không hợp lệ.');
+    state = result.state;
+    pendingSimulationTurn = null;
+    saveAll({sync:false});
+    renderState({normalize:false});
+    $('backgroundStatus').textContent = 'Đã lưu.';
+    setDbBadge('SQLite ✓', 'ok');
+  } catch (error) {
+    if (sameSession()) $('backgroundStatus').textContent = 'Không thực hiện được. ' + error.message;
+  } finally {
+    busy = false;
+    $('sendBtn').disabled = $('contBtn').disabled = false;
+    renderState({normalize:false});
+  }
+}
+
+function backgroundMinutes(input) {
+  const minutes = Number(input.value);
+  if (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440) {
+    $('backgroundStatus').textContent = 'Chọn số phút nguyên từ 1 đến 1440.';
+    return null;
+  }
+  return minutes;
+}
+$('backgroundAdvance').onclick = () => {
+  const minutes = backgroundMinutes($('backgroundMinutes'));
+  if (minutes !== null) backgroundAction('advance', {minutes});
+};
+$('background30').onclick = () => backgroundAction('advance', {minutes:30});
+$('background180').onclick = () => backgroundAction('advance', {minutes:180});
+$('backgroundSchedule').onclick = () => {
+  const minutes = backgroundMinutes($('backgroundDelay'));
+  if (minutes === null) return;
+  if (!$('backgroundActor').value || !$('backgroundPlace').value || !$('backgroundActivity').value.trim()) {
+    $('backgroundStatus').textContent = 'Chọn nhân vật, điểm đến và nhập hoạt động.';
+    return;
+  }
+  backgroundAction('schedule', {minutes, actor_id:$('backgroundActor').value,
+    location_id:$('backgroundPlace').value, activity:$('backgroundActivity').value.trim(),
+    share:$('backgroundShare').value.trim()});
+};
+
 function renderState({ normalize = true } = {}) {
   renderMemoryControls();
   const readOnly = sidebarPreviewState !== null;
@@ -1305,6 +1424,7 @@ function renderState({ normalize = true } = {}) {
   if (status.textContent !== label) status.textContent = label;
   $('relBtn').disabled = readOnly;
   const viewState = sidebarPreviewState || state;
+  renderBackground(viewState, readOnly);
   if (!pack || !viewState) {
     $('stateBox').textContent = 'Chưa nạp gói.'; $('castBox').innerHTML = '';
     $('memBox').style.display = 'none'; $('summaryBox').style.display = 'none';
@@ -1728,7 +1848,7 @@ async function delMsg(i) {
     const savedSessionId = sessionId, savedHistory = history, savedPack = pack;
     const sameSession = () => sessionId === savedSessionId && history === savedHistory && pack === savedPack;
     busy = true; $('sendBtn').disabled = $('contBtn').disabled = true;
-    document.querySelectorAll('.reaction-goal, #threeRequestMode').forEach(control => { control.disabled = true; });
+    document.querySelectorAll('.reaction-goal, #threeRequestMode, #backgroundFields').forEach(control => { control.disabled = true; });
     try {
       if (!(await syncSessionToDB(true))) throw new Error('Không lưu được phiên trước khi xoá.');
       if (!sameSession() || history[i] !== target) return;
@@ -2093,7 +2213,7 @@ async function turn(userMsg, forceSpeaker, depth, forceReason, routeOverride) {
   depth = depth || 0;
   if (busy || !pack) return;
   busy = true; $('sendBtn').disabled = $('contBtn').disabled = true;
-  document.querySelectorAll('.reaction-goal, #threeRequestMode').forEach(control => { control.disabled = true; });
+  document.querySelectorAll('.reaction-goal, #threeRequestMode, #backgroundFields').forEach(control => { control.disabled = true; });
   if (state?.simulation_enabled) {
     if (!(await syncSessionToDB(true))) {
       alert('Không lưu được phiên mô phỏng. Hãy tải lại phiên trước khi gửi.');
@@ -2350,7 +2470,7 @@ async function turn(userMsg, forceSpeaker, depth, forceReason, routeOverride) {
 async function runCommand(rawCmd) {
   if (busy || !pack) return;
   busy = true; $('sendBtn').disabled = $('contBtn').disabled = true;
-  document.querySelectorAll('.reaction-goal, #threeRequestMode').forEach(control => { control.disabled = true; });
+  document.querySelectorAll('.reaction-goal, #threeRequestMode, #backgroundFields').forEach(control => { control.disabled = true; });
   autoScroll = true; updateJumpBtn();
   const snapshot = JSON.parse(JSON.stringify(state));
   const rpHist = history.filter(x => x.in_context !== false && x.speaker !== 'command');

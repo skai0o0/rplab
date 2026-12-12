@@ -2128,10 +2128,11 @@ def apply_pre_render_updates(api_key, extract_model, pack, state, history, dec):
     else:
         new_state["clock"] = rpformat.apply_time_delta(new_state["clock"], td, travel_min=travel_min)
 
-    rpformat.reset_stale_npc_locations(
-        pack, new_state, old_clock, new_state["clock"],
-        excluded_ids=list(dec.get("moving_companions") or []),
-    )
+    if not (new_state.get("simulation_enabled") is True and isinstance(new_state.get("background"), dict)):
+        rpformat.reset_stale_npc_locations(
+            pack, new_state, old_clock, new_state["clock"],
+            excluded_ids=list(dec.get("moving_companions") or []),
+        )
 
     # 4. Dong bo arriving_speaker & Case #9 Doorway Threshold (at_door)
     sp = dec.get("speaker")

@@ -17,6 +17,23 @@ function mockFetch() {
     if (url.startsWith('/api/group/trace?')) {
       return Response.json({output:{reaction_action:'silent'},zones_info:null,requests:{}});
     }
+    if (url === '/api/group/background') {
+      const req=JSON.parse(opts.body);harness.backgroundRequests=harness.backgroundRequests||[];harness.backgroundRequests.push(req);
+      const session=harness.sessions[req.session_id];
+      if (harness.failBackground || session.state.simulation_revision !== req.simulation_revision)
+        return Response.json({error:'revision conflict'}, {status:409});
+      const bg=session.state.background ||= {queue:[],log:[]};
+      if(req.action==='schedule') bg.queue.push({id:'task-1',actor_id:req.actor_id,location_id:req.location_id,
+        due:{mode:'day_counter',day:1,hour:9,minute:0},activity:req.activity,share:req.share,phase:'depart'});
+      if(req.action==='cancel') bg.queue=bg.queue.filter(task=>task.id!==req.task_id);
+      if(req.action==='advance') {
+        session.state.clock={mode:'day_counter',day:1,hour:11,minute:0};
+        bg.log.push({id:'event-1',clock:session.state.clock,actor_id:'npc',location_id:'old',
+          text:'Tin gửi an toàn <img src=x>',witnesses:['npc']});
+      }
+      session.state.simulation_revision++;
+      return Response.json({state:structuredClone(session.state)});
+    }
     if (url === '/api/group/delete-message') {
       const req = JSON.parse(opts.body);
       harness.deleteRequests = harness.deleteRequests || [];
@@ -68,9 +85,11 @@ async function testPage() {
     renderState();render();
     check(!document.querySelector('.reaction-goal'), 'V2 has no reaction controls');
     check(!$('threeRequestMode'), 'V2 has no request limit control');
+    check($('backgroundBox').hidden, 'background controls are hidden for V2');
     await $('simulationCopyBtn').onclick();
     const simId=sessionId;
     check(simId.startsWith('sim_') && simId!=='original','copy new session ID');
+    check(!$('backgroundBox').hidden && !$('backgroundBox').open, 'background controls are collapsed in simulation');
     check($('threeRequestMode') && !$('threeRequestMode').checked, 'request limit disabled by default');
     check(state.simulation_revision===0 && state.simulation_enabled && history.length===1,'copy state and history');
     check(h.writes.length===1 && h.writes[0].id===simId,'copy saves new ID only');
@@ -78,6 +97,7 @@ async function testPage() {
     check(state.simulation_revision===1 && h.writes.length===2,'manual save advances revision');
     const turnPromise=turn('Tôi chào Vy',null,0);
     for(let i=0;i<20 && !h.stream;i++) await tick();
+    check($('backgroundFields').disabled, 'background controls disabled while sending');
     check(h.request.request_id && h.request.state.simulation_revision===1,'turn carries revision and request ID');
     check(h.request.history.length===1,'turn carries copy history');
     const events=[{kind:'speech',text:'Tôi chào Vy',location_id:'old',clock:{hour:8,minute:0},witnesses:['user','npc'],observers:[]}];
@@ -246,6 +266,40 @@ async function testPage() {
     check($('xrayBody').textContent.includes('đã im lặng') &&
       !$('xrayBody').textContent.includes('Pass 1'), 'saved silent trace has no Writer request');
     $('xrayDlg').close();
+    $('backgroundBox').open=true;
+    $('backgroundDelay').value='15';$('backgroundActivity').value='Đọc sách';$('backgroundShare').value='Gặp nhau nhé';
+    const chatBeforeBackground=JSON.stringify(history);
+    $('backgroundSchedule').click();
+    for(let i=0;i<20 && busy;i++) await tick();
+    check(h.backgroundRequests.at(-1).action==='schedule' && h.backgroundRequests.at(-1).minutes===15 &&
+      h.backgroundRequests.at(-1).actor_id==='npc' && h.backgroundRequests.at(-1).activity==='Đọc sách',
+      'schedule uses saved session and requested plan');
+    check($('backgroundQueue').textContent.includes('Đọc sách') && $('backgroundQueue').querySelector('[data-task-id]'),
+      'queue shows scheduled plan and cancel');
+    const temporaryState=structuredClone(state);
+    temporaryState.background.queue[0].phase='arrive';
+    renderBackground(temporaryState,false);
+    check($('backgroundQueue').textContent.includes('Đang đi') && !$('backgroundQueue').querySelector('[data-task-id]'),
+      'in-progress travel cannot be cancelled');
+    renderBackground(state,false);
+    $('backgroundQueue').querySelector('[data-task-id]').click();
+    for(let i=0;i<20 && busy;i++) await tick();
+    check(h.backgroundRequests.at(-1).action==='cancel' && !$('backgroundQueue').querySelector('[data-task-id]'), 'cancel removes pending task');
+    $('background180').click();
+    for(let i=0;i<20 && busy;i++) await tick();
+    check(h.backgroundRequests.at(-1).minutes===180 && $('backgroundClock').textContent.includes('11:00') &&
+      $('backgroundLog').textContent.includes('Vy') && !$('backgroundLog').querySelector('img'), 'time advance and escaped witness log');
+    check(JSON.stringify(history)===chatBeforeBackground, 'background actions do not add chat messages');
+    await loadSessionById(simId);
+    check($('backgroundLog').textContent.includes('Tin gửi an toàn'), 'background events persist after reload');
+    $('backgroundBox').open=true;
+    const requestsBeforeInvalid=h.backgroundRequests.length;
+    $('backgroundMinutes').value='1441';$('backgroundAdvance').click();
+    check(h.backgroundRequests.length===requestsBeforeInvalid && $('backgroundStatus').textContent.includes('1440'), 'invalid minutes blocked');
+    h.failBackground=true;const beforeConflict=JSON.stringify(state);
+    $('background30').click();for(let i=0;i<20 && busy;i++) await tick();
+    check(JSON.stringify(state)===beforeConflict && $('backgroundStatus').textContent.includes('revision conflict'), 'stale background request keeps state');
+    h.failBackground=false;
     const record = h.sessions[simId];
     record.history = [
       {turn_id:1,speaker:'user',content:'Tin người chơi',events:[{kind:'speech',text:'Tin người chơi'}]},

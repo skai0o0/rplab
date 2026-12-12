@@ -933,6 +933,10 @@ class Handler(BaseHTTPRequestHandler):
                     )
                     if sim:
                         new_state = simulation.merge_state(state, new_state, private_witnesses)
+                        if isinstance(new_state.get("background"), dict):
+                            turn_pipeline._process_background(pack, new_state, history, state)
+                            turn_pipeline._refresh_simulation_channel(pack, new_state)
+                            new_state = rpformat.sync_legacy_state(pack, new_state)
                         if private_witnesses is not None:
                             for field in ("owed", "requested_replies"):
                                 new_state[field] = [cid for cid in new_state.get(field) or [] if cid in private_witnesses]
@@ -1317,6 +1321,41 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error(404)
 
     def do_POST(self):
+        if self.path == "/api/group/background":
+            try:
+                req = json.loads(self._body().decode("utf-8-sig"))
+                if not isinstance(req, dict) or not isinstance(req.get("session_id"), str) or not req["session_id"].strip():
+                    raise ValueError("Mã phiên không hợp lệ.")
+                revision = req.get("simulation_revision")
+                if isinstance(revision, bool) or not isinstance(revision, int) or revision < 0:
+                    raise ValueError("Revision không hợp lệ.")
+                session = db.get_session(req["session_id"])
+                if not session or session.get("mode") != "group" or (session.get("state") or {}).get("simulation_enabled") is not True:
+                    self._json({"error": "Không tìm thấy phiên mô phỏng nhóm."}, 404)
+                    return
+                if session["state"].get("simulation_revision") != revision:
+                    self._json({"error": "Phiên đã thay đổi. Hãy tải lại trước khi tiếp tục."}, 409)
+                    return
+                from iso_engine import background
+                raw_pack = session.get("pack") or {}
+                pack = raw_pack if raw_pack.get("format") == "world-v2" else rpformat.load_world(raw_pack)[0]
+                state = background.command(pack, copy.deepcopy(session["state"]), session.get("history") or [], req)
+                turn_pipeline._refresh_simulation_channel(pack, state)
+                state = rpformat.sync_legacy_state(pack, state)
+                try:
+                    state = db.update_background_state(req["session_id"], revision, state)
+                except db.DeleteRevisionConflict:
+                    self._json({"error": "Phiên đã thay đổi. Hãy tải lại trước khi tiếp tục."}, 409)
+                    return
+                except db.DeleteSessionNotFound:
+                    self._json({"error": "Không tìm thấy phiên mô phỏng nhóm."}, 404)
+                    return
+                self._json({"state": state})
+            except (ValueError, TypeError, json.JSONDecodeError) as error:
+                self._json({"error": str(error)}, 400)
+            except Exception:
+                self._json({"error": "Không thể cập nhật hoạt động nền."}, 500)
+            return
         if self.path == "/api/group/delete-message":
             try:
                 req = json.loads(self._body().decode("utf-8-sig"))

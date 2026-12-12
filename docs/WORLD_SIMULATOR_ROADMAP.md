@@ -2,6 +2,20 @@
 
 Mốc đối chiếu V2 là `ec10a6f`. Xem [kiến trúc WebUI](ARCHITECTURE_CURRENT.md), [hành vi nhập vai cần giữ](ROLEPLAY_BEHAVIORAL_CORE.md) và [kế hoạch đánh giá Chronicle](MERGE_READINESS.md).
 
+## P6 · Thế giới ngoài cảnh · 13/12/2026
+
+Trong phiên mô phỏng, mở **Thế giới ngoài cảnh**. Lần đầu lên kế hoạch hoặc tua giờ sẽ bật lịch nền cho phiên. Sau đó đồng hồ tiến theo lượt truyện hoặc khi tua từ 1 tới 1.440 phút. Đóng trình duyệt qua đêm không làm thời gian trong truyện trôi qua.
+
+### Hai người gặp ở trạm xe buýt
+
+1. Trong cảnh Bến Nghé, để Vy và Khánh ở sân trường, người chơi và Tuấn ở thư viện. Chọn Khánh, điểm đến là trạm xe buýt, bắt đầu đi sau 15 phút, hoạt động là “Chờ xe”. Bấm **Lên kế hoạch**.
+2. Cho Vy xuất phát sau 60 phút, cũng đến trạm xe buýt. Nhập lời nhắn “Đổi điểm tập trung sang cổng phía tây.” và lưu. Trong mẫu này, đường đến trạm mất thêm 2 phút. Có thể hủy kế hoạch khi NPC chưa đi.
+3. Bấm **+3 giờ**. Trong nhật ký quản trị, kiểm tra Vy và Khánh là hai người biết lời nhắn. Người ở thư viện chỉ nhận được tin nếu có người kể lại sau đó. Tua giờ không tạo thêm tin chat hoặc gọi model.
+
+[Bài đối chiếu](../gate_eval/eval_background.py) chạy bằng `python -B -m gate_eval.eval_background`. Hai phiên SQLite tạm có cùng lịch lúc 08:00. Một phiên tua thẳng 180 phút, phiên kia đi qua tám bước và đọc lại dữ liệu sau từng bước. Đến 11:00, toàn bộ trạng thái trùng nhau trừ số phiên bản ghi. Chín lần gửi lại phiên bản cũ đều bị từ chối. Lời nhắn chỉ xuất hiện một lần.
+
+[Engine](../iso_engine/background.py) dùng giờ truyện và lưu hàng đợi cùng nhật ký trong `state.background`. Khi có dữ liệu, engine đọc lịch sinh hoạt theo buổi từ `cast.schedule_hint` và lời hẹn có giờ, người được gọi và điểm đến xác định được. Lời hẹn mơ hồ vẫn nằm trong ký ức. Nhật ký lưu người thực hiện, nơi chốn, thời gian và người chứng kiến. Trong bản thử, người điều phối soạn lời nhắn tùy chọn cho người cùng nơi. NPC chưa tự chọn một bí mật để truyền đi.
+
 ## P5 · Giới hạn ba lần gọi suy luận cho mỗi thao tác · 13/12/2026
 
 Trong **phiên mô phỏng**, bật **Giới hạn 3 request ngoài mỗi lượt** ở bảng trạng thái. Lựa chọn này được lưu riêng cho phiên trong `three_request_mode`. Khi chưa bật, phiên vẫn chạy như trước. Gửi và Tiếp diễn là hai thao tác riêng.
@@ -238,6 +252,7 @@ Các kiểm tra hồi quy dùng model giả lập và SQLite tạm. Từ thư m�
 python -B -m unittest iso_engine.tests.test_mvp_engine iso_engine.tests.test_perception iso_engine.tests.test_event_memory iso_engine.tests.test_agenda iso_engine.tests.test_semantic_memory iso_engine.tests.test_reactions iso_engine.tests.test_request_budget iso_engine.tests.test_turn_logic
 python -B -m gate_eval.eval_reactions
 python -B -m gate_eval.eval_request_budget
+python -B -m gate_eval.eval_background
 python -B -m iso_engine.tests.eval_memory_recall
 python -B -m iso_engine.tests.eval_semantic_memory
 python -B -m unittest discover -s webui/tests

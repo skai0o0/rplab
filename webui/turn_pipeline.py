@@ -116,6 +116,27 @@ def route_turn(key, director, extractor, pack, state, history, *, source, channe
     return decision, state, cost
 
 
+def _refresh_simulation_channel(pack, state):
+    entities = state.get("entities") or {}
+    user = entities.get("user") or {}
+    available = [entry["char_id"] for entry in pack.get("cast") or []
+                 if not user.get("transit") and (entities.get(entry["char_id"]) or {}).get("location_id") == user.get("location_id")
+                 and not (entities.get(entry["char_id"]) or {}).get("transit")
+                 and not (entities.get(entry["char_id"]) or {}).get("at_door")]
+    channel = state.get("active_channel") or {}
+    if channel.get("channel_type", "in_person") == "in_person":
+        channel["participants"] = ["user"] + available
+    else:
+        available = [cid for cid in channel.get("participants", []) if cid in (pack.get("characters") or {})]
+    return available, channel
+
+
+def _process_background(pack, state, history, before):
+    """Apply background events across the elapsed story interval."""
+    from iso_engine import background
+    background.process(pack, state, history, before.get("clock") or {})
+
+
 def _route_simulation(key, director, extractor, pack, state, history, source, channel_override, mode, force, new_user_turn):
     """Resolve movement locally before choosing a speaker and recording visibility."""
     import copy
@@ -168,19 +189,9 @@ def _route_simulation(key, director, extractor, pack, state, history, source, ch
     elif (prior_transit and decision.get("user_move_to") == prior_transit.get("to")
           and decision.get("user_time_delta") == "instant"):
         state["clock"] = copy.deepcopy(before.get("clock") or {})
-    user_loc = user_entity.get("location_id")
-    available = [
-        entry["char_id"] for entry in pack.get("cast") or []
-        if not user_entity.get("transit")
-        and (entities.get(entry["char_id"]) or {}).get("location_id") == user_loc
-        and not (entities.get(entry["char_id"]) or {}).get("transit")
-        and not (entities.get(entry["char_id"]) or {}).get("at_door")
-    ]
-    channel = state.get("active_channel") or {}
-    if channel.get("channel_type", "in_person") == "in_person":
-        channel["participants"] = ["user"] + available
-    else:
-        available = [cid for cid in channel.get("participants", []) if cid in (pack.get("characters") or {})]
+    if isinstance(state.get("background"), dict):
+        _process_background(pack, state, history, before)
+    available, channel = _refresh_simulation_channel(pack, state)
 
     if new_user_turn:
         events = simulation.perception.build_events(pack, before, state, history[-1]["content"], decision)
@@ -226,12 +237,20 @@ def _route_simulation(key, director, extractor, pack, state, history, source, ch
             and directed_delta in (*rpformat.TIME_DELTAS, "next_morning")
             and directed_delta != "instant"
             and not group._is_pure_dialogue_time_mention(history[-1]["content"])):
+        old_state = copy.deepcopy(state)
         state["clock"] = rpformat.apply_time_delta(state.get("clock"), directed_delta)
+        if isinstance(state.get("background"), dict):
+            _process_background(pack, state, history, old_state)
+            available, channel = _refresh_simulation_channel(pack, state)
         decision["user_time_delta"] = directed_delta
         events = simulation.perception.build_events(pack, before, state, history[-1]["content"], decision)
         if proposal:
             events = turn_logic.refine(pack, events, proposal)
         history[-1]["events"] = events
+        witnesses = [set(event.get("witnesses") or []) for event in events]
+        history[-1]["witnesses"] = sorted(set.intersection(*witnesses)) if witnesses else []
+        target = next((event.get("target_id") for event in (events if rb.current() is not None else reversed(events))
+                       if event.get("target_id") in available), None)
     directed_speaker = directed.get("speaker")
     eligible = available
     if source == "npc_chain":
@@ -321,6 +340,16 @@ def compile_turn(pack, state, history, decision, lorebooks, options):
         messages = translator.apply_pivot_instruction(messages, pack, state, decision, options)
     if simulation.enabled(state):
         messages[-1]["content"] += "\n\n" + simulation.writer_boundary(pack, state, decision)
+        logs = state.get("_simulation_background_log") or []
+        if logs:
+            locations = state.get("locations") or pack.get("locations") or {}
+            lines = []
+            for item in logs:
+                actor = group.name_of(pack, item.get("actor_id"))
+                place = rpformat.location_breadcrumb(locations, item.get("location_id")) or "chưa rõ địa điểm"
+                clock = rpformat.format_clock(item.get("clock") or {})
+                lines.append(f"- {clock} · {place} · {actor}: {item['text']}")
+            messages[-1]["content"] += "\n\n[SỰ KIỆN NỀN MÀ NHÂN VẬT ĐÃ CHỨNG KIẾN]\n" + "\n".join(lines)
         reaction = decision.get("_reaction")
         if reaction and reaction.get("speaker") == decision.get("speaker"):
             goal = {"protect": "thận trọng bảo vệ điều riêng tư", "verify": "muốn kiểm chứng trước khi tin",
