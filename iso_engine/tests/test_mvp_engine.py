@@ -458,6 +458,11 @@ class TestMVPEngine(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.tmp_dir = self._tmp.name
         self.db_path = os.path.join(self.tmp_dir, "test_iso_engine.db")
+
+        import db
+        original_db_path = db.DEFAULT_DB_PATH
+        self.addCleanup(setattr, db, "DEFAULT_DB_PATH", original_db_path)
+        db.DEFAULT_DB_PATH = self.db_path
         self.custom_dir = os.path.join(self.tmp_dir, "custom_assets")
         os.makedirs(self.custom_dir, exist_ok=True)
 

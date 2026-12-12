@@ -31,6 +31,9 @@ Hai preset Chat Completion dựng từ `Default.json` của ST 1.19.0 (bản g�
 
 ## Kiểm tra prompt thực tế
 
-Bấm ⓘ (Prompt Itemization) trên một tin nhắn bất kỳ. Phần "System" và "Extensions" chỉ nên có nội dung từ card và lorebook, không có chữ nào khác. So với lệnh:
+Bấm ⓘ (Prompt Itemization) trên một tin nhắn bất kỳ. Phần "System" và "Extensions" chỉ nên có nội dung từ card và lorebook, không có chữ nào khác.
 
-    python rp/rp_chat.py dump --session rp/cmp_ds_on.json
+Từ gốc repo, tạo session thử với tên tệp mới rồi in prompt để đối chiếu. Hai lệnh dưới đây chạy offline.
+
+    python rp_chat.py new --card vy_card.json --session scene.json --reasoning on
+    python rp_chat.py dump --session scene.json

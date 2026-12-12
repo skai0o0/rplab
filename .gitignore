@@ -11,3 +11,7 @@ Thumbs.db
 webui/data/*
 !webui/data/prompts_custom.json
 iso_engine/data/*.db
+
+# Local replay and gate evaluation outputs
+/scene.json
+/gate_eval/*.log

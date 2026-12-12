@@ -231,7 +231,6 @@ let W = normalizeV2(load() && load().format === 'world-v2' ? load() : null);
 let sel = 'chung';
 const TENSION = ['0 · Rất thoải mái', '1 · Bình thường', '2 · Hơi căng', '3 · Căng thẳng', '4 · Rất căng'];
 
-function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 function h(tag, attrs, ...kids) {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs || {})) { if (k.startsWith('on')) e[k] = v; else if (v !== false && v != null) e.setAttribute(k, v === true ? '' : v); }

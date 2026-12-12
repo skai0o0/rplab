@@ -796,7 +796,6 @@ function fmt(t) {
   return h.replace(/\n/g, '<br>');
 }
 
-function isV2Pack() { return pack && pack.format === 'world-v2'; }
 function soleCharId() { return pack && pack.cast && pack.cast[0] ? (pack.cast[0].char_id || pack.cast[0].id) : 'assistant'; }
 function packTitle() { return !pack ? 'Chat đơn v2' : (pack.meta ? pack.meta.name : pack.name) || 'Chat đơn v2'; }
 function userName() { return !pack ? (S.user || 'Bạn') : (typeof pack.user === 'object' ? pack.user.name : pack.user) || 'Bạn'; }
@@ -1005,7 +1004,6 @@ function loreHtml(l) {
   return `<details class="lore"><summary>Lorebook: ${on.length} mục bật · ~${l.tokens} token</summary><ul>`
     + l.entries.map(e => `<li><b>${esc(e.entry)}</b> <span>(${esc(e.book)})</span> — ${esc(e.status)}${e.position ? ' · chèn ' + esc(e.position) : ''}</li>`).join('') + '</ul></details>';
 }
-function fillUser(t) { return String(t ?? '').replace(/\{\{user\}\}|<USER>/gi, userName()); }
 
 function singleOptsPayload(greetIdx) {
   return {

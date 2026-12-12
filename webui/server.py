@@ -26,7 +26,6 @@ import turn_writer  # noqa: E402
 HERE = os.path.dirname(os.path.abspath(__file__))
 ENV_PATHS = [os.path.join(HERE, "..", "..", ".env"), os.path.join(HERE, "..", ".env"), os.path.join(HERE, ".env")]
 DEFAULT_AGY_BYOM_URL = "http://127.0.0.1:24180"
-SCAN_DEPTH = 4
 SUMMARY_LOCK = threading.Lock()
 SUMMARY_JOBS = {}  # session_key -> {running, done, end, header, body_text, arc_text, cost, error}
 ERROR_LOG_LOCK = threading.Lock()
