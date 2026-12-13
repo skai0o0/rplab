@@ -6,79 +6,169 @@
     {
       "id": "G1",
       "title": "Chào cả nhóm thì ai nghe được cũng được gọi",
-      "start": {"user": "san_truong", "vy": "san_truong", "khanh": "san_truong", "han": "san_truong", "tuan": "phong_ktx_a"},
+      "start": {
+        "user": "san_truong",
+        "vy": "san_truong",
+        "khanh": "san_truong",
+        "han": "san_truong",
+        "tuan": "phong_ktx_a"
+      },
       "lines": [
         {
           "text": "*Tôi đặt balo xuống bàn gian hàng.* \"Chào mọi người nha!\"",
-          "expect": {"user_location": "san_truong", "hearers": ["vy", "khanh", "han"], "addressed_all_hearers": true}
+          "expect": {
+            "user_location": "san_truong",
+            "hearers": [
+              "vy",
+              "khanh",
+              "han"
+            ],
+            "addressed_all_hearers": true
+          }
         }
       ]
     },
     {
       "id": "G2",
       "title": "Gọi đích danh thì chỉ người được gọi là người được hỏi",
-      "start": {"user": "san_truong", "vy": "san_truong", "khanh": "san_truong", "han": "san_truong", "tuan": "phong_ktx_a"},
+      "start": {
+        "user": "san_truong",
+        "vy": "san_truong",
+        "khanh": "san_truong",
+        "han": "san_truong",
+        "tuan": "phong_ktx_a"
+      },
       "lines": [
         {
           "text": "\"Vy với Hân ơi, ra đây phụ mình khiêng cái bàn này với!\"",
-          "expect": {"hearers": ["vy", "khanh", "han"], "addressed": ["vy", "han"]},
-          "known_gap": "Giai đoạn 3: chưa nhận ra gọi nhiều tên ('Vy với Hân ơi')"
+          "expect": {
+            "hearers": [
+              "vy",
+              "khanh",
+              "han"
+            ],
+            "addressed": [
+              "vy",
+              "han"
+            ]
+          }
         }
       ]
     },
     {
       "id": "G3",
       "title": "Thì thầm không lọt sang người khác",
-      "start": {"user": "san_truong", "vy": "san_truong", "khanh": "san_truong", "han": "thu_vien", "tuan": "phong_ktx_a"},
+      "start": {
+        "user": "san_truong",
+        "vy": "san_truong",
+        "khanh": "san_truong",
+        "han": "thu_vien",
+        "tuan": "phong_ktx_a"
+      },
       "lines": [
         {
           "text": "*Tôi ghé sát tai Khánh, thì thầm thật nhỏ.* \"Chị giữ bí mật giùm em nha, em định rút khỏi Đoàn khoa.\"",
-          "expect": {"hearers": ["khanh"], "not_in_view": {"vy": "rút khỏi Đoàn khoa", "han": "rút khỏi Đoàn khoa"}}
+          "expect": {
+            "hearers": [
+              "khanh"
+            ],
+            "not_in_view": {
+              "vy": "rút khỏi Đoàn khoa",
+              "han": "rút khỏi Đoàn khoa"
+            }
+          }
         }
       ]
     },
     {
       "id": "G4",
       "title": "Đi nơi khác: người ở lại không nghe, đồng hồ chạy",
-      "start": {"user": "san_truong", "vy": "san_truong", "khanh": "san_truong", "han": "thu_vien", "tuan": "phong_ktx_a"},
+      "start": {
+        "user": "san_truong",
+        "vy": "san_truong",
+        "khanh": "san_truong",
+        "han": "thu_vien",
+        "tuan": "phong_ktx_a"
+      },
       "lines": [
         {
           "text": "*Tôi phủi tay, đi ra căn tin mua chai nước.*",
-          "expect": {"user_location": "can_tin", "clock_advance_min": 1}
+          "expect": {
+            "user_location": "can_tin",
+            "clock_advance_min": 1
+          }
         },
         {
           "text": "\"Cô ơi cho con chai nước suối.\"",
-          "expect": {"user_location": "can_tin", "hearers": [], "not_in_view": {"vy": "chai nước suối", "khanh": "chai nước suối"}}
+          "expect": {
+            "user_location": "can_tin",
+            "hearers": [],
+            "not_in_view": {
+              "vy": "chai nước suối",
+              "khanh": "chai nước suối"
+            }
+          }
         },
         {
           "text": "*Tôi quay lại sân trường.*",
-          "expect": {"user_location": "san_truong"}
+          "expect": {
+            "user_location": "san_truong"
+          }
         }
       ]
     },
     {
       "id": "G5",
       "title": "Nơi chưa có trên bản đồ được tạo đúng chỗ",
-      "start": {"user": "san_truong", "vy": "san_truong", "khanh": "san_truong", "han": "thu_vien", "tuan": "phong_ktx_a"},
+      "start": {
+        "user": "san_truong",
+        "vy": "san_truong",
+        "khanh": "san_truong",
+        "han": "thu_vien",
+        "tuan": "phong_ktx_a"
+      },
       "lines": [
         {
           "text": "*Tôi bắt xe buýt ra nhà sách Phương Nam ở trung tâm.*",
-          "expect": {"user_location_name": "Nhà Sách Phương Nam", "clock_advance_min": 15, "hearers": []}
+          "expect": {
+            "user_location_name": "Nhà Sách Phương Nam",
+            "clock_advance_min": 15,
+            "hearers": []
+          }
         }
       ]
     },
     {
       "id": "G6",
       "title": "Đến chỗ có người: người ở đó mới nghe",
-      "start": {"user": "san_truong", "vy": "san_truong", "khanh": "san_truong", "han": "thu_vien", "tuan": "phong_ktx_a"},
+      "start": {
+        "user": "san_truong",
+        "vy": "san_truong",
+        "khanh": "san_truong",
+        "han": "thu_vien",
+        "tuan": "phong_ktx_a"
+      },
       "lines": [
         {
           "text": "*Tôi đi vào thư viện.*",
-          "expect": {"user_location": "thu_vien"}
+          "expect": {
+            "user_location": "thu_vien"
+          }
         },
         {
           "text": "\"Hân ơi, ngồi đây học chung nha.\"",
-          "expect": {"hearers": ["han"], "addressed": ["han"], "not_in_view": {"vy": "học chung", "khanh": "học chung"}}
+          "expect": {
+            "hearers": [
+              "han"
+            ],
+            "addressed": [
+              "han"
+            ],
+            "not_in_view": {
+              "vy": "học chung",
+              "khanh": "học chung"
+            }
+          }
         }
       ]
     }

@@ -275,7 +275,12 @@ def extract_json(api_key, model, system_prompt, user_text, max_tokens=500, reaso
             "usage": {"include": True},
         }
         res = _post(OPENROUTER_CHAT_URL, or_key, body, timeout=60)
-        raw = (((res.get("choices") or [{}])[0].get("message") or {}).get("content")) or "{}"
+        choice0 = (res.get("choices") or [{}])[0]
+        if not ((choice0.get("message") or {}).get("content") or "").strip() and choice0.get("finish_reason") == "length":
+            # Reasoning used the whole token budget and no JSON came out: fail loudly so the
+            # turn records a logic_error instead of treating "{}" as an answer.
+            raise RuntimeError(f"Logic hết {eff_max_tokens} token cho phần suy luận ({eff_reasoning}) trước khi trả JSON")
+        raw = ((choice0.get("message") or {}).get("content")) or "{}"
         raw = re.sub(r"<(?:thought|think)>[\s\S]*?</(?:thought|think)>", "", raw, flags=re.I)
         parsed = _parse_or_repair_json(raw)
         return parsed, float((res.get("usage") or {}).get("cost") or 0)

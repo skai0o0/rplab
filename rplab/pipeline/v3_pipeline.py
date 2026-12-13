@@ -14,6 +14,7 @@ from . import stage2_responder as responder
 from rplab.text import names
 from rplab.text import vi_lexicon as lex
 from rplab.schemas import llm_io
+from rplab.epistemic import ambient
 
 NARRATOR = "nguoi_dan_truyen"
 SCENE_SPEAKER = "toan_canh"
@@ -431,6 +432,7 @@ def build_v3_context_sections(
             psych_lines.append("- Đáp lại câu hỏi chung ngắn gọn, tự nhiên; nếu không biết thì nói chưa rõ, không bịa tin đồn.")
         if decision.get("_collective_all"):
             psych_lines.append("- Lượt gọi 'mọi người/cả nhóm': chỉ viết phản ứng/lời chào của riêng nhân vật lượt này, KHÔNG viết hộ lời thoại của các thành viên khác vì họ sẽ tự đáp nối tiếp.")
+        psych_lines.extend(ambient.writer_instruction(decision.get("_ambient") or []))
 
     director_note = str(decision.get("director_note") or "").strip()
     director_block = (
@@ -952,6 +954,15 @@ def route_v3_turn(
     speaker = reaction.get("speaker") or NARRATOR
     reaction_toward = _resolve_reaction_toward(pack, st, history, speaker, reaction, source, effective_user_turn)
     active_frame = stage1["active_frame"]
+    ambient_reactors = (
+        ambient.pick_ambient_reactors(
+            pack, reaction, appraisals, speaker,
+            turn_seed=f"{session_id}:{len(history)}",
+            in_person=active_frame.get("channel_type") == "in_person",
+        )
+        if effective_user_turn and speaker in (pack.get("characters") or {}) and opts.get("ambient_bubble") is True  # Phase 3: on once the UI draws it
+        else []
+    )
     v3_meta = {
         "engine": "v3",
         "stage1_source": stage1.get("stage1_source"),
@@ -978,6 +989,7 @@ def route_v3_turn(
         "reaction_profiles": [appraisal.public_profile(p) for p in reaction_profiles],
         "decision_rounds": planner.log,
         "appraisals": appraisals,
+        "ambient": ambient_reactors,
         "living_world_events": lw_events,
         "responder": {k: v for k, v in reaction.items() if k not in ("queue", "deferred_audience", "participant_roles", "candidates_debug")},
         "costs": {
@@ -1001,6 +1013,7 @@ def route_v3_turn(
         "reaction_toward": reaction_toward,
         "_group_answer": bool(reaction.get("is_group_question")),
         "_collective_all": bool(reaction.get("collective_all")),
+        "_ambient": ambient_reactors,
         "owed": [],
         "requested_replies": [],
         "arriving": [],
@@ -1048,6 +1061,16 @@ def commit_v3_npc_reply(
     speaker = decision["speaker"]
     frame = (decision.get("v3_meta") or {}).get("active_frame") or continuity.get_active_frame(pack, st)
     turn_id = (history[-1].get("turn_id", 0) + 1) if history else 1
+    # The grey ambient line is not the speaker's words: keep it out of events, memory and moves.
+    text, ambient_text = ambient.split_ambient(text)
+    ambient_reactors = list(decision.get("_ambient") or [])
+    ambient_source = "writer"
+    if ambient_reactors and not ambient_text:
+        ambient_text, ambient_source = ambient.fallback_text(ambient_reactors, f"{session_id}:{turn_id}"), "pool"
+    ambient_entry = (
+        {"text": ambient_text, "ids": [r["id"] for r in ambient_reactors], "source": ambient_source}
+        if ambient_text else None
+    )
 
     if decision.get("reaction_action") == "silent" or not str(text or "").strip():
         turn_result = {
@@ -1222,6 +1245,7 @@ def commit_v3_npc_reply(
         "post_reply_moves": applied_post_moves,
         "post_location_cost": round(float(post_location_cost or 0.0), 7),
         "v3_meta": decision.get("v3_meta"),
+        **({"ambient": ambient_entry} if ambient_entry else {}),
     }
     handoff = responder.evaluate_post_reply_handoff(
         pack, st, list(history or []) + [turn_result], decision, reply_events, chain_max=chain_max,

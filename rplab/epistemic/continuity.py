@@ -129,6 +129,82 @@ _char_aliases = names.char_aliases
 _find_names = names.find_names
 
 
+_VOC_END_RE = re.compile(r"(?:\s+ơi\b|\s*[,:;!]|\s+(?:này|nè|à|ạ|nhé|nha)\b|\s+có\b)", re.I)
+_VOC_SEP_RE = re.compile(r"\s+ơi\b\s*[,;]?\s*|\s*[,;]\s*|\s+(?:với|và)\s+", re.I)
+
+
+def _leading_vocative_chain(pack: dict, text: str, allowed: list[str]) -> list[str]:
+    """Names called at the start of a line: 'Vy ơi', 'Vy với Hân ơi,', 'Vy, Hân, lại đây'.
+
+    Names are joined by 'với'/'và'/commas/'ơi'; the chain counts up to the last name that is
+    followed by a vocative ending, so 'Vy, Hân nói gì vậy?' only calls Vy.
+    """
+    found: list[str] = []
+    accepted = 0
+    pos = 0
+    while True:
+        best: tuple[str, int] | None = None
+        for cid in allowed:
+            for alias in _char_aliases(pack, cid):
+                m = re.match(re.escape(alias) + r"(?!\w)", text[pos:], re.I)
+                if m and (best is None or len(m.group(0)) > best[1]):
+                    best = (cid, len(m.group(0)))
+        if best is None:
+            break
+        found.append(best[0])
+        pos += best[1]
+        rest = text[pos:]
+        if _VOC_END_RE.match(rest):
+            accepted = len(found)
+        sep = _VOC_SEP_RE.match(rest)
+        if not sep:
+            break
+        pos += sep.end()
+    return list(dict.fromkeys(found[:accepted]))
+
+
+_VOC_PRE_RE = re.compile(
+    r"(?:,\s*|(?<!\w)(?:nha|nhé|nhe|nhá|nghen|nghe|nhen|ha|hen|nè|ạ|à|đó|thôi)\s+)$", re.I,
+)
+_VOC_TAIL_RE = re.compile(r"^(?:\s+(?:ơi|nha|nhé|nhe|nè|à|ạ))?[\s!?.…~\"”'*)]*$", re.I)
+
+
+def _trailing_vocative_chain(pack: dict, text: str, allowed: list[str]) -> list[str]:
+    """Names called at the end of a line: 'Tôi về nha Vy, Hân!', 'Mai gặp lại, Khánh ơi'.
+
+    The chain must follow a comma or a particle (nha/nhé/nghen/…) and run to the end of the
+    sentence, so 'Tôi thích Vy' or 'đi với Vy' are not calls.
+    """
+    starts: set[int] = set()
+    for cid in allowed:
+        for alias in _char_aliases(pack, cid):
+            for m in re.finditer(r"(?<!\w)" + re.escape(alias) + r"(?!\w)", text, re.I):
+                starts.add(m.start())
+    for start in sorted(starts):
+        if not _VOC_PRE_RE.search(text[:start]):
+            continue
+        found: list[str] = []
+        pos = start
+        while True:
+            best: tuple[str, int] | None = None
+            for cid in allowed:
+                for alias in _char_aliases(pack, cid):
+                    m = re.match(re.escape(alias) + r"(?!\w)", text[pos:], re.I)
+                    if m and (best is None or len(m.group(0)) > best[1]):
+                        best = (cid, len(m.group(0)))
+            if best is None:
+                break
+            found.append(best[0])
+            pos += best[1]
+            if _VOC_TAIL_RE.match(text[pos:]):
+                return list(dict.fromkeys(found))
+            sep = _VOC_SEP_RE.match(text[pos:])
+            if not sep:
+                break
+            pos += sep.end()
+    return []
+
+
 def resolve_vocative_addressees(
     pack: dict,
     text: str,
@@ -178,16 +254,14 @@ def resolve_vocative_addressees(
         # Strip leading quotes/punctuation/filler particles ("Ê ", "Này ", "Ủa ")
         cleaned = re.sub(r'^[\s"“\'‘*—-]+', "", span)
         cleaned = re.sub(r'^(?:ê|này|nè|ơi|ủa)\b[\s,]*', "", cleaned, flags=re.I)
+        vocative_hits.extend(_leading_vocative_chain(pack, cleaned, allowed))
+        vocative_hits.extend(_trailing_vocative_chain(pack, cleaned, allowed))
         for cid in allowed:
             for alias in sorted(_char_aliases(pack, cid), key=len, reverse=True):
-                pat = (
-                    r"^" + re.escape(alias)
-                    + r"(?:\s+ơi\b|\s*[,:;!]|\s+(?:này|nè|à|ạ|nhé|nha)\b(?:\s*[,:;!?])?|\s+có\b)"
-                )
                 greet_pat = (
                     r"\b(?:chào|tạm\s+biệt|bai|bye)\s+" + re.escape(alias) + r"(?!\w)"
                 )
-                if re.match(pat, cleaned, re.I) or re.search(greet_pat, cleaned, re.I):
+                if re.search(greet_pat, cleaned, re.I):
                     vocative_hits.append(cid)
                     break
 

@@ -140,7 +140,18 @@ def summarize_run(results: list[dict]) -> dict:
         f"{r['id']}#{i + 1}: {f}" for r in results for i, ln in enumerate(r["lines"])
         if (r["id"], i) not in gaps for f in ln["failures"]
     ]
+    role_ms: dict[str, list[float]] = {}
+    role_tok: dict[str, list[int]] = {}
+    for t in turns:
+        rep = t.get("request_budget") or {}
+        for role, ms in (rep.get("role_ms") or {}).items():
+            role_ms.setdefault(role, []).append(ms)
+        for role, u in (rep.get("role_usage") or {}).items():
+            if u.get("prompt_tokens") is not None:
+                role_tok.setdefault(role, []).append(u["prompt_tokens"])
     return {
+        "avg_ms_by_role": {r: round(sum(v) / len(v)) for r, v in role_ms.items()},
+        "avg_prompt_tokens_by_role": {r: round(sum(v) / len(v)) for r, v in role_tok.items()},
         "npc_turns": len(turns),
         "total_cost": round(sum(costs.values()), 6),
         "cost_by_role": costs,

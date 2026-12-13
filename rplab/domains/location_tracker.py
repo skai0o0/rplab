@@ -1315,6 +1315,14 @@ def evaluate_location_with_decision(
         elif dest in locations and d_conf >= 0.55:
             moves.append({"actor_id": aid, "transition": trans, "to_location_id": dest, "reason": "đã tới địa điểm mới", "source": "decision_location_pool"})
 
+    # "Evaluated" means the sensor reached a verdict: a confident stay or a concrete move.
+    # A "moved" answer without a usable destination (e.g. a place that is not on the map yet)
+    # hands the actor back to the narration parser instead of silently pinning them in place.
+    moved_ids = {m.get("actor_id") for m in moves}
+    undecided = meta["evaluated_actors"] - meta["confirmed_stay"] - moved_ids
+    if undecided:
+        meta["evaluated_actors"] -= undecided
+        meta["undecided"] = sorted(undecided)
     if not ans:
         meta["error"] = "empty_decision_answers"
     return moves, cost, meta

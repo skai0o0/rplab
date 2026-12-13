@@ -80,7 +80,7 @@ def check_line(
         fails.append(f"vị trí người chơi: {user_loc} (cần {expect['user_location']})")
     if "user_location_name" in expect:
         name = (locs.get(user_loc) or {}).get("name")
-        if name != expect["user_location_name"]:
+        if str(name or "").casefold() != str(expect["user_location_name"]).casefold():
             fails.append(f"tên nơi người chơi đứng: {name!r} (cần {expect['user_location_name']!r})")
     if "clock_advance_min" in expect:
         moved = scene_clock.clock_diff_minutes(state_before.get("clock") or {}, state_after.get("clock") or {})

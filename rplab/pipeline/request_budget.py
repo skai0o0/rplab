@@ -22,6 +22,7 @@ class Budget:
         # Logic and writer stay single-shot; only the decision role may take extra rounds.
         self._limit = int(limit) + self._decision_rounds - 1
         self._decision_ms = 0.0
+        self._role_ms: dict[str, float] = {}
         self._start = time.monotonic()
         self._roles = {role: 0 for role in _LLM_ROLES}
         self._blocked = 0
@@ -67,6 +68,8 @@ class Budget:
             "sensor_calls": self._sensor_calls,
             "decision_rounds": self._decision_rounds,
             "decision_ms": round(self._decision_ms, 1),
+            "role_ms": {k: round(v, 1) for k, v in self._role_ms.items()},
+            "role_usage": {k: dict(v) for k, v in self._usage.items()},
         }
 
 
@@ -97,8 +100,11 @@ def role(name: str):
         yield
     finally:
         _role.reset(token)
+        elapsed = (time.monotonic() - started) * 1000
+        budget = current()
+        budget._role_ms[name] = budget._role_ms.get(name, 0.0) + elapsed
         if name == "decision":
-            current()._decision_ms += (time.monotonic() - started) * 1000
+            budget._decision_ms += elapsed
 
 
 def decision_rounds_left() -> int | None:
@@ -162,8 +168,14 @@ def record_usage(usage) -> None:
         if prompt is not None and completion is not None:
             total = prompt + completion
     cost = _number(usage.get("cost"))
+    prompt_t = _number(usage.get("prompt_tokens", usage.get("input_tokens")), integer=True)
+    cached_t = _number(((usage.get("prompt_tokens_details") or {}).get("cached_tokens")), integer=True)
     if total is not None or cost is not None:
         recorded = budget._usage.setdefault(name, {"total_tokens": None, "cost": None})
+        if prompt_t is not None and recorded.get("prompt_tokens") is None:
+            recorded["prompt_tokens"] = prompt_t
+        if cached_t is not None and recorded.get("cached_tokens") is None:
+            recorded["cached_tokens"] = cached_t
         if recorded["total_tokens"] is None:
             recorded["total_tokens"] = total
         if recorded["cost"] is None:
