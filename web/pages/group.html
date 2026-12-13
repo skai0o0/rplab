@@ -64,6 +64,13 @@ button:disabled{opacity:.5;cursor:default}
 #chat{flex:1;overflow-y:auto;padding:16px 18px;scrollbar-width:thin;scrollbar-color:var(--line) transparent;-webkit-overflow-scrolling:touch;overscroll-behavior-y:contain;overflow-anchor:auto}
 .msg{max-width:860px;margin:0 auto 14px;padding:10px 14px;border-radius:10px;background:var(--panel);border:1px solid var(--line)}
 .msg.streaming{overflow-anchor:none}
+.msg-group{display:contents}
+.ambient-line{max-width:720px;margin:-6px auto 16px;padding:0 24px;text-align:center;color:var(--muted);font-style:italic;font-size:14px;line-height:1.55;animation:ambIn .22s ease-out both}
+@keyframes ambIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+.director-toast{position:fixed;left:50%;bottom:88px;transform:translate(-50%,8px);background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:8px 14px;font-size:13px;box-shadow:0 6px 24px rgba(0,0,0,.18);opacity:0;pointer-events:none;transition:opacity .18s ease,transform .18s ease;z-index:50;max-width:min(92vw,520px)}
+.director-toast.show{opacity:1;transform:translate(-50%,0)}
+.director-toast.err{border-color:var(--err);color:var(--err)}
+@media (prefers-reduced-motion:reduce){.ambient-line{animation:none}.director-toast{transition:none}}
 .msg.user{background:var(--user)}.msg.opening{color:var(--muted)}
 .msg.dm{border-left:3px solid var(--accent)}
 .msg.grp{border-left:3px solid var(--ok)}
@@ -1788,6 +1795,16 @@ function msgEl(m) {
       if (rfb) rfb.onclick = () => regenMsg(i, 'fallback');
     }
   }
+  if (ai && m.ambient && m.ambient.text) {
+    // Silent reactions of hearers who were not spoken to: one centered grey line under the reply.
+    const wrap = document.createElement('div');
+    wrap.className = 'msg-group';
+    const amb = document.createElement('div');
+    amb.className = 'ambient-line';
+    amb.innerHTML = fmt(m.ambient.text);
+    wrap.append(div, amb);
+    return wrap;
+  }
   return div;
 }
 
@@ -2566,6 +2583,16 @@ const CMD_LIST = [
   { cmd: '/mem @', desc: 'Bộ nhớ & witnesses' },
   { cmd: '/pronoun @', desc: 'Khóa xưng hô (VD: tui bà)' },
   { cmd: '/event ', desc: 'Bơm biến cố môi trường vào điểm camera' },
+  { cmd: '/say @', desc: 'Đạo diễn: chỉ định NPC nói tiếp, kèm hướng' },
+  { cmd: '/goto ', desc: 'Đạo diễn: chuyển camera (trống = theo người chơi)' },
+  { cmd: '/skip ', desc: 'Đạo diễn: tua thời gian (2 tiếng, tối nay, sáng mai)' },
+  { cmd: '/move @', desc: 'Đạo diễn: kéo nhân vật sang nơi khác' },
+  { cmd: '/mood @', desc: 'Đạo diễn: đổi tâm trạng' },
+  { cmd: '/rel @', desc: 'Đạo diễn: sửa quan hệ level/trust/friction' },
+  { cmd: '/fact ', desc: 'Đạo diễn: thêm ký ức cho người được gắn @' },
+  { cmd: '/mute @', desc: 'Đạo diễn: NPC im lặng (vẫn nghe)' },
+  { cmd: '/unmute @', desc: 'Đạo diễn: cho NPC nói lại' },
+  { cmd: '/checkpoint ', desc: 'Đạo diễn: lưu điểm để tua lại / rẽ nhánh' },
   { cmd: '/help', desc: 'Hướng dẫn lệnh' },
 ];
 function hideSuggest() { const box = $('cmdSuggest'); if (box) { box.innerHTML = ''; box.classList.add('hidden'); } }
@@ -2646,6 +2673,10 @@ $('sendBtn').onclick = () => {
   $('input').value = ''; autoResizeInput(); hideSuggest();
   const evM = t.match(/^\/event\s+([\s\S]+)$/i);
   if (evM && window.RPLabDirector) { window.RPLabDirector.injectEvent(evM[1]); return; }
+  if (/^\/(say|goto|skip|move|mood|rel|fact|mute|unmute|checkpoint)\b/i.test(t) && window.RPLabDirector) {
+    window.RPLabDirector.runCommand(t);
+    return;
+  }
   const oocM = t.match(/^\s*([\(\[])\s*ooc\b\s*[:\-]?\s*([\s\S]*)$/i);
   if (t.startsWith('/') || oocM) { runCommand(t); return; }
   const selSp = $('speakerMode') ? $('speakerMode').value : 'auto';
@@ -2944,6 +2975,13 @@ const _gmCtx = {
   nameOf,
   ensureSynced: () => syncSessionToDB(true),
   refreshSessions: () => refreshSessionList(),
+  startTurn: (msg, sp, reason) => { if (!busy) turn(msg, sp, 0, reason); },
+  resolveChar: tok => {
+    const fold = x => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').toLowerCase();
+    const q = fold(tok);
+    const hit = castList().find(c => fold(c.id) === q || fold(c.name) === q || fold(c.name.split(/\s+/).pop()) === q);
+    return hit ? hit.id : null;
+  },
   applyRemoteUpdate: upd => {
     if (upd.pack) pack = upd.pack;
     if (upd.state) state = upd.state;

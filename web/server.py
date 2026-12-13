@@ -25,6 +25,7 @@ from rplab.epistemic import (  # noqa: E402
 )
 from rplab.pipeline import (  # noqa: E402
     commands,
+    director_commands,
     group,
     judge,
     decision_rounds as v3_decision_rounds,
@@ -1462,6 +1463,48 @@ class Handler(BaseHTTPRequestHandler):
                     viewer, req.get("query") or "", session_id=sid, embedder=embedder,
                 )
                 self._json(res)
+            except ValueError as e:
+                self._json({"error": str(e)}, 400)
+            except Exception as e:
+                self._json({"error": str(e)}, 500)
+            return
+        if self.path == "/api/group/director":
+            # Director slash commands typed in the chat box (/skip, /move, /mood, /rel, /fact, /mute, /checkpoint).
+            try:
+                req = json.loads(self._body().decode("utf-8-sig"))
+                sid = (req.get("session_id") or "").strip()
+                session = db.get_session(sid) if sid else None
+                if not session or session.get("mode") != "group" or (session.get("state") or {}).get("simulation_enabled") is not True:
+                    self._json({"error": "Lệnh đạo diễn chỉ chạy trên phiên mô phỏng V3 đã lưu."}, 404)
+                    return
+                rev = req.get("simulation_revision", 0)
+                act = director_commands.parse_director_command(req.get("command") or "", session["pack"], session["state"])
+                trace_sid = req.get("trace_session_id") or sid
+                if act["action"] == "god_edit":
+                    res = db.timeline_action(sid, rev, "apply", changes=act["changes"], editor=v3_timeline.apply_god_edit, trace_sid=trace_sid)
+                    if res.pop("_invalidate_traces", False):
+                        prompts.forget_trace_suffix(trace_sid, 0)
+                elif act["action"] == "checkpoint":
+                    res = db.timeline_action(sid, rev, "checkpoint", label=act.get("label"), trace_sid=trace_sid)
+                elif act["action"] == "skip":
+                    st = v3_presence.ensure_v3_state(session["pack"], copy.deepcopy(session["state"]))
+                    lw = v3_living.ensure_living_world(st)
+                    was_enabled = lw["enabled"]
+                    lw["enabled"] = True  # NPCs follow their schedules during the skip
+                    new_clock = v3_stage1.advance_clock(st.get("clock"), act["minutes"])
+                    events = v3_living.tick(session["pack"], st, new_clock=new_clock)
+                    st["clock"] = new_clock
+                    v3_living.ensure_living_world(st)["enabled"] = was_enabled
+                    st = v3_pipeline.sync_legacy_fields(session["pack"], st)
+                    res = {"state": db.update_background_state(sid, rev, st), "events": events}
+                else:  # mute / unmute
+                    st = director_commands.apply_mute(copy.deepcopy(session["state"]), act["ids"], act["action"] == "mute")
+                    res = {"state": db.update_background_state(sid, rev, st)}
+                self._json({"ok": True, "summary": act.get("summary") or "", **res})
+            except db.DeleteRevisionConflict as e:
+                self._json({"error": str(e)}, 409)
+            except db.DeleteSessionNotFound as e:
+                self._json({"error": str(e)}, 404)
             except ValueError as e:
                 self._json({"error": str(e)}, 400)
             except Exception as e:

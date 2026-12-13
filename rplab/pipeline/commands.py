@@ -113,6 +113,8 @@ def _infer_reverse_pair(u_self, u_call, ug, user_name):
 
 
 def _help_text():
+    from rplab.pipeline import director_commands  # lazy: director_commands imports this module
+
     return (
         "**Danh sách lệnh ngoài ngữ cảnh (`in_context: false` — không ảnh hưởng mạch truyện & KV Cache):**\n"
         "- `/state @Tên` — Xem trạng thái cứng + LLM phân tích tâm lý, động cơ và đầu mối với nhân vật.\n"
@@ -123,7 +125,9 @@ def _help_text():
         "- `/mem [@Tên]` — Kiểm tra danh sách `Hard Memory` được phép biết và ranh giới nhận thức (`witnesses`).\n"
         "- `/pronoun @Tên <xưng> <gọi>` — Khóa tay nhanh xưng hô (`lock='manual'`, VD `/pronoun @Vy tui bà` hoặc `/pronoun @Vy tui bà / tui ông`).\n"
         "- `/event <biến cố>` — Bơm biến cố môi trường vào địa điểm camera đang chọn (chỉ nhân vật tại đó chứng kiến).\n"
-        "- `/help` — Hiện hướng dẫn này."
+        "- `/help` — Hiện hướng dẫn này.\n\n"
+        "**Lệnh đạo diễn (thay đổi thế giới, chỉ phiên mô phỏng V3):**\n"
+        + "\n".join(director_commands.help_lines())
     )
 
 

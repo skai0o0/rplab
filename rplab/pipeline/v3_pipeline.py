@@ -14,7 +14,7 @@ from . import stage2_responder as responder
 from rplab.text import names
 from rplab.text import vi_lexicon as lex
 from rplab.schemas import llm_io
-from rplab.epistemic import ambient
+from rplab.epistemic import ambient, causality
 
 NARRATOR = "nguoi_dan_truyen"
 SCENE_SPEAKER = "toan_canh"
@@ -960,7 +960,7 @@ def route_v3_turn(
             turn_seed=f"{session_id}:{len(history)}",
             in_person=active_frame.get("channel_type") == "in_person",
         )
-        if effective_user_turn and speaker in (pack.get("characters") or {}) and opts.get("ambient_bubble") is True  # Phase 3: on once the UI draws it
+        if effective_user_turn and speaker in (pack.get("characters") or {}) and opts.get("ambient_bubble", True) is not False
         else []
     )
     v3_meta = {
@@ -1258,4 +1258,7 @@ def commit_v3_npc_reply(
         if post_location_sensor is not None:
             decision["v3_meta"]["post_location_sensor"] = post_location_sensor
         decision["v3_meta"]["occupied_locations"] = presence.occupied_locations_summary(pack, st)
+        decision["v3_meta"]["causality"] = causality.check_state(
+            pack, st, clock_before=(decision["v3_meta"].get("clock_before") or None),
+        )
     return turn_result, sync_legacy_fields(pack, st)

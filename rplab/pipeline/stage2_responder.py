@@ -338,6 +338,10 @@ def select_responders(
         for cid in (ev.get("witnesses") or [])
         if cid in chars
     ))
+    # Director /mute: muted NPCs still hear (they stay witnesses) but never take the turn.
+    muted = {c for c in (st.get("director_muted") or []) if isinstance(c, str)}
+    if muted:
+        eligible = [c for c in eligible if c not in muted or c == force]
     if not eligible:
         return {
             "speaker": None,
