@@ -74,7 +74,7 @@
   }
 
   async function injectEvent(rawText) {
-    if (!_ctx) return false;
+    if (!_ctx || _ctx.isBusy?.()) return false;
     const text = String(rawText || '').trim();
     if (!text) return false;
     const state = _ctx.getState();
@@ -83,7 +83,11 @@
       alert('Bơm biến cố (/event) chỉ hoạt động trên phiên mô phỏng V3 đang lưu SQLite.');
       return false;
     }
-    if (_ctx.ensureSynced) await _ctx.ensureSynced();
+    if (_ctx.ensureSynced && !await _ctx.ensureSynced()) {
+      alert('Không thể đồng bộ phiên. Hãy tải lại trước khi bơm biến cố.');
+      return false;
+    }
+    if (sid !== _ctx.getSessionId() || _ctx.isBusy?.()) return false;
     const freshSt = _ctx.getState();
     const camSel = _el('cameraLocSelect');
     const userLoc = (freshSt.entities && freshSt.entities.user && freshSt.entities.user.location_id) || freshSt.dia_diem;
@@ -104,6 +108,7 @@
       });
       const j = await r.json();
       if (!r.ok || j.error) throw new Error(j.error || ('HTTP ' + r.status));
+      if (sid !== _ctx.getSessionId()) return false;
       _ctx.applyRemoteUpdate({ state: j.state, history: j.history });
       const evInput = _el('directorEventInput');
       if (evInput) evInput.value = '';

@@ -28,12 +28,36 @@ _SCREEN_RE = re.compile(
     r"nghiêng\s+điện\s+thoại|quay\s+laptop|xoay\s+màn\s+hình)\b",
     re.I,
 )
+_PRIVATE_AUDIO_RE = re.compile(r"\b(?:tắt\s+loa\s+ngoài|tắt\s+(?:cam|camera)|chuyển\s+sang\s+gọi\s+thoại)\b", re.I)
 _SPEAKERPHONE_RE = re.compile(r"\b(?:bật\s+loa\s+ngoài|mở\s+loa\s+ngoài|để\s+loa\s+ngoài|loa\s+ngoài)\b", re.I)
 _VIDEO_CALL_RE = re.compile(r"\b(?:gọi\s+video|video\s+call|facetime|bật\s+cam\s+gọi|gọi\s+có\s+hình)\b", re.I)
 _VOICE_CALL_RE = re.compile(r"\b(?:gọi\s+điện(?:\s+thoại)?|gọi\s+thoại|bấm\s+gọi|nhấc\s+máy|bắt\s+máy|nghe\s+máy|call\s+cho|alo)\b", re.I)
 _EAVESDROP_RE = re.compile(r"\b(?:nghe\s+lén|áp\s+tai\s+vào\s+cửa|đứng\s+nép\s+nghe|nghe\s+trộm)\b", re.I)
 _INTIMATE_RE = re.compile(r"\b(?:chốt\s+cửa|kéo\s+rèm|khóa\s+cửa|kéo\s+vào\s+góc\s+khuất|hôn\s+sâu|đè\s+xuống)\b", re.I)
 _DOOR_RE = re.compile(r"\b(?:gõ\s+cửa|qua\s+cửa|ngoài\s+cửa|cánh\s+cửa|vọng\s+qua\s+cửa)\b", re.I)
+CALL_STATES = ("voice_call", "video_call", "speakerphone_call")
+REMOTE_STATES = ("remote_dm", "remote_group", *CALL_STATES)
+_HANGUP_RE = re.compile(r"\b(?:cúp\s+(?:máy|điện\s+thoại)|gác\s+máy|(?:ngắt|kết\s+thúc|tắt)\s+cuộc\s+gọi)\b", re.I)
+_ROOM_SPEECH_RE = re.compile(
+    r"\b(?:nói\s+(?:trực\s+tiếp|thành\s+tiếng|ra\s+tiếng)|"
+    r"quay\s+(?:sang|qua|lại|về\s+phía)\s+[^.!?\n]{0,32}\b(?:nói|hỏi|bảo|đáp)|"
+    r"(?:cúi|ngẩng\s+lên\s+)?nhìn\s+(?:sang|về\s+phía|thẳng\s+vào)\s+[^.!?\n]{0,24}\b(?:nói|hỏi|đáp))\b",
+    re.I,
+)
+
+
+def room_exit(text: str, active_id: str) -> bool:
+    """Spoken lines during a call stay on the line until a clear local action or hangup."""
+    if _HANGUP_RE.search(text):
+        return True
+    if active_id in CALL_STATES:
+        return bool(re.search(r"\b(?:cất\s+điện\s+thoại|đặt\s+điện\s+thoại\s+xuống|quay\s+sang\s+nói\s+với)\b", text, re.I))
+    spoken_beat = active_id in ("remote_dm", "remote_group") and re.search(
+        r"\*\s*(?:tôi|mình|tao|tớ|anh|em)\s+(?:khẽ\s+|chợt\s+|liền\s+|chỉ\s+)?(?:nói|hỏi|đáp|bảo)(?:\s+(?:trực\s+tiếp|ra\s+tiếng|thành\s+tiếng|lớn|to))?\s*[:.!]*\*",
+        text,
+        re.I,
+    )
+    return bool(_PUBLIC_EXIT_RE.search(text) or _ROOM_SPEECH_RE.search(text) or spoken_beat)
 _PUBLIC_EXIT_RE = re.compile(
     r"\b(?:quay\s+lại\s+bàn|quay\s+ra\s+nói|quay\s+sang\s+nói(?:\s+to)?|nhìn\s+lên\s+nói|"
     r"nói\s+to|nói\s+lớn|hỏi\s+lớn|hỏi\s+cả|gọi\s+cả|cất\s+điện\s+thoại|đặt\s+điện\s+thoại\s+xuống|"
@@ -59,8 +83,9 @@ _DM_RE = re.compile(
 )
 _DM_PREFIX_RE = re.compile(
     r"\b(?:nhắn(?:\s+tin)?(?:\s+riêng)?(?:\s+(?:zalo|mess(?:enger)?|qua\s+(?:zalo|mess(?:enger)?|điện\s+thoại)))?|"
-    r"gửi\s+tin(?:\s+nhắn)?(?:\s+riêng)?|chat\s+riêng|nt|ib|inbox|rep(?:ly)?)\s+"
-    r"(?:(?:cho|riêng|với|lại|tới|đến|qua|sang|bảo|hỏi)\s+){0,2}"
+    r"gửi\s+tin(?:\s+nhắn)?(?:\s+riêng)?|chat\s+riêng|nt|ib|inbox|rep(?:ly)?|"
+    r"mở\s+khung\s+chat|chuyển\s+sang\s+(?:nhắn|chat))\s+"
+    r"(?:(?:cho|riêng|với|của|lại|tới|đến|qua|sang|bảo|hỏi)\s+){0,2}"
     r"(?:(?:bà|ông|anh|chị|em|bạn|cậu|thằng|con)\s+)?@?",
     re.I,
 )
@@ -306,7 +331,9 @@ def detect_explicit_state_cues(
         cues.append("eavesdrop_listen")
     if _SCREEN_RE.search(unquoted):
         cues.append("screen_share")
-    if _SPEAKERPHONE_RE.search(unquoted):
+    if _PRIVATE_AUDIO_RE.search(unquoted):
+        cues.append("voice_call")
+    elif _SPEAKERPHONE_RE.search(unquoted):
         cues.append("speakerphone_call")
     if _VIDEO_CALL_RE.search(unquoted):
         cues.append("video_call")
@@ -346,7 +373,7 @@ def recent_dm_partner_from_history(pack: dict, history: list[dict] | None) -> st
                     for cid in pool:
                         if cid in chars:
                             return cid
-        if msg.get("delivery_state") == "remote_dm" or msg.get("channel_type") == "dm_text":
+        if msg.get("delivery_state") == "remote_dm" or (not msg.get("delivery_state") and msg.get("channel_type") == "dm_text"):
             if msg.get("speaker") in chars:
                 return msg["speaker"]
             for w in msg.get("witnesses") or []:
@@ -425,7 +452,7 @@ def split_user_mixed_segments(
         cues, dm_rec = detect_explicit_state_cues(pack, seg_txt, present=present)
         voc_text = strip_audience_phrases(seg_txt) if (dm_rec or _WHISPER_RE.search(unquoted)) else seg_txt
         vocs = resolve_vocative_addressees(pack, voc_text, present if ch_type == "in_person" else all_chars)
-        has_exit = bool(_PUBLIC_EXIT_RE.search(unquoted)) or has_collective_address(seg_txt)
+        has_exit = room_exit(unquoted, cur_state) or (cur_state not in ("remote_group", *CALL_STATES) and has_collective_address(seg_txt))
 
         if cues:
             seg_state = cues[0]
@@ -441,7 +468,7 @@ def split_user_mixed_segments(
         elif has_exit:
             seg_state = "public_room"
             seg_targets = vocs
-        elif cur_state != "public_room" and (
+        elif cur_state not in ("public_room", *CALL_STATES) and (
             vocs or bool(_QUOTED_RE.search(seg_txt) and re.search(r"\b(?:nói|hỏi|quay|nhìn|đáp|bảo|cười)\b", unquoted, re.I))
         ) and not _DM_RE.search(unquoted) and not _WHISPER_RE.search(unquoted):
             other_vocs = [c for c in vocs if c not in cur_targets]
@@ -608,7 +635,7 @@ def compute_reception(
     if scope in ("channel_dm", "call_remote_only"):
         remote = [cid for cid in targets if cid != actor_id] or [cid for cid in ch_npcs if cid != actor_id]
         remote = remote[:1]
-        if actor_id != "user" and "user" not in remote:
+        if actor_id != "user" and not targets and "user" not in remote:
             remote = ["user"]
         witnesses = list(dict.fromkeys([actor_id] + (remote if isinstance(remote, list) else [remote])))
         observers = [cid for cid in present_all if cid not in witnesses]
@@ -617,7 +644,7 @@ def compute_reception(
     if scope == "channel_participants":
         active_ch_type = (state.get("active_channel") or {}).get("channel_type")
         group_pool = ch_npcs if (active_ch_type == "group_text" and ch_npcs) else (
-            targets or [cid for cid in (pack.get("characters") or {}) if cid != actor_id]
+            [cid for cid in (pack.get("characters") or {}) if cid != actor_id]
         )
         witnesses = list(dict.fromkeys([actor_id, "user"] + group_pool))
         observers = [cid for cid in present_all if cid not in witnesses]
@@ -625,7 +652,9 @@ def compute_reception(
 
     if scope == "call_plus_present":
         remote = [cid for cid in targets if cid != actor_id] or [cid for cid in ch_npcs if cid != actor_id]
-        witnesses = list(dict.fromkeys([actor_id, "user"] + remote[:1] + present_all))
+        # The loudspeaker is on the player's device, not in the remote caller's room.
+        local = presence.co_located_npcs(pack, state)
+        witnesses = list(dict.fromkeys([actor_id, "user"] + remote[:1] + local))
         return witnesses, [], None
 
     if scope == "door_filtered":
@@ -758,6 +787,8 @@ def _detect_rule_state(
         return "eavesdrop_listen", "switch_state"
     if _SCREEN_RE.search(unquoted):
         return "screen_share", "switch_state"
+    if _PRIVATE_AUDIO_RE.search(unquoted):
+        return "voice_call", "switch_state"
     if _SPEAKERPHONE_RE.search(unquoted):
         return "speakerphone_call", "switch_state"
     if _VIDEO_CALL_RE.search(unquoted):
@@ -787,8 +818,10 @@ def _detect_rule_state(
 
     # Explicit exit cues or addressing the whole group or calling someone outside sticky 1-on-1 frame
     if active_spec.get("sticky"):
-        if _PUBLIC_EXIT_RE.search(unquoted):
+        if room_exit(unquoted, active_id):
             return "public_room", "exit_to_default"
+        if active_id in CALL_STATES:
+            return active_id, "continue"
         if group_addr and active_id != "remote_group":
             return "public_room", "exit_to_default"
         if active_spec["reception_scope"] in ("targeted_only", "channel_dm", "call_remote_only") and vocatives:
@@ -799,6 +832,29 @@ def _detect_rule_state(
     return default_state_for_channel(ch_type), "continue"
 
 
+def _covers_input(events: list[dict], text: str) -> bool:
+    """Require disjoint, ordered, verbatim spans (allowing light punctuation/whitespace between them)."""
+    rest = text.lstrip()
+    for event in events:
+        span = str(event.get("text") or "").strip() if isinstance(event, dict) else ""
+        if not span or not rest.startswith(span):
+            return False
+        rest = rest[len(span):].lstrip(" \t\r\n,;—–-:")
+    return not rest
+
+
+def _exit_follows_remote_cue(narration: str) -> bool:
+    """True when a single sentence moves from a completed phone/DM cue OUT to speaking aloud in room."""
+    ex = _PUBLIC_EXIT_RE.search(narration) or _ROOM_SPEECH_RE.search(narration)
+    if not ex:
+        return False
+    dm_end = -1
+    for pat in (_DM_RE, _GROUP_TEXT_RE):
+        for m in pat.finditer(narration):
+            dm_end = max(dm_end, m.end())
+    return dm_end >= 0 and ex.start() >= dm_end and not _DM_RE.search(narration[ex.end():])
+
+
 def validate_stage1_proposal(
     pack: dict,
     state: dict,
@@ -806,6 +862,7 @@ def validate_stage1_proposal(
     proposal: dict[str, Any],
     *,
     history: list[dict] | None = None,
+    forced_state: str | None = None,
 ) -> dict[str, Any]:
     """Engine Physical Boundary Validator for Stage 1 output (both LLM and deterministic)."""
     st = presence.ensure_v3_state(pack, state)
@@ -816,7 +873,6 @@ def validate_stage1_proposal(
     present = presence.co_located_npcs(pack, st, user_loc)
     all_chars = list((pack.get("characters") or {}).keys())
     ch_npcs = [cid for cid in ((st.get("active_channel") or {}).get("participants") or []) if cid in (pack.get("characters") or {})]
-    allowed_targets = present if ch_type == "in_person" else ch_npcs
 
     # 1. Optional dynamic location creation (checked strictly against spatial anchors)
     created_location = None
@@ -841,8 +897,20 @@ def validate_stage1_proposal(
         }]
 
     auto_splits = split_user_mixed_segments(pack, st, user_text, active_frame)
-    if len(raw_events) == 1 and len(auto_splits) >= 2:
+    if forced_state:
+        raw_events = [{
+            "text": user_text,
+            "delivery_state": forced_state,
+            "target_ids": ch_npcs if forced_state in REMOTE_STATES else [],
+        }]
+    elif len(raw_events) == 1 and len(auto_splits) >= 2:
         raw_events = auto_splits
+    elif not _covers_input(raw_events, user_text):
+        raw_events = auto_splits if len(auto_splits) >= 2 else [{
+            "text": user_text,
+            "delivery_state": proposal.get("delivery_state") or active_frame["state_id"],
+            "target_ids": proposal.get("target_ids") or [],
+        }]
 
     hist_dm_partner = recent_dm_partner_from_history(pack, history)
     is_single_event = len(raw_events) == 1
@@ -853,18 +921,31 @@ def validate_stage1_proposal(
         if not isinstance(item, dict):
             continue
         ev_text = str(item.get("text") or "").strip()
-        if not ev_text or ev_text not in user_text:
-            ev_text = user_text.strip()
+        if not ev_text:
+            continue
         state_id = item.get("delivery_state")
         if state_id not in pools.INTERACTION_STATE_POOL:
             state_id = default_state_for_channel(ch_type)
 
         ev_cues, ev_dm_rec = detect_explicit_state_cues(pack, ev_text, present=present)
-        ev_has_exit = bool(_PUBLIC_EXIT_RE.search(_strip_quotes(ev_text)))
-
-        # Explicit-cue guardrail: prevent Logic LLM from dropping clear texting/call/note/signal cues to public_room
-        if is_single_event and state_id == "public_room" and ev_cues and not ev_has_exit:
-            state_id = ev_cues[0]
+        narration = _strip_quotes(ev_text)
+        active_id = active_frame["state_id"]
+        if not forced_state:
+            if _HANGUP_RE.search(narration) and not ev_dm_rec and not _GROUP_TEXT_RE.search(narration):
+                state_id = "public_room"
+            elif ev_cues and _exit_follows_remote_cue(narration):
+                state_id = "public_room"
+            elif ev_cues and (ev_cues[0] in REMOTE_STATES or state_id == "public_room"):
+                state_id = ev_cues[0]
+            elif room_exit(narration, active_id) and state_id in REMOTE_STATES:
+                state_id = "public_room"
+            elif is_single_event and active_id in REMOTE_STATES and not ev_cues and not room_exit(narration, active_id):
+                # Short replies with no scene change retain the conversation and partner.
+                if active_id in CALL_STATES or (
+                    not has_collective_address(ev_text)
+                    and not resolve_vocative_addressees(pack, ev_text, set(present) - set(ch_npcs))
+                ):
+                    state_id = active_id
 
         spec = pools.INTERACTION_STATE_POOL[state_id]
 
@@ -879,9 +960,15 @@ def validate_stage1_proposal(
         if not isinstance(raw_targets, list):
             single = item.get("target_id")
             raw_targets = [single] if isinstance(single, str) else []
-        if state_id == "remote_dm" and ev_dm_rec and ev_dm_rec not in raw_targets:
+        if state_id == "public_room" and active_id in REMOTE_STATES:
+            raw_targets = resolve_vocative_addressees(pack, ev_text, present)
+        if not forced_state and state_id in CALL_STATES:
+            call = _VIDEO_CALL_RE.search(narration) or _VOICE_CALL_RE.search(narration)
+            named = _find_names(pack, narration[call.end():], all_chars) if call else []
+            raw_targets = named[:1] or (ch_npcs[:1] if active_id in CALL_STATES else raw_targets)
+        if not forced_state and state_id == "remote_dm" and ev_dm_rec and ev_dm_rec not in raw_targets:
             raw_targets = [ev_dm_rec] + [t for t in raw_targets if t != ev_dm_rec]
-        valid_pool = allowed_targets if spec["channel"] == "in_person" else all_chars
+        valid_pool = present if spec["channel"] == "in_person" else all_chars
         targets = [cid for cid in dict.fromkeys(raw_targets) if cid in valid_pool]
 
         if state_id in ("remote_dm", "voice_call", "video_call", "speakerphone_call") and not targets:
@@ -892,15 +979,22 @@ def validate_stage1_proposal(
             if rec:
                 targets = [rec]
 
-        # If staying in sticky targeted frame without specifying targets, keep frame's NPC participants
-        if not targets and spec.get("sticky") and spec["reception_scope"] in ("targeted_only", "targeted_multi", "channel_dm", "call_remote_only"):
+        # Preserve frame partner ONLY when no explicit target was provided
+        if state_id == "remote_dm" and not targets and not ev_dm_rec and active_id == "remote_dm" and is_single_event and ch_npcs:
+            targets = ch_npcs[:1]
+        if not targets and spec.get("sticky") and spec["reception_scope"] in (
+            "targeted_only", "targeted_multi", "channel_dm", "call_remote_only", "call_plus_present"
+        ) and (spec["channel"] == "in_person" or active_id in ("remote_dm", *CALL_STATES)):
             frame_npcs = [cid for cid in active_frame.get("participants") or [] if cid in valid_pool]
             targets = frame_npcs
         if state_id == "remote_dm" and not targets and hist_dm_partner and hist_dm_partner in valid_pool:
             targets = [hist_dm_partner]
 
-        # If a targeted-only whisper/note/signal has no physically reachable target -> narrow to actor_only
-        if spec["reception_scope"] == "targeted_only" and not targets:
+        if state_id in ("remote_dm", *CALL_STATES):
+            targets = targets[:1]
+
+        # If a targeted-only whisper/note/signal/DM/call has no reachable target -> narrow to actor_only
+        if spec["reception_scope"] in ("targeted_only", "channel_dm", "call_remote_only") and not targets:
             witnesses, observers, cue = ["user"], [cid for cid in present], spec.get("observer_cue")
         else:
             witnesses, observers, cue = compute_reception(
@@ -956,12 +1050,13 @@ def validate_stage1_proposal(
     if eff["channel_type"] == "in_person":
         ch_parts = list(dict.fromkeys(["user"] + present))
     elif next_frame["state_id"] == "remote_group":
-        grp_npcs = [cid for cid in (last_ev.get("witnesses") or []) if cid in all_chars] or all_chars
+        grp_npcs = [cid for cid in next_frame["participants"] if cid in all_chars]
+        if last_state_id == "remote_group":
+            grp_npcs = [cid for cid in last_ev["witnesses"] if cid in all_chars]
+        next_frame["participants"] = ["user"] + grp_npcs
         ch_parts = list(dict.fromkeys(["user"] + grp_npcs))
     else:
-        rem_npcs = [cid for cid in (last_ev.get("target_ids") or [cid for cid in last_ev["witnesses"] if cid != "user"]) if cid in all_chars][:1]
-        if not rem_npcs:
-            rem_npcs = [cid for cid in next_frame.get("participants", []) if cid in all_chars][:1]
+        rem_npcs = [cid for cid in next_frame.get("participants", []) if cid in all_chars][:1]
         ch_parts = ["user"] + rem_npcs
     st["interaction_frame"] = next_frame
     st["active_channel"] = {
@@ -1025,8 +1120,12 @@ def validate_stage1_proposal(
         quote = str(cl.get("evidence_quote") or "").strip()
         if not quote or quote not in user_text:
             continue
-        parent_ev = next((e for e in validated_events if quote in e["text"]), last_ev)
+        matches = [e for e in validated_events if quote in e["text"]]
+        if len(matches) != 1:
+            continue
+        parent_ev = matches[0]
         claims.append({
+            **({"permanent": cl["permanent"]} if isinstance(cl.get("permanent"), bool) else {}),
             "subject": str(cl.get("subject") or "").strip()[:80],
             "predicate": str(cl.get("predicate") or "").strip()[:60],
             "value": str(cl.get("value") or "").strip()[:160],
@@ -1106,7 +1205,7 @@ def deterministic_stage1(
             target_ids = [cid for cid in active_frame.get("participants") or [] if cid != "user"][:1]
         else:
             hist_dm = recent_dm_partner_from_history(pack, history)
-            target_ids = [hist_dm] if hist_dm else [cid for cid in ch_npcs][:1]
+            target_ids = [hist_dm] if hist_dm else (ch_npcs[:1] if active_frame["state_id"] == "remote_dm" else [])
     elif next_state_id == "subgroup_aside":
         target_ids = vocatives or [cid for cid in active_frame.get("participants") or [] if cid != "user"]
     elif pools.INTERACTION_STATE_POOL[next_state_id]["reception_scope"] in ("targeted_only", "targeted_multi", "channel_dm", "call_remote_only"):
@@ -1139,5 +1238,7 @@ def deterministic_stage1(
     validated["candidate_states"] = [s["id"] for s in cand_states]
     validated["candidate_durations"] = [d["id"] for d in cand_durations]
     validated["continuity_questions"] = questions
+    if validated["events"][-1]["delivery_state"] == "public_room" and ch_type != "in_person":
+        vocatives = resolve_vocative_addressees(pack, validated["events"][-1]["text"], present)
     validated["vocatives"] = vocatives
     return validated

@@ -11,6 +11,7 @@ MAX_SCENE_CAPSULES = 5
 
 _EPHEMERAL_CLAIM_RE = re.compile(
     r"(?:nói\s+tạm\s+biệt|sẽ\s+thực\s+hiện|đang\s+nhờ|vừa\s+hỏi|đang\s+đi|"
+    r"trạng\s+thái|tâm\s+trạng|vị\s+trí|đang\s+ở|đang\s+làm|hiện\s+tại|"
     r"định\s+làm|đang\s+mua|tạm\s+biệt|chuẩn\s+bị|vừa\s+xuống|chạy\s+đi)",
     re.I,
 )
@@ -24,6 +25,19 @@ _TRANSIENT_INIT_RE = re.compile(
     r"vừa\s+đi|chạy\s+xuống|đang\s+đi\s+lên|mua\s+nước)",
     re.I,
 )
+
+
+def delivery_label(state_id: str | None) -> str:
+    return {
+        "inner_thought": "Ý nghĩ riêng",
+        "remote_dm": "Nhắn riêng",
+        "remote_group": "Nhóm chat",
+        "voice_call": "Gọi thoại",
+        "video_call": "Gọi video",
+        "speakerphone_call": "Loa ngoài",
+        "private_whisper": "Thì thầm",
+        "written_note": "Mẩu giấy",
+    }.get(state_id or "", "")
 
 
 def _char_name(pack: dict, cid: str | None) -> str:
@@ -120,11 +134,17 @@ def expire_stale_memory(
     summarized_upto = max(0, int(state.get("summarized_upto") or 0))
     claims = state.get("claims")
     if isinstance(claims, list):
-        latest_idx: dict[tuple[str, str], int] = {}
+        latest_idx: dict[tuple, int] = {}
         for idx, cl in enumerate(claims):
             if not isinstance(cl, dict) or cl.get("status") in ("expired", "superseded"):
                 continue
-            key = (str(cl.get("subject") or "").casefold(), str(cl.get("predicate") or "").casefold())
+            # A private update must not erase another witness's prior belief.
+            key = (
+                str(cl.get("subject") or "").casefold(),
+                str(cl.get("predicate") or "").casefold(),
+                cl.get("source_actor"),
+                tuple(sorted(set(cl.get("witnesses") or []))),
+            )
             if key in latest_idx:
                 prev_idx = latest_idx[key]
                 claims[prev_idx]["status"] = "superseded"
@@ -140,7 +160,7 @@ def expire_stale_memory(
             turn_age = max(0, current_turn - tid) if current_turn > 0 and tid > 0 else 0
             elapsed = clock_diff_minutes(cl.get("clock"), now_clock)
             pv = f"{cl.get('predicate') or ''} {cl.get('value') or ''}"
-            is_ephemeral = bool(_EPHEMERAL_CLAIM_RE.search(pv)) or not cl.get("permanent")
+            is_ephemeral = bool(_EPHEMERAL_CLAIM_RE.search(pv)) or cl.get("permanent") is False
             in_closed_portion = (
                 (summarized_upto > 0 and tid > 0 and tid <= summarized_upto)
                 or (closed_scene and summarized_upto == 0 and turn_age >= 6)
@@ -165,7 +185,7 @@ def expire_stale_memory(
                 if rem is not None and rem > 0:
                     continue
             text = str(item.get("text") or "")
-            if _FAR_FUTURE_AGENDA_RE.search(text):
+            if not due_clock and _FAR_FUTURE_AGENDA_RE.search(text):
                 continue
             tid = _turn_num(item.get("turn_id"), 0)
             turn_age = max(0, current_turn - tid) if current_turn > 0 and tid > 0 else 0
@@ -325,20 +345,49 @@ def consolidate_scene_deterministic(
     cur_seg: list[tuple[int, dict]] = []
     cur_key: tuple[str, ...] | None = None
 
-    for idx in range(upto, end):
-        msg = rp_hist[idx]
+    def scene_rows():
+        # A bubble may contain both speech and a DM. Never summarize its union of witnesses.
+        for idx in range(upto, end):
+            msg = rp_hist[idx]
+            if not msg.get("events"):
+                if msg.get("delivery_state") != "inner_thought":
+                    yield idx, msg
+                continue
+            for ev in msg["events"]:
+                if (
+                    not isinstance(ev, dict)
+                    or not ev.get("witnesses")
+                    or not ev.get("text")
+                    or ev.get("kind") == "thought"
+                    or ev.get("delivery_state") == "inner_thought"
+                ):
+                    continue
+                yield idx, {
+                    "speaker": ev.get("actor_id") or msg.get("speaker"),
+                    "turn_id": msg.get("turn_id"),
+                    "content": ev["text"],
+                    "events": [ev],
+                    "witnesses": ev["witnesses"],
+                    "delivery_state": ev.get("delivery_state"),
+                }
+
+    for idx, msg in scene_rows():
         w_raw = msg.get("witnesses")
         if isinstance(w_raw, list) and w_raw:
             w_list = [w for w in w_raw if isinstance(w, str) and w]
         else:
             sp = msg.get("speaker")
             w_list = list(dict.fromkeys(["user"] + ([sp] if isinstance(sp, str) and sp not in ("user", "nguoi_dan_truyen") else [])))
-        w_key = tuple(sorted(set(w_list or ["user"])))
+        w_key = (
+            str(_turn_location(msg, fallback_loc)),
+            str(msg.get("delivery_state") or "public_room"),
+            *sorted(set(w_list or ["user"])),
+        )
         if cur_seg and (w_key != cur_key or len(cur_seg) >= 10):
             segments.append(cur_seg)
             cur_seg = []
         cur_key = w_key
-        cur_seg.append((idx, msg))
+        cur_seg.append((idx, {**msg, "witnesses": w_list}))
     if cur_seg:
         segments.append(cur_seg)
 
@@ -371,12 +420,16 @@ def consolidate_scene_deterministic(
             key_beats = list(beats)
         else:
             key_beats = [beats[0], beats[len(beats) // 2], beats[-1]]
+        medium = delivery_label(first_m.get("delivery_state"))
         summary = " | ".join(key_beats)
+        if medium:
+            summary = f"[{medium}] {summary}"
         if len(summary) > 260:
             summary = summary[:257].rstrip() + "…"
 
         capsule = {
             "scene_id": f"sc_{t_start}_{t_end}_{len(state['scene_capsules']) + len(new_capsules) + 1}",
+            "delivery_state": first_m.get("delivery_state"),
             "start_turn": t_start,
             "end_turn": t_end,
             "time_start": format_clock_hhmm(c_start),
@@ -443,7 +496,8 @@ def consolidate_scene_with_llm(
                 if isinstance(obj, dict):
                     s = str(obj.get("summary") or "").strip()
                     if s:
-                        cap["summary"] = s[:260]
+                        medium = delivery_label(cap.get("delivery_state"))
+                        cap["summary"] = (f"[{medium}] {s}" if medium else s)[:260]
                     kb = obj.get("key_beats")
                     if isinstance(kb, list):
                         cleaned_kb = [str(x).strip()[:120] for x in kb if str(x).strip()][:3]

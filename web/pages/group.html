@@ -562,6 +562,9 @@ details.side-sec .sec-body>*:first-child{margin-top:0}
       <option value="in_person">Trực tiếp</option>
       <option value="dm_text">Nhắn riêng 1-1</option>
       <option value="group_text">Nhóm chat</option>
+      <option value="voice_call">Gọi thoại</option>
+      <option value="video_call">Gọi video</option>
+      <option value="speakerphone_call">Loa ngoài</option>
     </select>
     <select id="speakerMode" title="Chọn nhân vật lên tiếng lượt này (tự đặt lại về Tự động sau khi gửi)">
       <option value="auto">Gọi: Tự động</option>
@@ -743,7 +746,7 @@ const SCENE_VIBES = {
 };
 const VIBE_TO_TENSION = { relaxed: 0, lively: 1, awkward: 2, sensual: 2, dramatic: 3, conflict: 4, intimate: 3, shock: 3 };
 const TENSION_TO_VIBE = ['relaxed', 'lively', 'awkward', 'dramatic', 'conflict'];
-const CH_LABELS = { in_person: 'Trực tiếp', dm_text: 'Nhắn riêng 1-1', group_text: 'Nhóm chat' };
+const CH_LABELS = { in_person: 'Trực tiếp', dm_text: 'Nhắn riêng 1-1', group_text: 'Nhóm chat', voice_call: 'Gọi thoại', video_call: 'Gọi video', speakerphone_call: 'Loa ngoài' };
 const MOOD_LABELS = { normal: 'bình thường', happy: 'vui', anxious: 'lo lắng', angry: 'bực bội', sad: 'buồn' };
 const WEEKDAYS = ['Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy', 'Chủ Nhật'];
 
@@ -1079,6 +1082,12 @@ async function loadSessionById(id) {
     state = s.state || (pack ? JSON.parse(JSON.stringify(pack.state || {})) : null);
     const upgradedToV3 = ensureV3Default(state);
     history = Array.isArray(s.history) ? s.history : [];
+    if (sessionId !== s.id) {
+      $('directorNoteInput').value = $('directorEventInput').value = '';
+      $('directorPinChk').checked = false;
+      $('cameraLocSelect').value = '__user__';
+      $('channelMode').value = 'auto';
+    }
     sessionId = s.id;
     currentSessionTitle = s.title || '';
     store.set('sessionId', sessionId);
@@ -1297,7 +1306,7 @@ function renderState({ normalize = true } = {}) {
   $('stateBox').innerHTML =
     `<div><b>Đồng hồ:</b> ${esc(formatClock(viewState.clock, viewState))}</div>`
     + occMapHtml
-    + `<div><b>Kênh:</b> <span class="chip ch">${esc(CH_LABELS[ch.channel_type] || ch.channel_type)}</span> ${esc((ch.participants || []).map(nameOf).join(', '))}</div>`
+    + `<div><b>Kênh:</b> <span class="chip ch">${esc(CH_LABELS[viewState.interaction_frame?.state_id] || CH_LABELS[ch.channel_type] || ch.channel_type)}</span> ${esc((ch.participants || []).map(nameOf).join(', '))}</div>`
     + v3Bar
     + `<div><b>Độ căng:</b> <select id="vibeSelect" aria-label="Độ căng"${readOnly ? ' disabled' : ''} style="width:auto;padding:2px 6px;font-size:12px">${vibeOpts}</select></div>`
     + (relationRows ? `<details><summary>Quan hệ</summary>${relationRows}</details>` : '')
@@ -1639,14 +1648,12 @@ function metaHtml(m) {
 }
 
 function eventStateToChannel(ds) {
+  if (['voice_call', 'video_call', 'speakerphone_call'].includes(ds)) return ds;
   if (ds === 'remote_dm') return 'dm_text';
   if (ds === 'remote_group') return 'group_text';
   return 'in_person';
 }
 function deriveChannelTypes(m) {
-  if (Array.isArray(m && m.channel_types) && m.channel_types.length) {
-    return Array.from(new Set(m.channel_types.filter(Boolean)));
-  }
   if (Array.isArray(m && m.events) && m.events.length) {
     const evChs = [];
     for (const ev of m.events) {
@@ -1656,6 +1663,8 @@ function deriveChannelTypes(m) {
     }
     if (evChs.length) return evChs;
   }
+  if (m?.channel_types?.length) return [...new Set(m.channel_types)];
+  if (m?.delivery_state) return [eventStateToChannel(m.delivery_state)];
   return m && m.channel_type ? [m.channel_type] : [];
 }
 function renderSegmentedBody(m) {
@@ -1676,6 +1685,9 @@ function renderSegmentedBody(m) {
     if (ds === 'remote_group') {
       const cleanTxt = String(ev.text || '').replace(/^\s*>\s?/gm, '').trim();
       return `<div class="ev-seg ev-dm"><div class="ev-tag">💬 Nhóm chat</div><div>${fmt(cleanTxt)}</div></div>`;
+    }
+    if (['voice_call', 'video_call', 'speakerphone_call'].includes(ds)) {
+      return `<div class="ev-seg"><div class="ev-tag">${esc(CH_LABELS[ds])}</div><div>${fmt(ev.text || '')}</div></div>`;
     }
     if (ds === 'private_whisper' || ds === 'written_note') {
       const icon = ds === 'written_note' ? '📝 Ghi chú kín' : '🤫 Thì thầm';
@@ -1716,19 +1728,7 @@ function msgEl(m) {
       errDiv.textContent = m.error;
       det.append(errDiv);
     }
-    if (m.v3_meta || (Array.isArray(m.events) && m.events.length)) {
-    const vm = m.v3_meta || {};
-    const af = vm.active_frame || {};
-    const evRows = (m.events || []).map(ev =>
-      `<div>• [${esc(ev.delivery_state || ev.kind || '?')}] nghe: ${esc((ev.witnesses || []).map(nameOf).join(', ') || '—')}`
-      + `${(ev.observers || []).length ? ' · chỉ thấy cử chỉ: ' + esc(ev.observers.map(nameOf).join(', ')) : ''}</div>`
-    ).join('');
-    h += `<details class="meta"><summary>V3 Continuity &amp; Sự kiện (${esc(vm.stage1_source || 'event')} · ${esc(vm.continuity_action || '—')} · frame: ${esc(af.state_id || m.delivery_state || '—')})</summary>`
-      + (vm.candidate_states ? `<div>State Pool ứng viên: ${esc(vm.candidate_states.join(', '))}</div>` : '')
-      + (vm.duration_minutes != null ? `<div>Thời gian trôi: +${esc(String(vm.duration_minutes))} phút</div>` : '')
-      + evRows + `</details>`;
-  }
-  if (m.usage) {
+    if (m.usage || m.v3_meta || m.events?.length) {
       const metaDiv = document.createElement('div');
       metaDiv.className = 'metas';
       metaDiv.innerHTML = metaHtml(m);
@@ -1743,10 +1743,11 @@ function msgEl(m) {
     return div;
   }
   const ai = m.speaker !== 'user';
+  const canRegen = ai && !m.director_event && (!state?.simulation_enabled || !!pack.characters?.[m.speaker]);
   const div = document.createElement('div');
   const chTypes = deriveChannelTypes(m);
   const isMixedCh = chTypes.length > 1;
-  const effCh = m.channel_type || chTypes[chTypes.length - 1] || 'in_person';
+  const effCh = m.delivery_state ? eventStateToChannel(m.delivery_state) : (m.channel_type || chTypes.at(-1) || 'in_person');
   const chCls = isMixedCh ? ' mixed' : (effCh === 'dm_text' ? ' dm' : effCh === 'group_text' ? ' grp' : '');
   div.className = 'msg ' + (ai ? '' : 'user') + chCls;
   const chBadge = isMixedCh
@@ -1764,8 +1765,8 @@ function msgEl(m) {
   const hasXray = i >= 0 && ai && (m.turn_id != null || m.xray || m.director || m.usage);
   div.innerHTML = `<div class="who" style="color:${colorOf(m.speaker)}"><span>${esc(speakerLabel(m.speaker))}${chBadge}${wrPill}${cachePill}</span><span class="acts">`
     + (hasXray ? `<button data-a="xray" title="Soi X-Ray (Prompt 4 Zone, Decision Traces, State Diff, Raw JSON)">🔍 X-Ray</button>` : '')
-    + (i >= 0 && ai && hasFb ? `<button data-a="regen_fb" title="Tạo lại lượt này bằng Model dự phòng (${esc(S.fallback_model)})">🔑 dự phòng</button>` : '')
-    + (i >= 0 && ai ? `<button data-a="regen" title="${(m.speaker === 'nguoi_dan_truyen' || m.speaker === 'toan_canh') ? 'Tạo lại lượt này' : `Tạo lại câu này, vẫn do ${esc(nameOf(m.speaker))} nói`}">↻ tạo lại</button>` : '')
+    + (i >= 0 && canRegen && hasFb ? `<button data-a="regen_fb" title="Tạo lại lượt này bằng Model dự phòng (${esc(S.fallback_model)})">🔑 dự phòng</button>` : '')
+    + (i >= 0 && canRegen ? `<button data-a="regen" title="${(m.speaker === 'nguoi_dan_truyen' || m.speaker === 'toan_canh') ? 'Tạo lại lượt này' : `Tạo lại câu này, vẫn do ${esc(nameOf(m.speaker))} nói`}">↻ tạo lại</button>` : '')
     + (i >= 0 ? `<button data-a="edit">sửa</button><button data-a="del">xoá</button>` : '') + `</span></div><div class="body">${renderSegmentedBody(m)}</div>`
     + (m.error ? `<div class="err">${esc(m.error)}</div>` : '') + `<div class="metas">${metaHtml(m)}</div>`;
   const xrayBtn = div.querySelector('[data-a=xray]');
@@ -1773,7 +1774,7 @@ function msgEl(m) {
   if (i >= 0) {
     div.querySelector('[data-a=edit]').onclick = () => editMsg(div, i);
     div.querySelector('[data-a=del]').onclick = () => delMsg(i);
-    if (ai) {
+    if (canRegen) {
       div.querySelector('[data-a=regen]').onclick = () => regenMsg(i);
       const rfb = div.querySelector('[data-a=regen_fb]');
       if (rfb) rfb.onclick = () => regenMsg(i, 'fallback');
@@ -1862,6 +1863,9 @@ function regenMsg(i, routeOverride) {
   if (busy) return;
   const m = history[i], after = history.length - 1 - i;
   if (after && !confirm(`Tạo lại câu này sẽ xoá ${after} tin phía sau. Tiếp tục?`)) return;
+  if (state?.simulation_enabled) {
+    return turn('', m.speaker, 0, 'tạo lại (giữ người nói)', routeOverride, i);
+  }
   if (m.stateBefore) restoreStateFromSnapshot(m.stateBefore);
   history = history.slice(0, i); saveAll(); renderState(); render();
   const keepSpeaker = m.speaker && m.speaker !== 'nguoi_dan_truyen' && m.speaker !== 'toan_canh';
@@ -2175,12 +2179,17 @@ function collectOptions() {
   };
 }
 
-async function turn(userMsg, forceSpeaker, depth, forceReason, routeOverride) {
+async function turn(userMsg, forceSpeaker, depth, forceReason, routeOverride, regen = null) {
   depth = depth || 0;
   if (busy || !pack) return;
   busy = true; $('sendBtn').disabled = $('contBtn').disabled = true;
-  if (_sessSyncTimer) {
-    await syncSessionToDB(true);
+  if (regen !== null || _sessSyncTimer) {
+    const saved = await syncSessionToDB(true);
+    if (!saved && regen !== null) {
+      busy = false; $('sendBtn').disabled = $('contBtn').disabled = false;
+      alert('Không thể đồng bộ phiên. Hãy tải lại trước khi tạo lại.');
+      return;
+    }
   } else {
     await _sessSyncInFlight;
   }
@@ -2206,10 +2215,11 @@ async function turn(userMsg, forceSpeaker, depth, forceReason, routeOverride) {
   const turnOpts = Object.assign(collectOptions(), routeOverride ? { writer_route_mode: routeOverride } : {});
   const body = {
     session_id: sessionId,
+    ...(regen !== null ? { regenerate_index: regen } : {}),
     request_id: (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2)),
     pack,
     state,
-    history: rpHist.map(m => ({
+    history: regen !== null ? [] : rpHist.map(m => ({
       turn_id: m.turn_id, speaker: m.speaker, content: m.content,
       channel_type: m.channel_type, witnesses: m.witnesses,
       ...(m.delivery_state ? { delivery_state: m.delivery_state } : {}),
@@ -2373,14 +2383,27 @@ async function turn(userMsg, forceSpeaker, depth, forceReason, routeOverride) {
             history.push(userEntry);
             userEl.replaceWith(msgEl(userEntry));
           }
+          if (regen !== null) {
+            if (ev.regenerated_index !== regen || ev.history?.length !== regen + 1) {
+              throw new Error('Máy chủ chưa xác nhận tạo lại lượt.');
+            }
+            history.splice(regen);
+            if (history[regen - 1]?.speaker === 'user') history[regen - 1] = ev.history[regen - 1];
+          }
           history.push(m);
           state = ev.state;
           sidebarPreviewState = null;
           committed = true;
           const userLoc = (state.entities && state.entities.user && state.entities.user.location_id) || state.dia_diem;
           m.stateInfo = Object.assign({}, ev.info, { after: locationPath(userLoc).pop() + ' · ' + formatClock(state.clock) });
+          if (depth === 0 && regen === null && $('channelMode').value === chOverride) $('channelMode').value = 'auto';
           if (window.RPLabDirector && depth === 0) window.RPLabDirector.consumeAfterCommit();
-          renderState({ normalize: false }); refresh(); saveAll({ syncDb: false });
+          renderState({ normalize: false });
+          if (regen !== null) {
+            render();
+            el = chat.lastElementChild;
+          }
+          refresh(); saveAll({ syncDb: false });
         }
         else if (ev.type === 'usage') { m.usage = ev; refresh(); updateSessionCost(); }
         else if (ev.type === 'xray') { m.xray = ev; refresh(); }
@@ -2430,7 +2453,7 @@ async function turn(userMsg, forceSpeaker, depth, forceReason, routeOverride) {
   const nxt = m.stateInfo && m.stateInfo.next_speaker;
   const chainLimit = +S.chain_max || 0;
   const canChain = m.stateInfo && (m.stateInfo.engine === 'v3' ? (depth < chainLimit || (!!m.stateInfo.collective_all && depth < 7)) : (m.stateInfo.next_requested || depth < chainLimit));
-  if (!fatalError && S.group_mode !== 'scene' && nxt && chainLimit > 0 && canChain) {
+  if (regen === null && !fatalError && S.group_mode !== 'scene' && nxt && chainLimit > 0 && canChain) {
     turn('', nxt, depth + 1, 'phản ứng dây chuyền: ' + (m.stateInfo.next_why || 'chen vào sau lượt trước'));
   }
 }
@@ -2900,6 +2923,7 @@ $('delSessBtn').onclick = async () => {
 };
 
 const _gmCtx = {
+  isBusy: () => busy,
   getPack: () => pack,
   getState: () => state,
   getHistory: () => history,
@@ -2918,7 +2942,7 @@ const _gmCtx = {
   },
 };
 if ($('godModeBtn') && window.RPLabGodMode) {
-  $('godModeBtn').onclick = () => window.RPLabGodMode.open(_gmCtx);
+  $('godModeBtn').onclick = () => { if (!busy) window.RPLabGodMode.open(_gmCtx); };
 }
 if (window.RPLabDirector) {
   window.RPLabDirector.init(_gmCtx);

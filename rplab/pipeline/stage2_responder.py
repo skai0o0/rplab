@@ -73,12 +73,27 @@ _NPC_PUBLIC_ACT_RE = re.compile(
     r"cúp\s+máy|tắt\s+máy|chìa\s+mặt)\b",
     re.I,
 )
-_RAW_CHANNEL_TAG_LINE_RE = re.compile(r"^\s*[\(\[]\s*(dm_text|group_text|private_whisper)\s*[\)\]]\s*(.*)$", re.I)
+_RAW_CHANNEL_TAG_LINE_RE = re.compile(
+    r"^\s*[\(\[]\s*(dm_text|group_text|private_whisper|voice_call|video_call|speakerphone_call)\s*[\)\]]\s*(.*)$",
+    re.I,
+)
 _TAG_TO_STATE = {
     "dm_text": "remote_dm",
     "group_text": "remote_group",
     "private_whisper": "private_whisper",
+    **{state: state for state in continuity.CALL_STATES},
 }
+_PAST_OR_RECALL_CALL_RE = re.compile(
+    r"\b(?:nhớ\s+(?:lại|về)|kể\s+(?:lại|chuyện)|nghĩ\s+(?:đến|về|lại)|nhắc\s+(?:đến|tới)|"
+    r"hôm\s+qua|lúc\s+sáng|lúc\s+nãy|vừa\s+nãy|hồi\s+nãy|cuộc\s+gọi\s+(?:nhỡ|cũ|lúc\s+sáng))\b",
+    re.I,
+)
+_ACTIVE_CALL_START_RE = re.compile(
+    r"\b(?:bấm\s+gọi|gọi\s+video|video\s+call|facetime|bật\s+cam\s+gọi|nhấc\s+máy|bắt\s+máy|nghe\s+máy|"
+    r"bật\s+loa\s+ngoài|mở\s+loa\s+ngoài|để\s+loa\s+ngoài|tắt\s+loa\s+ngoài|tắt\s+(?:cam|camera)|"
+    r"chuyển\s+sang\s+gọi\s+thoại|call\s+cho|gọi\s+(?:điện(?:\s+thoại)?|thoại)\s+(?:cho|tới|đến))\b",
+    re.I,
+)
 
 
 def _name(pack: dict, cid: str | None) -> str:
@@ -200,7 +215,7 @@ def infer_participant_roles(
                 "reason": reason,
             })
 
-    private_states = ("remote_dm", "private_whisper", "written_note", "nonverbal_signal", "voice_call")
+    private_states = ("remote_dm", "private_whisper", "written_note", "nonverbal_signal", "voice_call", "video_call")
     audience_npcs = _find_audience_targets(pack, user_text, present, exclude=witness_set) if dstate in private_states else []
 
     if dstate in private_states and audience_npcs:
@@ -603,7 +618,7 @@ def _resolve_npc_dm_targets(
         for tok in user_tokens
     )
     if dm_npc and not explicit_user:
-        return ["user", dm_npc]
+        return [dm_npc]
     if active_frame.get("state_id") == "remote_dm":
         base = [cid for cid in (active_frame.get("participants") or []) if cid != speaker_id]
         if "user" not in base:
@@ -671,7 +686,7 @@ def segment_npc_reply_delivery(
     frame_state = active_frame.get("state_id", "public_room")
     if frame_state not in pools.INTERACTION_STATE_POOL:
         frame_state = "public_room"
-    private_frames = ("private_whisper", "remote_dm", "written_note", "nonverbal_signal", "voice_call")
+    private_frames = ("private_whisper", "remote_dm", "written_note", "nonverbal_signal", "voice_call", "video_call")
 
     blocks = _split_npc_reply_blocks(text)
     if not blocks:
@@ -703,14 +718,36 @@ def segment_npc_reply_delivery(
             else False
         )
 
-        if tag_state == "remote_group" or has_group_act:
+        call_cue = next(
+            (c for c in continuity.detect_explicit_state_cues(pack, blk_txt)[0] if c in continuity.CALL_STATES),
+            None,
+        )
+        can_switch_call = (
+            bool(call_cue)
+            and not tag_state
+            and not is_bq
+            and not (has_dm_act or has_group_act or continuity._HANGUP_RE.search(unquoted))
+            and not _PAST_OR_RECALL_CALL_RE.search(unquoted)
+            and (cur_state in continuity.CALL_STATES or bool(_ACTIVE_CALL_START_RE.search(unquoted)))
+        )
+
+        if tag_state in continuity.CALL_STATES:
+            seg_state = cur_state = tag_state
+            seg_targets = cur_targets = ["user"]
+        elif can_switch_call:
+            seg_state = cur_state = call_cue
+            seg_targets = cur_targets = ["user"]
+        elif tag_state == "remote_group" or has_group_act:
             seg_state = "remote_group"
             seg_targets = ["user"]
             cur_state = "remote_group"
             cur_targets = list(seg_targets)
         elif tag_state == "remote_dm" or has_dm_act or (is_bq and cur_state in ("remote_dm", "remote_group", "public_room")):
             seg_state = "remote_group" if (is_bq and cur_state == "remote_group" and not has_dm_act and tag_state != "remote_dm") else "remote_dm"
-            seg_targets = _resolve_npc_dm_targets(pack, unquoted, speaker_id, active_frame)
+            if is_bq and not tag_state and cur_state == seg_state and cur_targets:
+                seg_targets = list(cur_targets)
+            else:
+                seg_targets = _resolve_npc_dm_targets(pack, unquoted, speaker_id, active_frame)
             cur_state = seg_state
             cur_targets = list(seg_targets)
         elif tag_state == "private_whisper" or (has_whisper and not has_public_act):
@@ -721,8 +758,20 @@ def segment_npc_reply_delivery(
         elif has_thought:
             seg_state = "inner_thought"
             seg_targets = []
+        elif cur_state in continuity.CALL_STATES:
+            # A gesture, raised voice or quoted name does not disconnect an active call.
+            seg_state = cur_state
+            seg_targets = list(cur_targets)
+            quote = _QUOTED_RE.search(blk_txt)
+            if quote and speaker_id in present and continuity.room_exit(blk_txt[:quote.start()], cur_state):
+                seg_state = cur_state = "public_room"
+                seg_targets = cur_targets = []
         elif cur_state in private_frames:
-            if speaker_id in present and (has_public_act or (vocs_other_present and not _NPC_PRIVATE_ACT_RE.search(unquoted))):
+            if speaker_id in present and (
+                has_public_act
+                or continuity.room_exit(unquoted, cur_state)
+                or (vocs_other_present and not _NPC_PRIVATE_ACT_RE.search(unquoted))
+            ):
                 seg_state = "public_room"
                 seg_targets = []
                 cur_state = "public_room"
@@ -730,8 +779,8 @@ def segment_npc_reply_delivery(
             else:
                 seg_state = cur_state
                 seg_targets = list(cur_targets)
-        elif cur_state in ("subgroup_aside", "remote_group", "speakerphone_call", "video_call", "intimate_secluded", "door_barrier"):
-            if speaker_id in present and cur_state in ("remote_group", "video_call") and has_public_act:
+        elif cur_state in ("subgroup_aside", "remote_group", "intimate_secluded", "door_barrier"):
+            if speaker_id in present and cur_state == "remote_group" and (has_public_act or continuity.room_exit(unquoted, cur_state)):
                 seg_state = "public_room"
                 seg_targets = []
                 cur_state = "public_room"

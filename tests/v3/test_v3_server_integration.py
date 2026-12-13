@@ -136,6 +136,73 @@ class V3ServerIntegrationTests(unittest.TestCase):
         self.assertEqual(deleted["code"], 200)
         self.assertEqual(len(deleted["body"]["history"]), 1)
 
+    def test_regenerate_middle_turn_atomic_after_snapshot_trim_and_replay(self):
+        pack = make_k25_pack()
+        start = self._post("/api/group/simulation/create", {"pack": pack, "three_request_mode": True})["body"]
+        sid = start["session_id"]
+        handler = object.__new__(server.Handler)
+
+        def run(req_id, answer, **extra):
+            session = db.get_session(sid)
+            events = []
+
+            def writer(*args):
+                if not answer:
+                    raise RuntimeError("Simulated provider failure")
+                yield {"type": "content", "text": answer}
+                yield {"type": "usage", "cost": 0}
+
+            req = {
+                "session_id": sid,
+                "request_id": req_id,
+                "pack": pack,
+                "state": session["state"],
+                "history": session["history"],
+                "options": {"chain_max": 0},
+                **extra,
+            }
+            with patch.object(server, "env", return_value=""), patch.object(server, "_log_turn_error"), \
+                    patch.object(server, "stream_fn_for", return_value=writer), \
+                    patch.object(handler, "_spawn_v3_consolidation"):
+                handler._group_turn(req, emit_callback=events.append)
+            return events
+
+        for i in range(11):
+            result = run(f"turn-{i}", f"Original {i}", user_msg=f"Ngân ơi, phần {i}?", channel_override="dm_text")
+            self.assertTrue(any(e["type"] == "commit" for e in result))
+        before = db.get_session(sid)
+        self.assertNotIn("stateBefore", before["history"][1])
+        self.assertEqual(len(before["history"]), 22)
+        self.assertTrue(db.turn_snapshot(sid, before["history"][1]))
+        stale = {
+            "prefix_hash": db.history_fingerprint(before["history"], 2),
+            "summarized_upto": 2,
+            "scene_capsules": [{"summary": "DISCARDED_BRANCH"}],
+        }
+        failed = run("fail", "", regenerate_index=1)
+        self.assertTrue(any(e["type"] == "error" for e in failed))
+        self.assertEqual(before, db.get_session(sid))
+        result = run("regen", "Replacement", regenerate_index=1)
+        commit = next(e for e in result if e["type"] == "commit")
+        self.assertEqual(commit["regenerated_index"], 1)
+        after = db.get_session(sid)
+        self.assertEqual([m["content"] for m in after["history"]], ["Ngân ơi, phần 0?", "Replacement"])
+        self.assertEqual(after["history"][1]["delivery_state"], "remote_dm")
+        self.assertIsNone(server.prompts.load_trace(sid, 22))
+        self.assertIsNone(db.merge_v3_consolidation(sid, stale))
+        self.assertEqual(db.get_session(sid)["state"].get("summarized_upto", 0), 0)
+        replay = run("regen", "Invalid", regenerate_index=1, state=before["state"])
+        self.assertEqual(next(e for e in replay if e["type"] == "commit")["turn"]["content"], "Replacement")
+        self.assertEqual(after, db.get_session(sid))
+
+        # A legacy session without snapshot IDs can still use the matching X-Ray replay.
+        after["history"][1].pop("snapshot_id")
+        after["history"][1].pop("stateBefore")
+        db.upsert_session(sid, "group", "Legacy", pack, after["state"], after["history"])
+        legacy = run("legacy", "From replay", regenerate_index=1)
+        self.assertTrue(any(e["type"] == "commit" for e in legacy))
+        self.assertEqual(db.get_session(sid)["history"][1]["content"], "From replay")
+
     def test_v3_turn_cost_accounting_includes_embeddings_and_null_writer_cost(self):
         pack = make_k25_pack()
         created = self._post("/api/group/simulation/create", {"pack": pack, "three_request_mode": False})

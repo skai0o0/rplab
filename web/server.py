@@ -332,11 +332,13 @@ class Handler(BaseHTTPRequestHandler):
                 res = v3_scenes.consolidate_scene_with_llm(
                     pack_cp, state_cp, hist_cp, extract_fn=ext_fn, end_index=end_index, reason=reason,
                 )
+                prefix_hash = db.history_fingerprint(hist_cp, end_index)
                 patch = {
                     "summarized_upto": res.get("summarized_upto", end_index),
                     "scene_capsules": copy.deepcopy(state_cp.get("scene_capsules") or []),
                     "arc_summaries": copy.deepcopy(state_cp.get("arc_summaries") or []),
                     "closed_scene": True,
+                    "prefix_hash": prefix_hash,
                 }
                 if persist_db and session_key:
                     db.merge_v3_consolidation(session_key, patch)
@@ -345,6 +347,7 @@ class Handler(BaseHTTPRequestHandler):
                         "running": False,
                         "done": True,
                         "job_id": job_id,
+                        "prefix_hash": prefix_hash,
                         "summarized_upto": patch["summarized_upto"],
                         "scene_capsules": patch["scene_capsules"],
                         "arc_summaries": patch["arc_summaries"],
@@ -370,7 +373,8 @@ class Handler(BaseHTTPRequestHandler):
         request_id = (req.get("request_id") or "").strip()
         session_row = db.get_session(session_id) if (sim and session_id) else None
         db_is_sim = bool(session_row and (session_row.get("state") or {}).get("simulation_enabled") is True)
-        if sim and session_row:
+        regen = req.get("regenerate_index")
+        if sim and session_row and regen is None:
             db_state = session_row.get("state") or {}
             if db_state.get("simulation_enabled") is True:
                 state["three_request_mode"] = db_state.get("three_request_mode") is True if "three_request_mode" not in (req.get("state") or {}) else state.get("three_request_mode") is True
@@ -421,9 +425,14 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(("data: " + json.dumps(ev, ensure_ascii=False) + "\n\n").encode())
             self.wfile.flush()
 
+        if regen is not None and (not db_is_sim or not request_id):
+            emit({"type": "error", "text": "Cần lưu phiên V3 trước khi tạo lại."})
+            emit({"type": "done"})
+            return
+
         # Idempotent replay check for committed V3 simulation turns
+        revision = state.get("simulation_revision")
         if sim and db_is_sim and request_id:
-            revision = state.get("simulation_revision")
             if isinstance(revision, int) and not isinstance(revision, bool):
                 try:
                     cached_commit = db.check_simulation_turn(session_id, request_id, revision)
@@ -437,7 +446,64 @@ class Handler(BaseHTTPRequestHandler):
                     return
 
         t0, extra_cost = time.time(), 0.0
+        snapshot = None
         try:
+            if regen is not None:
+                saved = session_row["history"]
+                if type(revision) is not int or revision != session_row["state"].get("simulation_revision"):
+                    raise ValueError("Phiên đã thay đổi. Hãy tải lại trước khi tạo lại.")
+                if type(regen) is not int or not 0 <= regen < len(saved):
+                    raise ValueError("Không tìm thấy tin cần tạo lại.")
+                old = saved[regen]
+                if old.get("speaker") not in pack["characters"]:
+                    raise ValueError("Chỉ tạo lại được phản hồi của nhân vật.")
+                snapshot = db.turn_snapshot(session_id, old)
+                replay = {}
+                if not old.get("snapshot_id") and old.get("turn_id") is not None:
+                    # Older builds trimmed stateBefore after 18 messages, but X-Ray kept replay inputs.
+                    trace = prompts.load_trace(session_id, old["turn_id"]) or {}
+                    if trace.get("speaker") == old["speaker"]:
+                        ctx = trace.get("replay_ctx") or {}
+                        expected = [(m.get("speaker"), m.get("content")) for m in ctx.get("history_before") or []]
+                        if ctx.get("user_msg"):
+                            expected.append(("user", ctx["user_msg"]))
+                        actual = [(m.get("speaker"), m.get("content")) for m in group.rp_history(saved[:regen])]
+                        if expected == actual:
+                            replay = ctx
+                            snapshot = snapshot or ctx.get("state_before")
+                if not snapshot:
+                    raise ValueError("Tin cũ thiếu bản lưu trạng thái trước lượt. Lịch sử vẫn được giữ nguyên.")
+                state = v3_presence.ensure_v3_state(pack, copy.deepcopy(snapshot))
+                state["simulation_revision"] = revision
+                history = [
+                    {
+                        k: copy.deepcopy(m[k])
+                        for k in ("speaker", "turn_id", "content", "channel_type", "delivery_state", "events", "witnesses", "observers")
+                        if k in m
+                    }
+                    for m in group.rp_history(saved[:regen])
+                ]
+                user_input = ""
+                channel_override = old.get("channel_override") or replay.get("channel_override") or "auto"
+                if history and history[-1]["speaker"] == "user":
+                    # Replay the paired input once, from its pre-input snapshot.
+                    user_input = history[-1]["content"]
+                req = {**req, "force_speaker": old["speaker"]}
+                state_before = copy.deepcopy(state)
+                history_before = copy.deepcopy(history[:-1] if user_input else history)
+
+            def persist_turn(payload):
+                rev = int(state_before.get("simulation_revision") or 0)
+                payload["turn"]["channel_override"] = channel_override
+                if regen is None:
+                    return db.commit_simulation_turn(session_id, request_id, rev, payload, user_input)
+                result, cutoff = db.commit_regenerated_turn(
+                    session_id, request_id, rev, regen, payload, snapshot, session_id,
+                )
+                if cutoff is not None:
+                    prompts.forget_trace_suffix(session_id, cutoff)
+                return result
+
             with (rb.turn() if budget_on else nullcontext()):
                 budget = rb.current()
                 merged_job = None
@@ -461,7 +527,11 @@ class Handler(BaseHTTPRequestHandler):
                         job = CONSOLIDATION_JOBS.get(session_key)
                         if job and job.get("done") and not job.get("error"):
                             v3_job = job
-                    if v3_job and int(v3_job.get("summarized_upto") or 0) > int(state.get("summarized_upto") or 0):
+                    if (
+                        v3_job
+                        and int(v3_job.get("summarized_upto") or 0) > int(state.get("summarized_upto") or 0)
+                        and v3_job.get("prefix_hash") == db.history_fingerprint(history_before, v3_job["summarized_upto"])
+                    ):
                         state["summarized_upto"] = int(v3_job["summarized_upto"])
                         state["scene_capsules"] = copy.deepcopy(v3_job.get("scene_capsules") or [])
                         state["arc_summaries"] = copy.deepcopy(v3_job.get("arc_summaries") or [])
@@ -532,10 +602,7 @@ class Handler(BaseHTTPRequestHandler):
                     sinfo = {"next_speaker": None, "silent": True}
                     commit_payload = {"type": "commit", "state": final_state, "info": sinfo, "turn": turn_result}
                     if db_is_sim and request_id:
-                        rev = int(state_before.get("simulation_revision") or 0)
-                        commit_payload = db.commit_simulation_turn(
-                            session_id, request_id, rev, commit_payload, user_input,
-                        )
+                        commit_payload = persist_turn(commit_payload)
                         final_state = commit_payload["state"]
                     emit({"type": "state", "state": final_state, "info": sinfo})
                     emit({**commit_payload, "type": "commit"})
@@ -625,10 +692,7 @@ class Handler(BaseHTTPRequestHandler):
                     sinfo_trace = None
                     commit_payload = {"type": "commit", "state": final_state, "info": sinfo, "turn": turn_result}
                     if db_is_sim and request_id:
-                        rev = int(state_before.get("simulation_revision") or 0)
-                        commit_payload = db.commit_simulation_turn(
-                            session_id, request_id, rev, commit_payload, user_input,
-                        )
+                        commit_payload = persist_turn(commit_payload)
                         final_state = commit_payload["state"]
                     emit({"type": "state", "state": final_state, "info": sinfo})
                     emit({**commit_payload, "type": "commit"})
@@ -1309,6 +1373,8 @@ class Handler(BaseHTTPRequestHandler):
                     editor=v3_timeline.apply_god_edit,
                     trace_sid=req.get("trace_session_id") or req.get("session_id"),
                 )
+                if res.pop("_invalidate_traces", False):
+                    prompts.forget_trace_suffix(req.get("trace_session_id") or req["session_id"], 0)
                 self._json(res)
             except db.DeleteRevisionConflict as e:
                 self._json({"error": str(e)}, 409)

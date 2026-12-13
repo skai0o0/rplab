@@ -15,11 +15,11 @@ _QUOTED_RE = re.compile(r'“[^”]*”|"[^"]*"|‘[^’]*’|\'[^\']*\'')
 _ITALIC_RE = re.compile(r"\*([^*\n]+)\*")
 
 _NEGATED_OR_PLAN_RE = re.compile(
-    r"\b(?:chưa|không|chẳng|đừng|khỏi|định|dự\s+định|muốn|sắp|tính|suýt|ngừng|dừng\s+lại|ngồi\s+lại|ở\s+lại|"
+    r"\b(?:chưa|không|chẳng|đừng|khỏi|định|sẽ|nếu|dự\s+định|muốn|sắp|tính|suýt|ngừng|dừng\s+lại|ngồi\s+lại|ở\s+lại|"
     r"khao\s+khát|mong(?:\s+muốn)?|nóng\s+lòng|sốt\s+ruột|chờ(?:\s+đợi)?|ước(?:\s+gì)?|hy\s+vọng|"
     r"nghĩ\s+(?:đến|tới)\s+(?:việc|chuyện)|hẹn|rủ|đề\s+nghị)\s+"
     r"(?:(?:được|sẽ|phải|có\s+thể|nhanh(?:\s+chóng)?|sớm|mau(?:\s+chóng)?|ngay(?:\s+lập\s+tức)?|tự|cùng)\s+){0,3}"
-    r"(?:đi|về|rời|bước|sang|qua|ra|vào|tới|đến)\b",
+    r"(?:đi|về|rời|bước|sang|qua|ra|vào|tới|đến|bỏ\s+đi)\b",
     re.I,
 )
 _FIRST_PERSON_RE = re.compile(r"\b(?:tôi|mình|tao|tớ|anh|em|chúng\s+tôi|tụi\s+mình|hai\s+đứa\s+mình)\b", re.I)
@@ -59,12 +59,26 @@ _DEPART_ROOM_RE = re.compile(
     r"(?:bước|đi)\s+ra\s+ngoài\b|"
     r"(?:đã\s+)?ra\s+khỏi\s+(?:cổng|phòng|thư\s+viện|quán|trường|hành\s+lang|ban\s+công|sảnh|sân|lớp|nhà\s+xe|khu\s+vực|căn\s+tin|nơi\s+này)|"
     r"rời\s+khỏi\s+(?:phòng|bàn|chỗ|thư\s+viện|quán|đây|cổng|hành\s+lang|ban\s+công|sảnh|sân|lớp|nhà\s+xe|khu\s+vực|căn\s+tin|nơi\s+này)|"
-    r"rời\s+phòng\b|"
+    r"rời\s+(?:phòng|đi)\b|\bbỏ\s+đi\b|\bra\s+về\b|đi\s+khỏi\s+(?:phòng|đây|quán|lớp)\b|"
     r"(?:quay\s+lưng|quay\s+người|xoay\s+người)\s+(?:bước|đi|bỏ)\s+(?:ra\s+ngoài|đi\s+khỏi|đi\s+ra|đi\s+thẳng|đi\s+về\s+hướng\s+ngược\s+lại)|"
     r"(?:lủi\s+thủi|lặng\s+lẽ|vội\s+vã)\s+(?:bỏ\s+đi|rời\s+đi|đi\s+mất)|"
     r"bước\s+ra\s+khỏi\s+(?:phòng|cửa|hành\s+lang|sảnh)|"
     r"(?:cả\s+(?:đám|nhóm|hội|bọn|phòng)|mọi\s+người|tất\s+cả|tụi\s+mình|chúng\s+tôi|mấy\s+đứa)\s+(?:cùng\s+(?:nhau\s+)?)?(?:thu\s+dọn[^.!?\n]{0,30}?)?(?:ra\s+về|đi\s+về|về\s+nhà|rời\s+đi|rời\s+phòng|giải\s+tán|tan\s+họp)|"
     r"(?:đeo\s+(?:balo|túi)|xách\s+(?:cặp|túi|đồ)|thu\s+dọn\s+xong)[^.!?\n]{0,40}?\b(?:ra\s+về|về\s+trước|rời\s+đi|bước\s+ra))\b",
+    re.I,
+)
+_ABSTRACT_OR_MENTAL_DEPART_RE = re.compile(
+    r"(?:\b(?:gạt|vứt|xóa|loại|cắt|lược)\s+bỏ\s+đi\b|"
+    r"\bbỏ\s+đi\s+(?:một|những|các|đoạn|phần|câu|chữ|chi\s+tiết|suy\s+nghĩ|ý\s+định)\b|"
+    r"\b(?:cảm\s+giác|nỗi|sự|ý\s+nghĩ|suy\s+nghĩ|cơn|áp\s+lực|mệt\s+mỏi|căng\s+thẳng)[^.!?\n]{0,30}\brời\s+đi\b|"
+    r"\b(?:nghĩ|tưởng|tính|bàn|nói|nhắc)\b[^.!?\n]{0,35}\b(?:ra\s+về|rời\s+đi|bỏ\s+đi)\b)",
+    re.I,
+)
+_EXPLICIT_USER_EXIT_RE = re.compile(
+    r"\b(?:mở\s+cửa\s+(?:bước|đi)\s+ra(?:\s+ngoài)?|(?:bước|đi)\s+ra\s+ngoài|"
+    r"(?:đã\s+)?ra\s+khỏi\s+(?:cổng|phòng|thư\s+viện|quán|trường|hành\s+lang|ban\s+công|sảnh|sân|lớp|nhà\s+xe|khu\s+vực|căn\s+tin|nơi\s+này)|"
+    r"rời\s+(?:khỏi\s+)?(?:phòng|thư\s+viện|quán|đây|cổng|hành\s+lang|ban\s+công|sảnh|sân|lớp|nhà\s+xe|khu\s+vực|căn\s+tin|nơi\s+này)|"
+    r"bước\s+ra\s+khỏi\s+(?:phòng|cửa|hành\s+lang|sảnh))\b",
     re.I,
 )
 # Dynamic new place noun heads permitted for automatic spatial expansion from chat
@@ -171,6 +185,24 @@ def _split_actor_clauses(pack: dict, sentence: str) -> list[str]:
         else:
             out[-1] = out[-1] + ", " + seg
     return out
+
+
+_COMPLETED_EXIT = re.compile(
+    r"^(?:tôi|mình|tớ|tao|anh|em|chị|tui)\s+(?:"
+    r"(?:đã|vừa(?:\s+mới)?)\s+(?:rời\s+(?:đi|phòng|khỏi\s+(?:phòng|đây|quán|lớp))|ra\s+khỏi\s+(?:phòng|quán|lớp)|ra\s+về)"
+    r"|(?:rời\s+(?:đi|phòng|khỏi\s+(?:phòng|đây|quán|lớp))|ra\s+khỏi\s+phòng|về\s+nhà)\s+rồi)"
+    r"(?:\s+(?:rồi|đấy|nha|nhé|ạ|đó|nè))*[.!…]*$",
+    re.I,
+)
+
+
+def reports_completed_exit(text: str) -> bool:
+    """Only accept a standalone, completed first-person exit report, never a plan or question."""
+    text = str(text or "").strip()
+    lines = [m.group()[1:-1].strip() for m in _QUOTED_RE.finditer(text)]
+    if not lines:
+        lines = [text.lstrip("> ").strip()]
+    return any(_COMPLETED_EXIT.fullmatch(line) for line in lines)
 
 
 def has_motion_signal(text: str) -> bool:
@@ -526,71 +558,6 @@ def _resolve_fallback_exit_location(state: dict, origin_loc: str | None) -> tupl
     return new_id, created
 
 
-def extract_chat_movements(
-    pack: dict,
-    state: dict,
-    text: str,
-    *,
-    actor_id: str,
-    llm_proposal: dict[str, Any] | None = None,
-) -> list[dict]:
-    """Extract validated movement operations for User & NPCs from Stage 1 proposal + chat narration."""
-    locations = state.get("locations") or pack.get("locations") or {}
-    entities = state.get("entities") or {}
-    chars = pack.get("characters") or {}
-    moves: list[dict] = []
-    seen_actors: dict[str, int] = {}
-
-    def _record(
-        aid: str,
-        transition: str,
-        to_loc: str | None = None,
-        *,
-        new_place_spec: dict | None = None,
-        sub_zone: str | None = None,
-        reason: str = "",
-        source: str = "deterministic",
-    ) -> None:
-        if aid != "user" and aid not in chars:
-            return
-        if transition not in pools.SPATIAL_TRANSITION_POOL or transition == "stay_here":
-            return
-        cur_loc = (entities.get(aid) or {}).get("location_id")
-        if transition == "arrive_known" and (not to_loc or to_loc == cur_loc):
-            return
-        clean_reason = presence.sanitize_move_reason(reason)
-        entry = {
-            "actor_id": aid,
-            "transition": transition,
-            "to_location_id": to_loc,
-            "new_location": new_place_spec,
-            "sub_zone": sub_zone,
-            "reason": clean_reason[:120],
-            "source": source,
-        }
-        if aid in seen_actors:
-            prev_idx = seen_actors[aid]
-            prev = moves[prev_idx]
-            prev_trans = prev.get("transition")
-            prev_source = prev.get("source") or "deterministic"
-            is_deterministic = source == "deterministic"
-            prev_to_node = locations.get(prev.get("to_location_id")) or {}
-            prev_is_root_container = bool(prev.get("to_location_id")) and prev_to_node.get("parent") is None
-            if prev_trans == "depart_unspecified" and transition in ("arrive_known", "arrive_new_place", "depart_in_transit"):
-                moves[prev_idx] = entry
-            elif is_deterministic and transition in ("arrive_known", "arrive_new_place") and (
-                prev_source == "stage1_move_to"
-                or (prev_source == "stage1_entity_move" and (
-                    prev_trans in ("depart_unspecified", "depart_in_transit")
-                    or prev_is_root_container
-                    or prev.get("to_location_id") != to_loc
-                ))
-            ):
-                moves[prev_idx] = entry
-            return
-        seen_actors[aid] = len(moves)
-        moves.append(entry)
-
 def _extract_new_place_from_text(narration: str) -> str | None:
     """Scan narration movement clauses to extract a clean dynamic place name when AI selects __new_place__."""
     if not narration:
@@ -781,7 +748,7 @@ def extract_chat_movements(
             continue
         for clause in _split_actor_clauses(pack, sent):
             clause = clause.strip()
-            if not clause or _NEGATED_OR_PLAN_RE.search(clause):
+            if not clause or "?" in clause or _NEGATED_OR_PLAN_RE.search(clause):
                 continue
 
             mentioned_npcs = continuity._find_names(pack, clause, list(chars.keys()))
@@ -941,11 +908,11 @@ def extract_chat_movements(
                     continue
 
             # C. Unspecified departure (`mở cửa bước ra ngoài`, `rời khỏi phòng`, `xách cặp ra về`, `cả đám ra về`)
-            if _DEPART_ROOM_RE.search(clause):
+            if _DEPART_ROOM_RE.search(clause) and not _ABSTRACT_OR_MENTAL_DEPART_RE.search(clause):
                 for aid in clause_actors:
                     if aid in skip_det:
                         continue
-                    if aid != "user" or is_collective_clause:
+                    if aid != "user" or is_collective_clause or _EXPLICIT_USER_EXIT_RE.search(clause):
                         _record(aid, "depart_unspecified", None, reason="rời khỏi cảnh")
 
     return moves

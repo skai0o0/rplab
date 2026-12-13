@@ -162,6 +162,7 @@ def project_history(
         # Witness perspective (Stage 2 & Writer)
         if not viewer_set:
             continue
+        visible_parts: list[tuple[str, str]] = []
         if isinstance(events, list) and events:
             pieces = []
             for ev in events:
@@ -172,15 +173,18 @@ def project_history(
                 if dstate == "inner_thought" or ev.get("kind") == "thought":
                     if viewer_set == {actor}:
                         pieces.append(ev["text"])
+                        visible_parts.append(("inner_thought", ev["text"]))
                     continue
                 witnesses = ev.get("witnesses") or []
                 observers = ev.get("observers") or []
                 if all(v == actor or v in witnesses for v in viewer_set):
                     pieces.append(ev["text"])
+                    visible_parts.append((dstate, ev["text"]))
                 elif viewer_set.issubset(set(witnesses) | set(observers)):
                     cue = ev.get("observer_cue") or (pools.INTERACTION_STATE_POOL.get(dstate) or {}).get("observer_cue")
                     if cue:
                         pieces.append(cue)
+                        visible_parts.append(("", cue))
             content = " ".join(pieces).strip()
         else:
             witnesses = msg.get("witnesses")
@@ -191,6 +195,10 @@ def project_history(
 
         if content:
             entry = {"speaker": author, "content": content}
+            if visible_parts:
+                entry["visible_parts"] = visible_parts
+            elif msg.get("channel_type"):
+                entry["channel_type"] = msg["channel_type"]
             if msg.get("turn_id") is not None:
                 entry["turn_id"] = msg.get("turn_id")
             projected.append(entry)
@@ -232,7 +240,7 @@ def build_npc_reply_events(
             "witnesses": witnesses,
             "observers": observers,
             **({"observer_cue": cue} if cue else {}),
-            **({"target_id": "user"} if dstate in ("private_whisper", "remote_dm", "voice_call") else {}),
+            **({"target_id": targets[0]} if len(targets) == 1 else {}),
             **({"target_ids": targets} if targets else {}),
         })
     return events
