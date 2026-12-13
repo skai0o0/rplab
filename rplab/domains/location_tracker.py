@@ -29,7 +29,8 @@ _DOORWAY_RE = re.compile(
     re.I,
 )
 _TRANSIT_ONLY_RE = re.compile(
-    r"\b(?:đang\s+trên\s+đường\s+(?:đi|về|tới|sang)|bắt\s+đầu\s+cuốc\s+bộ\s+về|đang\s+đi\s+bộ\s+tới)\b",
+    r"\b(?:trên\s+đường\s+(?:đi\s+)?(?:ra|về|tới|đến|sang|qua|lên|xuống|vào)|bắt\s+đầu\s+cuốc\s+bộ\s+về|"
+    r"đang\s+(?:đi\s+bộ|đạp\s+xe|lái\s+xe|chạy\s+xe|ngồi\s+(?:xe|tàu|taxi|grab))\s+(?:tới|đến|về|sang))\b",
     re.I,
 )
 # Explicit movement verb followed by a destination phrase
@@ -41,8 +42,22 @@ _MOVE_DEST_RE = re.compile(
     r"dắt\s+[\w\s]{1,20}?\s+(?:ra|vào|sang|qua|về)|"
     r"đẩy\s+cửa\s+(?:bước\s+)?vào|mở\s+cửa\s+bước\s+(?:vào|ra)|"
     r"rời\s+(?:khỏi\s+)?[\w\s]{0,20}?\s*(?:để\s+)?(?:đi\s+|bước\s+)?(?:sang|qua|về|tới|ra|xuống|lên)|"
-    r"ghé\s+(?:qua|vào|về)|di\s+chuyển\s+(?:sang|tới|về|ra|vào)|về\s+tới|đến\s+nơi)\s+"
+    r"ghé\s+(?:qua|vào|về)|di\s+chuyển\s+(?:sang|tới|về|ra|vào)|về\s+tới|đến\s+nơi|"
+    r"quay\s+(?:trở\s+)?(?:lại|về|vào|ra|lên|xuống)|trở\s+(?:lại|về|vào|ra|lên|xuống)|"
+    r"trên\s+đường\s+(?:đi\s+)?(?:ra|về|tới|đến|sang|qua|lên|xuống|vào)|"
+    r"(?:bắt|đón|gọi|lên)\s+(?:xe\s+buýt|xe\s+ôm|xe|taxi|grab|tàu|máy\s+bay)(?:\s+[\wÀ-ỹ]+){0,2}?\s+(?:ra|về|tới|đến|sang|qua|lên|xuống|vào)|"
+    r"(?:đạp|lái|chạy|phóng)\s+xe\s+(?:ra|về|tới|đến|sang|qua|lên|xuống|vào))\s+"
     r"([^,.;!?\n*]{2,55})",
+    re.I,
+)
+_BARE_MOVE_RE = re.compile(
+    r"^(?:(?:liền|bèn|vội(?:\s+vàng)?|lại|rồi|cũng|đã|vừa|mới|lập\s+tức|lặng\s+lẽ|từ\s+từ)\s+){0,2}"
+    r"(về|lên|xuống|vào|ra|sang|qua|tới|đến)\s+([^,.;!?\n*]{2,55})",
+    re.I,
+)
+_SUBJECT_PRONOUN_RE = re.compile(
+    r"^(?:(?:còn|riêng|lúc\s+này|sau\s+đó)\s+)?(?:tôi|mình|tao|tớ|tui|anh|em|chị|cô|cậu|nó|họ|chúng\s+tôi|tụi\s+mình|"
+    r"cả\s+(?:đám|nhóm|hội|bọn)|mọi\s+người|hai\s+đứa(?:\s+mình)?)\b\s*",
     re.I,
 )
 _ONGOING_LOC_RE = re.compile(
@@ -88,7 +103,17 @@ _NEW_PLACE_HEAD_RE = re.compile(
     r"lớp(?:\s+[\wÀ-ỹ0-9]+)?|nhà\s+vệ\s+sinh|toilet(?:\s+(?:nam|nữ))?|wc|nhà\s+tắm|tiệm\s+[\wÀ-ỹ]+|công\s+viên|sân\s+bóng|"
     r"cầu\s+thang(?:\s+bộ)?|hành\s+lang|ban\s+công|sân\s+thượng|sân\s+trường|"
     r"cổng\s+trường|thư\s+viện|phòng\s+[\wÀ-ỹ0-9]+|nhà\s+(?:của\s+|riêng\s+)?[\wÀ-ỹ]+|"
-    r"cửa\s+hàng[\wÀ-ỹ\s]*|siêu\s+thị[\wÀ-ỹ\s]*)(?:\s+(?:của\s+)?[\wÀ-ỹ0-9]+){0,4})",
+    r"cửa\s+hàng[\wÀ-ỹ\s]*|siêu\s+thị[\wÀ-ỹ\s]*|"
+    r"bờ\s+(?:hồ|sông|biển|kè)|bãi\s+(?:biển|cỏ|đất|cát)|hồ(?:\s+bơi)?|bể\s+bơi|sông|biển|đồi|núi|rừng|vườn(?:\s+hoa)?|"
+    r"chợ(?:\s+đêm)?|rạp(?:\s+(?:phim|chiếu\s+phim|hát))?|nhà\s+(?:sách|hàng|nghỉ|thuốc|thờ|văn\s+hóa|thi\s+đấu|ga)|"
+    r"bệnh\s+viện|phòng\s+khám|trạm\s+(?:y\s+tế|xe\s+buýt|xăng)|cây\s+xăng|ga(?:\s+tàu)?|bến\s+(?:xe|tàu|phà|cảng)|sân\s+bay|"
+    r"khách\s+sạn|homestay|căn\s+hộ|chung\s+cư|biệt\s+thự|văn\s+phòng|công\s+ty|xưởng|nhà\s+máy|"
+    r"trường(?:\s+[\wÀ-ỹ0-9]+)?|giảng\s+đường|hội\s+trường|phòng\s+thí\s+nghiệm|ký\s+túc|"
+    r"trung\s+tâm(?:\s+[\wÀ-ỹ]+)?|bảo\s+tàng|chùa|đền|miếu|nhà\s+thờ|sân\s+vận\s+động|phòng\s+(?:gym|tập)|"
+    r"karaoke|bar|pub|club|vũ\s+trường|tiệm|"
+    r"phố(?:\s+[\wÀ-ỹ]+)?|con\s+phố|ngõ|hẻm|ngã\s+(?:tư|ba)|vỉa\s+hè|quảng\s+trường|cầu(?:\s+[\wÀ-ỹ]+)?|"
+    r"quê(?:\s+nhà)?|làng(?:\s+[\wÀ-ỹ]+)?|thị\s+trấn|thành\s+phố|tỉnh)(?![\wÀ-ỹ])"
+    r"(?:\s+(?:của\s+)?[\wÀ-ỹ0-9]+){0,4})",
     re.I,
 )
 _OBSERVE_OTHER_MOVE_RE = re.compile(
@@ -113,6 +138,8 @@ _GENERIC_STOP_PLACES = frozenset({
 })
 
 
+TRANSIT_TURN_MIN = 2
+
 _LOC_PHASE_POOL: dict[str, str] = {
     "arrived": "Đã thực sự đi tới và có mặt tại điểm đến mới ngay trong lượt này",
     "in_transit": "Đang trên đường di chuyển tới điểm đến (chưa tới nơi)",
@@ -127,7 +154,8 @@ _MOTION_SIGNAL_RE = re.compile(
     r"rời(?:\s+(?:khỏi|đi|phòng|nhà|bàn|chỗ|cổng|trường|hành\s+lang))?|"
     r"ra\s+(?:khỏi|về|ngoài|xe|nhà\s+xe|cổng|sân|ban\s+công|hành\s+lang|căn\s+tin)|"
     r"vào\s+(?:phòng|lớp|nhà|trọ|cửa|thang\s+máy|nhà\s+vệ\s+sinh|toilet|wc)|"
-    r"quay\s+(?:lưng|người)|xoay\s+người|"
+    r"quay\s+(?:lưng|người|lại|về|trở\s+lại)|trở\s+(?:lại|về)|xoay\s+người|trên\s+đường\s+(?:đi|ra|về|tới|đến|sang)|"
+    r"(?:bắt|đón|gọi)\s+(?:xe|taxi|grab)|(?:đạp|lái|phóng)\s+xe|"
     r"mở\s+cửa|đẩy\s+cửa|gõ\s+cửa|đứng\s+ngoài|"
     r"về\s+(?:nhà|trọ|phòng|ktx|ký\s+túc\s+xá)|ghé\s+(?:qua|vào|về)|"
     r"lên\s+(?:tầng|lầu|xe|phòng)|xuống\s+(?:tầng|lầu|sân|căn\s+tin|nhà\s+xe)|"
@@ -513,7 +541,9 @@ def _extract_new_place_name(phrase: str) -> str | None:
     candidate = m.group(1).strip(" ,.;:!?-*")
     # Trim trailing action verbs (`để nghỉ`, `ăn tối`, `mua nước`, `nghe điện thoại`)
     candidate = re.split(
-        r"\s+(?:để|mua|ăn|uống|ngủ|nghỉ|làm|học|nghe|gặp|chờ|đợi|nói\s+chuyện|trò\s+chuyện)\b",
+        r"\s+(?:để|mua|ăn|uống|ngủ|nghỉ|làm|học|nghe|gặp|chờ|đợi|nói\s+chuyện|trò\s+chuyện|ngồi|đứng|nằm|hóng|chơi|xem|"
+        r"dạo|tìm|lấy|gửi|đón|rút|nạp|in|photo|ngắm|tắm|thay|cất|đi|về|với|cùng|lần\s+nữa|một\s+(?:lúc|chút|lát|vòng)|"
+        r"chút|luôn|ngay|liền|sớm|rồi|nhé|nha|thôi|đây|đó|kia|này|tối\s+nay|hôm\s+nay|trước|ở|tại)\b",
         candidate,
         maxsplit=1,
         flags=re.I,
@@ -521,12 +551,116 @@ def _extract_new_place_name(phrase: str) -> str | None:
     norm = normalize_vi_en(candidate)
     if len(norm) < 4 or norm in _GENERIC_STOP_PLACES:
         return None
-    # Capitalize cleanly for display
-    if candidate == candidate.lower():
-        candidate = " ".join(w.capitalize() for w in candidate.split())
-    elif candidate:
-        candidate = candidate[0].upper() + candidate[1:]
+    # Capitalize every word for display, keeping words the narration already capitalized
+    candidate = " ".join(w if w[:1].isupper() else w[:1].upper() + w[1:] for w in candidate.split())
     return candidate[:80]
+
+
+_SUB_AREA_CUE_RE = re.compile(
+    r"\b(?:của|trong|bên\s+trong|phía\s+sau|sau)\s+(?:quán|phòng|tiệm|nhà|lớp|cửa\s+hàng|siêu\s+thị|rạp|chỗ\s+này|đây)"
+    r"(?:\s+(?:này|đó|kia))?\b",
+    re.I,
+)
+_OWNER_SUFFIX_RE = re.compile(
+    r"\s+(?:của|trong|bên\s+trong)\s+(?:quán|phòng|tiệm|nhà|lớp|cửa\s+hàng|siêu\s+thị|rạp|chỗ\s+này|đây)(?:\s+(?:này|đó|kia))?$",
+    re.I,
+)
+_SELF_OWNER_RE = re.compile(r"\s+của\s+(?:mình|tôi|tao|tớ|tui|em|anh)$", re.I)
+_NEXT_DOOR_HEAD_RE = re.compile(r"^(?:hành\s+lang|ban\s+công|phòng\s+(?:bên\s+cạnh|kế\s+bên|bên|kế)|nhà\s+bên\s+cạnh)\b", re.I)
+_SAME_BUILDING_HEAD_RE = re.compile(
+    r"^(?:sảnh|thang\s+máy|cầu\s+thang|nhà\s+xe|bãi\s+(?:đỗ|giữ|gửi)\s+xe|sân\s+thượng|tầng|lầu|căn\s+tin|thư\s+viện|"
+    r"lớp|phòng\s+[\wÀ-ỹ0-9]+|nhà\s+vệ\s+sinh|toilet|wc|sân\s+trường|cổng|giảng\s+đường|hội\s+trường|ký\s+túc|ktx)\b",
+    re.I,
+)
+_FAR_CUE_RE = re.compile(r"\b(?:về\s+quê|quê(?:\s+nhà)?|sân\s+bay|bến\s+xe|ga\s+tàu|liên\s+tỉnh|tỉnh|thành\s+phố\s+khác|nước\s+ngoài)\b", re.I)
+_CITY_CUE_RE = re.compile(
+    r"\b(?:bắt|đón|gọi|lên)\s+(?:xe|taxi|grab)|xe\s+buýt|taxi|grab|(?:lái|phóng)\s+xe|"
+    r"trung\s+tâm(?:\s+thành\s+phố)?|quận\s+[\wÀ-ỹ0-9]+|bên\s+kia\s+thành\s+phố|trên\s+phố\b",
+    re.I,
+)
+
+
+def infer_place_scale(name: str, context: str = "") -> str:
+    """Deterministic scale guess for a new place from its name and the movement sentence."""
+    nm = str(name or "").strip()
+    ctx = f"{context or ''} {nm}"
+    if _SUB_AREA_CUE_RE.search(nm) or _SUB_AREA_CUE_RE.search(context or ""):
+        return "sub_area"
+    if _FAR_CUE_RE.search(ctx):
+        return "far"
+    if _CITY_CUE_RE.search(ctx):
+        return "city"
+    if _NEXT_DOOR_HEAD_RE.search(nm):
+        return "next_door"
+    if _SAME_BUILDING_HEAD_RE.search(nm):
+        return "same_building"
+    return spatial.DEFAULT_PLACE_SCALE
+
+
+def _clean_place_name(raw_name: str, *, actor_name: str = "") -> str:
+    """Drop generic owners (`của quán`) and resolve self-owners (`của mình` -> `của Nem`)."""
+    name = " ".join(str(raw_name or "").split())
+    name = _OWNER_SUFFIX_RE.sub("", name).strip() or name
+    if actor_name and _SELF_OWNER_RE.search(name):
+        name = _SELF_OWNER_RE.sub(f" của {actor_name}", name)
+    return name[:80]
+
+
+def _llm_place_spec(item: dict, name: str, evidence: str) -> dict:
+    """New-place spec from a Logic LLM item; unknown hints fall back to the deterministic scale guess."""
+    scale = str(item.get("new_location_scale") or item.get("scale") or "").strip().lower()
+    spec: dict = {
+        "name": name,
+        "scale": scale if scale in spatial.PLACE_SCALE_POOL else infer_place_scale(name, evidence),
+    }
+    parent = item.get("new_location_parent_id") or item.get("parent_id")
+    if isinstance(parent, str) and parent.strip():
+        spec["parent"] = parent.strip()
+    travel = item.get("travel_min")
+    if isinstance(travel, (int, float)) and not isinstance(travel, bool):
+        spec["travel_min"] = travel
+    return spec
+
+
+def _name_from_narration(raw_id: str, narration: str) -> str | None:
+    """Recover a properly accented name for an LLM-invented id from the narration it came from."""
+    id_words = normalize_vi_en(str(raw_id or "").replace("_", " ")).split()
+    if len(id_words) < 2:
+        return None
+    for sent in re.split(r"[.!\n]+", narration or ""):
+        for _verb, phrase in _destination_phrases({}, sent):
+            cand = _extract_new_place_name(phrase)
+            if cand and normalize_vi_en(cand).split()[:2] == id_words[:2]:
+                return cand
+    return None
+
+
+def _name_from_id(raw_id: str) -> str:
+    words = [w for w in re.split(r"[_\-\s]+", str(raw_id or "")) if w]
+    return " ".join(w[:1].upper() + w[1:] for w in words)[:80]
+
+
+def _destination_phrases(pack: dict, text: str):
+    """Yield (verb_text, destination_phrase) pairs: explicit movement verbs, then bare verbs after the subject."""
+    for m in _MOVE_DEST_RE.finditer(text):
+        yield m.group(0)[: m.start(1) - m.start(0)].strip(), m.group(1).strip()
+    body = text.strip().lstrip("*_>-–—…\"'“‘ ").strip()
+    subj = _SUBJECT_PRONOUN_RE.match(body)
+    if subj:
+        body = body[subj.end():]
+    else:
+        for cid in ["user", *(pack.get("characters") or {})]:
+            aliases = (
+                [str((pack.get("user") or {}).get("name") or "")] + list((pack.get("user") or {}).get("aliases") or [])
+                if cid == "user" else continuity._char_aliases(pack, cid)
+            )
+            hit = next((al for al in aliases if al and re.match(re.escape(al) + r"(?!\w)\s*", body, re.I)), None)
+            if hit:
+                body = body[len(hit):].lstrip()
+                break
+    m_bare = _BARE_MOVE_RE.match(body)
+    if m_bare:
+        yield m_bare.group(1), m_bare.group(2).strip()
 
 
 def _resolve_fallback_exit_location(state: dict, origin_loc: str | None) -> tuple[str | None, dict | None]:
@@ -562,10 +696,11 @@ def _extract_new_place_from_text(narration: str) -> str | None:
     """Scan narration movement clauses to extract a clean dynamic place name when AI selects __new_place__."""
     if not narration:
         return None
-    for m_dest in _MOVE_DEST_RE.finditer(narration):
-        cand = _extract_new_place_name(m_dest.group(1).strip())
-        if cand:
-            return cand
+    for sent in re.split(r"[.!\n]+", narration):
+        for _verb, phrase in _destination_phrases({}, sent):
+            cand = _extract_new_place_name(phrase)
+            if cand:
+                return cand
     for m_on in _ONGOING_LOC_RE.finditer(narration):
         cand = _extract_new_place_name(m_on.group(1).strip())
         if cand:
@@ -683,16 +818,23 @@ def extract_chat_movements(
             trans = phase_to_trans.get(phase, phase)
             dest = lu.get("to_location_id")
             new_name = str(lu.get("new_location_name") or "").strip()
-            new_loc = {"name": new_name} if new_name else None
-            if trans == "arrive_known" and isinstance(dest, str) and dest not in locations:
+            new_loc = _llm_place_spec(lu, new_name, ev_quote) if new_name else None
+            if trans in ("arrive_known", "depart_in_transit") and isinstance(dest, str) and dest not in locations:
                 matched = resolve_location_mention(locations, dest)
                 if matched:
                     dest = matched
+                elif trans == "depart_in_transit" and not new_name:
+                    continue
                 else:
-                    new_loc = {"name": new_name or _extract_new_place_name(dest) or dest.replace("_", " ").strip()}
-                    trans = "arrive_new_place"
+                    name = new_name or _name_from_narration(dest, ev_quote or narration_full) or _name_from_id(dest)
+                    new_loc = _llm_place_spec(lu, name, ev_quote)
+                    dest = None
+                    if trans == "arrive_known":
+                        trans = "arrive_new_place"
             elif trans == "arrive_known" and not dest and new_loc:
                 trans = "arrive_new_place"
+            if trans == "depart_in_transit" and not dest and not new_loc:
+                continue
             _record(
                 aid,
                 trans,
@@ -724,14 +866,18 @@ def extract_chat_movements(
             new_loc = em.get("new_location") if isinstance(em.get("new_location"), dict) else None
             if isinstance(em.get("new_location_name"), str) and em["new_location_name"].strip() and not new_loc:
                 new_loc = {"name": em["new_location_name"].strip()}
-            if trans == "arrive_known" and isinstance(dest, str) and dest not in locations:
+            if trans in ("arrive_known", "depart_in_transit") and isinstance(dest, str) and dest not in locations:
                 matched = resolve_location_mention(locations, dest)
                 if matched:
                     dest = matched
+                elif trans == "depart_in_transit" and not (new_loc or {}).get("name"):
+                    continue
                 else:
-                    new_name = _extract_new_place_name(dest) or dest.replace("_", " ").strip()
-                    new_loc = {"name": new_name}
-                    trans = "arrive_new_place"
+                    new_name = (new_loc or {}).get("name") or _extract_new_place_name(dest.replace("_", " ")) or _name_from_id(dest)
+                    new_loc = _llm_place_spec(em, new_name, "")
+                    dest = None
+                    if trans == "arrive_known":
+                        trans = "arrive_new_place"
             _record(aid, trans, dest if isinstance(dest, str) else None, new_place_spec=new_loc, sub_zone=em.get("sub_zone"), source="stage1_entity_move")
 
     # 2. Deterministic narration analysis (runs for actors NOT yet handled by AI-first updates/decision)
@@ -847,14 +993,13 @@ def extract_chat_movements(
             is_transit = bool(_TRANSIT_ONLY_RE.search(clause))
             sub_steps = [s.strip() for s in _STEP_SPLIT_RE.split(clause) if s and s.strip()] or [clause]
             for step_text in sub_steps:
-                for m_dest in _MOVE_DEST_RE.finditer(step_text):
-                    dest_phrase = m_dest.group(1).strip()
+                for verb_text, dest_phrase in _destination_phrases(pack, step_text):
                     if not dest_phrase or re.match(r"^khỏi\b", dest_phrase, re.I):
                         continue
                     known_lid = resolve_location_mention(locations, dest_phrase)
                     if not known_lid and re.search(
                         r"\b(?:vào\s+phòng|vào\s+lại\s+phòng|tới\s+chỗ)\b",
-                        m_dest.group(0) + " " + dest_phrase,
+                        verb_text + " " + dest_phrase,
                         re.I,
                     ):
                         if any((entities.get(a) or {}).get("location_id") != user_loc for a in clause_actors):
@@ -864,22 +1009,21 @@ def extract_chat_movements(
                         if all((entities.get(a) or {}).get("location_id") == known_lid for a in clause_actors):
                             continue
                         trans = "depart_in_transit" if is_transit else "arrive_known"
-                        chosen_dest_move = (trans, known_lid, None, m_dest.group(0).strip()[:80])
+                        chosen_dest_move = (trans, known_lid, None, f"{verb_text} {dest_phrase}".strip()[:80])
                         continue
 
                     new_place_name = _extract_new_place_name(dest_phrase)
                     if new_place_name:
-                        chosen_dest_move = ("arrive_new_place", None, {"name": new_place_name, "travel_min": 4}, m_dest.group(0).strip()[:80])
+                        spec = {"name": new_place_name, "scale": infer_place_scale(new_place_name, clause)}
+                        trans = "depart_in_transit" if is_transit else "arrive_new_place"
+                        chosen_dest_move = (trans, None, spec, f"{verb_text} {dest_phrase}".strip()[:80])
 
             if chosen_dest_move is not None:
                 trans, known_lid, base_spec, reason_str = chosen_dest_move
                 for aid in clause_actors:
                     if aid in skip_det:
                         continue
-                    spec = None
-                    if base_spec is not None:
-                        origin_lid = (entities.get(aid) or {}).get("location_id") or user_loc
-                        spec = dict(base_spec, adjacent_to=origin_lid)
+                    spec = dict(base_spec) if base_spec is not None else None
                     _record(aid, trans, known_lid, new_place_spec=spec, reason=reason_str)
                 # Ensure companions moving with user unify cleanly with user's resolved move
                 if "user" in clause_actors and len(clause_actors) > 1 and "user" in seen_actors:
@@ -956,9 +1100,11 @@ def apply_tracked_movements(
                 applied.append({"actor_id": aid, "transition": trans, "from": old_loc, "to": old_loc, "sub_zone": new_sz})
             continue
 
-        if trans == "arrive_new_place":
+        if trans == "arrive_new_place" or (
+            trans == "depart_in_transit" and not dest_id and isinstance(item.get("new_location"), dict)
+        ):
             spec = item.get("new_location") if isinstance(item.get("new_location"), dict) else {}
-            raw_name = str(spec.get("name") or "").strip()
+            raw_name = _clean_place_name(str(spec.get("name") or "").strip(), actor_name=_char_name(pack, aid))
             if not raw_name:
                 continue
             cache_key = normalize_vi_en(raw_name)
@@ -969,16 +1115,17 @@ def apply_tracked_movements(
                 if existing:
                     dest_id = existing
                 else:
-                    new_id, node, _ = spatial.validate_and_create_location(
+                    scale = spec.get("scale")
+                    if scale not in spatial.PLACE_SCALE_POOL:
+                        scale = infer_place_scale(raw_name, str(item.get("reason") or ""))
+                    new_id, node, _ = spatial.create_dynamic_place(
                         state,
-                        {
-                            "name": raw_name,
-                            "parent": spec.get("parent"),
-                            "adjacent_to": spec.get("adjacent_to") or old_loc,
-                            "travel_min": spec.get("travel_min", 4),
-                            "tags": spec.get("tags") or ["public"],
-                        },
-                        fallback_parent=old_loc,
+                        raw_name,
+                        origin=spec.get("adjacent_to") or old_loc,
+                        scale=scale,
+                        parent=spec.get("parent"),
+                        travel_min=spec.get("travel_min"),
+                        tags=spec.get("tags"),
                     )
                     if not new_id:
                         continue
@@ -1000,7 +1147,9 @@ def apply_tracked_movements(
 
         t_min = spatial.travel_time(locations, old_loc, dest_id) if old_loc else 2
         t_min = 3 if t_min is None else max(1, t_min)
-        max_travel = max(max_travel, t_min)
+        # Someone merely "on the way" spends only the turn's first minutes travelling; the rest of the
+        # trip stays in `transit.remaining_min` and completes as the clock advances in later turns.
+        max_travel = max(max_travel, min(t_min, TRANSIT_TURN_MIN) if trans == "depart_in_transit" else t_min)
 
         if aid == "user":
             if trans == "depart_in_transit":
@@ -1277,7 +1426,7 @@ def evaluate_location_with_decision(
                         "actor_id": aid,
                         "transition": "depart_in_transit" if new_name else "depart_unspecified",
                         "to_location_id": None,
-                        **({"new_location": {"name": new_name, "travel_min": 4, "adjacent_to": cur_loc}} if new_name else {}),
+                        **({"new_location": {"name": new_name, "scale": infer_place_scale(new_name, narration), "adjacent_to": cur_loc}} if new_name else {}),
                         "reason": "đang di chuyển",
                         "source": "decision_location_pool",
                     })
@@ -1299,7 +1448,7 @@ def evaluate_location_with_decision(
                         "actor_id": aid,
                         "transition": "arrive_new_place",
                         "to_location_id": None,
-                        "new_location": {"name": new_name, "travel_min": 4, "adjacent_to": cur_loc},
+                        "new_location": {"name": new_name, "scale": infer_place_scale(new_name, narration), "adjacent_to": cur_loc},
                         "reason": new_name,
                         "source": "decision_location_pool",
                     })

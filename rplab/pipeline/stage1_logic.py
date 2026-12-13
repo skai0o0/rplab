@@ -29,13 +29,17 @@ STAGE1_SYSTEM_PROMPT = (
     '"duration_minutes":<số nguyên trong [min_min, max_min]>,'
     '"move_to":null,"moving_companions":[],'
     '"new_location":null,'
-    '"location_updates":[{"actor_id":"user|<char_id>","phase":"arrived|in_transit|at_door|left_unspecified","to_location_id":null,"new_location_name":null,"evidence_quote":"<trích nguyên văn từ dẫn truyện>"}],'
+    '"location_updates":[{"actor_id":"user|<char_id>","phase":"arrived|in_transit|at_door|left_unspecified","to_location_id":null,"new_location_name":null,"new_location_scale":null,"new_location_parent_id":null,"travel_min":null,"evidence_quote":"<trích nguyên văn từ dẫn truyện>"}],'
     '"events":[{"text":"<trích nguyên văn đoạn trong tin người chơi>","delivery_state":"<state_id>","target_ids":["<char_id>"]}],'
     '"claims":[{"subject":"...","predicate":"...","value":"...","permanent":true,"evidence_quote":"<trích nguyên văn>"}],'
     '"plans":[{"text":"...","place_id":null,"with_actors":[],"due_hours":null,"evidence_quote":"<trích nguyên văn>"}]}\n'
     "Quy tắc cứng: không sửa chữ trong events[].text; không thêm nhân vật vắng mặt hoặc khán giả gián tiếp vào target_ids của sự kiện kín; "
     "với claims, đặt permanent=true cho dữ kiện bền vững (quê quán, bí mật, lời thề) và permanent=false cho hoạt động, vị trí và trạng thái tạm thời; "
     "về vị trí (location_updates): CHỈ ghi nhân vật THỰC SỰ bước đi/rời đi/bước vào ở phần dẫn truyện, kèm evidence_quote nguyên văn ngoài ngoặc kép; KHÔNG ghi nhận suy nghĩ, mong muốn ('khao khát rời', 'muốn về') hay lời nói rủ rê trong ngoặc kép; "
+    "nếu điểm đến CHƯA có trong danh sách địa điểm: để to_location_id null, ghi new_location_name là tên riêng có dấu đầy đủ (không phải id), "
+    "new_location_scale chọn 1 trong sub_area (khu bên trong nơi đang đứng, như nhà vệ sinh của quán) | next_door (sát vách, thông cửa) | "
+    "same_building (cùng tòa/khuôn viên) | nearby (đi bộ vài phút) | city (phải đi xe trong thành phố) | far (liên tỉnh, về quê), "
+    "new_location_parent_id là id địa điểm đã có chứa nơi mới nếu biết, travel_min là số phút đi ước tính nếu câu chuyện cho biết; "
     "nếu cùng 1 câu có nhiều nhóm nhân vật ở các nơi khác nhau, tách rõ từng actor trong location_updates theo đúng vị trí của họ và đặt move_to đúng điểm đến của riêng user; "
     "nếu nhắn/nói riêng cho A làm trò cho B coi thì đặt A là direct_addressee (trong target_ids) và B là intended_audience (NGOÀI target_ids); "
     "nếu người chơi quan sát 2 nhân vật A và B đang tương tác trực tiếp với nhau thì đặt cả A và B là scene_co_actor; "

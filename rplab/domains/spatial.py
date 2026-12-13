@@ -87,6 +87,12 @@ def normalize_locations(pack: dict | None, state: dict | None = None) -> dict[st
             parsed = _parse_adjacent_entry(adj)
             if parsed and parsed[0] != lid:
                 adjacent_norm.append({"to": parsed[0], "travel_min": parsed[1], "barrier": parsed[2]})
+        routes_norm = []
+        for rt in node.get("routes") or []:
+            if isinstance(rt, dict) and isinstance(rt.get("to"), str) and rt["to"] != lid:
+                w = rt.get("travel_min", 5)
+                w = 5 if isinstance(w, bool) or not isinstance(w, (int, float)) else max(1, min(180, int(round(w))))
+                routes_norm.append({"to": rt["to"], "travel_min": w})
         out[lid] = {
             "name": _clean_text(node.get("name") or lid, 120) or lid,
             "parent": node.get("parent") if isinstance(node.get("parent"), str) and node.get("parent") in raw else None,
@@ -95,7 +101,9 @@ def normalize_locations(pack: dict | None, state: dict | None = None) -> dict[st
             "travel_min": max(0, min(180, int(round(travel)))),
             "lore_ids": [str(x) for x in (node.get("lore_ids") or []) if isinstance(x, str)],
             "adjacent": adjacent_norm,
+            "routes": routes_norm,
             "dynamic": bool(node.get("dynamic")),
+            **({"scale": node["scale"]} if isinstance(node.get("scale"), str) else {}),
         }
     return out
 
@@ -112,6 +120,13 @@ def _build_graph(locations: dict[str, dict]) -> dict[str, list[tuple[str, int]]]
             target = adj.get("to") if isinstance(adj, dict) else None
             if target and target in locations and target != lid:
                 w = max(0, int(adj.get("travel_min") if adj.get("travel_min") is not None else 1))
+                graph[lid].append((target, w))
+                graph[target].append((lid, w))
+        # Travel-only links (a place across town is reachable, but it is not "adjacent")
+        for rt in node.get("routes") or []:
+            target = rt.get("to") if isinstance(rt, dict) else None
+            if target and target in locations and target != lid:
+                w = max(1, int(rt.get("travel_min") or 1))
                 graph[lid].append((target, w))
                 graph[target].append((lid, w))
     return graph
@@ -232,7 +247,14 @@ def validate_and_create_location(
     if raw_adj and not adj_list:
         return None, None, "unknown_adjacent_anchor"
 
-    if not parent and not adj_list:
+    route_list: list[dict] = []
+    for rt in proposal.get("routes") or []:
+        if isinstance(rt, dict) and rt.get("to") in locations:
+            w = rt.get("travel_min", 5)
+            w = 5 if isinstance(w, bool) or not isinstance(w, (int, float)) else max(1, min(180, int(round(w))))
+            route_list.append({"to": rt["to"], "travel_min": w})
+
+    if not parent and not adj_list and not route_list:
         if fallback_parent and fallback_parent in locations:
             parent = fallback_parent
         else:
@@ -265,8 +287,11 @@ def validate_and_create_location(
         "travel_min": travel_min,
         "lore_ids": [],
         "adjacent": [{"to": aid, "travel_min": 1, "barrier": barrier} for aid in adj_list],
+        "routes": route_list,
         "dynamic": True,
     }
+    if isinstance(proposal.get("scale"), str):
+        node["scale"] = proposal["scale"]
     locations[new_id] = copy.deepcopy(node)
     for aid in adj_list:
         anchor = locations[aid]
@@ -274,6 +299,73 @@ def validate_and_create_location(
         existing.append({"to": new_id, "travel_min": 1, "barrier": barrier})
         anchor["adjacent"] = existing
     return new_id, locations[new_id], None
+
+
+# ----------------------------------------------------------------------------- Dynamic place placement
+# Where a newly mentioned place sits relative to the actor's current location, and how far it is.
+PLACE_SCALE_POOL: dict[str, dict] = {
+    "sub_area": {"label": "Khu nhỏ bên trong nơi hiện tại (quầy, góc, nhà vệ sinh của quán, ban công của phòng)",
+                 "min": 1, "max": 2, "default": 1, "tags": ["indoor"]},
+    "next_door": {"label": "Sát vách / thông cửa với nơi hiện tại (phòng bên cạnh, hành lang ngay ngoài cửa)",
+                  "min": 1, "max": 2, "default": 1, "tags": ["indoor"]},
+    "same_building": {"label": "Cùng tòa nhà / khuôn viên nhưng khác khu (tầng khác, sảnh, nhà xe, căn tin)",
+                      "min": 2, "max": 6, "default": 3, "tags": ["indoor", "public"]},
+    "nearby": {"label": "Gần đây, đi bộ vài phút (quán đầu ngõ, tiệm đối diện trường, bờ hồ gần đó)",
+               "min": 4, "max": 15, "default": 8, "tags": ["public"]},
+    "city": {"label": "Nơi khác trong thành phố, phải đi xe (rạp phim trung tâm, nhà bạn ở quận khác)",
+             "min": 15, "max": 60, "default": 30, "tags": ["public"]},
+    "far": {"label": "Xa, đi đường dài / liên tỉnh (về quê, sân bay, thành phố khác)",
+            "min": 60, "max": 180, "default": 120, "tags": ["public"]},
+}
+DEFAULT_PLACE_SCALE = "nearby"
+
+
+def create_dynamic_place(
+    state: dict,
+    name: str,
+    *,
+    origin: str | None,
+    scale: str | None = None,
+    parent: str | None = None,
+    travel_min: object = None,
+    tags: list[str] | None = None,
+) -> tuple[str | None, dict | None, str | None]:
+    """Create a runtime place anchored on the tree according to its scale.
+
+    - sub_area      -> child of the origin
+    - next_door     -> sibling of the origin with a door (adjacent edge)
+    - same_building -> sibling under the origin's parent (or a short route when the origin is a root)
+    - nearby/city/far -> outside the origin's whole branch: a travel route to its root, never "adjacent"
+    An explicit, known ``parent`` (from the Logic LLM) always wins over the scale anchor.
+    """
+    locations = state.setdefault("locations", {})
+    scale = scale if scale in PLACE_SCALE_POOL else DEFAULT_PLACE_SCALE
+    spec = PLACE_SCALE_POOL[scale]
+    raw = travel_min if isinstance(travel_min, (int, float)) and not isinstance(travel_min, bool) else spec["default"]
+    minutes = max(spec["min"], min(spec["max"], int(round(raw))))
+    origin = origin if origin in locations else None
+    origin_parent = (locations.get(origin) or {}).get("parent") if origin else None
+    origin_parent = origin_parent if origin_parent in locations else None
+    proposal: dict = {"name": name, "travel_min": minutes, "tags": tags or list(spec["tags"]), "scale": scale}
+
+    if parent and parent in locations:
+        proposal["parent"] = parent
+    elif not origin:
+        return None, None, "missing_spatial_anchor"
+    elif scale == "sub_area":
+        proposal["parent"] = origin
+    elif scale == "next_door":
+        proposal["adjacent_to"] = origin
+        proposal["barrier"] = "door_ajar"
+    elif scale == "same_building":
+        if origin_parent:
+            proposal["parent"] = origin_parent
+        else:
+            proposal["routes"] = [{"to": origin, "travel_min": minutes}]
+    else:
+        root = _ancestors(locations, origin)[-1]
+        proposal["routes"] = [{"to": root, "travel_min": minutes}]
+    return validate_and_create_location(state, proposal)
 
 
 # ----------------------------------------------------------------------------- World-v2 Spatial Tree Helpers
