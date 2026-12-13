@@ -130,6 +130,12 @@ Mỗi giai đoạn kết thúc khi đạt đủ ba điều kiện:
 
    Chuyển `group.html` trước. Các trang cũ vẫn chạy cho tới khi trang mới làm được đủ những gì trang cũ làm.
 
+   **Quy tắc UX cho nút "Tạo lại":** hiện nay bấm tạo lại phải chờ tin mới sinh xong rồi mới xóa các tin cũ từ lượt đó trở đi, nên trong lúc chờ màn hình vẫn hiện nội dung sắp bị thay. Ở giao diện mới:
+   - Bấm là **ẩn ngay** các tin từ lượt được tạo lại trở đi và hiện ô đang sinh ở đúng vị trí đó.
+   - Phía máy chủ vẫn chỉ ghi đè lịch sử khi lượt mới **commit thành công**, để dữ liệu không mất khi gọi model lỗi.
+   - Nếu lỗi hoặc người dùng bấm hủy: hiện lại các tin cũ, kèm thông báo ngắn.
+   - Có thể cho xem lại bản cũ (dạng "phiên bản 1/2") thay vì xóa hẳn. Đây là tùy chọn, làm sau.
+
 ### Giai đoạn 5 — Gỡ phần cũ
 
 Khi tất cả trang đã chuyển xong, gỡ server và trang cũ, gỡ phần V2 không còn được dùng, rồi cập nhật `ARCHITECTURE_CURRENT.md`.
