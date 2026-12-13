@@ -150,6 +150,28 @@ def init_db(db_path: str | None = None) -> str:
                     );
                     CREATE INDEX IF NOT EXISTS idx_embedding_scope
                         ON embedding_cache(model_id, scope);
+
+                    CREATE TABLE IF NOT EXISTS memory_atom_sources (
+                        session_id TEXT NOT NULL,
+                        turn_id INTEGER,
+                        source_hash TEXT NOT NULL,
+                        status TEXT NOT NULL,
+                        atom_count INTEGER NOT NULL DEFAULT 0,
+                        cost REAL NOT NULL DEFAULT 0,
+                        created_at REAL NOT NULL,
+                        PRIMARY KEY (session_id, turn_id, source_hash)
+                    );
+
+                    CREATE TABLE IF NOT EXISTS memory_atoms (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        session_id TEXT NOT NULL,
+                        turn_id INTEGER,
+                        source_hash TEXT NOT NULL,
+                        atom_json TEXT NOT NULL,
+                        created_at REAL NOT NULL
+                    );
+                    CREATE INDEX IF NOT EXISTS idx_memory_atoms_session
+                        ON memory_atoms(session_id, turn_id);
                     """
                 )
         _INITIALIZED_PATHS.add(path)
@@ -886,6 +908,8 @@ def delete_session(session_id: str, *, db_path: str | None = None) -> bool:
     with _LOCK, _db(db_path) as conn:
         conn.execute("DELETE FROM traces WHERE session_id = ?", (sid,))
         conn.execute("DELETE FROM embedding_cache WHERE scope = ?", (f"session:{sid}",))
+        conn.execute("DELETE FROM memory_atoms WHERE session_id = ?", (sid,))
+        conn.execute("DELETE FROM memory_atom_sources WHERE session_id = ?", (sid,))
         cur = conn.execute("DELETE FROM sessions WHERE id = ?", (sid,))
         return cur.rowcount > 0
 
@@ -1133,3 +1157,77 @@ def delete_cached_embeddings(
     with _LOCK, _db(db_path) as conn:
         cur = conn.execute(f"DELETE FROM embedding_cache WHERE {' AND '.join(clauses)}", params)
         return cur.rowcount
+
+
+# ----------------------------------------------------------------------------- Memory atoms
+def memory_atom_processed(session_id: str, *, db_path: str | None = None) -> set[tuple[Any, str]]:
+    """Return ``{(turn_id, source_hash)}`` already atomized (including those that yielded nothing)."""
+    sid = (session_id or "").strip()
+    if not sid:
+        return set()
+    with _LOCK, _db(db_path) as conn:
+        rows = conn.execute(
+            "SELECT turn_id, source_hash FROM memory_atom_sources WHERE session_id = ?", (sid,),
+        ).fetchall()
+    return {(row["turn_id"], row["source_hash"]) for row in rows}
+
+
+def save_memory_atoms(
+    session_id: str,
+    sources: list[tuple[Any, str]],
+    atoms: list[dict],
+    *,
+    status: str = "done",
+    cost: float = 0.0,
+    db_path: str | None = None,
+) -> int:
+    """Mark ``sources`` processed and store their atoms atomically. Returns atoms written."""
+    sid = (session_id or "").strip()
+    if not sid or not sources:
+        return 0
+    now = time.time()
+    counts: dict[tuple[Any, str], int] = {}
+    for a in atoms or []:
+        k = (a.get("turn_id"), a.get("source_hash"))
+        counts[k] = counts.get(k, 0) + 1
+    share = float(cost or 0.0) / max(1, len(sources))
+    with _LOCK, _db(db_path) as conn:
+        for turn_id, src_hash in sources:
+            conn.execute(
+                "DELETE FROM memory_atoms WHERE session_id = ? AND turn_id IS ? AND source_hash = ?",
+                (sid, turn_id, src_hash),
+            )
+            conn.execute(
+                "INSERT OR REPLACE INTO memory_atom_sources "
+                "(session_id, turn_id, source_hash, status, atom_count, cost, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (sid, turn_id, src_hash, status, counts.get((turn_id, src_hash), 0), share, now),
+            )
+        written = 0
+        valid = set(sources)
+        for a in atoms or []:
+            if (a.get("turn_id"), a.get("source_hash")) not in valid:
+                continue
+            conn.execute(
+                "INSERT INTO memory_atoms (session_id, turn_id, source_hash, atom_json, created_at) VALUES (?, ?, ?, ?, ?)",
+                (sid, a.get("turn_id"), a.get("source_hash"), _dumps(a), now),
+            )
+            written += 1
+    return written
+
+
+def load_memory_atoms(session_id: str, *, db_path: str | None = None) -> list[dict]:
+    """Load every stored atom of a session (callers filter by live history)."""
+    sid = (session_id or "").strip()
+    if not sid:
+        return []
+    with _LOCK, _db(db_path) as conn:
+        rows = conn.execute(
+            "SELECT id, atom_json FROM memory_atoms WHERE session_id = ? ORDER BY id", (sid,),
+        ).fetchall()
+    out = []
+    for row in rows:
+        atom = _loads(row["atom_json"], None)
+        if isinstance(atom, dict):
+            atom["atom_id"] = row["id"]
+            out.append(atom)
+    return out
