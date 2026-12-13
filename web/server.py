@@ -3,7 +3,7 @@
   py -3 web/server.py            -> http://127.0.0.1:7861
   py -3 web/server.py --port 8000
 """
-import argparse, base64, copy, json, os, socket, struct, sys, threading, time, urllib.error, urllib.parse, urllib.request, uuid
+import argparse, base64, contextvars, copy, json, os, socket, struct, sys, threading, time, urllib.error, urllib.parse, urllib.request, uuid
 from contextlib import nullcontext
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -38,7 +38,7 @@ from rplab.pipeline import (  # noqa: E402
     writer as turn_writer,
 )
 from rplab.providers import llm  # noqa: E402
-from rplab.storage import db, prompts, timeline as v3_timeline  # noqa: E402
+from rplab.storage import db, prompts, timeline as v3_timeline, vault_ctx  # noqa: E402
 
 ENV_PATHS = [os.path.join(ROOT_DIR, "..", ".env"), os.path.join(ROOT_DIR, ".env"), os.path.join(HERE, ".env")]
 DEFAULT_AGY_BYOM_URL = llm.DEFAULT_AGY_BYOM_URL
@@ -68,6 +68,9 @@ _DECISION_PINNED = llm._DECISION_PINNED
 
 
 def env(name):
+    override = vault_ctx.env_override(name)  # V4: a vault only sees its own API keys
+    if override is not None:
+        return override
     if os.environ.get(name):
         return os.environ[name]
     for p in ENV_PATHS:
@@ -311,7 +314,7 @@ class Handler(BaseHTTPRequestHandler):
                 with SUMMARY_LOCK:
                     SUMMARY_JOBS[session_key] = {"running": False, "done": True, "job_id": job_id, "error": str(err)}
 
-        t = threading.Thread(target=worker, daemon=True)
+        t = threading.Thread(target=contextvars.copy_context().run, args=(worker,), daemon=True)
         t.start()
         return job_id
 
@@ -342,7 +345,7 @@ class Handler(BaseHTTPRequestHandler):
                     ATOM_JOBS[session_key] = {"running": False, "done": True, "status": "error", "error": str(err)}
                 print(f"Memory atomization failed ({type(err).__name__}).", file=sys.stderr)
 
-        threading.Thread(target=worker, daemon=True).start()
+        threading.Thread(target=contextvars.copy_context().run, args=(worker,), daemon=True).start()
         return True
 
     def _spawn_v3_consolidation(self, session_key, pack, state, history, key, extract_model, end_index, reason, *, persist_db=True):
@@ -392,7 +395,7 @@ class Handler(BaseHTTPRequestHandler):
                 with CONSOLIDATION_LOCK:
                     CONSOLIDATION_JOBS[session_key] = {"running": False, "done": True, "job_id": job_id, "error": str(err)}
 
-        t = threading.Thread(target=worker, daemon=True)
+        t = threading.Thread(target=contextvars.copy_context().run, args=(worker,), daemon=True)
         t.start()
         return job_id
 

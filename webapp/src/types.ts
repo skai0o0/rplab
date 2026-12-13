@@ -1,0 +1,61 @@
+export type Clock = { mode?: string; year?: number; month?: number; day?: number; hour?: number; minute?: number };
+
+export type Message = {
+  turn_id?: number;
+  speaker: string;
+  content: string;
+  witnesses?: string[];
+  channel_type?: string;
+  delivery_state?: string;
+  events?: unknown[];
+  observers?: unknown;
+  reaction_action?: string;
+  ambient?: { text: string; ids?: string[]; source?: string } | null;
+  in_context?: boolean;
+  cmd?: string;
+  [key: string]: unknown;
+};
+
+export type Entity = { location_id?: string | null; sub_zone?: string; presence_mode?: string; mood?: string; transit?: { to?: string } | null };
+
+export type Location = { name?: string; parent?: string | null };
+
+export type SimState = {
+  clock?: Clock;
+  entities?: Record<string, Entity>;
+  locations?: Record<string, Location>;
+  simulation_enabled?: boolean;
+  simulation_revision?: number;
+  director_muted?: string[];
+  [key: string]: unknown;
+};
+
+export type Character = { meta?: { name?: string; avatar?: string; aliases?: string[] } };
+
+export type Pack = {
+  format?: string;
+  user?: { name?: string };
+  cast?: { char_id: string }[];
+  characters?: Record<string, Character>;
+  locations?: Record<string, Location>;
+  meta?: { name?: string };
+  world?: { name?: string };
+  [key: string]: unknown;
+};
+
+export type Session = {
+  id: string;
+  mode: string;
+  title: string;
+  pack: Pack;
+  state: SimState;
+  history: Message[];
+  turn_count?: number;
+  updated_at?: number;
+};
+
+export type SessionMeta = { id: string; mode: string; title: string; turn_count: number; updated_at: number };
+
+export type VaultInfo = { open: boolean; id?: string; name?: string; owner?: boolean; keys?: Record<string, boolean> };
+
+export type StreamEvent = { type: string; [key: string]: any };

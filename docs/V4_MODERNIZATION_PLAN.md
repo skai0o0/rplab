@@ -116,6 +116,12 @@ Mỗi giai đoạn kết thúc khi đạt đủ ba điều kiện:
 
 ### Giai đoạn 4 — Vỏ mới: FastAPI và giao diện dùng được trên điện thoại
 
+**Trạng thái (14/12/2026): bản đầu đã chạy.**
+- `web/v4_app.py` (FastAPI, cổng 8800): mở/khóa vault, lưu key API mã hóa theo vault, chặn đoán khóa theo IP; mọi `/api/*` cũ đi qua cầu nối nên engine không đổi. Phiên, cài đặt, lorebook, thế giới soạn thảo đều tách theo vault; vault của bạn bè không bao giờ dùng key trong `.env`.
+- `webapp/` (React + Vite + TS + Motion): màn khóa vault, danh sách phiên, chat bong bóng, dải cảnh, "đang gõ…", dòng phản ứng xám, lệnh `/…` có gợi ý, tạo lại ẩn ngay tin cũ, X-Ray, bản đồ dạng cây, thanh tab dưới đáy trên điện thoại.
+- Chạy: `cd webapp && npm install && npm run build`, rồi `py -3 web/v4_app.py`. Tạo vault: `py -3 web/v4_app.py vault create --name "Tên" [--owner]` (khóa chỉ in một lần). Cloudflare Tunnel trỏ `rplab.skai0o0.id.vn` về `http://127.0.0.1:8800`.
+- Chưa có: tạo phiên mới và soạn thế giới trong giao diện mới (vẫn dùng `/group`, `/editor` cũ qua cùng cổng), lịch sử "phiên bản 1/2" khi tạo lại, hàng đợi việc nền thay thread.
+
 1. **FastAPI chạy song song server cũ,** dùng chung engine và DB:
    - streaming bằng SSE;
    - hàng đợi việc nền thay cho các thread rời rạc.

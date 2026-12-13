@@ -4,8 +4,10 @@ import copy
 import json
 import os
 import urllib.error
-import urllib.request
 import urllib.parse
+import urllib.request
+
+from rplab.storage import vault_ctx
 
 from rplab.pipeline import request_budget as rb
 
@@ -27,6 +29,10 @@ _DECISION_PINNED = [
 
 
 def env(name):
+    # V4 vaults: a friend's vault only ever sees the API keys that person saved.
+    override = vault_ctx.env_override(name)
+    if override is not None:
+        return override
     if os.environ.get(name):
         return os.environ[name]
     for p in ENV_PATHS:

@@ -10,11 +10,13 @@ import threading
 import time
 import uuid
 import zlib
+
+from rplab.storage import vault_ctx
 from typing import Any
 
 ROOT_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DATA_DIR = os.path.join(ROOT_DIR, "data")
-DB_PATH = os.path.join(DATA_DIR, "rplab.db")
+DB_PATH = os.environ.get("RPLAB_DB") or os.path.join(DATA_DIR, "rplab.db")
 
 _LOCK = threading.RLock()
 _INITIALIZED_PATHS: set[str] = set()
@@ -174,33 +176,29 @@ def init_db(db_path: str | None = None) -> str:
                         ON memory_atoms(session_id, turn_id);
                     """
                 )
+                # V4 Phase 4: sessions belong to a vault (NULL = the owner's pre-vault data).
+                cols = {r[1] for r in conn.execute("PRAGMA table_info(sessions)").fetchall()}
+                if "vault_id" not in cols:
+                    conn.execute("ALTER TABLE sessions ADD COLUMN vault_id TEXT")
         _INITIALIZED_PATHS.add(path)
     return path
 
 
 def list_sessions(mode: str | None = None, *, limit: int = 200, db_path: str | None = None) -> list[dict]:
-    """Return session metadata ordered by most recently updated first."""
+    """Return session metadata ordered by most recently updated first (current vault only)."""
+    vclause, vargs = vault_ctx.session_owner_clause()
     with _LOCK, _db(db_path) as conn:
         if mode:
             rows = conn.execute(
-                """
-                SELECT id, mode, title, turn_count, created_at, updated_at
-                FROM sessions
-                WHERE mode = ?
-                ORDER BY updated_at DESC
-                LIMIT ?
-                """,
-                (mode, int(limit)),
+                "SELECT id, mode, title, turn_count, created_at, updated_at FROM sessions"
+                f" WHERE mode = ?{vclause} ORDER BY updated_at DESC LIMIT ?",
+                (mode, *vargs, int(limit)),
             ).fetchall()
         else:
             rows = conn.execute(
-                """
-                SELECT id, mode, title, turn_count, created_at, updated_at
-                FROM sessions
-                ORDER BY updated_at DESC
-                LIMIT ?
-                """,
-                (int(limit),),
+                "SELECT id, mode, title, turn_count, created_at, updated_at FROM sessions"
+                f" WHERE 1=1{vclause} ORDER BY updated_at DESC LIMIT ?",
+                (*vargs, int(limit)),
             ).fetchall()
     return [dict(r) for r in rows]
 
@@ -214,9 +212,8 @@ def get_session(session_id: str, *, db_path: str | None = None) -> dict | None:
         row = conn.execute(
             """
             SELECT id, mode, title, pack_json, state_json, history_json, turn_count, created_at, updated_at
-            FROM sessions WHERE id = ?
-            """,
-            (sid,),
+            FROM sessions WHERE id = ?""" + vault_ctx.session_owner_clause()[0],
+            (sid, *vault_ctx.session_owner_clause()[1]),
         ).fetchone()
     if not row:
         return None
@@ -255,7 +252,9 @@ def upsert_session(
     clean_title = (title or "").strip() or ("Cuộc trò chuyện mới" if m == "single" else "Ván group mới")
     with _LOCK, _db(db_path) as conn:
         conn.execute("BEGIN IMMEDIATE")
-        row = conn.execute("SELECT created_at, state_json, history_json FROM sessions WHERE id = ?", (sid,)).fetchone()
+        row = conn.execute("SELECT created_at, state_json, history_json, vault_id FROM sessions WHERE id = ?", (sid,)).fetchone()
+        if row is not None and not vault_ctx.owns(row["vault_id"]):
+            raise ValueError("Phiên này thuộc vault khác.")
         existing = _loads(row["state_json"], {}) if row else {}
         existing_simulation = isinstance(existing, dict) and existing.get("simulation_enabled") is True
         if simulation:
@@ -288,8 +287,8 @@ def upsert_session(
         created_at = float(row["created_at"]) if row else now
         conn.execute(
             """
-            INSERT INTO sessions (id, mode, title, pack_json, state_json, history_json, turn_count, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO sessions (id, mode, title, pack_json, state_json, history_json, turn_count, created_at, updated_at, vault_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
                 mode = excluded.mode,
                 title = excluded.title,
@@ -309,6 +308,7 @@ def upsert_session(
                 len(hist_list),
                 created_at,
                 now,
+                vault_ctx.stamp_id(),
             ),
         )
     result = {
@@ -648,9 +648,13 @@ def timeline_action(session_id, revision, action, *, label=None, checkpoint_id=N
             branch_state["simulation_revision"] = 0
             branch_history = _loads(target["history_json"], [])
             now = time.time()
-            conn.execute("INSERT INTO sessions VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                         (branch_id, "group", (label or target["label"]).strip() or "Nhánh mới", target["pack_json"],
-                          _dumps(branch_state), _dumps(branch_history), len(branch_history), now, now))
+            src_vault = conn.execute("SELECT vault_id FROM sessions WHERE id = ?", (session_id,)).fetchone()
+            conn.execute(
+                "INSERT INTO sessions (id, mode, title, pack_json, state_json, history_json, turn_count, created_at, updated_at, vault_id)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (branch_id, "group", (label or target["label"]).strip() or "Nhánh mới", target["pack_json"],
+                 _dumps(branch_state), _dumps(branch_history), len(branch_history), now, now,
+                 src_vault[0] if src_vault else None))
             conn.execute(
                 "INSERT INTO turn_snapshots SELECT ?, snapshot_id, payload FROM turn_snapshots WHERE session_id=?",
                 (branch_id, session_id),
@@ -920,7 +924,7 @@ def get_settings(scope: str, *, db_path: str | None = None) -> dict:
     if not sc:
         return {}
     with _LOCK, _db(db_path) as conn:
-        row = conn.execute("SELECT data_json FROM settings WHERE scope = ?", (sc,)).fetchone()
+        row = conn.execute("SELECT data_json FROM settings WHERE scope = ?", (vault_ctx.scope_name(sc),)).fetchone()
     if not row:
         return {}
     val = _loads(row["data_json"], {})
@@ -943,7 +947,7 @@ def save_settings(scope: str, data: dict, *, db_path: str | None = None) -> dict
                 data_json = excluded.data_json,
                 updated_at = excluded.updated_at
             """,
-            (sc, _dumps(payload), now),
+            (vault_ctx.scope_name(sc), _dumps(payload), now),
         )
     return {"ok": True, "scope": sc, "updated_at": now}
 
@@ -954,7 +958,7 @@ def get_lorebooks(scope: str, *, db_path: str | None = None) -> list:
     if not sc:
         return []
     with _LOCK, _db(db_path) as conn:
-        row = conn.execute("SELECT data_json FROM lorebooks WHERE scope = ?", (sc,)).fetchone()
+        row = conn.execute("SELECT data_json FROM lorebooks WHERE scope = ?", (vault_ctx.scope_name(sc),)).fetchone()
     if not row:
         return []
     val = _loads(row["data_json"], [])
@@ -977,7 +981,7 @@ def save_lorebooks(scope: str, data: list, *, db_path: str | None = None) -> dic
                 data_json = excluded.data_json,
                 updated_at = excluded.updated_at
             """,
-            (sc, _dumps(payload), now),
+            (vault_ctx.scope_name(sc), _dumps(payload), now),
         )
     return {"ok": True, "scope": sc, "updated_at": now}
 
@@ -988,12 +992,12 @@ def get_editor_world(world_id: str = "current", *, db_path: str | None = None) -
     with _LOCK, _db(db_path) as conn:
         row = conn.execute(
             "SELECT id, title, world_json, updated_at FROM editor_worlds WHERE id = ?",
-            (wid,),
+            (vault_ctx.scope_name(wid),),
         ).fetchone()
     if not row:
         return None
     return {
-        "id": row["id"],
+        "id": wid,
         "title": row["title"],
         "world": _loads(row["world_json"], None),
         "updated_at": row["updated_at"],
@@ -1016,7 +1020,7 @@ def save_editor_world(world_data: dict, world_id: str = "current", *, db_path: s
                 world_json = excluded.world_json,
                 updated_at = excluded.updated_at
             """,
-            (wid, title, _dumps(payload), now),
+            (vault_ctx.scope_name(wid), title, _dumps(payload), now),
         )
     return {"ok": True, "id": wid, "title": title, "updated_at": now}
 

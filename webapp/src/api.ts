@@ -1,0 +1,120 @@
+import type { Message, Pack, Session, SessionMeta, SimState, StreamEvent, VaultInfo } from './types';
+
+export class ApiError extends Error {
+  constructor(message: string, public status: number) {
+    super(message);
+  }
+}
+
+async function json<T>(res: Response): Promise<T> {
+  let body: any = null;
+  try {
+    body = await res.json();
+  } catch {
+    /* empty body */
+  }
+  if (!res.ok || (body && body.error)) throw new ApiError((body && body.error) || `HTTP ${res.status}`, res.status);
+  return body as T;
+}
+
+const post = (url: string, data: unknown) =>
+  fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
+
+export const api = {
+  vaultStatus: () => fetch('/v4/vault/status').then(r => json<VaultInfo>(r)),
+  unlock: (key: string) => post('/v4/vault/unlock', { key }).then(r => json<VaultInfo>(r)),
+  lock: () => post('/v4/vault/lock', {}).then(r => json<VaultInfo>(r)),
+  saveKeys: (keys: Record<string, string>) => post('/v4/vault/keys', keys).then(r => json<VaultInfo>(r)),
+
+  sessions: () => fetch('/api/db/sessions?mode=group').then(r => json<{ sessions: SessionMeta[] }>(r)).then(b => b.sessions),
+  session: (id: string) => fetch(`/api/db/session?id=${encodeURIComponent(id)}`).then(r => json<{ session: Session } & Session>(r)).then(b => (b.session || b) as Session),
+  settings: () => fetch('/api/db/settings?scope=group').then(r => json<{ data?: Record<string, unknown> } & Record<string, unknown>>(r)),
+
+  event: (session: Session, locationId: string | null, text: string) =>
+    post('/api/group/event', { session_id: session.id, simulation_revision: session.state.simulation_revision || 0, location_id: locationId, text })
+      .then(r => json<{ state?: SimState; history?: Message[] }>(r)),
+
+  /** Read-only slash commands (/state, /mind, /mem, /ooc, /pronoun, /help): returns the printed text. */
+  async command(session: Session, command: string, options: Record<string, unknown>): Promise<string> {
+    const res = await post('/api/group/command', { command, pack: session.pack, state: session.state, history: rpHistory(session.history), options });
+    if (!res.ok || !res.body) throw new ApiError(`HTTP ${res.status}`, res.status);
+    const text = await res.text();
+    let out = '';
+    for (const chunk of text.split('\n\n')) {
+      const line = chunk.trim();
+      if (!line.startsWith('data:')) continue;
+      const ev = JSON.parse(line.slice(5));
+      if (ev.type === 'content') out += ev.text || '';
+      else if (ev.type === 'cmd_meta' && ev.snapshot && !out) out = String(ev.snapshot);
+      else if (ev.type === 'error') throw new ApiError(ev.text || 'Lệnh lỗi', 500);
+    }
+    return out;
+  },
+
+  director: (session: Session, command: string) =>
+    post('/api/group/director', { session_id: session.id, simulation_revision: session.state.simulation_revision || 0, command })
+      .then(r => json<{ ok: boolean; summary: string; state: SimState }>(r)),
+};
+
+/** History as the engine expects it (same mapping as the legacy page). */
+export function rpHistory(history: Message[]) {
+  return history
+    .filter(m => m.in_context !== false && m.speaker !== 'command')
+    .map(m => ({
+      turn_id: m.turn_id, speaker: m.speaker, content: m.content, channel_type: m.channel_type, witnesses: m.witnesses,
+      ...(m.delivery_state ? { delivery_state: m.delivery_state } : {}),
+      ...(m.observers ? { observers: m.observers } : {}),
+      ...(m.events ? { events: m.events } : {}),
+    }));
+}
+
+export type TurnRequest = {
+  session: Session;
+  options: Record<string, unknown>;
+  userMsg: string;
+  forceSpeaker?: string | null;
+  forceReason?: string | null;
+  depth: number;
+  regenerateIndex?: number | null;
+  director?: { camera_location?: string; director_note?: string };
+  signal?: AbortSignal;
+};
+
+/** Stream one turn; calls ``onEvent`` for every SSE frame. */
+export async function streamTurn(req: TurnRequest, onEvent: (ev: StreamEvent) => void): Promise<void> {
+  const { session, depth, regenerateIndex } = req;
+  const body = {
+    session_id: session.id,
+    ...(regenerateIndex != null ? { regenerate_index: regenerateIndex } : {}),
+    request_id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2),
+    pack: session.pack as Pack,
+    state: session.state,
+    history: regenerateIndex != null ? [] : rpHistory(session.history),
+    user_msg: req.userMsg,
+    turn_source: depth > 0 ? 'npc_chain' : 'user',
+    channel_override: 'auto',
+    force_speaker: req.forceSpeaker || null,
+    force_reason: req.forceReason || null,
+    options: req.options,
+    lorebooks: [],
+    ...(depth === 0 ? req.director || {} : {}),
+  };
+  const res = await fetch('/api/group/turn', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: req.signal,
+  });
+  if (!res.ok || !res.body) throw new ApiError(`HTTP ${res.status}`, res.status);
+  const reader = res.body.getReader();
+  const dec = new TextDecoder();
+  let buf = '';
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buf += dec.decode(value, { stream: true });
+    let k: number;
+    while ((k = buf.indexOf('\n\n')) >= 0) {
+      const line = buf.slice(0, k).trim();
+      buf = buf.slice(k + 2);
+      if (line.startsWith('data:')) onEvent(JSON.parse(line.slice(5)));
+    }
+  }
+}
