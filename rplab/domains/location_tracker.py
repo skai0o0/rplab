@@ -997,6 +997,11 @@ def extract_chat_movements(
                     if not dest_phrase or re.match(r"^khỏi\b", dest_phrase, re.I):
                         continue
                     known_lid = resolve_location_mention(locations, dest_phrase)
+                    head_name = _extract_new_place_name(dest_phrase)
+                    if known_lid and head_name and resolve_location_mention(locations, head_name) != known_lid:
+                        # The match came from trailing words ("nhà sách X ở trung tâm" vs "Căn tin trung tâm"),
+                        # not from the place the phrase is actually about.
+                        known_lid = None
                     if not known_lid and re.search(
                         r"\b(?:vào\s+phòng|vào\s+lại\s+phòng|tới\s+chỗ)\b",
                         verb_text + " " + dest_phrase,

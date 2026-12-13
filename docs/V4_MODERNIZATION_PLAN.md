@@ -1,0 +1,144 @@
+# Kế hoạch dọn dẹp và hiện đại hóa RP Lab (V4)
+
+Soạn ngày 13/12/2026 từ phần hỏi đáp với chủ dự án. Kế hoạch này **không viết lại từ đầu**. Nó thay dần phần vỏ (server, giao diện) và dọn phần lõi engine phía sau bộ test.
+
+## 1. Những điều không được đánh mất
+
+Mọi bước bên dưới đều phải giữ được bốn điều này, theo đúng thứ tự ưu tiên:
+
+1. **Hồn nhập vai:** nhân vật đúng giọng, đúng xưng hô, chỉ biết điều mình đã chứng kiến.
+2. **Bối cảnh tuyến tính:** chỉ có một dòng thời gian chính. Nhân quả chỉ đi tới: không ai biết chuyện chưa xảy ra, không ai ở hai nơi cùng lúc. Người chơi vẫn cắt cảnh được theo ý thích.
+3. **Nhiều nhân vật nhưng không dồn dập.**
+4. **Engine kết hợp Decision API**, cân bằng giữa chi phí và độ hứng thú khi dùng với LLM nhỏ. Nội dung NSFW đi qua được.
+
+Khi phải đánh đổi: **chất lượng trước, rồi đến chi phí**. Chấp nhận chờ khoảng 8–15 giây nếu nhập vai hay hơn. Chỉ dùng API trả tiền (OpenRouter…), không chạy model trên máy.
+
+## 2. Hiện trạng (đo ngày 13/12/2026)
+
+- Khoảng 31.700 dòng mã: Python ở `rplab/` và `web/server.py`, cộng các trang HTML có JS viết thẳng bên trong.
+- 191 test: 135 test V3 và 56 test WebUI. Có benchmark offline và bộ cảnh mẫu `samples/quality_scenes.json`.
+- Có 22 hàm dài trên 150 dòng. Lớn nhất:
+
+| Hàm | Số dòng |
+|---|---|
+| `legacy_v2.direct` (thực chất là Stage 2 của V3) | 744 |
+| `compile_context_4zones` | 530 |
+| `execute_command` | 445 |
+| `route_v3_turn` | 437 |
+| `legacy_v2.update_state` | 392 |
+| `extract_chat_movements` | 342 |
+
+- Có 23 chỗ gọi hàm nội bộ (tên bắt đầu bằng `_`) xuyên module, chủ yếu là `continuity._find_names`, `_char_aliases` và `_strip_quotes`. File `group.py` làm lối gọi tắt tới các hàm nội bộ.
+- Server là `http.server` tự viết, dài 1.757 dòng, chạy việc nền bằng thread.
+- `group.html` dài gần 3.000 dòng, `index.html` dài khoảng 2.200 dòng.
+- Skill `rplab-v2-creator`, dùng để AI bên ngoài tạo card và world, từng nằm ở `.agents/skills/rplab-v2-creator/SKILL.md` (commit `60956e5`) nhưng đã bị xóa sau đó.
+
+## 3. Các giai đoạn
+
+Mỗi giai đoạn kết thúc khi đạt đủ ba điều kiện:
+
+- toàn bộ test xanh;
+- benchmark offline không có kịch bản nào fail;
+- **bộ cảnh mẫu chạy với model thật được chấm mù trên `quality.html` không kém bản trước**.
+
+Điều kiện thứ ba là cách giữ "hồn" cho các giai đoạn có đổi hành vi, tức Giai đoạn 2 và 3. Giai đoạn 1 chỉ đổi cấu trúc, nên chỉ cần test và benchmark.
+
+### Giai đoạn 0 — Lưới an toàn và lấy mốc
+
+1. Chạy bộ cảnh mẫu với các model đang dùng. Lưu bản xuất làm **mốc chất lượng**, kèm chi phí, độ trễ và số lệnh gọi của từng vai (logic, decision, writer, chạy nền). Dữ liệu này đã có trong trace của từng lượt.
+2. Thêm "cảnh vàng" cho bốn điều không được đánh mất. Mỗi cảnh là một chuỗi câu người chơi cố định, có kiểm tra tự động không cần model:
+   - ai nghe được;
+   - ai được đáp;
+   - vị trí và đồng hồ;
+   - không lộ ký ức của người không chứng kiến.
+3. Khôi phục skill `rplab-v2-creator`, cập nhật theo schema hiện tại:
+   - quy mô địa điểm (`scale`) và tuyến đường (`routes`);
+   - một node gốc chung để mọi nơi trong thế giới đều tính được đường đi.
+
+   Đặt skill trong repo để mọi dịch vụ AI đều dùng được.
+
+### Giai đoạn 1 — Dọn lõi, không đổi hành vi
+
+1. **Tiện ích văn bản công khai:** chuyển `_find_names`, `_char_aliases`, `_strip_quotes` sang `rplab/text/` và bỏ dần các lối gọi tắt qua `group.py`.
+2. **Stage 2 có tên thật:** tách `legacy_v2.direct` thành `rplab/pipeline/stage2_director.py` gồm các bước dựng trạng thái, dựng câu hỏi, gọi Decision, đọc kết quả. `legacy_v2.py` chỉ còn giữ phần V2 thật sự cũ.
+3. **Vòng đời lượt rõ ràng:** tách `route_v3_turn` thành các hàm theo giai đoạn, dùng chung một đối tượng `TurnContext`:
+   - Stage 1;
+   - phạm vi người chứng kiến;
+   - appraisal và các vòng decision;
+   - chọn người nói;
+   - dựng ngữ cảnh cho người viết;
+   - commit.
+4. **Định nghĩa rõ dữ liệu vào/ra của từng vai LLM:** đề xuất của logic, câu hỏi và trả lời của decision, yêu cầu gửi người viết. Dùng dataclass hoặc Pydantic để kiểm tra một chỗ thay vì rải rác khắp nơi.
+5. **Tách bộ từ vựng tiếng Việt:**
+   - Gom các regex di chuyển và địa điểm vào `rplab/text/vi_lexicon.py`, mỗi mẫu có test.
+   - `location_tracker` chỉ còn logic.
+   - Hướng lâu dài: để Logic LLM hiểu câu, regex chỉ làm đường dự phòng cho các mẫu câu thật chắc.
+
+### Giai đoạn 2 — Cân bằng chi phí và chất lượng
+
+1. **Trung tính hóa cho decision/logic (NSFW):**
+   - Engine gắn nhãn nội dung cho từng sự kiện, ví dụ `thân mật`, `bạo lực`, kèm cường độ 0–3.
+   - Decision chỉ nhận nhãn và số đo.
+   - Logic nhận bản văn đã thay các đoạn nhạy cảm bằng nhãn trung tính.
+   - Chỉ người viết thấy nội dung thật.
+   - Giữ đường dự phòng khi model bị từ chối. *Cần quyết định:* hiện nay logic phải trích nguyên văn (`evidence_quote`) để chứng minh nhân vật có di chuyển. Bản văn đã che phải được khớp ngược lại về câu gốc.
+2. **Sắp xếp prompt cho prompt cache:** đặt phần ổn định ở đầu prompt của người viết (luật, hồ sơ nhân vật, xưng hô cố định), phần thay đổi theo lượt ở cuối. Đo tỷ lệ cache hit trên OpenRouter.
+3. **Chi phí trong X-Ray:** mỗi lượt hiện chi phí và độ trễ từng vai. Thêm bảng tổng theo phiên.
+4. **So sánh A/B 1 vòng và 3 vòng decision** trên bộ cảnh mẫu, rồi chọn mặc định. Vì ưu tiên chất lượng, chấp nhận 3 vòng nếu thắng rõ.
+5. **Việc chạy nền dùng model rẻ,** ví dụ tách ký ức thành mẩu. Model này cấu hình riêng.
+
+### Giai đoạn 3 — Hành vi nhóm và cắt cảnh
+
+1. **Mật độ NPC tự động theo câu của người chơi:**
+   - Người được gọi tên thì đáp, ví dụ "Tôi về nha Ngân, Ánh!".
+   - Câu gọi cả nhóm ("mọi người", "cả nhà") thì gọi tất cả những ai nghe được.
+   - Những người nghe được còn lại gom vào **một khối phản ứng không lời, chữ xám**, ví dụ *"Hiển và Bình liếc qua, mặt khinh khỉnh…"*. Khối này do người viết sinh **trong cùng lệnh gọi** để không tốn thêm request. Hồ sơ appraisal cho biết ai trong số đó có lý do để phản ứng.
+2. **Cắt cảnh trên một dòng thời gian chính:**
+   - nhảy thời gian, kèm cập nhật ai đi đâu trong khoảng đó;
+   - chuyển camera sang nơi khác;
+   - cảnh riêng của NPC mà người chơi không chứng kiến, nên người chơi không biết;
+   - tua lại hoặc rẽ nhánh. Nhánh chỉ là bản thử; chọn xong thì các nhánh còn lại bị bỏ, kèm ký ức, mẩu ký ức và vị trí của chúng.
+
+   Rà lại các lệnh hiện có trong `commands.py` và cảnh off-screen của đạo diễn, rồi gom vào một bộ lệnh thống nhất.
+3. **Kiểm tra nhân quả** trước khi commit mỗi lượt:
+   - ký ức và niềm tin chỉ được dùng nếu có dấu thời gian không muộn hơn hiện tại và người đó có chứng kiến;
+   - mỗi nhân vật chỉ ở một nơi tại một thời điểm.
+4. **Director/God Mode đủ bốn quyền:**
+   - sửa trạng thái thế giới (vị trí, giờ, quan hệ, tâm trạng, ký ức);
+   - ra lệnh cho NPC (ai nói, nói theo hướng nào, ai im lặng);
+   - chèn sự kiện;
+   - X-Ray nội tâm và chi phí.
+
+### Giai đoạn 4 — Vỏ mới: FastAPI và giao diện dùng được trên điện thoại
+
+1. **FastAPI chạy song song server cũ,** dùng chung engine và DB:
+   - streaming bằng SSE;
+   - hàng đợi việc nền thay cho các thread rời rạc.
+2. **Nhiều người dùng bằng khóa vault.** Bạn bè vào qua domain `rplab.skai0o0.id.vn`, nối về máy chủ bằng Cloudflare Tunnel. Không có tài khoản hay mật khẩu riêng: **ai nhập khóa vault nào thì vào đúng không gian của người đó.**
+   - Mỗi vault có phiên, thế giới, card, cài đặt và **key API riêng** do chính người đó nhập.
+   - Server chỉ lưu bản băm chậm (scrypt hoặc Argon2) của khóa vault, không lưu khóa gốc.
+   - Key API được mã hóa bằng khóa sinh ra từ khóa vault. Khi chưa có ai mở vault, server cũng không đọc được key.
+   - Sau khi mở vault, trình duyệt giữ một cookie phiên có hạn (HttpOnly, Secure). Có nút khóa lại vault.
+   - Vì domain công khai trên Internet: giới hạn số lần thử khóa theo IP và theo thời gian, bắt khóa vault đủ dài, và đọc IP thật từ header của Cloudflare. Nên cân nhắc thêm Cloudflare Access làm lớp chặn phía trước.
+   - Dữ liệu tách theo vault: thêm `vault_id` vào các bảng SQLite. Dữ liệu hiện có được chuyển vào vault của chủ dự án.
+   - Quên khóa vault thì không lấy lại được key API đã lưu, chỉ cần nhập lại key. Dữ liệu phiên vẫn còn nếu chủ dự án cấp lại khóa mới cho vault đó.
+3. **Giao diện mới, ưu tiên điện thoại**, viết bằng **React + Vite + TypeScript**:
+   - màn chat nhóm;
+   - Director và X-Ray dạng ngăn kéo;
+   - bản đồ địa điểm;
+   - nhập và sửa thế giới.
+
+   Chuyển `group.html` trước. Các trang cũ vẫn chạy cho tới khi trang mới làm được đủ những gì trang cũ làm.
+
+### Giai đoạn 5 — Gỡ phần cũ
+
+Khi tất cả trang đã chuyển xong, gỡ server và trang cũ, gỡ phần V2 không còn được dùng, rồi cập nhật `ARCHITECTURE_CURRENT.md`.
+
+## 4. Câu hỏi còn mở
+
+- **Che nội dung cho Logic:** che theo đoạn hay theo câu, và khớp lại `evidence_quote` thế nào. Chủ dự án sẽ định hướng sau. Chốt trước khi làm mục 1 của Giai đoạn 2.
+
+Đã chốt ngày 13/12/2026:
+
+- Truy cập qua `rplab.skai0o0.id.vn` bằng Cloudflare Tunnel, mỗi người một khóa vault.
+- Giao diện dùng React + Vite + TypeScript.
