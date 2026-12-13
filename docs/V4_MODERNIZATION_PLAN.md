@@ -86,6 +86,15 @@ Mỗi giai đoạn kết thúc khi đạt đủ ba điều kiện:
 3. **Chi phí trong X-Ray:** mỗi lượt hiện chi phí và độ trễ từng vai. Thêm bảng tổng theo phiên.
 4. **So sánh A/B 1 vòng và 3 vòng decision** trên bộ cảnh mẫu, rồi chọn mặc định. Vì ưu tiên chất lượng, chấp nhận 3 vòng nếu thắng rõ.
 5. **Việc chạy nền dùng model rẻ,** ví dụ tách ký ức thành mẩu. Model này cấu hình riêng.
+6. **Sửa Logic hỏng âm thầm, giữ suy luận sâu (ưu tiên cao, làm trước mục 1–5):**
+   - *Hiện trạng đo được:* phiên chơi 13/12 (12:54–14:16) có **12/26 lượt người chơi (46%) Logic hỏng**. Nguyên nhân: ở mức suy luận `medium`, DeepSeek V4.1 Flash dùng hết 3.200 token cho phần suy luận rồi trả về nội dung rỗng. Trước đây engine coi `{}` là câu trả lời. Từ commit `8f62296` lỗi này đã được ghi rõ vào `logic_error`. A/B trên 6 cảnh vàng: `off` mất 2,2 s, không lần nào hỏng, bỏ sót 1 cảnh "quay lại"; `medium` mất khoảng 10 s và hỏng thường xuyên.
+   - *Mong muốn của người dùng:* **không tắt suy luận.** Logic phải suy luận sâu từ điều kiện trong tin nhắn của người chơi, rồi **đặt ra các câu hỏi để sinh tình huống tiếp theo** nối tiếp tin nhắn đó: ai có lý do phản ứng, điều gì sắp xảy ra, điều kiện nào vừa thay đổi. Các câu hỏi này đưa cho Decision trả lời.
+   - *Hướng sửa:*
+     - Tách giới hạn token cho phần suy luận và phần trả lời: dùng `reasoning.max_tokens` của OpenRouter, ví dụ 4.000–6.000 token cho suy luận, và nâng `max_tokens` tổng để luôn còn chỗ cho JSON.
+     - Khi vẫn hết token (`finish_reason=length` với nội dung rỗng): gọi lại một lần với suy luận thấp hơn, thay vì rơi về đoán bằng mẫu câu. Lần gọi lại tính vào trần thời gian của lượt.
+     - Rút gọn dữ liệu đầu vào (khoảng 3.700 token) để model không tốn suy luận vào phần thừa.
+     - Thêm vào đầu ra của Logic một trường `next_questions`: các câu hỏi chọn/xác suất cho tình huống kế tiếp, dựng từ ngân hàng định lượng. Engine kiểm tra rồi ghép vào lệnh gọi Decision R2. Câu hỏi nào không hợp lệ thì bỏ.
+     - Đo lại tỷ lệ hỏng, thời gian và chi phí trên bộ cảnh vàng cùng một phiên chơi thật trước khi chốt mặc định.
 
 ### Giai đoạn 3 — Hành vi nhóm và cắt cảnh
 
