@@ -225,7 +225,7 @@ def _extract_spec(api_key, model):
     return {"provider": "openrouter", "model": model or "", "api_key": api_key or ""}
 
 
-def _has_extract_auth(api_key, extract_model):
+def has_extract_auth(api_key, extract_model):
     if not isinstance(extract_model, dict):
         return bool(api_key)
     prov = (extract_model.get("provider") or "openrouter").strip().lower()

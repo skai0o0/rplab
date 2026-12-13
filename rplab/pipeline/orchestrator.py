@@ -40,7 +40,7 @@ def _fallback_decision(pack, state, history, source, channel_override, mode, for
     text = history[-1]["content"] if history and history[-1]["speaker"] == "user" and source == "user" else ""
     resolved = group.resolve_addressees(pack, text)
     targets = [cid for cid in resolved["addressed"] if cid in available]
-    if group._requests_everyone_reply(text) and channel_type != "dm_text":
+    if group.requests_everyone_reply(text) and channel_type != "dm_text":
         targets = available
     if channel_type == "dm_text":
         targets = targets[:1]
@@ -83,7 +83,7 @@ def route_turn(key, director, extractor, pack, state, history, *, source, channe
             logic_max_tokens = max(900, min(16000, int(opts.get("extract_max_tokens") or 3200)))
         except (TypeError, ValueError):
             logic_max_tokens = 3200
-        if extract_fn is None and group._has_extract_auth(key, extractor):
+        if extract_fn is None and group.has_extract_auth(key, extractor):
             extract_fn = lambda sys_p, u_txt: group.extract_json(
                 key, extractor, sys_p, u_txt, max_tokens=logic_max_tokens, reasoning=logic_reasoning,
             )

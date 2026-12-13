@@ -7,11 +7,15 @@ import re
 from typing import Any
 
 from rplab.domains import pools, presence, spatial, time_engine
+from rplab.text import names
+from rplab.text import vi_lexicon as lex
 from .embeddings import HybridRetriever, OpenRouterEmbedder
 
-_QUOTED_RE = re.compile(r'“[^”]*”|"[^"]*"|‘[^’]*’|\'[^\']*\'')
+_QUOTED_RE = names.QUOTED_RE
+_WHISPER_RE = lex.WHISPER_RE
+_HANGUP_RE = lex.HANGUP_RE
+_PUBLIC_EXIT_RE = lex.PUBLIC_EXIT_RE
 _THOUGHT_RE = re.compile(r"\b(?:nghĩ thầm|thầm nghĩ|tự nhủ|trong đầu)\b", re.I)
-_WHISPER_RE = re.compile(r"\b(?:thì thầm|nói (?:rất )?nhỏ|nói khẽ|nói thầm|nói riêng|ghé tai|kề tai|rỉ tai)\b", re.I)
 _NOTE_RE = re.compile(
     r"\b(?:mẩu\s+giấy|tờ\s+giấy|viết\s+(?:lên|vào|ra)\s+(?:sổ|giấy)|ghi\s+(?:vào|lên|ra)\s+(?:giấy|sổ)|"
     r"đẩy\s+(?:mẩu\s+)?giấy|chuyền\s+(?:mẩu\s+)?giấy|nhét\s+(?:mẩu\s+)?giấy|đưa\s+(?:mẩu\s+)?giấy|ghi\s+chú)\b",
@@ -37,7 +41,6 @@ _INTIMATE_RE = re.compile(r"\b(?:chốt\s+cửa|kéo\s+rèm|khóa\s+cửa|kéo\s
 _DOOR_RE = re.compile(r"\b(?:gõ\s+cửa|qua\s+cửa|ngoài\s+cửa|cánh\s+cửa|vọng\s+qua\s+cửa)\b", re.I)
 CALL_STATES = ("voice_call", "video_call", "speakerphone_call")
 REMOTE_STATES = ("remote_dm", "remote_group", *CALL_STATES)
-_HANGUP_RE = re.compile(r"\b(?:cúp\s+(?:máy|điện\s+thoại)|gác\s+máy|(?:ngắt|kết\s+thúc|tắt)\s+cuộc\s+gọi)\b", re.I)
 _ROOM_SPEECH_RE = re.compile(
     r"\b(?:nói\s+(?:trực\s+tiếp|thành\s+tiếng|ra\s+tiếng)|"
     r"quay\s+(?:sang|qua|lại|về\s+phía)\s+[^.!?\n]{0,32}\b(?:nói|hỏi|bảo|đáp)|"
@@ -58,13 +61,6 @@ def room_exit(text: str, active_id: str) -> bool:
         re.I,
     )
     return bool(_PUBLIC_EXIT_RE.search(text) or _ROOM_SPEECH_RE.search(text) or spoken_beat)
-_PUBLIC_EXIT_RE = re.compile(
-    r"\b(?:quay\s+lại\s+bàn|quay\s+ra\s+nói|quay\s+sang\s+nói(?:\s+to)?|nhìn\s+lên\s+nói|"
-    r"nói\s+to|nói\s+lớn|hỏi\s+lớn|hỏi\s+cả|gọi\s+cả|cất\s+điện\s+thoại|đặt\s+điện\s+thoại\s+xuống|"
-    r"bỏ\s+điện\s+thoại\s+xuống|úp\s+điện\s+thoại|tắt\s+màn\s+hình|khóa\s+máy|ngừng\s+nhắn|"
-    r"ngẩng\s+lên|cúp\s+máy|tắt\s+máy|ngắt\s+cuộc\s+gọi|mở\s+cửa\s+ra)\b",
-    re.I,
-)
 _GROUP_TEXT_RE = re.compile(
     r"\b(?:nhắn(?:\s+tin)?\s+(?:vào|lên|trong|trên)\s+(?:nhóm|group)|nhắn\s+(?:nhóm|group)|"
     r"gửi(?:\s+tin(?:\s+nhắn)?)?\s+(?:vào|lên|trong)\s+(?:nhóm|group)|"
@@ -128,38 +124,9 @@ _SPATIAL_CONTINUITY_CHOICES: dict[str, str] = {
 }
 
 
-def _strip_quotes(text: str) -> str:
-    return _QUOTED_RE.sub(" ", str(text or ""))
-
-
-def _char_aliases(pack: dict, cid: str) -> list[str]:
-    char = (pack.get("characters") or {}).get(cid) or {}
-    meta = char.get("meta") or {}
-    name = str(meta.get("name") or "").strip()
-    parts = [p for p in name.split() if len(p) >= 2]
-    aliases = [cid, name]
-    if parts:
-        aliases.append(parts[-1])
-    for al in meta.get("aliases") or []:
-        if isinstance(al, str) and len(al.strip()) >= 2:
-            aliases.append(al.strip())
-    return list(dict.fromkeys(a for a in aliases if a))
-
-
-def _find_names(pack: dict, text: str, allowed_ids: list[str] | set[str]) -> list[str]:
-    """Return unique character IDs matched in `text` ordered by first appearance."""
-    hits: list[tuple[int, str]] = []
-    allowed = list(allowed_ids)
-    for cid in allowed:
-        best_pos: int | None = None
-        for alias in _char_aliases(pack, cid):
-            m = re.search(r"(?<!\w)" + re.escape(alias) + r"(?!\w)", text, re.I)
-            if m and (best_pos is None or m.start() < best_pos):
-                best_pos = m.start()
-        if best_pos is not None:
-            hits.append((best_pos, cid))
-    hits.sort(key=lambda item: item[0])
-    return list(dict.fromkeys(cid for _, cid in hits))
+_strip_quotes = names.strip_quotes
+_char_aliases = names.char_aliases
+_find_names = names.find_names
 
 
 def resolve_vocative_addressees(

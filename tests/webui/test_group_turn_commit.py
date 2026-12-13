@@ -49,7 +49,7 @@ class GroupTurnCommitTests(unittest.TestCase):
                 "turn_writer._resolve_turn_pronouns": lambda *args: ({}, None),
                 "stream_openai": writer,
                 "effective_writer_options": lambda options: options,
-                "group._ensure_v2_state": lambda pack, state: state,
+                "group.ensure_v2_state": lambda pack, state: state,
                 "group.user_name_of": lambda pack: "Player",
                 "group.direct": lambda *args, **kwargs: decision,
                 "group.apply_pre_render_updates": lambda key, model, pack, state, history, dec: (state, 0),

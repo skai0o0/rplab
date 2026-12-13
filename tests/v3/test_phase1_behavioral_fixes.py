@@ -394,7 +394,7 @@ class Phase1BehavioralFixesTests(unittest.TestCase):
             stale_state["relationships"]["edges"][cid]["user"]["default"] = {"self": "tui", "call": "ông", "ref_3rd": "Nem"}
             stale_state["relationships"]["edges"][cid]["user"]["lock"] = "observed"
 
-        healed_v2 = group._ensure_v2_state(pack, stale_state)
+        healed_v2 = group.ensure_v2_state(pack, stale_state)
         self.assertEqual(healed_v2["relationships"]["edges"]["kim_ngan"]["user"]["default"]["self"], "tôi")
         self.assertEqual(healed_v2["relationships"]["edges"]["duong_ngoc_anh"]["user"]["default"]["self"], "tao")
         self.assertEqual(healed_v2["relationships"]["edges"]["nguyen_thanh_binh"]["user"]["default"]["self"], "mình")

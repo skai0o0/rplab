@@ -316,7 +316,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _spawn_memory_atoms(self, session_key, pack, state, history, key, extract_model):
         """Atomize freshly committed messages in the background (off the per-turn budget)."""
-        if not session_key or not group._has_extract_auth(key, extract_model):
+        if not session_key or not group.has_extract_auth(key, extract_model):
             return None
         with ATOM_LOCK:
             cur = ATOM_JOBS.get(session_key)
@@ -359,7 +359,7 @@ class Handler(BaseHTTPRequestHandler):
         def worker():
             try:
                 ext_fn = None
-                if group._has_extract_auth(key, extract_model):
+                if group.has_extract_auth(key, extract_model):
                     ext_fn = lambda sys_p, u_txt: group.extract_json(
                         key, extract_model, sys_p, u_txt, max_tokens=700, reasoning="off",
                     )
@@ -399,7 +399,7 @@ class Handler(BaseHTTPRequestHandler):
         """1 luot group chat (V2 hoac V3 simulation). Stream SSE hoac tra ve qua emit_callback."""
         raw_pack = req["pack"]
         pack = raw_pack if raw_pack.get("format") == "world-v2" else rpformat.load_world(raw_pack)[0]
-        state = group._ensure_v2_state(pack, dict(req.get("state") or {}))
+        state = group.ensure_v2_state(pack, dict(req.get("state") or {}))
         sim = state.get("simulation_enabled") is True
         if sim:
             state = v3_presence.ensure_v3_state(pack, state)
@@ -902,7 +902,7 @@ class Handler(BaseHTTPRequestHandler):
         """Thuc thi lenh ngoai bang (in_context=False). Stream SSE."""
         raw_pack = req["pack"]
         pack = raw_pack if raw_pack.get("format") == "world-v2" else rpformat.load_world(raw_pack)[0]
-        state = group._ensure_v2_state(pack, dict(req.get("state") or {}))
+        state = group.ensure_v2_state(pack, dict(req.get("state") or {}))
         o = req.get("options", {})
         res = commands.execute_command(req.get("command", ""), pack, state, req.get("history", []))
 
@@ -982,7 +982,7 @@ class Handler(BaseHTTPRequestHandler):
         if not rctx:
             raise RuntimeError("Không tìm thấy ngữ cảnh lưu lại (replay_ctx) cho lượt này.")
 
-        state = group._ensure_v2_state(pack, copy.deepcopy(rctx["state_before"]))
+        state = group.ensure_v2_state(pack, copy.deepcopy(rctx["state_before"]))
         history = group.rp_history(copy.deepcopy(rctx.get("history_before") or []))
         user_input = (rctx.get("user_msg") or "").strip()
         if user_input:
@@ -1232,7 +1232,7 @@ class Handler(BaseHTTPRequestHandler):
                 req = json.loads(self._body().decode("utf-8-sig"))
                 raw_pack = req.get("pack") or {}
                 pack = raw_pack if raw_pack.get("format") == "world-v2" else rpformat.load_world(raw_pack)[0]
-                state = group._ensure_v2_state(pack, req["state"]) if req.get("state") else rpformat.bootstrap_session(pack)
+                state = group.ensure_v2_state(pack, req["state"]) if req.get("state") else rpformat.bootstrap_session(pack)
                 cost = 0.0
                 force_refresh = bool(req.get("force_refresh", False))
                 if req.get("use_llm", True) and (force_refresh or (pack.get("relationships") or {}).get("auto_bootstrap", True)):
@@ -1240,7 +1240,7 @@ class Handler(BaseHTTPRequestHandler):
                     o = req.get("options") or {}
                     _, ex_spec = turn_pipeline.decision_models(o)
                     ex_spec = _attach_extract_env(ex_spec, o)
-                    if group._has_extract_auth(key, ex_spec):
+                    if group.has_extract_auth(key, ex_spec):
                         state, cost = group.bootstrap_relationships_llm(key, ex_spec, pack, state, force_refresh=force_refresh)
                 state = rpformat.sync_legacy_state(pack, state)
                 self._json({"pack": pack, "state": state, "cost": cost})
@@ -1296,7 +1296,7 @@ class Handler(BaseHTTPRequestHandler):
                 req = json.loads(self._body().decode("utf-8-sig"))
                 raw_pack = req["pack"]
                 pack = raw_pack if raw_pack.get("format") == "world-v2" else rpformat.load_world(raw_pack)[0]
-                state = group._ensure_v2_state(pack, dict(req.get("state") or {}))
+                state = group.ensure_v2_state(pack, dict(req.get("state") or {}))
                 history = group.rp_history(req.get("history", []))
                 user_input = (req.get("user_msg") or "").strip()
                 if user_input:
@@ -1355,7 +1355,7 @@ class Handler(BaseHTTPRequestHandler):
                 req = json.loads(self._body().decode("utf-8-sig") or "{}")
                 raw_pack = req.get("pack") or {}
                 pack = raw_pack if raw_pack.get("format") == "world-v2" else rpformat.load_world(raw_pack)[0]
-                base_state = group._ensure_v2_state(pack, copy.deepcopy(req.get("state") or {}))
+                base_state = group.ensure_v2_state(pack, copy.deepcopy(req.get("state") or {}))
                 v3_state = v3_presence.ensure_v3_state(pack, base_state)
                 v3_state["simulation_enabled"] = True
                 v3_state["engine_version"] = "v3"

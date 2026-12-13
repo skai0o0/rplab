@@ -11,6 +11,9 @@ from rplab.epistemic.embeddings import DEFAULT_EMBED_MODEL, HybridRetriever, Ope
 from rplab.epistemic import projection as epistemic
 from . import decision_rounds, memory_atoms, request_budget as rb, stage1_logic
 from . import stage2_responder as responder
+from rplab.text import names
+from rplab.text import vi_lexicon as lex
+from rplab.schemas import llm_io
 
 NARRATOR = "nguoi_dan_truyen"
 SCENE_SPEAKER = "toan_canh"
@@ -543,6 +546,158 @@ def _resolve_reaction_toward(
     return others[0] if others else "user"
 
 
+def _narrow_chain_viewers(
+    st: dict,
+    history: list[dict],
+    stage1: dict,
+    stage2_viewers: list[str],
+    chars: dict,
+    force: str | None,
+    effective_user_turn: bool,
+) -> tuple[list[str], dict, str | None, str | None]:
+    """NPC chain turns: pop a queued responder, or keep only NPCs who have not spoken since the player.
+
+    Returns ``(stage2_viewers, stage1, force, queued_reason)``.
+    """
+    queued_reason: str | None = None
+    if not effective_user_turn and history:
+        already: set[str] = set()
+        for m in reversed(history):
+            if m.get("speaker") == "user":
+                break
+            if m.get("speaker") in chars:
+                already.add(m["speaker"])
+        last_npc = history[-1].get("speaker") if history[-1].get("speaker") in chars else None
+
+        if not force:
+            q = st.get("v3_turn_queue") or {}
+            pending = q.get("pending_responders") or []
+            for idx, item in enumerate(pending):
+                cand_id = item.get("id") if isinstance(item, dict) else None
+                if cand_id and cand_id in stage2_viewers and cand_id not in already:
+                    pending.pop(idx)
+                    force = cand_id
+                    queued_reason = item.get("reason") or "queued_continuation"
+                    break
+
+        if not force and stage2_viewers:
+            unspoken = [c for c in stage2_viewers if c not in already]
+            if not unspoken and last_npc in stage2_viewers and len(stage2_viewers) > 1:
+                unspoken = [c for c in stage2_viewers if c != last_npc]
+            if unspoken:
+                stage2_viewers = unspoken
+                unspoken_set = set(unspoken)
+                stage1 = {
+                    **stage1,
+                    "events": [
+                        {
+                            **ev,
+                            "witnesses": [
+                                w for w in (ev.get("witnesses") or [])
+                                if w == "user" or w in unspoken_set
+                            ],
+                        }
+                        for ev in (stage1.get("events") or [])
+                    ],
+                }
+    return stage2_viewers, stage1, force, queued_reason
+
+
+def _run_reaction_rounds(
+    pack: dict,
+    st: dict,
+    history: list[dict],
+    stage1: dict,
+    stage2_viewers: list[str],
+    opts: dict,
+    *,
+    planner: decision_rounds.Planner,
+    session_id: str,
+    db_path: str | None,
+    embedder: OpenRouterEmbedder | None,
+    direct_fn: Callable[[dict, dict, list[dict]], dict] | None,
+    decision_fn: llm_io.DecisionFn | None,
+) -> tuple[list[dict], dict, dict]:
+    """Per-NPC reaction profiles answered by adaptive Decision rounds.
+
+    R1 memory gate (optional) -> R2 appraisal riding on the director call -> R3 escalation
+    for shaky or contradictory answers. Returns ``(reaction_profiles, directed, appraisals)``.
+    """
+    # Per-NPC reaction profiles (engine-built, witness-scoped per NPC) answered by adaptive
+    # Decision rounds: R1 memory gate -> R2 appraisal (director call) -> R3 escalation.
+    reaction_profiles: list[dict] = []
+    if stage2_viewers and opts.get("use_appraisal", True) is not False:
+        try:
+            max_npcs = int(opts.get("appraisal_max_npcs", appraisal.DEFAULT_MAX_NPCS))
+        except (TypeError, ValueError):
+            max_npcs = appraisal.DEFAULT_MAX_NPCS
+        gate_possible = planner.memory_gate and planner.max_rounds >= 2 and decision_fn is not None
+        try:
+            live_atoms = memory_atoms.load_live_atoms(session_id, history, db_path=db_path)
+            reaction_profiles = appraisal.build_reaction_profiles(
+                pack, st, history, stage1, stage2_viewers,
+                session_id=session_id, embedder=embedder,
+                query_vec=stage1.get("query_vec"), max_npcs=max_npcs, atoms=live_atoms,
+                mem_candidates=int(opts.get("memory_gate_candidates", 6)) if gate_possible else 2,
+            )
+        except Exception:
+            reaction_profiles = []
+
+        # R1 · memory gate (optional; keep one round for R2 when a director exists)
+        if reaction_profiles and gate_possible:
+            if not appraisal.needs_memory_gate(reaction_profiles):
+                planner.skip("R1_memory_gate", "few_candidates")
+            else:
+                ok, why = planner.can_run_optional(reserve=1 if direct_fn is not None else 0)
+                if not ok:
+                    planner.skip("R1_memory_gate", why)
+                else:
+                    gate_state, gate_q = appraisal.build_memory_gate_request(reaction_profiles)
+                    res = planner.run("R1_memory_gate", lambda: decision_fn(gate_state, gate_q), questions=len(gate_q))
+                    if res:
+                        appraisal.apply_memory_gate(reaction_profiles, res.get("answers"))
+
+    directed: dict = {}
+    if stage2_viewers and direct_fn is not None:
+        s2_pack = scoped_pack(pack, stage2_viewers)
+        s2_state = scoped_state_for_viewers(pack, st, stage2_viewers)
+        if reaction_profiles:
+            s2_state["_appraisal_request"] = {
+                "text": appraisal.render_profiles_for_decision(reaction_profiles),
+                "questions": appraisal.build_appraisal_questions(reaction_profiles),
+            }
+        s2_history = epistemic.project_history(history, stage2_viewers, perspective="witness")
+        try:
+            directed = planner.run(
+                "R2_appraisal", lambda: direct_fn(s2_pack, s2_state, s2_history) or {},
+                questions=len((s2_state.get("_appraisal_request") or {}).get("questions") or {}), required=True,
+            ) or {}
+        except rb.BudgetExceeded:
+            raise
+        except Exception:
+            directed = {}
+
+    appraisals = appraisal.resolve_appraisals(reaction_profiles, directed.get("appraisal_answers"))
+
+    # R3 · escalation, only for shaky or contradictory R2 answers
+    if reaction_profiles and planner.escalation and decision_fn is not None and planner.max_rounds >= 2:
+        uncertain = appraisal.find_uncertain(reaction_profiles, appraisals)
+        if not uncertain:
+            planner.skip("R3_escalation", "confident")
+        else:
+            ok, why = planner.can_run_optional()
+            if not ok:
+                planner.skip("R3_escalation", why)
+            else:
+                esc_state, esc_q = appraisal.build_escalation_request(reaction_profiles, appraisals, uncertain)
+                res = planner.run("R3_escalation", lambda: decision_fn(esc_state, esc_q), questions=len(esc_q))
+                for u in uncertain:
+                    appraisals[u["id"]]["escalated"] = u["reason"]
+                if res:
+                    appraisal.merge_escalation(reaction_profiles, appraisals, uncertain, res.get("answers"))
+    return reaction_profiles, directed, appraisals
+
+
 def route_v3_turn(
     key: str,
     director_model: str,
@@ -600,7 +755,7 @@ def route_v3_turn(
             target = (
                 continuity.resolve_dm_recipient(pack, user_text, all_cids)
                 or next((c for c in continuity.resolve_vocative_addressees(pack, user_text, all_cids)), None)
-                or next((c for c in continuity._find_names(pack, continuity._strip_quotes(user_text), all_cids)), None)
+                or next((c for c in names.find_names(pack, names.strip_quotes(user_text), all_cids)), None)
                 or (force if force in all_cids else None)
                 or next((c for c in (ch.get("participants") or []) if c in all_cids), None)
                 or (present_now[0] if present_now else (all_cids[0] if all_cids else None))
@@ -737,122 +892,16 @@ def route_v3_turn(
         for cid in (ev.get("witnesses") or [])
         if cid in chars
     ))
-    queued_reason: str | None = None
-    if not effective_user_turn and history:
-        already: set[str] = set()
-        for m in reversed(history):
-            if m.get("speaker") == "user":
-                break
-            if m.get("speaker") in chars:
-                already.add(m["speaker"])
-        last_npc = history[-1].get("speaker") if history[-1].get("speaker") in chars else None
+    stage2_viewers, stage1, force, queued_reason = _narrow_chain_viewers(
+        st, history, stage1, stage2_viewers, chars, force, effective_user_turn,
+    )
 
-        if not force:
-            q = st.get("v3_turn_queue") or {}
-            pending = q.get("pending_responders") or []
-            for idx, item in enumerate(pending):
-                cand_id = item.get("id") if isinstance(item, dict) else None
-                if cand_id and cand_id in stage2_viewers and cand_id not in already:
-                    pending.pop(idx)
-                    force = cand_id
-                    queued_reason = item.get("reason") or "queued_continuation"
-                    break
-
-        if not force and stage2_viewers:
-            unspoken = [c for c in stage2_viewers if c not in already]
-            if not unspoken and last_npc in stage2_viewers and len(stage2_viewers) > 1:
-                unspoken = [c for c in stage2_viewers if c != last_npc]
-            if unspoken:
-                stage2_viewers = unspoken
-                unspoken_set = set(unspoken)
-                stage1 = {
-                    **stage1,
-                    "events": [
-                        {
-                            **ev,
-                            "witnesses": [
-                                w for w in (ev.get("witnesses") or [])
-                                if w == "user" or w in unspoken_set
-                            ],
-                        }
-                        for ev in (stage1.get("events") or [])
-                    ],
-                }
-
-    # Per-NPC reaction profiles (engine-built, witness-scoped per NPC) answered by adaptive
-    # Decision rounds: R1 memory gate -> R2 appraisal (director call) -> R3 escalation.
     planner = decision_rounds.Planner(opts)
-    reaction_profiles: list[dict] = []
-    if stage2_viewers and opts.get("use_appraisal", True) is not False:
-        try:
-            max_npcs = int(opts.get("appraisal_max_npcs", appraisal.DEFAULT_MAX_NPCS))
-        except (TypeError, ValueError):
-            max_npcs = appraisal.DEFAULT_MAX_NPCS
-        gate_possible = planner.memory_gate and planner.max_rounds >= 2 and decision_fn is not None
-        try:
-            live_atoms = memory_atoms.load_live_atoms(session_id, history, db_path=db_path)
-            reaction_profiles = appraisal.build_reaction_profiles(
-                pack, st, history, stage1, stage2_viewers,
-                session_id=session_id, embedder=embedder,
-                query_vec=stage1.get("query_vec"), max_npcs=max_npcs, atoms=live_atoms,
-                mem_candidates=int(opts.get("memory_gate_candidates", 6)) if gate_possible else 2,
-            )
-        except Exception:
-            reaction_profiles = []
-
-        # R1 · memory gate (optional; keep one round for R2 when a director exists)
-        if reaction_profiles and gate_possible:
-            if not appraisal.needs_memory_gate(reaction_profiles):
-                planner.skip("R1_memory_gate", "few_candidates")
-            else:
-                ok, why = planner.can_run_optional(reserve=1 if direct_fn is not None else 0)
-                if not ok:
-                    planner.skip("R1_memory_gate", why)
-                else:
-                    gate_state, gate_q = appraisal.build_memory_gate_request(reaction_profiles)
-                    res = planner.run("R1_memory_gate", lambda: decision_fn(gate_state, gate_q), questions=len(gate_q))
-                    if res:
-                        appraisal.apply_memory_gate(reaction_profiles, res.get("answers"))
-
-    directed: dict = {}
-    decision_cost = 0.0
-    if stage2_viewers and direct_fn is not None:
-        s2_pack = scoped_pack(pack, stage2_viewers)
-        s2_state = scoped_state_for_viewers(pack, st, stage2_viewers)
-        if reaction_profiles:
-            s2_state["_appraisal_request"] = {
-                "text": appraisal.render_profiles_for_decision(reaction_profiles),
-                "questions": appraisal.build_appraisal_questions(reaction_profiles),
-            }
-        s2_history = epistemic.project_history(history, stage2_viewers, perspective="witness")
-        try:
-            directed = planner.run(
-                "R2_appraisal", lambda: direct_fn(s2_pack, s2_state, s2_history) or {},
-                questions=len((s2_state.get("_appraisal_request") or {}).get("questions") or {}), required=True,
-            ) or {}
-        except rb.BudgetExceeded:
-            raise
-        except Exception:
-            directed = {}
-
-    appraisals = appraisal.resolve_appraisals(reaction_profiles, directed.get("appraisal_answers"))
-
-    # R3 · escalation, only for shaky or contradictory R2 answers
-    if reaction_profiles and planner.escalation and decision_fn is not None and planner.max_rounds >= 2:
-        uncertain = appraisal.find_uncertain(reaction_profiles, appraisals)
-        if not uncertain:
-            planner.skip("R3_escalation", "confident")
-        else:
-            ok, why = planner.can_run_optional()
-            if not ok:
-                planner.skip("R3_escalation", why)
-            else:
-                esc_state, esc_q = appraisal.build_escalation_request(reaction_profiles, appraisals, uncertain)
-                res = planner.run("R3_escalation", lambda: decision_fn(esc_state, esc_q), questions=len(esc_q))
-                for u in uncertain:
-                    appraisals[u["id"]]["escalated"] = u["reason"]
-                if res:
-                    appraisal.merge_escalation(reaction_profiles, appraisals, uncertain, res.get("answers"))
+    reaction_profiles, directed, appraisals = _run_reaction_rounds(
+        pack, st, history, stage1, stage2_viewers, opts,
+        planner=planner, session_id=session_id, db_path=db_path, embedder=embedder,
+        direct_fn=direct_fn, decision_fn=decision_fn,
+    )
 
     decision_cost = round(
         float(directed.get("cost") or 0.0)
@@ -1025,8 +1074,8 @@ def commit_v3_npc_reply(
     # Symmetric Frame & Channel Sync: promote back to public_room OR enter/switch sticky private/DM channel
     last_state = last_ev.get("delivery_state") or "public_room"
     last_spec = pools.INTERACTION_STATE_POOL.get(last_state) or pools.INTERACTION_STATE_POOL["public_room"]
-    ended_call = last_state in continuity.CALL_STATES and continuity._HANGUP_RE.search(
-        continuity._strip_quotes(last_ev.get("text", "")),
+    ended_call = last_state in continuity.CALL_STATES and lex.HANGUP_RE.search(
+        names.strip_quotes(last_ev.get("text", "")),
     )
     if ended_call or (
         last_state == "public_room"

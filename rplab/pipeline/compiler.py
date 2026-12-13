@@ -45,7 +45,7 @@ def resolve_scene_vibe(state):
         v = TENSION_TO_VIBE.get(t_idx, "lively")
     return v, SCENE_VIBES[v], SCENE_VIBE_DIRECTIVES[v]
 
-def _match_keywords(keys, text):
+def match_keywords(keys, text):
     if not keys or not text:
         return None
     fake_entry = {"case_sensitive": False, "whole_words": True}
@@ -109,7 +109,7 @@ def state_text(pack, state, *, identify=False):
     )
 
 
-def _ensure_v2_state(pack, state):
+def ensure_v2_state(pack, state):
     """Dam bao state tu client cu (rplabg) co du cau truc v2."""
     if isinstance(state.get("clock"), dict) and isinstance(state.get("entities"), dict):
         if any(not isinstance(state.get(k), dict) for k in ("locations", "active_channel")):
@@ -205,9 +205,9 @@ def _filter_hard_memory(pack, state, speaker, scan_text, ch_participants, turn_c
                 k for k in raw_kws
                 if any(t not in actor_tokens for t in re.findall(r"[^\W_]+", str(k).lower(), re.U))
             ]
-            kw_hit = _match_keywords(domain_kws, scan_text) if domain_kws else False
+            kw_hit = match_keywords(domain_kws, scan_text) if domain_kws else False
         else:
-            kw_hit = _match_keywords(raw_kws, scan_text)
+            kw_hit = match_keywords(raw_kws, scan_text)
         if _is_init_bg_fact(pack, fact) and turn_count > 2 and not kw_hit and not fact.get("permanent"):
             continue
         if status == "resolved" and not kw_hit:
@@ -217,7 +217,7 @@ def _filter_hard_memory(pack, state, speaker, scan_text, ch_participants, turn_c
                 w for w in re.findall(r"[^\W_]{4,}", str(fact.get("reveal_when") or ""), re.U)
                 if w.lower() not in _SECRET_STOPWORDS and w.lower() not in actor_tokens
             ]
-            reveal_hit = bool(reveal_terms and _match_keywords(reveal_terms, scan_text))
+            reveal_hit = bool(reveal_terms and match_keywords(reveal_terms, scan_text))
             vibe_secret_hit = (
                 vibe_key in ("sensual", "intimate", "dramatic")
                 and bool(_VIBE_MODULE_RE.search(f"{fact.get('text', '')} {fact.get('reveal_when', '')}"))
@@ -263,11 +263,11 @@ _CLOTHING_TRIGGER_WORDS = [
 _VIBE_MODULE_RE = re.compile(r"(?i)(?:sexual|intimate|nsfw|secret|bí\s*mật|thỏa\s*thuận|nhục\s*cảm|thân\s*mật)")
 
 
-def _sanitize_z4_text(txt):
+def sanitize_z4_text(txt):
     return str(txt or "").replace("TUYỆT ĐỐI", "Tuyệt đối")
 
 
-def _is_mode_mismatched_lore(title, content, mode_key):
+def is_mode_mismatched_lore(title, content, mode_key):
     head = f"{title or ''}\n{(content or '')[:220]}"
     if mode_key == "in_person" and _TEXTING_LORE_RE.search(head) and not _SPOKEN_LORE_RE.search(title or ""):
         return True
@@ -276,7 +276,7 @@ def _is_mode_mismatched_lore(title, content, mode_key):
     return False
 
 
-def _classify_char_lore_owner(title, content, sp, cast, active_cids=None):
+def classify_char_lore_owner(title, content, sp, cast, active_cids=None):
     first_line = next((l.strip() for l in (content or "").splitlines() if l.strip()), "")
     header_txt = f"{title or ''}\n{first_line}"
     head = f"{title or ''}\n{(content or '')[:260]}"
@@ -292,7 +292,7 @@ def _classify_char_lore_owner(title, content, sp, cast, active_cids=None):
                 last_tok = (c["name"] or "").split()[-1]
                 if len(last_tok) >= 2:
                     terms.append(last_tok)
-            if _match_keywords(terms, txt):
+            if match_keywords(terms, txt):
                 hits.append(cid)
         return hits
 
@@ -354,7 +354,7 @@ def _build_char_profile(cid, pack, state, history, dec, chars, user, mode_key, s
     if c_v2["core"].get("character_sheet"):
         sheet_lim = 850 if compact else 3000
         sheet = rpformat.fill_placeholders(c_v2["core"]["character_sheet"], user, cname)[:sheet_lim]
-        prof_lines.append(f"- Hồ sơ chi tiết nhân vật:\n{_sanitize_z4_text(sheet)}")
+        prof_lines.append(f"- Hồ sơ chi tiết nhân vật:\n{sanitize_z4_text(sheet)}")
     if c_v2["core"].get("values"):
         prof_lines.append(f"- Giá trị sống: {rpformat.fill_placeholders(c_v2['core']['values'], user, cname)}")
     prof_lines.append(f"- Tâm trạng hiện tại: {MOODS.get(sp_ent.get('mood', 'normal'), 'Bình thường')}")
@@ -375,12 +375,12 @@ def _build_char_profile(cid, pack, state, history, dec, chars, user, mode_key, s
             + "\n".join(f"  {s}" for s in sp_samples)
         )
     if c_v2["core"].get("boundaries"):
-        prof_lines.append("- Giới hạn cứng: " + "; ".join(_sanitize_z4_text(rpformat.fill_placeholders(b, user, cname)) for b in c_v2["core"]["boundaries"]))
+        prof_lines.append("- Giới hạn cứng: " + "; ".join(sanitize_z4_text(rpformat.fill_placeholders(b, user, cname)) for b in c_v2["core"]["boundaries"]))
 
     app = c_v2.get("appearance") or {}
     seen_phys = set(dec.get("seen_physical") or [])
     newly_entered = (len(history) - int(sp_ent.get("entered_turn", 0))) <= 2 or dec.get("entering") or (cid in seen_phys)
-    app_hit = _match_keywords(["mặc", "áo", "tóc", "mặt", "ngoại hình", "đồ"], scan_text)
+    app_hit = match_keywords(["mặc", "áo", "tóc", "mặt", "ngoại hình", "đồ"], scan_text)
     if app.get("summary") and (newly_entered or app_hit or len(history) < 2):
         outfit_key = sp_ent.get("outfit", "default")
         outfit_desc = (app.get("outfits") or {}).get(outfit_key, "")
@@ -393,16 +393,16 @@ def _build_char_profile(cid, pack, state, history, dec, chars, user, mode_key, s
             vibe_key in ("sensual", "intimate", "dramatic")
             and bool(_VIBE_MODULE_RE.search(f"{mod.get('id', '')} {mod.get('type', '')} {mod.get('when', '')} {' '.join(mod.get('keywords') or [])}"))
         )
-        if mod["id"] in mod_ids or _match_keywords(mod.get("keywords") or [], scan_text) or vibe_mod_hit:
+        if mod["id"] in mod_ids or match_keywords(mod.get("keywords") or [], scan_text) or vibe_mod_hit:
             m_txt = rpformat.fill_placeholders(mod["content"], user, cname)
-            prof_lines.append(f"- [{mod.get('type', 'module').upper()}]: {_sanitize_z4_text(m_txt)}")
+            prof_lines.append(f"- [{mod.get('type', 'module').upper()}]: {sanitize_z4_text(m_txt)}")
     return cname, prof_lines
 
 
 def compile_context_4zones(pack, state, history, dec, active_lore=None, v3_pack=None):
     """Pha 2 (0ms, $0): Bien dich Context Window 4 Zone toi uu KV Cache & Recency Bias."""
     history = rp_history(history)
-    state = _ensure_v2_state(pack, state)
+    state = ensure_v2_state(pack, state)
     chars = pack.get("characters") or {}
     cast = cast_by_id(pack)
     user = user_name_of(pack)
@@ -578,7 +578,7 @@ def compile_context_4zones(pack, state, history, dec, active_lore=None, v3_pack=
         hit = (
             (e["id"] in loc_lore_ids)
             or (e["id"] in dir_lore_ids)
-            or (e.get("activation") == "keyword" and _match_keywords(e.get("keys") or [], scan_text))
+            or (e.get("activation") == "keyword" and match_keywords(e.get("keys") or [], scan_text))
         )
         if hit:
             cand_entries.append({
@@ -609,16 +609,16 @@ def compile_context_4zones(pack, state, history, dec, active_lore=None, v3_pack=
         keys = entry["keys"]
         eid = entry["id"]
 
-        if _is_mode_mismatched_lore(title, c_txt, mode_key):
+        if is_mode_mismatched_lore(title, c_txt, mode_key):
             continue
-        owner = _classify_char_lore_owner(title, c_txt, sp, cast, active_cids=(scene_cids if is_scene_all else None))
+        owner = classify_char_lore_owner(title, c_txt, sp, cast, active_cids=(scene_cids if is_scene_all else None))
         if owner == "foreign" and (sp in chars or (is_scene_all and scene_cids)):
             continue
         if _is_redundant_with_profile(c_txt, z4_speaker):
             continue
         if owner == "speaker" and (sp in chars or (is_scene_all and scene_cids)):
             extra_lim = 900 if isinstance(v3_pack, dict) else 2500
-            extra_line = _sanitize_z4_text(f"- [Bổ sung hồ sơ] {title}: {c_txt}" if is_scene_all else f"- [Bổ sung hồ sơ {sp_name}] {title}: {c_txt}")
+            extra_line = sanitize_z4_text(f"- [Bổ sung hồ sơ] {title}: {c_txt}" if is_scene_all else f"- [Bổ sung hồ sơ {sp_name}] {title}: {c_txt}")
             if speaker_extra_chars == 0 or speaker_extra_chars + len(extra_line) <= extra_lim:
                 clipped = extra_line if len(extra_line) <= extra_lim else extra_line[: extra_lim - 3] + "..."
                 speaker_extra_lines.append(clipped)
@@ -631,25 +631,25 @@ def compile_context_4zones(pack, state, history, dec, active_lore=None, v3_pack=
             fetish_terms = _SITUATIONAL_FETISH_RE.findall(head) + [
                 s.strip() for s in re.split(r"[:,/\-()&]+", title) if len(s.strip()) >= 4
             ]
-            if not (_match_keywords(keys, scan_text) or _match_keywords(fetish_terms, scan_text)):
+            if not (match_keywords(keys, scan_text) or match_keywords(fetish_terms, scan_text)):
                 continue
         elif _GENERAL_NSFW_GLOSSARY_RE.search(head):
-            if not (vibe_key in ("sensual", "intimate") or _INTIMATE_VIBE_RE.search(scan_text) or _SENSUAL_VIBE_RE.search(scan_text) or _match_keywords(keys, scan_text)):
+            if not (vibe_key in ("sensual", "intimate") or _INTIMATE_VIBE_RE.search(scan_text) or _SENSUAL_VIBE_RE.search(scan_text) or match_keywords(keys, scan_text)):
                 continue
         elif _CLOTHING_STATE_LORE_RE.search(head):
-            if not (vibe_key in ("sensual", "intimate") or _match_keywords(keys or _CLOTHING_TRIGGER_WORDS, scan_text)):
+            if not (vibe_key in ("sensual", "intimate") or match_keywords(keys or _CLOTHING_TRIGGER_WORDS, scan_text)):
                 continue
             is_clothing = True
 
         score = 100 if (eid in loc_lore_ids or eid in dir_lore_ids) else 0
         t_segs = [s.strip() for s in re.split(r"[:,/\-()&]+", title) if len(s.strip()) >= 4]
-        if _match_keywords(keys, hot_text) or _match_keywords(t_segs, hot_text):
+        if match_keywords(keys, hot_text) or match_keywords(t_segs, hot_text):
             score += 60
-        elif _match_keywords(keys, scan_text):
+        elif match_keywords(keys, scan_text):
             score += 35
         else:
             score += 10
-        world_candidates.append((score, is_clothing, _sanitize_z4_text(f"- {title}: {c_txt}")))
+        world_candidates.append((score, is_clothing, sanitize_z4_text(f"- {title}: {c_txt}")))
 
     if speaker_extra_lines:
         z4_speaker += "\n" + "\n".join(speaker_extra_lines)

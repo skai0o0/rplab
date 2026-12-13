@@ -145,7 +145,7 @@ def select_translator_lore(pack, state, history, dec, active_lore=None, char_bud
         hit = (
             (eid in loc_lore_ids)
             or (eid in dir_lore_ids)
-            or (act == "keyword" and group._match_keywords(keys, scan_text))
+            or (act == "keyword" and group.match_keywords(keys, scan_text))
             or (act == "constant" and is_gloss)
         )
         if hit:
@@ -167,21 +167,21 @@ def select_translator_lore(pack, state, history, dec, active_lore=None, char_bud
         if not c_txt or c_txt in seen_contents:
             continue
         seen_contents.add(c_txt)
-        if group._is_mode_mismatched_lore(title, c_txt, mode_key):
+        if group.is_mode_mismatched_lore(title, c_txt, mode_key):
             continue
-        if (sp in chars or is_scene_all) and group._classify_char_lore_owner(title, c_txt, sp, cast, active_cids=active_cids) == "foreign":
+        if (sp in chars or is_scene_all) and group.classify_char_lore_owner(title, c_txt, sp, cast, active_cids=active_cids) == "foreign":
             continue
 
         score = 0
         if _TRANS_GLOSSARY_RE.search(f"{title}\n{c_txt[:120]}"):
             score += 120
-        if group._match_keywords(keys, hot_text):
+        if group.match_keywords(keys, hot_text):
             score += 60
-        elif group._match_keywords(keys, scan_text) or (eid in dir_lore_ids) or (eid in loc_lore_ids):
+        elif group.match_keywords(keys, scan_text) or (eid in dir_lore_ids) or (eid in loc_lore_ids):
             score += 35
         else:
             score += 10
-        scored.append((score, idx, title, group._sanitize_z4_text(c_txt)))
+        scored.append((score, idx, title, group.sanitize_z4_text(c_txt)))
 
     scored.sort(key=lambda item: (-item[0], item[1]))
 

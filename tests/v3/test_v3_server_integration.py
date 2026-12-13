@@ -245,7 +245,7 @@ class V3ServerIntegrationTests(unittest.TestCase):
         with (
             patch.object(server, "env", return_value="test-or-key"),
             patch.object(server.v3_pipeline, "make_embedder", return_value=embedder),
-            patch.object(server.turn_pipeline.group, "_has_extract_auth", return_value=True),
+            patch.object(server.turn_pipeline.group, "has_extract_auth", return_value=True),
             patch.object(server.turn_pipeline.group, "extract_json", side_effect=fake_extract),
             patch.object(server.turn_pipeline.group, "direct", side_effect=fake_direct),
             patch.object(server, "stream_fn_for", return_value=fake_writer_no_cost),

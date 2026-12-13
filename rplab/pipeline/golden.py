@@ -22,7 +22,7 @@ from typing import Any
 from rplab.domains.presence import ensure_v3_state
 from rplab.epistemic import scenes as scene_clock
 from rplab.epistemic.projection import project_history
-from rplab.pipeline.compiler import _ensure_v2_state
+from rplab.pipeline.compiler import ensure_v2_state
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_GOLDEN = ROOT / "samples" / "golden_scenes.json"
@@ -41,7 +41,7 @@ def load_golden(path: str | Path = DEFAULT_GOLDEN) -> tuple[dict, list[dict]]:
 
 def initial_state(pack: dict, scene: dict, *, three_request_mode: bool = True) -> dict:
     """Fresh simulation state prepared like the server does, with the scene's start positions."""
-    state = _ensure_v2_state(pack, {})  # bootstrap from the world card (clock, cast positions…)
+    state = ensure_v2_state(pack, {})  # bootstrap from the world card (clock, cast positions…)
     state["simulation_enabled"] = True
     state["three_request_mode"] = three_request_mode
     state = ensure_v3_state(pack, state)

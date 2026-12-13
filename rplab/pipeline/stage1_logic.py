@@ -12,6 +12,7 @@ from rplab.epistemic import continuity
 from rplab.epistemic.embeddings import HybridRetriever, OpenRouterEmbedder
 from rplab.epistemic import projection as epistemic
 from . import request_budget as rb
+from rplab.text import names
 
 STAGE1_SYSTEM_PROMPT = (
     "Bạn là tầng Logic phân rã ngữ cảnh cho RP Lab V3 (chỉ dùng góc nhìn người chơi).\n"
@@ -453,9 +454,9 @@ def run_stage1(
                 result["vocatives"] = voc_cam
                 result["participant_roles"] = []
             continue
-        ev_unquoted = continuity._strip_quotes(ev_text)
+        ev_unquoted = names.strip_quotes(ev_text)
         voc_at_user = continuity.resolve_vocative_addressees(pack, ev_text, present_at_user)
-        has_user_speech = bool(continuity._QUOTED_RE.search(ev_text))
+        has_user_speech = bool(names.QUOTED_RE.search(ev_text))
         moved_with_user = {
             m["actor_id"] for m in applied_moves
             if m["actor_id"] != "user" and m.get("to") == u_loc_now
@@ -465,7 +466,7 @@ def run_stage1(
             if has_user_speech
             else [c for c in voc_at_user if c not in moved_with_user]
         )
-        mentioned_all = continuity._find_names(pack, ev_unquoted or ev_text, list(chars_map.keys()))
+        mentioned_all = names.find_names(pack, ev_unquoted or ev_text, list(chars_map.keys()))
 
         offscreen_by_loc: dict[str, list[str]] = {}
         for cid in mentioned_all:

@@ -171,7 +171,7 @@ class PostRenderTests(unittest.TestCase):
     def test_legacy_state_keeps_explicit_empty_presence_and_saved_edge(self):
         edge = {**self.authored_edge, "level": 81, "lock": "manual"}
         legacy = {"co_mat": [], "thoi_gian": "15:28", "relationships": {"edges": {self.first: {"user": edge}}}}
-        migrated = group._ensure_v2_state(self.pack, legacy)
+        migrated = group.ensure_v2_state(self.pack, legacy)
         self.assertEqual(migrated["co_mat"], [])
         self.assertEqual(migrated["active_channel"]["participants"], ["user"])
         self.assertEqual((migrated["clock"]["hour"], migrated["clock"]["minute"]), (15, 28))
