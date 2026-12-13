@@ -121,6 +121,89 @@
     }
   }
 
+  // ---- Director slash commands typed in the chat box -------------------------------------
+  const SERVER_CMDS = ['/skip', '/move', '/mood', '/rel', '/fact', '/mute', '/unmute', '/checkpoint'];
+
+  function _fold(s) {
+    return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase().trim();
+  }
+
+  function _toast(msg, isErr) {
+    let t = document.getElementById('directorToast');
+    if (!t) {
+      t = document.createElement('div');
+      t.id = 'directorToast';
+      t.className = 'director-toast';
+      document.body.append(t);
+    }
+    t.textContent = msg;
+    t.classList.toggle('err', !!isErr);
+    t.classList.add('show');
+    clearTimeout(t._timer);
+    t._timer = setTimeout(() => t.classList.remove('show'), isErr ? 4200 : 2600);
+  }
+
+  function _setCamera(query) {
+    const sel = _el('cameraLocSelect');
+    if (!sel) return false;
+    const q = _fold(query);
+    if (!q) { sel.value = '__user__'; updateToggleBadge(); return true; }
+    const opts = Array.from(sel.options).filter(o => o.value !== '__user__');
+    const hit = opts.find(o => _fold(o.value) === q.replace(/\s+/g, '_'))
+      || opts.find(o => _fold(o.textContent).includes(q));
+    if (!hit) return false;
+    sel.value = hit.value;
+    updateToggleBadge();
+    return true;
+  }
+
+  async function runCommand(rawText) {
+    const text = String(rawText || '').trim();
+    const head = (text.split(/\s+/)[0] || '').toLowerCase();
+    const arg = text.slice(head.length).trim();
+    if (head === '/goto') {
+      refreshCameraOptions();
+      if (_setCamera(arg)) _toast(arg ? 'Camera: ' + _el('cameraLocSelect').selectedOptions[0].textContent.trim() : 'Camera theo người chơi');
+      else _toast('Không tìm thấy địa điểm "' + arg + '"', true);
+      return true;
+    }
+    if (head === '/say') {
+      const m = arg.match(/^@(\S+)\s*([\s\S]*)$/);
+      const cid = m && _ctx.resolveChar ? _ctx.resolveChar(m[1]) : null;
+      if (!cid) { _toast('Cú pháp: /say @Vy <hướng nói>', true); return true; }
+      const noteEl = _el('directorNoteInput');
+      if (noteEl && m[2]) noteEl.value = m[2].trim();
+      updateToggleBadge();
+      _ctx.startTurn && _ctx.startTurn('', cid, 'đạo diễn chỉ định người nói');
+      return true;
+    }
+    if (!SERVER_CMDS.includes(head)) return false;
+    if (!_ctx || _ctx.isBusy?.()) return true;
+    const sid = _ctx.getSessionId();
+    const st0 = _ctx.getState();
+    if (!sid || !st0 || st0.simulation_enabled !== true) {
+      _toast('Lệnh đạo diễn chỉ chạy trên phiên mô phỏng V3 đã lưu.', true);
+      return true;
+    }
+    if (_ctx.ensureSynced && !await _ctx.ensureSynced()) { _toast('Không đồng bộ được phiên.', true); return true; }
+    try {
+      const st = _ctx.getState();
+      const r = await fetch('/api/group/director', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ session_id: sid, simulation_revision: st.simulation_revision || 0, command: text }),
+      });
+      const j = await r.json();
+      if (!r.ok || j.error) throw new Error(j.error || ('HTTP ' + r.status));
+      if (sid !== _ctx.getSessionId()) return true;
+      if (j.state) _ctx.applyRemoteUpdate({ state: j.state, history: j.history });
+      _toast(j.summary || 'Đã áp dụng');
+    } catch (e) {
+      _toast(e.message, true);
+    }
+    return true;
+  }
+
   function init(ctx) {
     _ctx = ctx;
     const toggleBtn = _el('directorToggleBtn');
@@ -153,5 +236,6 @@
     getPayload,
     consumeAfterCommit,
     injectEvent,
+    runCommand,
   };
 })();

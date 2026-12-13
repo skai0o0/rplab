@@ -237,11 +237,21 @@ def atom_search_text(atom: dict) -> str:
     return text
 
 
+def is_from_future(item: dict, now_clock: dict | None) -> bool:
+    """True when ``item['clock']`` is later than ``now_clock`` (both known)."""
+    if not item.get("clock") or not now_clock:
+        return False
+    diff = scenes.clock_diff_minutes(item.get("clock"), now_clock)
+    return diff is not None and diff < 0
+
+
 def atoms_to_search_items(atoms: list[dict], now_clock: dict | None = None) -> list[dict]:
     items = []
     for a in atoms or []:
         if not isinstance(a, dict) or not a.get("summary") or not isinstance(a.get("witnesses"), list):
             continue
+        if is_from_future(a, now_clock):
+            continue  # causality: nobody remembers what has not happened yet (e.g. after a clock edit)
         items.append({
             "tier": "memory_atom",
             "cache_key": f"atom:{a.get('atom_id') or a['source_hash']}:{a.get('event_idx', 0)}:{_norm_words(a['summary'])[:40]}",
