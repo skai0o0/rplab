@@ -470,10 +470,52 @@ def commit_regenerated_turn(session_id, request_id, revision, index, commit, sna
         return response, cutoff
 
 
+def merge_v3_consolidation(session_id: str, patch: dict, *, db_path: str | None = None) -> dict | None:
+    """Merge scene consolidation & memory lifecycle cleanup into state without bumping simulation_revision."""
+    if not isinstance(session_id, str) or not session_id.strip() or not isinstance(patch, dict):
+        return None
+    with _LOCK, _db(db_path) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute(
+            "SELECT mode, pack_json, state_json, history_json FROM sessions WHERE id = ?",
+            (session_id,),
+        ).fetchone()
+        current = _loads(row["state_json"], {}) if row else {}
+        if not row or row["mode"] != "group" or not isinstance(current, dict) or current.get("simulation_enabled") is not True:
+            return None
+        pack = _loads(row["pack_json"], {})
+        history = _loads(row["history_json"], [])
+        cur_upto = max(0, int(current.get("summarized_upto") or 0))
+        new_upto = max(0, int(patch.get("summarized_upto") or 0))
+        if new_upto < cur_upto:
+            return current
+        if new_upto > cur_upto or (not current.get("scene_capsules") and patch.get("scene_capsules")):
+            current["scene_capsules"] = copy.deepcopy(patch.get("scene_capsules") or [])
+            current["arc_summaries"] = copy.deepcopy(patch.get("arc_summaries") or [])
+            current["summarized_upto"] = new_upto
+        from rplab.epistemic import scenes as v3_scenes
+        rp_len = len([
+            m for m in (history or [])
+            if isinstance(m, dict) and m.get("in_context") is not False and m.get("speaker") != "command"
+        ])
+        v3_scenes.expire_stale_memory(
+            pack if isinstance(pack, dict) else {},
+            current,
+            current_turn=rp_len,
+            closed_scene=bool(patch.get("closed_scene", new_upto > cur_upto)),
+        )
+        conn.execute(
+            "UPDATE sessions SET state_json = ?, updated_at = ? WHERE id = ?",
+            (_dumps(current), time.time(), session_id),
+        )
+        return current
+
+
 def timeline_action(session_id, revision, action, *, label=None, checkpoint_id=None, changes=None, editor=None, trace_sid=None, db_path=None):
     """Perform one timeline operation against an existing session under a revision CAS."""
     if (not isinstance(session_id, str) or not session_id.strip() or isinstance(revision, bool)
-            or not isinstance(revision, int) or revision < 0 or action not in ("list", "checkpoint", "branch", "restore", "preview", "apply")):
+            or not isinstance(revision, int) or revision < 0
+            or action not in ("list", "checkpoint", "branch", "restore", "preview", "apply", "close_scene")):
         raise ValueError("Yêu cầu timeline không hợp lệ.")
     if label is not None and (not isinstance(label, str) or len(label) > 120):
         raise ValueError("Tên checkpoint hoặc nhánh không hợp lệ.")
@@ -528,6 +570,23 @@ def timeline_action(session_id, revision, action, *, label=None, checkpoint_id=N
                 conn.execute("UPDATE sessions SET state_json=?, updated_at=? WHERE id=?", (_dumps(new_state), time.time(), session_id))
                 conn.execute("DELETE FROM simulation_commits WHERE session_id=?", (session_id,))
                 result.update(state=new_state, history=history, pack=pack)
+        elif action == "close_scene":
+            from rplab.domains import presence as v3_presence
+            from rplab.epistemic import scenes as v3_scenes
+            create_checkpoint("Trước khi chốt cảnh")
+            new_state = v3_presence.ensure_v3_state(pack, copy.deepcopy(state))
+            rp_len = len([
+                m for m in history
+                if isinstance(m, dict) and m.get("in_context") is not False and m.get("speaker") != "command"
+            ])
+            cons = v3_scenes.consolidate_scene_deterministic(
+                pack, new_state, history, end_index=rp_len, reason="manual_close_scene",
+            )
+            cons.pop("_segments", None)
+            new_state["simulation_revision"] = revision + 1
+            conn.execute("UPDATE sessions SET state_json=?, updated_at=? WHERE id=?", (_dumps(new_state), time.time(), session_id))
+            conn.execute("DELETE FROM simulation_commits WHERE session_id=?", (session_id,))
+            result.update(state=new_state, history=history, pack=pack, consolidation=cons)
         elif action == "restore":
             create_checkpoint("Trước khi khôi phục")
             restored = _loads(target["state_json"], {})
@@ -544,6 +603,77 @@ def timeline_action(session_id, revision, action, *, label=None, checkpoint_id=N
         result["checkpoints"] = [{"id": item["id"], "label": item["label"]} for item in conn.execute(
             "SELECT id,label FROM timeline_checkpoints WHERE session_id=? ORDER BY created_at, id", (session_id,)).fetchall()]
         return result
+
+
+def inject_simulation_event(session_id: str, revision: int, location_id: str | None, text: str, *, db_path: str | None = None) -> dict[str, Any]:
+    """Inject a witnessed environmental event into `location_id` (only local actors witness it)."""
+    if (not isinstance(session_id, str) or not session_id.strip() or isinstance(revision, bool)
+            or not isinstance(revision, int) or revision < 0 or not isinstance(text, str) or not text.strip()):
+        raise ValueError("Phiên, revision hoặc nội dung biến cố không hợp lệ.")
+    clean_text = text.strip()[:1200]
+    with _LOCK, _db(db_path) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute("SELECT * FROM sessions WHERE id = ?", (session_id,)).fetchone()
+        state = _loads(row["state_json"], {}) if row else {}
+        if not row or row["mode"] != "group" or not isinstance(state, dict) or state.get("simulation_enabled") is not True:
+            raise DeleteSessionNotFound("Không tìm thấy phiên mô phỏng nhóm.")
+        if state.get("simulation_revision") != revision:
+            raise DeleteRevisionConflict("Phiên đã thay đổi. Hãy tải lại.")
+        pack = _loads(row["pack_json"], {})
+        history = _loads(row["history_json"], [])
+        if not isinstance(pack, dict) or not isinstance(history, list):
+            raise ValueError("Dữ liệu phiên không hợp lệ.")
+
+        from rplab.domains import living_world as v3_living, presence as v3_presence
+        new_state = v3_presence.ensure_v3_state(pack, copy.deepcopy(state))
+        locations = new_state.get("locations") or {}
+        entities = new_state.get("entities") or {}
+        target_loc = (location_id or "").strip() or (entities.get("user") or {}).get("location_id")
+        if not target_loc or target_loc not in locations:
+            raise ValueError(f"Địa điểm '{target_loc}' không tồn tại.")
+
+        witnesses = v3_presence.present_entities_at(pack, new_state, target_loc)
+        clock = copy.deepcopy(new_state.get("clock") or {})
+        ev_obj = {
+            "kind": "director_event",
+            "actor_id": "nguoi_dan_truyen",
+            "delivery_state": "public_room",
+            "text": clean_text,
+            "witnesses": list(witnesses),
+            "observers": [],
+            "location_id": target_loc,
+            "clock": clock,
+        }
+        lw = v3_living.ensure_living_world(new_state)
+        lw.setdefault("log", []).append(copy.deepcopy(ev_obj))
+        if len(lw["log"]) > 60:
+            lw["log"] = lw["log"][-60:]
+
+        next_tid = max([int(m.get("turn_id") or 0) for m in history if isinstance(m, dict)] + [0]) + 1
+        loc_name = str((locations.get(target_loc) or {}).get("name") or target_loc)
+        hist_entry = {
+            "turn_id": next_tid,
+            "speaker": "nguoi_dan_truyen",
+            "speaker_name": "Người dẫn chuyện",
+            "content": clean_text,
+            "delivery_state": "public_room",
+            "channel_type": "in_person",
+            "witnesses": list(witnesses),
+            "observers": [],
+            "events": [ev_obj],
+            "director_event": {"location_id": target_loc, "location_name": loc_name},
+        }
+        history.append(hist_entry)
+        q_state = new_state.setdefault("v3_turn_queue", {})
+        if isinstance(q_state, dict):
+            q_state["scene_location_id"] = target_loc
+        new_state["simulation_revision"] = revision + 1
+        conn.execute(
+            "UPDATE sessions SET state_json=?, history_json=?, turn_count=?, updated_at=? WHERE id=?",
+            (_dumps(new_state), _dumps(history), len(history), time.time(), session_id),
+        )
+        conn.execute("DELETE FROM simulation_commits WHERE session_id=?", (session_id,))
+        return {"ok": True, "state": new_state, "history": history, "event": hist_entry}
 
 
 def delete_simulation_message(session_id, revision, index, trace_sid, *, db_path=None):

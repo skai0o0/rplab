@@ -222,6 +222,23 @@ details.side-sec .sec-body>*:first-child{margin-top:0}
 .ab-col .ab-txt{white-space:pre-wrap;font-size:13px;line-height:1.5;max-height:360px;overflow:auto}
 @media (max-width:760px){.ab-grid{grid-template-columns:1fr}}
 .mode-toggle{display:flex;gap:4px;margin-top:4px}.mode-toggle button{flex:1;padding:5px 8px;font-size:12px}.mode-toggle button.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:600}
+#godModeDlg{width:95vw;max-width:920px;max-height:90vh;padding:0;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--text)}
+#godModeDlg::backdrop{background:rgba(0,0,0,.45)}
+#godModeDlg .dh{display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid var(--line);background:var(--panel)}
+#godModeDlg .dh b{font-size:14px}
+#godModeDlg .xbody{padding:12px 14px;overflow:auto;max-height:calc(90vh - 108px)}
+.gm-card{border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-bottom:10px;background:var(--soft)}
+.gm-card h4{margin:0 0 8px 0;font-size:13px}
+.gm-row{display:flex;gap:8px;align-items:center}
+.gm-grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.gm-grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+@media (max-width:640px){.gm-grid2,.gm-grid3{grid-template-columns:1fr}}
+.gm-list{margin:4px 0 6px 16px;padding:0;font-size:12px;line-height:1.45}
+.gm-cp-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px dashed var(--line);font-size:12.5px}
+.gm-cp-row:last-child{border-bottom:none}
+.dir-bar{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:6px 10px;margin-bottom:6px;border:1px solid var(--line);border-radius:8px;background:var(--soft);font-size:12px}
+.dir-bar.hidden{display:none}
+#directorToggleBtn.on{border-color:var(--accent);color:var(--accent);background:rgba(47,111,214,.12);font-weight:600}
 </style>
 </head>
 <body>
@@ -510,6 +527,7 @@ details.side-sec .sec-body>*:first-child{margin-top:0}
     <span class="title" id="title">Group chat v2</span>
     <span id="sessionCost" class="session-cost" style="display:none" title="Tổng chi phí phiên này"></span>
     <div id="topbarMenu" class="topbar-actions">
+      <button id="godModeBtn" title="God Mode: đồng hồ, tâm lý 3 trục, soi ký ức, chốt cảnh &amp; checkpoint">⚡ God Mode</button>
       <button id="debugBtn" title="Bật/tắt chế độ Debug (Suy nghĩ, Đạo diễn, Lorebook, Chấm, Biên dịch, Trạng thái, X-Ray)">🐞 Debug</button>
       <button id="previewBtn" title="Xem trước Prompt 4 Zone của lượt tiếp theo">👁 Xem trước Prompt</button>
       <button id="undoBtn" title="Hoàn tác lượt cuối (khôi phục cả trạng thái)">↶ Hoàn tác</button>
@@ -523,6 +541,13 @@ details.side-sec .sec-body>*:first-child{margin-top:0}
   <button type="button" id="jumpBottomBtn" title="Cuộn xuống tin mới nhất">↓ Tin mới nhất</button>
   <div id="composer">
     <div id="cmdSuggest" class="cmd-suggest hidden"></div>
+    <div id="directorBar" class="dir-bar hidden">
+      <select id="cameraLocSelect" title="Chọn địa điểm đặt camera cảnh (hỗ trợ diễn cảnh vắng mặt người chơi)" style="max-width:230px;padding:3px 6px;font-size:12px"><option value="__user__">🎥 Camera: Theo người chơi</option></select>
+      <input id="directorNoteInput" placeholder="Chỉ đạo ẩn cho đạo diễn/nhân vật lượt này…" style="flex:1;min-width:170px;padding:4px 8px;font-size:12px">
+      <label style="display:inline-flex;align-items:center;gap:4px;margin:0;white-space:nowrap;font-size:11.5px"><input id="directorPinChk" type="checkbox">Ghim</label>
+      <input id="directorEventInput" placeholder="Bơm biến cố môi trường tại điểm camera…" style="flex:1;min-width:170px;padding:4px 8px;font-size:12px">
+      <button type="button" id="directorEventBtn" class="small" title="Bơm biến cố (/event) chỉ cho người đang có mặt tại điểm camera">⚡ Bơm biến cố</button>
+    </div>
     <div class="inner">
     <select id="channelMode" title="Kênh giao tiếp lượt này">
       <option value="auto">Kênh: Tự động</option>
@@ -534,6 +559,7 @@ details.side-sec .sec-body>*:first-child{margin-top:0}
       <option value="auto">Gọi: Tự động</option>
     </select>
     <button type="button" id="routeToggleBtn" class="route-btn" title="Chuyển nhanh giữa Model chính và Model dự phòng">⚡ Chính</button>
+    <button type="button" id="directorToggleBtn" class="route-btn" title="Bật/tắt thanh Đạo diễn: chỉ đạo ẩn, camera ngoài cảnh, bơm biến cố">🎬 Đạo diễn</button>
     <textarea id="input" placeholder="Bạn nói, nhắn tin, gõ /state @Tên hoặc làm gì… (Enter gửi, Shift+Enter xuống dòng; để trống bấm ▶ Tiếp diễn)"></textarea>
     <button id="contBtn" title="Không nói gì, để các nhân vật tiếp diễn">▶ Tiếp diễn</button>
     <button id="sendBtn" class="primary">Gửi</button>
@@ -567,9 +593,25 @@ details.side-sec .sec-body>*:first-child{margin-top:0}
   </div>
   <div class="db" id="relBody"></div>
 </dialog>
+<dialog id="godModeDlg">
+  <div class="dh">
+    <b>⚡ God Mode — World Simulator Control</b>
+    <span id="gmStatus" style="font-size:12px;margin-left:auto"></span>
+    <button type="button" onclick="$('godModeDlg').close()">Đóng</button>
+  </div>
+  <div class="tabs" id="gmTabs">
+    <button type="button" class="tab-btn on" data-tab="world">① Thế giới &amp; Chốt cảnh</button>
+    <button type="button" class="tab-btn" data-tab="actor">② Nhân vật &amp; 3 Trục</button>
+    <button type="button" class="tab-btn" data-tab="memory">③ Soi Ký ức &amp; Cấy sự thật</button>
+    <button type="button" class="tab-btn" data-tab="timeline">④ Checkpoint &amp; Rẽ nhánh</button>
+  </div>
+  <div class="xbody" id="gmBody"></div>
+</dialog>
 
 <script src="/static/js/occupied_map.js"></script>
 <script src="/static/js/xray_helpers.js"></script>
+<script src="/static/js/god_mode.js"></script>
+<script src="/static/js/director_controls.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const store = {
@@ -1376,15 +1418,30 @@ function renderState({ normalize = true } = {}) {
     return `<div class="mem-item"><span class="badge ${cls}">${lbl}</span>${esc(f.text)}<div style="color:var(--muted)">Biết: ${esc(kb)}</div></div>`;
   }).join('');
 
-  // 2-tier Scene Summaries
+  // 2-tier Scene Summaries (V3 Scene Capsules / Arc Summaries + V2 fallback)
+  const capsules = viewState.scene_capsules || [];
+  const arcSums = viewState.arc_summaries || [];
   const scenes = viewState.recent_scenes || [];
   const arc = viewState.story_arc || '';
   const fallbackSumm = viewState.tom_tat || '';
-  const hasSumm = scenes.length || arc || fallbackSumm;
+  const hasV3Summ = capsules.length || arcSums.length;
+  const hasSumm = hasV3Summ || scenes.length || arc || fallbackSumm;
   $('summaryBox').style.display = hasSumm ? '' : 'none';
-  $('summaryText').textContent = (scenes.length || arc)
-    ? ((arc ? '[ĐẠI CƯƠNG CỐT TRUYỆN]\n' + arc + '\n\n' : '') + scenes.map(s => typeof s === 'string' ? s : s.text).join('\n\n'))
-    : fallbackSumm;
+  if (hasV3Summ) {
+    const parts = [];
+    if (arcSums.length) {
+      parts.push('[ĐẠI CƯƠNG CỐT TRUYỆN]\n' + arcSums.map(a => `- (${(a.witnesses || []).map(nameOf).join(', ')}) ${a.summary}`).join('\n'));
+    }
+    if (capsules.length) {
+      parts.push('[CÁC SCENE CAPSULES]\n' + capsules.map(c => `- [#${c.start_turn}–#${c.end_turn} · ${c.time_start || '?'}–${c.time_end || '?'} · ${c.location_name || ''} · chứng kiến: ${(c.witnesses || []).map(nameOf).join(', ')}] ${c.summary}`).join('\n'));
+    }
+    $('summaryText').textContent = parts.join('\n\n');
+  } else {
+    $('summaryText').textContent = (scenes.length || arc)
+      ? ((arc ? '[ĐẠI CƯƠNG CỐT TRUYỆN]\n' + arc + '\n\n' : '') + scenes.map(s => typeof s === 'string' ? s : s.text).join('\n\n'))
+      : fallbackSumm;
+  }
+  if (window.RPLabDirector && !readOnly) window.RPLabDirector.refreshCameraOptions();
 }
 
 function formatCostBreakdown(cb) {
@@ -2085,6 +2142,7 @@ async function turn(userMsg, forceSpeaker, depth, forceReason, routeOverride) {
     force_reason: forceReason || null,
     options: turnOpts,
     lorebooks: books.filter(b => b.enabled),
+    ...(window.RPLabDirector && depth === 0 ? window.RPLabDirector.getPayload() : {}),
   };
   const chat = $('chat');
   chat.querySelectorAll('.turn-error').forEach(node => node.remove());
@@ -2231,6 +2289,7 @@ async function turn(userMsg, forceSpeaker, depth, forceReason, routeOverride) {
           committed = true;
           const userLoc = (state.entities && state.entities.user && state.entities.user.location_id) || state.dia_diem;
           m.stateInfo = Object.assign({}, ev.info, { after: locationPath(userLoc).pop() + ' · ' + formatClock(state.clock) });
+          if (window.RPLabDirector && depth === 0) window.RPLabDirector.consumeAfterCommit();
           renderState({ normalize: false }); refresh(); saveAll({ syncDb: false });
         }
         else if (ev.type === 'usage') { m.usage = ev; refresh(); updateSessionCost(); }
@@ -2381,6 +2440,7 @@ const CMD_LIST = [
   { cmd: '/ooc ', desc: 'Hỏi Game Master' },
   { cmd: '/mem @', desc: 'Bộ nhớ & witnesses' },
   { cmd: '/pronoun @', desc: 'Khóa xưng hô (VD: tui bà)' },
+  { cmd: '/event ', desc: 'Bơm biến cố môi trường vào điểm camera' },
   { cmd: '/help', desc: 'Hướng dẫn lệnh' },
 ];
 function hideSuggest() { const box = $('cmdSuggest'); if (box) { box.innerHTML = ''; box.classList.add('hidden'); } }
@@ -2459,6 +2519,8 @@ if ($('routeToggleBtn')) $('routeToggleBtn').onclick = () => {
 $('sendBtn').onclick = () => {
   const t = $('input').value.trim(); if (!t) return;
   $('input').value = ''; autoResizeInput(); hideSuggest();
+  const evM = t.match(/^\/event\s+([\s\S]+)$/i);
+  if (evM && window.RPLabDirector) { window.RPLabDirector.injectEvent(evM[1]); return; }
   const oocM = t.match(/^\s*([\(\[])\s*ooc\b\s*[:\-]?\s*([\s\S]*)$/i);
   if (t.startsWith('/') || oocM) { runCommand(t); return; }
   const selSp = $('speakerMode') ? $('speakerMode').value : 'auto';
@@ -2651,6 +2713,7 @@ $('previewBtn').onclick = async () => {
   $('xrayBody').innerHTML = '<div style="color:var(--muted)">Đang dựng 4 Zone...</div>';
   $('xrayDlg').showModal();
   try {
+    const selSp = $('speakerMode') ? $('speakerMode').value : 'auto';
     const r = await fetch('/api/group/preview', {
       method: 'POST',
       body: JSON.stringify({
@@ -2658,9 +2721,11 @@ $('previewBtn').onclick = async () => {
         state,
         history: rpHist.map(m => ({ turn_id: m.turn_id, speaker: m.speaker, content: m.content, channel_type: m.channel_type, witnesses: m.witnesses })),
         user_msg: userMsg,
+        force_speaker: (selSp && selSp !== 'auto') ? selSp : null,
         channel_override: $('channelMode').value,
         options: collectOptions(),
         lorebooks: books.filter(b => b.enabled),
+        ...(window.RPLabDirector ? window.RPLabDirector.getPayload() : {}),
       }),
     });
     const j = await r.json();
@@ -2743,6 +2808,31 @@ $('delSessBtn').onclick = async () => {
     renderState(); render(); refreshSessionList();
   }
 };
+
+const _gmCtx = {
+  getPack: () => pack,
+  getState: () => state,
+  getHistory: () => history,
+  getSessionId: () => sessionId,
+  getOptions: () => collectOptions(),
+  nameOf,
+  ensureSynced: () => syncSessionToDB(true),
+  refreshSessions: () => refreshSessionList(),
+  applyRemoteUpdate: upd => {
+    if (upd.pack) pack = upd.pack;
+    if (upd.state) state = upd.state;
+    if (upd.history) history = upd.history;
+    renderState({ normalize: false });
+    render({ preserveScroll: true });
+    saveAll({ syncDb: false });
+  },
+};
+if ($('godModeBtn') && window.RPLabGodMode) {
+  $('godModeBtn').onclick = () => window.RPLabGodMode.open(_gmCtx);
+}
+if (window.RPLabDirector) {
+  window.RPLabDirector.init(_gmCtx);
+}
 
 if (state) ensureV3Default(state);
 renderState(); render(); renderBooks();

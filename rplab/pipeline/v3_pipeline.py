@@ -6,7 +6,7 @@ import copy
 from typing import Any, Callable
 
 from rplab.domains import living_world, location_tracker, pools, presence, spatial, time_engine
-from rplab.epistemic import continuity, memory
+from rplab.epistemic import continuity, memory, scenes
 from rplab.epistemic.embeddings import DEFAULT_EMBED_MODEL, HybridRetriever, OpenRouterEmbedder
 from rplab.epistemic import projection as epistemic
 from . import request_budget as rb, stage1_logic
@@ -85,9 +85,19 @@ def scoped_state_for_viewers(pack: dict, state: dict, viewers: list[str] | tuple
 
     snapshot["story_arc"] = ""
     snapshot["recent_scenes"] = []
-    snapshot["summarized_upto"] = 0
+    snapshot["summarized_upto"] = int(snapshot.get("summarized_upto") or 0)
     snapshot["tom_tat"] = ""
     snapshot["tom_tat_upto"] = 0
+    snapshot["scene_capsules"] = [
+        cap for cap in (snapshot.get("scene_capsules") or [])
+        if isinstance(cap, dict)
+        and ("all" in (cap.get("witnesses") or []) or (vset and vset.issubset(set(cap.get("witnesses") or []))))
+    ]
+    snapshot["arc_summaries"] = [
+        arc for arc in (snapshot.get("arc_summaries") or [])
+        if isinstance(arc, dict)
+        and ("all" in (arc.get("witnesses") or []) or (vset and vset.issubset(set(arc.get("witnesses") or []))))
+    ]
 
     snapshot["hard_memory"] = [
         fact for fact in (snapshot.get("hard_memory") or [])
@@ -109,8 +119,14 @@ def scoped_state_for_viewers(pack: dict, state: dict, viewers: list[str] | tuple
             if isinstance(ev, dict) and vset and vset.issubset(set(ev.get("witnesses") or []))
         ][-15:]
 
-    ch_type = (snapshot.get("active_channel") or {}).get("channel_type", "in_person")
-    if ch_type != "in_person":
+    eff = continuity.resolve_effective_delivery(snapshot)
+    user_loc = ((snapshot.get("entities") or {}).get("user") or {}).get("location_id")
+    entities_map = snapshot.get("entities") or {}
+    all_colocated = bool(user_loc and vset and all(
+        v == "user" or (entities_map.get(v) or {}).get("location_id") == user_loc
+        for v in vset
+    ))
+    if eff["channel_type"] != "in_person" and not all_colocated:
         snapshot["_v3_remote_projection"] = True
         snapshot["dia_diem"] = ""
         snapshot["co_mat"] = []
@@ -178,11 +194,21 @@ def build_v3_context_sections(
         ((decision.get("v3_meta") or {}).get("active_frame"))
         or continuity.get_active_frame(pack, state)
     )
+    eff_frame = dict(frame)
+    if history and history[-1].get("speaker") == "user":
+        u_ds = history[-1].get("delivery_state")
+        if u_ds in pools.INTERACTION_STATE_POOL and pools.INTERACTION_STATE_POOL[u_ds].get("preserves_base_frame") and u_ds != "inner_thought":
+            eff_frame["state_id"] = u_ds
+    eff = continuity.resolve_effective_delivery(state, eff_frame)
+    eff_state_id = eff["state_id"]
+    ch_type = eff["channel_type"]
+    eff_medium = eff["medium"]
+    eff_mode_key = eff["mode_key"]
+
     locations = state.get("locations") or pack.get("locations") or {}
     entities = state.get("entities") or {}
     user_ent = entities.get("user") or {}
     user_loc = user_ent.get("location_id")
-    ch_type = (state.get("active_channel") or {}).get("channel_type", "in_person")
     time_info = decision.get("_v3_time_info") or {}
     clock_str = time_engine.format_clock_rich(state.get("clock"))
 
@@ -200,8 +226,9 @@ def build_v3_context_sections(
         world_lines.append(f"- Thời gian vừa trôi qua ở lượt này: +{mins_elapsed} phút" + (f" ({detail})." if detail else "."))
 
     toward = decision.get("reaction_toward") or "user"
+    loc_id = ((entities.get(speaker) or {}).get("location_id") if speaker in chars else None) or frame.get("location_id") or user_loc
+    speaker_co_located = bool(user_loc and loc_id == user_loc and not user_ent.get("transit"))
     if ch_type == "in_person":
-        loc_id = ((entities.get(speaker) or {}).get("location_id") if speaker in chars else None) or frame.get("location_id") or user_loc
         loc_bc = time_engine.location_breadcrumb(locations, loc_id)
         loc_node = locations.get(loc_id) or {}
         loc_desc = str(loc_node.get("desc") or "").strip()
@@ -230,7 +257,7 @@ def build_v3_context_sections(
         if adj_names:
             world_lines.append(f"- Lối/không gian kề cận: {', '.join(adj_names[:4])}.")
         local_others = [c for c in present if c != speaker]
-        if frame.get("state_id") == "public_room":
+        if eff_state_id == "public_room":
             local_recipients = here_ids or ([speaker] if speaker in chars else ["user"])
         else:
             local_recipients = [
@@ -238,11 +265,25 @@ def build_v3_context_sections(
                 if c == "user" or c in present
             ] or here_ids
     else:
-        loc_id = user_loc
         local_others = [c for c in (frame.get("participants") or []) if c in chars and c != speaker]
         local_recipients = list(frame.get("participants") or ["user"])
         part_names = ", ".join(_name(pack, c) for c in local_recipients)
-        world_lines.append(f"- Kênh liên lạc từ xa ({ch_type}): {part_names}. Không suy diễn vị trí vật lý xung quanh.")
+        loc_bc = time_engine.location_breadcrumb(locations, loc_id) if loc_id else ""
+        if eff_mode_key == "texting":
+            world_lines.append(f"- Kênh nhắn tin qua điện thoại ({ch_type}): {part_names}.")
+        else:
+            world_lines.append(f"- Kênh cuộc gọi qua điện thoại ({eff_state_id}): {part_names}.")
+        if speaker_co_located and loc_id:
+            present = presence.co_located_npcs(pack, state, loc_id)
+            bystanders = [_name(pack, c) for c in present if c != speaker and c not in local_recipients]
+            if eff_state_id == "speakerphone_call":
+                world_lines.append(f"- Vị trí hiện tại: {loc_bc} (đang bật loa ngoài — mọi người tại chỗ đều nghe thấy cuộc gọi).")
+            elif bystanders:
+                world_lines.append(f"- Vị trí hiện tại: {loc_bc} (có {', '.join(bystanders)} ở cùng phòng nhưng KHÔNG đọc/nghe được nội dung riêng trên điện thoại trừ khi bạn chủ động cho xem/nói to).")
+            else:
+                world_lines.append(f"- Vị trí hiện tại: {loc_bc}.")
+        else:
+            world_lines.append("- Hai bên đang ở khác địa điểm; không suy diễn cử chỉ hay vị trí vật lý mặt đối mặt.")
 
     if speaker in chars and (toward == "user" or toward in chars) and toward != speaker and isinstance(pack.get("user"), dict) and pack["user"].get("name"):
         try:
@@ -263,17 +304,16 @@ def build_v3_context_sections(
             pass
 
     world_lines.append(
-        "- Nhận thức thực tế: Nhân vật ý thức rõ giờ giấc, buổi trong ngày và không gian đang đứng; "
-        "nếu thời gian vừa trôi qua đáng kể (như lát sau, hàng chục phút hay chuyển buổi), hãy phản ánh tự nhiên qua nhịp cảnh, tiến độ việc đang làm hoặc lời thoại."
+        "- Nhận thức thực tế: Phản ánh tự nhiên giờ giấc, không gian đang đứng và tiến độ việc đang làm."
     )
 
-    state_spec = pools.INTERACTION_STATE_POOL.get(frame["state_id"]) or pools.INTERACTION_STATE_POOL["public_room"]
+    state_spec = pools.INTERACTION_STATE_POOL.get(eff_state_id) or pools.INTERACTION_STATE_POOL["public_room"]
     witness_names = ", ".join(_name(pack, c) for c in local_recipients) or _name(pack, speaker)
     world_lines.extend([
         "",
         "[TRẠNG THÁI TƯƠNG TÁC & RANH GIỚI TIẾP NHẬN]",
-        f"- Chế độ hiện tại: {state_spec['label']} (`{frame['state_id']}`) — người tiếp nhận tại chỗ: {witness_names}.",
-        f"- Góc nhìn lượt này: {_name(pack, speaker)}. Chỉ dùng dữ kiện thuộc lịch sử/ký ức của góc nhìn này; không bịa sự kiện ở nơi khác hay tiết lộ điều chưa chứng kiến.",
+        f"- Chế độ: {state_spec['label']} (`{eff_state_id}`) — người tiếp nhận: {witness_names}.",
+        f"- Góc nhìn: {_name(pack, speaker)}. Chỉ dùng dữ kiện nhân vật này biết/chứng kiến.",
     ])
 
     # Witness-filtered Memory + Belief + Agenda RAG (skipping turns already in Zone 3 window)
@@ -284,24 +324,48 @@ def build_v3_context_sections(
         all_items,
         viewers,
         session_id=session_id,
-        top_k=5,
+        top_k=2,
         embedder=embedder,
         query_vec=query_vec,
         exclude_turn_ids=exclude_turn_ids,
+        min_score=0.18,
+        min_vector_score=0.45,
     )
     beliefs = memory.resolve_beliefs_for_viewer(pack, state, viewers[0]) if len(viewers) == 1 else []
     agenda_items = memory.active_agenda_for_viewers(state, viewers)
-    lw_logs = [
+    now_clock = state.get("clock") if isinstance(state.get("clock"), dict) else None
+    raw_lw = [
         ev for ev in ((state.get("living_world") or {}).get("log") or [])
         if isinstance(ev, dict) and set(viewers).issubset(set(ev.get("witnesses") or []))
-    ][-5:]
+    ]
+    lw_logs = []
+    for ev in raw_lw[-6:]:
+        ev_clk = ev.get("clock") if isinstance(ev.get("clock"), dict) else None
+        if ev_clk and now_clock:
+            diff = scenes.clock_diff_minutes(ev_clk, now_clock)
+            if diff is not None and diff > 20:
+                continue
+        elif ev not in raw_lw[-2:]:
+            continue
+        lw_logs.append(ev)
+    lw_logs = lw_logs[-2:]
 
     mem_lines: list[str] = []
-    for m in recalled[:5]:
-        mem_lines.append(f"- [{m.get('_retrieval_reason', 'memory')}] {m['text']}")
-    for b in beliefs[:4]:
-        mem_lines.append(f"- [niềm tin:{b['certainty']}] {b['subject']} {b['predicate']}: {b['value']} (nguồn: {_name(pack, b['source_actor'])})")
-    for ag in agenda_items[:3]:
+    for m in recalled[:2]:
+        tid_part = f" · Lượt #{m['turn_id']}" if m.get("turn_id") is not None else ""
+        hhmm = scenes.format_clock_hhmm(m.get("clock"))
+        time_part = f" · {hhmm}" if hhmm else ""
+        sp_part = f" · {_name(pack, m.get('actor_id'))}" if m.get("actor_id") else ""
+        snippet = " ".join(str(m.get("text") or "").split())[:220]
+        mem_lines.append(f"- [Hồi ức{tid_part}{time_part}{sp_part}] {snippet}")
+    for b in beliefs[:3]:
+        age_str = scenes.format_relative_age(b.get("clock"), now_clock) if b.get("clock") else ""
+        hhmm = scenes.format_clock_hhmm(b.get("clock"))
+        time_tag = f"{hhmm}, {age_str}" if hhmm and age_str else (hhmm or age_str)
+        src_lbl = _name(pack, b["source_actor"])
+        meta_lbl = f"{src_lbl}; {time_tag}" if time_tag else src_lbl
+        mem_lines.append(f"- [niềm tin:{b['certainty']}] {b['subject']} {b['predicate']}: {b['value']} ({meta_lbl})")
+    for ag in agenda_items[:2]:
         mem_lines.append(f"- [lịch hẹn] {ag['text']}")
     for ev in lw_logs:
         cleaned_ev = _clean_witness_log_text(ev.get("text"))
@@ -321,6 +385,11 @@ def build_v3_context_sections(
         psych_lines.append(
             f"- Tâm trạng: {ent.get('mood', 'normal')} | Mục tiêu: {ent.get('reaction_goal', 'auto')} | Hành động: {action}."
         )
+        phys = ent.get("physical_state")
+        if isinstance(phys, dict) and phys:
+            phys_txt = "; ".join(f"{k}: {v}" for k, v in phys.items() if str(v or "").strip())
+            if phys_txt:
+                psych_lines.append(f"- Trạng thái cơ thể/trang phục hiện tại: {phys_txt}.")
         rel_targets = []
         if toward and toward != speaker and (toward == "user" or toward in chars):
             rel_targets.append(toward)
@@ -337,13 +406,25 @@ def build_v3_context_sections(
         if decision.get("_collective_all"):
             psych_lines.append("- Lượt gọi 'mọi người/cả nhóm': chỉ viết phản ứng/lời chào của riêng nhân vật lượt này, KHÔNG viết hộ lời thoại của các thành viên khác vì họ sẽ tự đáp nối tiếp.")
 
+    director_note = str(decision.get("director_note") or "").strip()
+    director_block = (
+        f"[CHỈ ĐẠO ĐẠO DIỄN LƯỢT NÀY — ẩn với lịch sử, định hướng diễn xuất nhưng không nhắc lộ ra lời thoại]\n- {director_note}"
+        if director_note
+        else ""
+    )
+
     return {
         "world_awareness": "\n".join(world_lines),
         "rag_block": rag_block,
         "psychology_block": "\n".join(psych_lines),
+        "director_block": director_block,
         "speaker_location_id": loc_id,
         "speaker_location_name": str((locations.get(loc_id) or {}).get("name") or loc_id or ""),
-        "user_co_located": (ch_type != "in_person") or (user_loc == loc_id and not user_ent.get("transit")),
+        "user_co_located": speaker_co_located,
+        "effective_state_id": eff_state_id,
+        "effective_channel_type": ch_type,
+        "effective_medium": eff_medium,
+        "effective_mode_key": eff_mode_key,
         "local_others": local_others,
         "local_recipients": local_recipients,
         "toward_id": toward,
@@ -374,7 +455,12 @@ def build_micro_context_pack(
         exclude_turn_ids=exclude_turn_ids,
     )
     return "\n\n".join(
-        p for p in (sections["world_awareness"], sections["rag_block"], sections["psychology_block"]) if p
+        p for p in (
+            sections["world_awareness"],
+            sections["rag_block"],
+            sections["psychology_block"],
+            sections.get("director_block", ""),
+        ) if p
     )
 
 
@@ -454,29 +540,79 @@ def route_v3_turn(
     direct_fn: Callable[[dict, dict, list[dict]], dict] | None = None,
     decision_fn: Callable[[dict, dict], dict] | None = None,
     embedder: OpenRouterEmbedder | None = None,
+    camera_location: str | None = None,
+    director_note: str | None = None,
 ) -> tuple[dict, dict, float]:
     """Run the complete Dual-Stage V3 turn router."""
     opts = options or {}
     st = presence.ensure_v3_state(pack, state)
     epistemic.sanitize_legacy_history_witnesses(pack, st, history)
+    effective_user_turn = bool(new_user_turn) or (
+        source != "npc_chain" and bool(history) and history[-1].get("speaker") == "user"
+    )
+    user_text = ""
+    if effective_user_turn and history and history[-1].get("speaker") == "user":
+        user_text = str(history[-1].get("content") or "")
+
     if channel_override in ("in_person", "dm_text", "group_text"):
         ch = st.setdefault("active_channel", {})
-        ch["channel_type"] = channel_override
+        all_cids = list((pack.get("characters") or {}).keys())
+        present_now = presence.co_located_npcs(pack, st)
+        user_loc_now = ((st.get("entities") or {}).get("user") or {}).get("location_id")
         if channel_override == "in_person":
-            ch["participants"] = ["user"] + presence.co_located_npcs(pack, st)
+            ch["channel_type"] = "in_person"
+            ch["medium"] = "spoken"
+            ch["participants"] = ["user"] + present_now
+            if (st.get("interaction_frame") or {}).get("channel_type") in ("dm_text", "group_text") or (st.get("interaction_frame") or {}).get("state_id") in ("remote_dm", "remote_group", "voice_call", "video_call", "speakerphone_call"):
+                st["interaction_frame"] = {
+                    "state_id": "public_room",
+                    "participants": ["user"] + present_now,
+                    "sub_zone": "main_area",
+                    "location_id": user_loc_now,
+                    "channel_type": "in_person",
+                    "barrier_id": None,
+                    "sticky": False,
+                }
+        elif channel_override == "dm_text":
+            target = (
+                continuity.resolve_dm_recipient(pack, user_text, all_cids)
+                or next((c for c in continuity.resolve_vocative_addressees(pack, user_text, all_cids)), None)
+                or next((c for c in continuity._find_names(pack, continuity._strip_quotes(user_text), all_cids)), None)
+                or (force if force in all_cids else None)
+                or next((c for c in (ch.get("participants") or []) if c in all_cids), None)
+                or (present_now[0] if present_now else (all_cids[0] if all_cids else None))
+            )
+            ch["channel_type"] = "dm_text"
+            ch["medium"] = "texting"
+            ch["participants"] = ["user"] + ([target] if target else [])
+            st["interaction_frame"] = {
+                "state_id": "remote_dm",
+                "participants": list(ch["participants"]),
+                "sub_zone": "main_area",
+                "location_id": user_loc_now,
+                "channel_type": "dm_text",
+                "barrier_id": None,
+                "sticky": True,
+            }
+        else:
+            ch["channel_type"] = "group_text"
+            ch["medium"] = "texting"
+            ch["participants"] = ["user"] + all_cids
+            st["interaction_frame"] = {
+                "state_id": "remote_group",
+                "participants": list(ch["participants"]),
+                "sub_zone": "main_area",
+                "location_id": user_loc_now,
+                "channel_type": "group_text",
+                "barrier_id": None,
+                "sticky": True,
+            }
         st["interaction_frame"] = continuity.get_active_frame(pack, st)
 
     if embedder is None:
         embedder = make_embedder(key, opts, db_path=db_path)
-
-    effective_user_turn = bool(new_user_turn) or (
-        source != "npc_chain" and bool(history) and history[-1].get("speaker") == "user"
-    )
     embed_cost_before = float(getattr(embedder, "total_cost", 0.0) or 0.0) if embedder is not None else 0.0
     logic_cost = 0.0
-    user_text = ""
-    if effective_user_turn and history and history[-1].get("speaker") == "user":
-        user_text = str(history[-1].get("content") or "")
 
     # ----------------------------------------------------------------- STAGE 1
     if effective_user_turn and user_text:
@@ -491,6 +627,7 @@ def route_v3_turn(
             decision_fn=decision_fn,
             embedder=embedder,
             use_logic_llm=use_logic,
+            camera_location=camera_location,
         )
         st = stage1["state"]
         logic_cost = round(float(stage1.get("logic_cost") or 0.0), 7)
@@ -511,13 +648,20 @@ def route_v3_turn(
         # Continuation / npc_chain turn
         frame = continuity.get_active_frame(pack, st)
         q_state = st.get("v3_turn_queue") or {}
-        scene_loc = q_state.get("scene_location_id")
+        locs_map = st.get("locations") or {}
+        explicit_cam = (
+            camera_location.strip()
+            if isinstance(camera_location, str) and camera_location.strip() in locs_map
+            else None
+        )
+        scene_loc = explicit_cam or q_state.get("scene_location_id")
         user_loc = (st.get("entities") or {}).get("user", {}).get("location_id")
-        if scene_loc and scene_loc != user_loc and frame.get("state_id") == "public_room":
+        if scene_loc and scene_loc != user_loc and (explicit_cam or frame.get("state_id") == "public_room"):
             present = presence.co_located_npcs(pack, st, scene_loc)
             target_npcs = present
             frame = {
                 **frame,
+                "state_id": "public_room",
                 "location_id": scene_loc,
                 "participants": ["user"] + present,
             }
@@ -708,6 +852,7 @@ def route_v3_turn(
         "lore": directed.get("lore") or [],
         "lore_used": directed.get("lore_used") or [],
         "active_modules": directed.get("active_modules") or [],
+        "director_note": str(director_note or "").strip()[:600],
         "cost": total_cost,
         "v3_meta": v3_meta,
         "_v3_query_vec": stage1.get("query_vec"),
@@ -759,7 +904,7 @@ def commit_v3_npc_reply(
     # If an NPC switches out of a private frame into an overt public room action, promote the room frame
     if (
         reply_ev.get("delivery_state") == "public_room"
-        and frame.get("state_id") in ("remote_dm", "private_whisper", "written_note", "nonverbal_signal", "voice_call")
+        and frame.get("state_id") in ("remote_dm", "remote_group", "private_whisper", "written_note", "nonverbal_signal", "voice_call", "video_call")
     ):
         user_loc = (st.get("entities") or {}).get("user", {}).get("location_id")
         present_now = presence.co_located_npcs(pack, st, user_loc)
@@ -768,9 +913,14 @@ def commit_v3_npc_reply(
             "participants": ["user"] + present_now,
             "sub_zone": "main_area",
             "location_id": user_loc,
-            "channel_type": (st.get("active_channel") or {}).get("channel_type", "in_person"),
+            "channel_type": "in_person",
             "barrier_id": None,
             "sticky": False,
+        }
+        st["active_channel"] = {
+            "channel_type": "in_person",
+            "medium": "spoken",
+            "participants": ["user"] + present_now,
         }
     entities = st.get("entities") or {}
     for cid in (pack.get("characters") or {}):
@@ -832,13 +982,14 @@ def commit_v3_npc_reply(
             float(getattr(embedder, "total_cost", 0.0) or 0.0), 7
         )
 
+    reply_eff = continuity.resolve_effective_delivery(st, {"state_id": reply_ev["delivery_state"]})
     turn_result = {
         "turn_id": turn_id,
         "speaker": speaker,
         "speaker_name": _name(pack, speaker),
         "content": str(text).strip(),
         "delivery_state": reply_ev["delivery_state"],
-        "channel_type": (st.get("active_channel") or {}).get("channel_type", "in_person"),
+        "channel_type": reply_eff["channel_type"],
         "witnesses": list(reply_ev["witnesses"]),
         "observers": list(reply_ev["observers"]),
         "events": [reply_ev],

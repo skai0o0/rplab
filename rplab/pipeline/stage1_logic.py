@@ -42,6 +42,10 @@ STAGE1_SYSTEM_PROMPT = (
     "đặt responder_trigger='collective_all_present', người được gọi tên riêng là 'direct_addressee', và TẤT CẢ nhân vật có mặt còn lại là 'collective_member'; "
     "về thời gian: lời trao đổi/hành động thực tế luôn trôi >= 1 phút (dialogue_turn 1-4p), 'lát sau/một lúc sau' dùng brief_pause (5-15p), "
     "'sau 1 tiếng 30 phút/2 tiếng' dùng explicit_duration_skip với đúng tổng phút, chuyển buổi dùng day_part_shift; "
+    "về trạng thái tương tác (delivery_state): nhắn tin riêng 1-1 dùng 'remote_dm' (kể cả khi đang ngồi cùng phòng), "
+    "nhắn nhóm chat dùng 'remote_group', gọi điện/video/loa ngoài dùng 'voice_call'/'video_call'/'speakerphone_call', "
+    "truyền giấy dùng 'written_note', nháy mắt/ra hiệu dùng 'nonverbal_signal', đưa màn hình dùng 'screen_share', "
+    "cất điện thoại/nói ra tiếng cho cả phòng nghe dùng 'public_room' với continuity_action='exit_to_default'; "
     "nếu không có dấu hiệu thoát/đổi trạng thái rõ ràng thì giữ continuity_action='continue' với active_frame."
 )
 
@@ -292,6 +296,7 @@ def run_stage1(
     embedder: OpenRouterEmbedder | None = None,
     use_logic_llm: bool = True,
     query_vec: list[float] | None = None,
+    camera_location: str | None = None,
 ) -> dict[str, Any]:
     """Run Stage 1 (User-scoped State Pool RAG + Logic/Decision + Physical Validator)."""
     st = presence.ensure_v3_state(pack, state)
@@ -301,8 +306,10 @@ def run_stage1(
     if query_vec is None and embedder is not None:
         query_vec = HybridRetriever.embed_query(user_text, embedder)
 
+    cue_states, _ = continuity.detect_explicit_state_cues(pack, user_text)
     cand_states = HybridRetriever.retrieve_states(
         user_text, active_frame["state_id"], ch_type, top_k=5, embedder=embedder, query_vec=query_vec,
+        pin_state_ids=cue_states,
     )
     cand_durations = HybridRetriever.retrieve_durations(
         user_text, top_k=4, embedder=embedder, query_vec=query_vec,
@@ -406,7 +413,13 @@ def run_stage1(
     chars_map = pack.get("characters") or {}
     u_loc_now = (result["state"].get("entities") or {}).get("user", {}).get("location_id")
     present_at_user = presence.co_located_npcs(pack, result["state"], u_loc_now)
-    scene_location_id = u_loc_now
+    locs_now = result["state"].get("locations") or {}
+    explicit_camera = (
+        camera_location.strip()
+        if isinstance(camera_location, str) and camera_location.strip() in locs_now
+        else None
+    )
+    scene_location_id = explicit_camera or u_loc_now
     moved_away_unspec = {
         m["actor_id"] for m in applied_moves if m.get("transition") == "depart_unspecified"
     }
@@ -414,6 +427,22 @@ def run_stage1(
         if ev.get("delivery_state") != "public_room":
             continue
         ev_text = str(ev.get("text") or user_text)
+        if explicit_camera and explicit_camera != u_loc_now:
+            ev_npcs = presence.co_located_npcs(pack, result["state"], explicit_camera)
+            ev["location_id"] = explicit_camera
+            ev["witnesses"] = list(dict.fromkeys(["user"] + ev_npcs))
+            ev["observers"] = []
+            voc_cam = continuity.resolve_vocative_addressees(pack, ev_text, ev_npcs)
+            if voc_cam:
+                ev["target_ids"] = voc_cam
+            scene_location_id = explicit_camera
+            if result["active_frame"].get("state_id") == "public_room":
+                result["active_frame"]["location_id"] = explicit_camera
+                result["active_frame"]["participants"] = list(ev["witnesses"])
+            if ev is result["events"][-1]:
+                result["vocatives"] = voc_cam
+                result["participant_roles"] = []
+            continue
         ev_unquoted = continuity._strip_quotes(ev_text)
         voc_at_user = continuity.resolve_vocative_addressees(pack, ev_text, present_at_user)
         has_user_speech = bool(continuity._QUOTED_RE.search(ev_text))

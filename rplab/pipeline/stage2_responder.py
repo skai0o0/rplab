@@ -45,10 +45,10 @@ _NPC_PRIVATE_ACT_RE = re.compile(
     re.I,
 )
 _NPC_PUBLIC_ACT_RE = re.compile(
-    r"\b(?:đứng\s+dậy|đứng\s+lên|bước\s+(?:ra|tới|lại)|ngẩng\s+(?:lên|mặt)|quay\s+(?:sang|lại|người)|"
+    r"\b(?:đứng\s+dậy|đứng\s+lên|bước\s+ra(?:\s+giữa)?|"
     r"vẫy\s+tay|giơ\s+tay|làm\s+trò|làm\s+mặt|múa|nhảy|phá\s+lên\s+cười|cười\s+(?:lớn|vang|to)|"
     r"vỗ\s+tay|gọi\s+lớn|nói\s+(?:to|lớn)|hỏi\s+(?:to|lớn|vọng)|hét\s+(?:lên|to)|"
-    r"cất\s+điện\s+thoại|bỏ\s+điện\s+thoại\s+xuống|đặt\s+điện\s+thoại\s+xuống|chìa\s+mặt)\b",
+    r"cất\s+điện\s+thoại|bỏ\s+điện\s+thoại\s+xuống|đặt\s+điện\s+thoại\s+xuống|cúp\s+máy|tắt\s+máy|chìa\s+mặt)\b",
     re.I,
 )
 
@@ -569,12 +569,12 @@ def detect_npc_reply_delivery(
     private_frames = ("private_whisper", "remote_dm", "written_note", "nonverbal_signal", "voice_call")
     if frame_state in private_frames:
         other_present = [cid for cid in present if cid != speaker_id]
-        mentions_other_present = bool(continuity._find_names(pack, raw, other_present)) if other_present else False
+        vocs_other_present = bool(continuity.resolve_vocative_addressees(pack, raw, other_present)) if other_present else False
         has_public_act = bool(_NPC_PUBLIC_ACT_RE.search(unquoted))
         has_explicit_private = bool(_NPC_PRIVATE_ACT_RE.search(unquoted))
 
-        # Only keep private frame when NOT performing an overt public act / addressing another room NPC
-        if speaker_id in present and (has_public_act or (mentions_other_present and not has_explicit_private)):
+        # Only keep private frame when NOT performing an overt public act / vocatively addressing another room NPC
+        if speaker_id in present and (has_public_act or (vocs_other_present and not has_explicit_private)):
             return "public_room", []
 
         targets = [cid for cid in (active_frame.get("participants") or []) if cid != speaker_id]

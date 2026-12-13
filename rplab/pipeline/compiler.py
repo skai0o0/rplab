@@ -161,12 +161,36 @@ def _is_init_bg_fact(pack, fact):
     )
 
 
-def _filter_hard_memory(pack, state, speaker, scan_text, ch_participants, turn_count=0):
+def _actor_name_tokens(pack):
+    tokens = set()
+    user_obj = (pack or {}).get("user") or {}
+    for raw in [user_obj.get("name"), *(user_obj.get("aliases") or [])]:
+        for tok in re.findall(r"[^\W_]+", str(raw or "").lower(), re.U):
+            tokens.add(tok)
+    for c in ((pack or {}).get("characters") or {}).values():
+        meta = (c or {}).get("meta") or {}
+        for raw in [meta.get("name"), *(meta.get("aliases") or [])]:
+            for tok in re.findall(r"[^\W_]+", str(raw or "").lower(), re.U):
+                tokens.add(tok)
+    return tokens
+
+
+_SECRET_STOPWORDS = frozenset({
+    "khi", "nếu", "hoặc", "nhân", "vật", "trong", "cùng", "được", "nhau", "với",
+    "còn", "chỉ", "người", "riêng", "nhắc", "hỏi", "nói", "làm", "không", "gian",
+    "một", "mình", "chuyện", "nhóm", "phòng", "lớp", "bắt", "gặp", "mất", "bản",
+    "tập", "trước", "ngay", "đang", "này", "rằng", "thật",
+})
+
+
+def _filter_hard_memory(pack, state, speaker, scan_text, ch_participants, turn_count=0, vibe_key="lively"):
     co_ids = ["user"] + rpformat.co_located_npcs(pack, state)
     vis_ids = list(dict.fromkeys(co_ids + [p for p in (ch_participants or []) if p]))
+    actor_tokens = _actor_name_tokens(pack)
     out = []
     for fact in state.get("hard_memory") or []:
-        if fact.get("status") == "superseded":
+        status = fact.get("status", "active")
+        if status in ("superseded", "expired"):
             continue
         kb = fact.get("known_by") or []
         if "all" not in kb:
@@ -175,17 +199,46 @@ def _filter_hard_memory(pack, state, speaker, scan_text, ch_participants, turn_c
                     continue
             elif speaker not in kb:
                 continue
-        status = fact.get("status", "active")
-        kw_hit = _match_keywords(fact.get("keywords") or [], scan_text)
-        if _is_init_bg_fact(pack, fact) and turn_count > 2 and not kw_hit:
+        raw_kws = list(fact.get("keywords") or [])
+        if status == "secret":
+            domain_kws = [
+                k for k in raw_kws
+                if any(t not in actor_tokens for t in re.findall(r"[^\W_]+", str(k).lower(), re.U))
+            ]
+            kw_hit = _match_keywords(domain_kws, scan_text) if domain_kws else False
+        else:
+            kw_hit = _match_keywords(raw_kws, scan_text)
+        if _is_init_bg_fact(pack, fact) and (turn_count > 6 or (turn_count > 2 and not kw_hit)):
             continue
         if status == "resolved" and not kw_hit:
             continue
+        if status == "secret":
+            reveal_terms = [
+                w for w in re.findall(r"[^\W_]{4,}", str(fact.get("reveal_when") or ""), re.U)
+                if w.lower() not in _SECRET_STOPWORDS and w.lower() not in actor_tokens
+            ]
+            reveal_hit = bool(reveal_terms and _match_keywords(reveal_terms, scan_text))
+            vibe_secret_hit = (
+                vibe_key in ("sensual", "intimate", "dramatic")
+                and bool(_VIBE_MODULE_RE.search(f"{fact.get('text', '')} {fact.get('reveal_when', '')}"))
+            )
+            if turn_count > 2 and not (kw_hit or reveal_hit or vibe_secret_hit):
+                continue
         ent_hit = any(e in ch_participants for e in (fact.get("entities") or []))
         score = (3 if kw_hit else 0) + (2 if ent_hit else 0) + (1 if status == "secret" else 0)
-        out.append((score, fact))
+        out.append((score, status == "secret", fact))
     out.sort(key=lambda x: -x[0])
-    return [f for _, f in out[:8]]
+    picked = []
+    secrets_kept = 0
+    for _, is_sec, fact in out:
+        if is_sec:
+            if secrets_kept >= 2:
+                continue
+            secrets_kept += 1
+        picked.append(fact)
+        if len(picked) >= 5:
+            break
+    return picked
 
 
 _TEXTING_LORE_RE = re.compile(r"(?i)\b(?:texting\s+(?:style|mode)|chế\s+độ\s+nhắn\s+tin|phong\s+cách\s+nhắn\s+tin|burst-messaging)\b")
@@ -284,7 +337,7 @@ def _build_char_profile(cid, pack, state, history, dec, chars, user, mode_key, s
     pers = rpformat.fill_placeholders(pers, user, cname)
     voice = c_v2.get("voice") or {}
     mode_obj = (voice.get("modes") or {}).get(mode_key) or (voice.get("modes") or {}).get("in_person") or {}
-    sample_lim = 3 if compact else 5
+    sample_lim = 2 if compact else 5
     sp_samples = [rpformat.fill_placeholders(s, user, cname) for s in (mode_obj.get("samples") or [])[:sample_lim] if str(s).strip()]
 
     prof_lines = [
@@ -292,14 +345,14 @@ def _build_char_profile(cid, pack, state, history, dec, chars, user, mode_key, s
         f"- Vai trò trong thế giới: {rpformat.fill_placeholders(c_cast.get('role_in_world', ''), user, cname)}",
     ]
     if (c_cast.get("goal") or "").strip():
-        prof_lines.append(
+        goal_hdr = "- Việc nền lúc rảnh: " if compact else (
             "- Việc nền / mối bận tâm lúc rảnh (chỉ nhắc tới khi câu chuyện đang xoay quanh chủ đề này; "
             "phải lập tức gác lại khi có biến cố hoặc tương tác trực tiếp ngay trước mắt): "
-            + rpformat.fill_placeholders(c_cast.get("goal", ""), user, cname)
         )
+        prof_lines.append(goal_hdr + rpformat.fill_placeholders(c_cast.get("goal", ""), user, cname))
     prof_lines.append(f"- Tính cách: {pers}")
     if c_v2["core"].get("character_sheet"):
-        sheet_lim = 1500 if compact else 3000
+        sheet_lim = 850 if compact else 3000
         sheet = rpformat.fill_placeholders(c_v2["core"]["character_sheet"], user, cname)[:sheet_lim]
         prof_lines.append(f"- Hồ sơ chi tiết nhân vật:\n{_sanitize_z4_text(sheet)}")
     if c_v2["core"].get("values"):
@@ -404,11 +457,29 @@ def compile_context_4zones(pack, state, history, dec, active_lore=None, v3_pack=
         working = history[upto:]
         win_start = upto
     z2_parts = []
-    if (state.get("story_arc") or "").strip():
-        z2_parts.append(f"[ĐẠI CƯƠNG CỐT TRUYỆN XA]\n{state['story_arc'].strip()}")
-    if state.get("recent_scenes"):
-        sc_txt = "\n\n".join(sc if isinstance(sc, str) else sc.get("text", "") for sc in state["recent_scenes"])
-        z2_parts.append(f"[TÓM TẮT CÁC CẢNH GẦN ĐÂY]\n{sc_txt}")
+    if isinstance(v3_pack, dict):
+        arcs = [a for a in (state.get("arc_summaries") or []) if isinstance(a, dict) and (a.get("summary") or "").strip()]
+        if arcs:
+            z2_parts.append(
+                "[ĐẠI CƯƠNG CỐT TRUYỆN ĐÃ CHỨNG KIẾN]\n"
+                + "\n".join(f"- {a['summary'].strip()}" for a in arcs)
+            )
+        capsules = [c for c in (state.get("scene_capsules") or []) if isinstance(c, dict) and (c.get("summary") or "").strip()][-4:]
+        if capsules:
+            cap_lines = []
+            for idx_c, cap in enumerate(capsules, 1):
+                t_span = f"Lượt #{cap.get('start_turn')}–#{cap.get('end_turn')}" if cap.get("start_turn") else ""
+                c_span = f"{cap.get('time_start') or '?'}–{cap.get('time_end') or '?'}" if (cap.get("time_start") or cap.get("time_end")) else ""
+                loc_nm = cap.get("location_name") or ""
+                hdr = " · ".join(x for x in (f"Cảnh {idx_c}", t_span, c_span, loc_nm) if x)
+                cap_lines.append(f"- [{hdr}] {cap['summary'].strip()}")
+            z2_parts.append("[TÓM TẮT CÁC CẢNH ĐÃ CHỨNG KIẾN]\n" + "\n".join(cap_lines))
+    else:
+        if (state.get("story_arc") or "").strip():
+            z2_parts.append(f"[ĐẠI CƯƠNG CỐT TRUYỆN XA]\n{state['story_arc'].strip()}")
+        if state.get("recent_scenes"):
+            sc_txt = "\n\n".join(sc if isinstance(sc, str) else sc.get("text", "") for sc in state["recent_scenes"])
+            z2_parts.append(f"[TÓM TẮT CÁC CẢNH GẦN ĐÂY]\n{sc_txt}")
 
     z3_lines = []
     opening_nar = (pack.get("opening") or {}).get("narration", "")
@@ -433,8 +504,15 @@ def compile_context_4zones(pack, state, history, dec, active_lore=None, v3_pack=
     else:
         z4_state = f"[TRẠNG THÁI THẾ GIỚI HIỆN TẠI]\n{state_text(pack, state)}"
 
-    comm_medium = ch.get("medium") or ("spoken" if ch_type == "in_person" else "texting")
-    mode_key = "in_person" if (ch_type == "in_person" or comm_medium == "spoken") else "texting"
+    if isinstance(v3_pack, dict) and v3_pack.get("effective_mode_key"):
+        ch_type = v3_pack.get("effective_channel_type") or ch.get("channel_type", "in_person")
+        comm_medium = v3_pack.get("effective_medium") or ("texting" if ch_type in ("dm_text", "group_text") else "spoken")
+        mode_key = v3_pack["effective_mode_key"]
+        eff_state_id = v3_pack.get("effective_state_id") or "public_room"
+    else:
+        comm_medium = ch.get("medium") or ("spoken" if ch_type == "in_person" else "texting")
+        mode_key = "in_person" if (ch_type == "in_person" or comm_medium == "spoken") else "texting"
+        eff_state_id = ((state.get("interaction_frame") or {}).get("state_id")) or "public_room"
     vibe_key, vibe_label, vibe_directive = resolve_scene_vibe(state)
     scan_text = "\n".join(m.get("content", "") for m in working[-4:])
     hot_text = "\n".join(m.get("content", "") for m in working[-2:])
@@ -455,7 +533,7 @@ def compile_context_4zones(pack, state, history, dec, active_lore=None, v3_pack=
     if sp in chars:
         cname, prof_lines = _build_char_profile(
             sp, pack, state, history, dec, chars, user, mode_key, scan_text, vibe_key,
-            active_mod_ids=set(dec.get("active_modules") or []), compact=False,
+            active_mod_ids=set(dec.get("active_modules") or []), compact=isinstance(v3_pack, dict),
         )
         z4_speaker = f"[HỒ SƠ NHÂN VẬT LÊN TIẾNG — {cname.upper()}]\n" + "\n".join(prof_lines)
     elif is_scene_all and scene_cids:
@@ -531,9 +609,10 @@ def compile_context_4zones(pack, state, history, dec, active_lore=None, v3_pack=
         if _is_redundant_with_profile(c_txt, z4_speaker):
             continue
         if owner == "speaker" and (sp in chars or (is_scene_all and scene_cids)):
+            extra_lim = 900 if isinstance(v3_pack, dict) else 2500
             extra_line = _sanitize_z4_text(f"- [Bổ sung hồ sơ] {title}: {c_txt}" if is_scene_all else f"- [Bổ sung hồ sơ {sp_name}] {title}: {c_txt}")
-            if speaker_extra_chars == 0 or speaker_extra_chars + len(extra_line) <= 2500:
-                clipped = extra_line if len(extra_line) <= 2500 else extra_line[:2497] + "..."
+            if speaker_extra_chars == 0 or speaker_extra_chars + len(extra_line) <= extra_lim:
+                clipped = extra_line if len(extra_line) <= extra_lim else extra_line[: extra_lim - 3] + "..."
                 speaker_extra_lines.append(clipped)
                 speaker_extra_chars += len(clipped)
             continue
@@ -591,8 +670,8 @@ def compile_context_4zones(pack, state, history, dec, active_lore=None, v3_pack=
             + "\n".join(dyn_lore_lines)
         )
 
-    # 3. Filtered Hard Memory (known_by)
-    hm = _filter_hard_memory(pack, state, sp, scan_text, ch_participants, turn_count=len(history))
+    # 3. Filtered Hard Memory (known_by + context-gated secrets)
+    hm = _filter_hard_memory(pack, state, sp, scan_text, ch_participants, turn_count=len(history), vibe_key=vibe_key)
     if hm:
         hm_lines = []
         for f in hm:
@@ -616,7 +695,16 @@ def compile_context_4zones(pack, state, history, dec, active_lore=None, v3_pack=
     if sp in chars:
         eff_parts, eff_focus = speaker_pronoun_context(pack, state, history, sp, ch_participants, dec=dec)
         pr = rpformat.resolve_pronouns(pack, state, sp, eff_parts, focus_id=eff_focus)
-        z4_pronouns = "[XƯNG HÔ LƯỢT NÀY]\n" + ("\n".join(pr["lines"]) or "- Dùng xưng hô tự nhiên theo vai.")
+        pr_lines = pr["lines"]
+        if isinstance(v3_pack, dict) and pr_lines:
+            compact_pr = []
+            for pline in pr_lines:
+                if "[ĐANG NÓI CHUYỆN TRỰC TIẾP]" in pline:
+                    compact_pr.append(pline)
+                else:
+                    compact_pr.append(re.sub(r"\s*\([^)]*chế độ \[[^\]]+\]\):", ":", pline))
+            pr_lines = compact_pr
+        z4_pronouns = "[XƯNG HÔ LƯỢT NÀY]\n" + ("\n".join(pr_lines) or "- Dùng xưng hô tự nhiên theo vai.")
     elif is_scene_all and scene_cids:
         sc_pr_lines = []
         for cid in scene_cids:
@@ -632,13 +720,33 @@ def compile_context_4zones(pack, state, history, dec, active_lore=None, v3_pack=
 
     # 5. Stage Directions & Witnesses Anti-Metagaming Boundary
     dir_lines = [f"Loại lượt: {dec.get('turn_type_label', '')}."]
-    if ch_type in ("dm_text", "group_text"):
-        if comm_medium == "spoken":
-            dir_lines.append(prompts.render("writer.channel_voice_call", ch_type=ch_type))
-        else:
-            dir_lines.append(prompts.render("writer.channel_texting", ch_type=ch_type))
+    if mode_key == "texting" or (ch_type in ("dm_text", "group_text") and comm_medium != "spoken"):
+        dir_lines.append(prompts.render("writer.channel_texting", ch_type=ch_type))
+        if isinstance(v3_pack, dict):
+            dir_lines.append("KHÔNG tự ghi tiền tố `[dm_text]` hay `[group_text]` vào đầu tin; viết như tin nhắn điện thoại ngắn gọn, tự nhiên (không dùng `*...*` tả cảnh dài trừ một hành động thật khẽ nếu ngồi cùng phòng).")
+    elif eff_state_id in ("voice_call", "video_call", "speakerphone_call") or (ch_type in ("dm_text", "group_text") and comm_medium == "spoken"):
+        dir_lines.append(prompts.render("writer.channel_voice_call", ch_type=ch_type))
+        if eff_state_id == "video_call":
+            dir_lines.append("Đang gọi VIDEO bật camera: người bên kia thấy hình ảnh/ánh sáng xung quanh bạn; có thể tả ngắn biểu cảm hoặc khung hình trước camera.")
+        elif eff_state_id == "speakerphone_call":
+            dir_lines.append("Cuộc gọi đang BẬT LOA NGOÀI: mọi người có mặt cùng phòng đều nghe rõ cả hai đầu dây.")
     else:
         dir_lines.append(prompts.get_text("writer.channel_in_person"))
+        if isinstance(v3_pack, dict):
+            if eff_state_id == "private_whisper":
+                dir_lines.append("CHẾ ĐỘ THÌ THẦM 1-1: Nói rất nhỏ sát tai/góc riêng chỉ để người đối diện nghe; người khác cùng phòng không nghe được nội dung.")
+            elif eff_state_id == "subgroup_aside":
+                dir_lines.append("CHẾ ĐỘ NHÓM NHỎ TÁCH GÓC: Chỉ trao đổi riêng trong nhóm nhỏ ở góc tách biệt, giữ kín với người ngoài góc.")
+            elif eff_state_id == "written_note":
+                dir_lines.append("CHẾ ĐỘ MẨU GIẤY / GHI CHÚ KÍN: Nhân vật vừa nhận/đọc chữ viết kín đáo — đáp lại bằng mẩu giấy, cái gật/liếc nhẹ hoặc giữ vẻ mặt tự nhiên với xung quanh.")
+            elif eff_state_id == "nonverbal_signal":
+                dir_lines.append("CHẾ ĐỘ RA HIỆU KHÔNG LỜI: Phản ứng chủ yếu bằng ánh mắt, biểu cảm kín hoặc cử chỉ nhẹ đáp lại tín hiệu vừa nhận; không nói toẹt ra giữa phòng.")
+            elif eff_state_id == "screen_share":
+                dir_lines.append("CHẾ ĐỘ XEM CHUNG MÀN HÌNH: Nhân vật vừa nhìn trực tiếp nội dung trên màn hình được đưa xem — phản hồi bám sát nội dung trên màn hình đó.")
+            elif eff_state_id == "door_barrier":
+                dir_lines.append("CHẾ ĐỘ QUA CÁNH CỬA: Giao tiếp bị ngăn bởi cánh cửa (đứng ngoài hoặc vọng qua cửa); chỉ mô tả âm thanh/tầm nhìn hợp lý qua khe cửa.")
+            elif eff_state_id == "intimate_secluded":
+                dir_lines.append("CHẾ ĐỘ RIÊNG TƯ KÍN ĐÁO: Không gian đã khép kín/khuất tầm nhìn — phản ứng tự nhiên theo mức độ thân mật hiện tại.")
 
     if sp in chars:
         if isinstance(v3_pack, dict):
@@ -740,7 +848,21 @@ def compile_context_4zones(pack, state, history, dec, active_lore=None, v3_pack=
     if history:
         last_m = history[-1]
         last_who = user if last_m["speaker"] == "user" else name_of(pack, last_m["speaker"])
-        if last_m["speaker"] != "user":
+        if isinstance(v3_pack, dict):
+            if last_m["speaker"] != "user":
+                last_u = next((m for m in reversed(history[:-1]) if m.get("speaker") == "user"), None)
+                tail_parts.append(
+                    f"Diễn tiếp ngay sau phản ứng của {last_who}"
+                    + (f" (trong tình huống của {user})" if (last_u and not offscreen_director) else "")
+                    + "."
+                )
+            else:
+                tail_parts.append(
+                    "Bối cảnh vừa dẫn tại hiện trường cần diễn tiếp."
+                    if offscreen_director
+                    else f"Đáp trực tiếp tin vừa rồi của {last_who}."
+                )
+        elif last_m["speaker"] != "user":
             last_u = next((m for m in reversed(history[:-1]) if m.get("speaker") == "user"), None)
             if last_u:
                 u_prefix = (
@@ -760,7 +882,16 @@ def compile_context_4zones(pack, state, history, dec, active_lore=None, v3_pack=
             else:
                 tail_parts.append(f"Tin vừa rồi cần đáp lại:\n{last_who}: {last_m.get('content', '')}")
     if sp in chars:
-        tail_parts.append(prompts.render("writer.tail_character", speaker_name=sp_name))
+        if isinstance(v3_pack, dict):
+            tail_parts.append(
+                f"[NHỊP DIỄN XUẤT & KIỂM CHỨNG — {sp_name}]\n"
+                f"Xuất vai {sp_name}: (1) Phản ứng trực diện cường độ hiện trường, bỏ việc vặt khi có biến cố; "
+                f"(2) Chỉ dùng dữ kiện đã chứng kiến & đúng vị trí/thời gian; "
+                f"(3) Tạo 1 bước ngoặt hành động/thoại, không lặp đạo cụ 2 lượt gần nhất; "
+                f"(4) Khóa đúng xưng hô ở trên; (5) Đúng định dạng & độ dài kênh, không kết bằng câu hỏi trợ lý."
+            )
+        else:
+            tail_parts.append(prompts.render("writer.tail_character", speaker_name=sp_name))
     elif is_scene_all and scene_cids:
         tail_parts.append(prompts.render("writer.tail_scene", scene_names=scene_names, user=user))
         if requested:
@@ -772,8 +903,9 @@ def compile_context_4zones(pack, state, history, dec, active_lore=None, v3_pack=
 
     z4_rag = v3_pack.get("rag_block", "") if isinstance(v3_pack, dict) else ""
     z4_psych = v3_pack.get("psychology_block", "") if isinstance(v3_pack, dict) else ""
+    z4_director = v3_pack.get("director_block", "") if isinstance(v3_pack, dict) else ""
     z4_speaker_block = "\n\n".join(p for p in [z4_speaker, z4_psych] if p)
-    zone4 = "\n\n".join(p for p in [z4_state, z4_lore, z4_mem, z4_rag, z4_dir, z4_speaker_block, z4_pronouns, z4_tail] if p)
+    zone4 = "\n\n".join(p for p in [z4_state, z4_lore, z4_mem, z4_rag, z4_dir, z4_speaker_block, z4_pronouns, z4_director, z4_tail] if p)
 
     return [
         {"role": "system", "content": zone1},

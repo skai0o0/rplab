@@ -1,0 +1,456 @@
+"""Epistemic Scene Capsules, Arc Consolidation, Clock Utilities, and Memory Lifecycle."""
+
+from __future__ import annotations
+
+import copy
+import datetime
+import re
+from typing import Any, Callable
+
+MAX_SCENE_CAPSULES = 5
+
+_EPHEMERAL_CLAIM_RE = re.compile(
+    r"(?:nói\s+tạm\s+biệt|sẽ\s+thực\s+hiện|đang\s+nhờ|vừa\s+hỏi|đang\s+đi|"
+    r"định\s+làm|đang\s+mua|tạm\s+biệt|chuẩn\s+bị|vừa\s+xuống|chạy\s+đi)",
+    re.I,
+)
+_FAR_FUTURE_AGENDA_RE = re.compile(
+    r"\b(?:tối\s+nay|đêm\s+nay|ngày\s+mai|hôm\s+sau|tuần\s+sau|cuối\s+tuần|"
+    r"thứ\s+[2-7]|chủ\s+nhật|sáng\s+mai|chiều\s+mai|tháng\s+sau)\b",
+    re.I,
+)
+_TRANSIENT_INIT_RE = re.compile(
+    r"(?:vừa\s+xuống|đang\s+mua|đang\s+trên\s+đường|chưa\s+tới|chuẩn\s+bị\s+tới|"
+    r"vừa\s+đi|chạy\s+xuống|đang\s+đi\s+lên|mua\s+nước)",
+    re.I,
+)
+
+
+def _char_name(pack: dict, cid: str | None) -> str:
+    if not cid or cid == "nguoi_dan_truyen":
+        return "Người dẫn chuyện"
+    if cid == "user":
+        return str((pack.get("user") or {}).get("name") or "Người chơi")
+    return str((((pack.get("characters") or {}).get(cid) or {}).get("meta") or {}).get("name") or cid)
+
+
+def clock_to_minutes(clock: dict | None) -> int | None:
+    """Convert a calendar or day_counter clock dict into comparable integer minutes."""
+    if not isinstance(clock, dict):
+        return None
+    mode = clock.get("mode", "calendar")
+    if mode == "calendar":
+        try:
+            dt = datetime.datetime(
+                int(clock.get("year", 2026)),
+                int(clock.get("month", 10)),
+                int(clock.get("day", 17)),
+                int(clock.get("hour", 14)),
+                int(clock.get("minute", 0)),
+            )
+            return int(dt.timestamp() // 60)
+        except (ValueError, TypeError, OverflowError):
+            pass
+    try:
+        day = int(clock.get("day", 1))
+        hour = int(clock.get("hour", 0))
+        minute = int(clock.get("minute", 0))
+        return day * 1440 + hour * 60 + minute
+    except (ValueError, TypeError):
+        return None
+
+
+def clock_diff_minutes(earlier: dict | None, later: dict | None) -> int | None:
+    """Return signed difference (later - earlier) in minutes, or None if unavailable."""
+    m1 = clock_to_minutes(earlier)
+    m2 = clock_to_minutes(later)
+    if m1 is None or m2 is None:
+        return None
+    return m2 - m1
+
+
+def format_clock_hhmm(clock: dict | None) -> str:
+    if not isinstance(clock, dict):
+        return ""
+    try:
+        return f"{int(clock.get('hour', 0)):02d}:{int(clock.get('minute', 0)):02d}"
+    except (ValueError, TypeError):
+        return ""
+
+
+def format_relative_age(past_clock: dict | None, now_clock: dict | None) -> str:
+    """Format human-readable Vietnamese age between two clocks."""
+    diff = clock_diff_minutes(past_clock, now_clock)
+    if diff is None or diff <= 1:
+        return "vừa xong"
+    if diff < 60:
+        return f"cách đây {diff} phút"
+    hours = diff // 60
+    if hours < 24:
+        rem = diff % 60
+        return f"cách đây {hours} giờ" + (f" {rem} phút" if rem >= 10 else "")
+    days = hours // 24
+    return "hôm trước" if days == 1 else f"cách đây {days} ngày"
+
+
+def _turn_num(val: Any, fallback: int = 0) -> int:
+    if isinstance(val, int) and not isinstance(val, bool):
+        return val
+    try:
+        return int(val)
+    except (ValueError, TypeError):
+        return fallback
+
+
+def expire_stale_memory(
+    pack: dict,
+    state: dict,
+    *,
+    current_turn: int = 0,
+    closed_scene: bool = False,
+) -> dict[str, int]:
+    """Supersede duplicate/stale claims, expire transient agenda & stale turn-0 init facts."""
+    now_clock = state.get("clock") if isinstance(state.get("clock"), dict) else {}
+    superseded_claims = 0
+    expired_claims = 0
+    expired_agenda = 0
+    superseded_init_facts = 0
+
+    # 1. Claims lifecycle: keep latest per (subject, predicate), expire stale ephemeral claims
+    summarized_upto = max(0, int(state.get("summarized_upto") or 0))
+    claims = state.get("claims")
+    if isinstance(claims, list):
+        latest_idx: dict[tuple[str, str], int] = {}
+        for idx, cl in enumerate(claims):
+            if not isinstance(cl, dict) or cl.get("status") in ("expired", "superseded"):
+                continue
+            key = (str(cl.get("subject") or "").casefold(), str(cl.get("predicate") or "").casefold())
+            if key in latest_idx:
+                prev_idx = latest_idx[key]
+                claims[prev_idx]["status"] = "superseded"
+                superseded_claims += 1
+            latest_idx[key] = idx
+
+        for cl in claims:
+            if not isinstance(cl, dict) or cl.get("status") in ("expired", "superseded"):
+                continue
+            if cl.get("permanent") is True:
+                continue
+            tid = _turn_num(cl.get("turn_id"), 0)
+            turn_age = max(0, current_turn - tid) if current_turn > 0 and tid > 0 else 0
+            elapsed = clock_diff_minutes(cl.get("clock"), now_clock)
+            pv = f"{cl.get('predicate') or ''} {cl.get('value') or ''}"
+            is_ephemeral = bool(_EPHEMERAL_CLAIM_RE.search(pv)) or not cl.get("permanent")
+            in_closed_portion = (
+                (summarized_upto > 0 and tid > 0 and tid <= summarized_upto)
+                or (closed_scene and summarized_upto == 0 and turn_age >= 6)
+            )
+            if is_ephemeral and (
+                in_closed_portion
+                or (elapsed is not None and elapsed >= 45)
+                or turn_age >= 15
+            ):
+                cl["status"] = "expired"
+                expired_claims += 1
+
+    # 2. Agenda lifecycle: preserve future/scheduled plans, expire completed/stale short-term plans
+    agenda = state.get("agenda")
+    if isinstance(agenda, list):
+        for item in agenda:
+            if not isinstance(item, dict) or item.get("status") not in ("planned", "scheduled", "rescheduled"):
+                continue
+            due_clock = item.get("due_clock")
+            if isinstance(due_clock, dict):
+                rem = clock_diff_minutes(now_clock, due_clock)
+                if rem is not None and rem > 0:
+                    continue
+            text = str(item.get("text") or "")
+            if _FAR_FUTURE_AGENDA_RE.search(text):
+                continue
+            tid = _turn_num(item.get("turn_id"), 0)
+            turn_age = max(0, current_turn - tid) if current_turn > 0 and tid > 0 else 0
+            elapsed = clock_diff_minutes(item.get("created_clock"), now_clock)
+            in_closed_portion = (
+                (summarized_upto > 0 and tid > 0 and tid <= summarized_upto)
+                or (closed_scene and summarized_upto == 0 and turn_age >= 6)
+            )
+            if in_closed_portion or (elapsed is not None and elapsed >= 45) or turn_age >= 15:
+                item["status"] = "expired"
+                expired_agenda += 1
+
+    # 3. Turn-0 init transient facts (NEVER touch secrets)
+    hard_mem = state.get("hard_memory")
+    entities = state.get("entities") or {}
+    user_loc = (entities.get("user") or {}).get("location_id")
+    opening_clock = pack.get("clock") if isinstance(pack.get("clock"), dict) else None
+    since_open = clock_diff_minutes(opening_clock, now_clock)
+    if isinstance(hard_mem, list):
+        for fact in hard_mem:
+            if not isinstance(fact, dict) or fact.get("status") != "active":
+                continue
+            fid = str(fact.get("id") or "")
+            ftime = str(fact.get("time") or "").strip().lower()
+            is_init = fid.startswith(("init_", "fact_init_")) or ftime in ("trước mở đầu", "lúc mở đầu", "mở đầu")
+            if not is_init:
+                continue
+            txt = str(fact.get("text") or "")
+            if not _TRANSIENT_INIT_RE.search(txt):
+                continue
+            fact_ents = [e for e in (fact.get("entities") or []) if isinstance(e, str) and e != "user"]
+            co_located = bool(fact_ents) and all(
+                (entities.get(e) or {}).get("location_id") == user_loc for e in fact_ents
+            )
+            if current_turn >= 10 or (since_open is not None and since_open >= 30) or co_located:
+                fact["status"] = "superseded"
+                superseded_init_facts += 1
+
+    return {
+        "superseded_claims": superseded_claims,
+        "expired_claims": expired_claims,
+        "expired_agenda": expired_agenda,
+        "superseded_init_facts": superseded_init_facts,
+    }
+
+
+def scene_boundary_due(
+    pack: dict,
+    state: dict,
+    history: list[dict],
+    *,
+    prev_state: dict | None = None,
+) -> tuple[bool, str, int]:
+    """Return (is_due, reason, suggested_end_index) for V3 scene consolidation."""
+    rp_hist = [
+        m for m in (history or [])
+        if isinstance(m, dict) and m.get("in_context") is not False and m.get("speaker") != "command"
+    ]
+    total = len(rp_hist)
+    upto = max(0, int(state.get("summarized_upto") or 0))
+    unsumm = total - upto
+    if unsumm <= 0:
+        return False, "", upto
+
+    if isinstance(prev_state, dict):
+        old_loc = ((prev_state.get("entities") or {}).get("user") or {}).get("location_id")
+        new_loc = ((state.get("entities") or {}).get("user") or {}).get("location_id")
+        if old_loc and new_loc and old_loc != new_loc and unsumm >= 4:
+            return True, "location_change", max(upto, total - 2)
+        diff = clock_diff_minutes(prev_state.get("clock"), state.get("clock"))
+        old_day = (prev_state.get("clock") or {}).get("day")
+        new_day = (state.get("clock") or {}).get("day")
+        if ((diff is not None and diff >= 30) or (old_day != new_day)) and unsumm >= 4:
+            return True, "time_jump", max(upto, total - 2)
+
+    if unsumm >= 12:
+        return True, "turn_window", max(upto, total - 6)
+    return False, "", upto
+
+
+def _turn_clock(msg: dict, fallback_clock: dict | None) -> dict | None:
+    for ev in (msg.get("events") or []):
+        if isinstance(ev, dict) and isinstance(ev.get("clock"), dict):
+            return copy.deepcopy(ev["clock"])
+    vm_clock = ((msg.get("v3_meta") or {}).get("clock_after")) if isinstance(msg.get("v3_meta"), dict) else None
+    if isinstance(vm_clock, dict):
+        return copy.deepcopy(vm_clock)
+    return copy.deepcopy(fallback_clock) if isinstance(fallback_clock, dict) else None
+
+
+def _turn_location(msg: dict, fallback_loc: str | None) -> str | None:
+    for ev in (msg.get("events") or []):
+        if isinstance(ev, dict) and ev.get("location_id"):
+            return str(ev["location_id"])
+    frame = ((msg.get("v3_meta") or {}).get("active_frame")) if isinstance(msg.get("v3_meta"), dict) else None
+    if isinstance(frame, dict) and frame.get("location_id"):
+        return str(frame["location_id"])
+    return fallback_loc
+
+
+def _clean_snippet(txt: str, max_len: int = 100) -> str:
+    s = " ".join(str(txt or "").replace("*", "").split())
+    if len(s) <= max_len:
+        return s
+    return s[: max_len - 1].rstrip() + "…"
+
+
+def _fold_capsule_into_arc(pack: dict, state: dict, old_cap: dict) -> None:
+    arcs = state.setdefault("arc_summaries", [])
+    key_w = sorted(set(old_cap.get("witnesses") or ["user"]))
+    target = next((a for a in arcs if isinstance(a, dict) and sorted(set(a.get("witnesses") or [])) == key_w), None)
+    time_span = f"{old_cap.get('time_start') or '?'}–{old_cap.get('time_end') or '?'}"
+    piece = f"[{time_span} · {old_cap.get('location_name') or 'Nơi cũ'}] {old_cap.get('summary') or ''}".strip()
+    if target is None:
+        arcs.append({
+            "arc_id": f"arc_{len(arcs) + 1}",
+            "witnesses": list(key_w),
+            "start_turn": old_cap.get("start_turn"),
+            "end_turn": old_cap.get("end_turn"),
+            "summary": piece[:420],
+        })
+    else:
+        merged = f"{target.get('summary') or ''}; {piece}".strip("; ")
+        if len(merged) > 420:
+            merged = "…" + merged[-417:].lstrip("; ")
+        target["summary"] = merged
+        target["end_turn"] = old_cap.get("end_turn")
+
+
+def consolidate_scene_deterministic(
+    pack: dict,
+    state: dict,
+    history: list[dict],
+    *,
+    end_index: int | None = None,
+    reason: str = "auto",
+) -> dict[str, Any]:
+    """Deterministically group unsummarized turns into witness-isolated Scene Capsules."""
+    rp_hist = [
+        m for m in (history or [])
+        if isinstance(m, dict) and m.get("in_context") is not False and m.get("speaker") != "command"
+    ]
+    upto = max(0, int(state.get("summarized_upto") or 0))
+    end = len(rp_hist) if end_index is None else max(0, min(len(rp_hist), int(end_index)))
+    state.setdefault("scene_capsules", [])
+    state.setdefault("arc_summaries", [])
+
+    if end <= upto:
+        lc = expire_stale_memory(pack, state, current_turn=len(rp_hist), closed_scene=(reason == "manual_close_scene"))
+        return {"added_capsules": [], "summarized_upto": upto, "reason": reason, "lifecycle": lc}
+
+    locations = state.get("locations") or pack.get("locations") or {}
+    fallback_loc = ((state.get("entities") or {}).get("user") or {}).get("location_id")
+    fallback_clock = state.get("clock")
+
+    segments: list[list[tuple[int, dict]]] = []
+    cur_seg: list[tuple[int, dict]] = []
+    cur_key: tuple[str, ...] | None = None
+
+    for idx in range(upto, end):
+        msg = rp_hist[idx]
+        w_raw = msg.get("witnesses")
+        if isinstance(w_raw, list) and w_raw:
+            w_list = [w for w in w_raw if isinstance(w, str) and w]
+        else:
+            sp = msg.get("speaker")
+            w_list = list(dict.fromkeys(["user"] + ([sp] if isinstance(sp, str) and sp not in ("user", "nguoi_dan_truyen") else [])))
+        w_key = tuple(sorted(set(w_list or ["user"])))
+        if cur_seg and (w_key != cur_key or len(cur_seg) >= 10):
+            segments.append(cur_seg)
+            cur_seg = []
+        cur_key = w_key
+        cur_seg.append((idx, msg))
+    if cur_seg:
+        segments.append(cur_seg)
+
+    new_capsules: list[dict] = []
+    for seg in segments:
+        witnesses = sorted(set(
+            w
+            for _, m in seg
+            for w in (m.get("witnesses") if isinstance(m.get("witnesses"), list) and m.get("witnesses") else ["user"])
+            if isinstance(w, str) and w
+        )) or ["user"]
+        first_idx, first_m = seg[0]
+        last_idx, last_m = seg[-1]
+        t_start = _turn_num(first_m.get("turn_id"), first_idx + 1)
+        t_end = _turn_num(last_m.get("turn_id"), last_idx + 1)
+        c_start = _turn_clock(first_m, fallback_clock)
+        c_end = _turn_clock(last_m, fallback_clock)
+        loc_id = _turn_location(last_m, fallback_loc) or _turn_location(first_m, fallback_loc)
+        loc_name = str((locations.get(loc_id) or {}).get("name") or loc_id or "không rõ")
+
+        beats: list[str] = []
+        for _, m in seg:
+            content = str(m.get("content") or "").strip()
+            if not content:
+                continue
+            sp_name = _char_name(pack, m.get("speaker"))
+            beats.append(f"{sp_name}: {_clean_snippet(content, 85)}")
+
+        if len(beats) <= 3:
+            key_beats = list(beats)
+        else:
+            key_beats = [beats[0], beats[len(beats) // 2], beats[-1]]
+        summary = " | ".join(key_beats)
+        if len(summary) > 260:
+            summary = summary[:257].rstrip() + "…"
+
+        capsule = {
+            "scene_id": f"sc_{t_start}_{t_end}_{len(state['scene_capsules']) + len(new_capsules) + 1}",
+            "start_turn": t_start,
+            "end_turn": t_end,
+            "time_start": format_clock_hhmm(c_start),
+            "time_end": format_clock_hhmm(c_end),
+            "location_id": loc_id,
+            "location_name": loc_name,
+            "witnesses": witnesses,
+            "summary": summary or f"Diễn biến tại {loc_name} (lượt #{t_start}–#{t_end}).",
+            "key_beats": key_beats,
+            "closed_at_clock": copy.deepcopy(c_end or state.get("clock") or {}),
+        }
+        state["scene_capsules"].append(capsule)
+        new_capsules.append(capsule)
+
+    while len(state["scene_capsules"]) > MAX_SCENE_CAPSULES:
+        old = state["scene_capsules"].pop(0)
+        _fold_capsule_into_arc(pack, state, old)
+
+    state["summarized_upto"] = end
+    lc = expire_stale_memory(pack, state, current_turn=len(rp_hist), closed_scene=True)
+    return {
+        "added_capsules": new_capsules,
+        "summarized_upto": end,
+        "reason": reason,
+        "lifecycle": lc,
+        "_segments": segments,
+    }
+
+
+def consolidate_scene_with_llm(
+    pack: dict,
+    state: dict,
+    history: list[dict],
+    *,
+    extract_fn: Callable[[str, str], tuple[dict, float]] | None = None,
+    end_index: int | None = None,
+    reason: str = "auto",
+) -> dict[str, Any]:
+    """Consolidate unsummarized turns with optional LLM summary polish per witness segment."""
+    res = consolidate_scene_deterministic(pack, state, history, end_index=end_index, reason=reason)
+    added = res.get("added_capsules") or []
+    segments = res.pop("_segments", [])
+    total_cost = 0.0
+
+    if extract_fn is not None and added and len(added) == len(segments):
+        sys_p = (
+            "Tóm tắt đoạn hội thoại roleplay thành 1 câu quá khứ khách quan (<= 240 ký tự) "
+            "và tối đa 3 gạch đầu dòng ngắn gọn. CHỈ dùng dữ kiện trong các lượt được cung cấp, "
+            "không thêm chi tiết từ bên ngoài. Trả đúng JSON 1 dòng: "
+            '{"summary":"...","key_beats":["..."]}.'
+        )
+        for cap, seg in zip(added, segments):
+            if len(seg) < 2:
+                continue
+            lines = []
+            for idx, m in seg:
+                tid = _turn_num(m.get("turn_id"), idx + 1)
+                who = _char_name(pack, m.get("speaker"))
+                lines.append(f"#{tid} {who}: {str(m.get('content') or '')[:360]}")
+            user_p = f"[ĐỊA ĐIỂM: {cap['location_name']} | {cap['time_start']}–{cap['time_end']}]\n" + "\n".join(lines)
+            try:
+                obj, cost = extract_fn(sys_p, user_p)
+                total_cost += float(cost or 0.0)
+                if isinstance(obj, dict):
+                    s = str(obj.get("summary") or "").strip()
+                    if s:
+                        cap["summary"] = s[:260]
+                    kb = obj.get("key_beats")
+                    if isinstance(kb, list):
+                        cleaned_kb = [str(x).strip()[:120] for x in kb if str(x).strip()][:3]
+                        if cleaned_kb:
+                            cap["key_beats"] = cleaned_kb
+            except Exception:
+                continue
+
+    res["cost"] = round(total_cost, 7)
+    return res

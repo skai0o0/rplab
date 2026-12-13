@@ -53,6 +53,8 @@ def ensure_v3_state(pack: dict, state: dict | None) -> dict:
     user_ent["sub_zone"] = normalize_subzone(user_ent.get("sub_zone"))
     if user_ent.get("presence_mode") not in PRESENCE_MODES:
         user_ent["presence_mode"] = "in_transit" if user_ent.get("transit") else "present"
+    if not isinstance(user_ent.get("physical_state"), dict):
+        user_ent["physical_state"] = {}
 
     for entry in pack.get("cast") or []:
         if not isinstance(entry, dict) or not isinstance(entry.get("char_id"), str):
@@ -79,6 +81,8 @@ def ensure_v3_state(pack: dict, state: dict | None) -> dict:
         ent.setdefault("activity", "")
         ent.setdefault("activity_until", None)
         ent["silence_turns"] = max(0, int(ent.get("silence_turns") or 0))
+        if not isinstance(ent.get("physical_state"), dict):
+            ent["physical_state"] = {}
 
     # Upgrade directed relationships to include level, trust, and friction
     rel = st.setdefault("relationships", {})
@@ -120,6 +124,8 @@ def ensure_v3_state(pack: dict, state: dict | None) -> dict:
     })
     st.setdefault("claims", [])
     st.setdefault("agenda", [])
+    st.setdefault("scene_capsules", [])
+    st.setdefault("arc_summaries", [])
     restore_authored_pronouns(pack, st)
     return st
 

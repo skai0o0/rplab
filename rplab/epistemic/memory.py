@@ -62,6 +62,7 @@ def resolve_beliefs_for_viewer(pack: dict, state: dict, viewer: str) -> list[dic
         (idx, cl)
         for idx, cl in enumerate(state.get("claims") or [])
         if isinstance(cl, dict)
+        and cl.get("status") not in ("expired", "superseded")
         and isinstance(cl.get("witnesses"), list)
         and ("all" in cl["witnesses"] or viewer in cl["witnesses"])
     ]
@@ -93,6 +94,7 @@ def resolve_beliefs_for_viewer(pack: dict, state: dict, viewer: str) -> list[dic
             "trust": top_trust,
             "certainty": certainty,
             "turn_id": best.get("turn_id"),
+            "clock": copy.deepcopy(best.get("clock") or {}),
             "witnesses": list(best.get("witnesses") or []),
         })
     return resolved
@@ -149,7 +151,7 @@ def collect_searchable_items(pack: dict, state: dict, history: list[dict]) -> li
             })
 
     for idx, cl in enumerate(state.get("claims") or []):
-        if not isinstance(cl, dict) or not cl.get("value"):
+        if not isinstance(cl, dict) or not cl.get("value") or cl.get("status") in ("expired", "superseded"):
             continue
         items.append({
             "tier": "structured_claim",
@@ -162,7 +164,7 @@ def collect_searchable_items(pack: dict, state: dict, history: list[dict]) -> li
         })
 
     for fact in state.get("hard_memory") or []:
-        if not isinstance(fact, dict) or fact.get("status") == "superseded":
+        if not isinstance(fact, dict) or fact.get("status") in ("superseded", "expired"):
             continue
         txt = str(fact.get("text") or "").strip()
         if not txt:
@@ -203,9 +205,21 @@ def inspect_character_memory(
             if "all" in (it.get("witnesses") or []) or viewer in (it.get("witnesses") or [])
         ]
         memories = [{**it, "_retrieval_reason": "recent"} for it in authorized[-top_k:]]
+    visible_capsules = [
+        copy.deepcopy(c)
+        for c in (state.get("scene_capsules") or [])
+        if isinstance(c, dict) and ("all" in (c.get("witnesses") or []) or viewer in (c.get("witnesses") or []))
+    ]
+    visible_arcs = [
+        copy.deepcopy(a)
+        for a in (state.get("arc_summaries") or [])
+        if isinstance(a, dict) and ("all" in (a.get("witnesses") or []) or viewer in (a.get("witnesses") or []))
+    ]
     return {
         "viewer": viewer,
         "memories": memories,
         "beliefs": resolve_beliefs_for_viewer(pack, state, viewer),
         "agenda": active_agenda_for_viewers(state, [viewer]),
+        "scene_capsules": visible_capsules,
+        "arc_summaries": visible_arcs,
     }

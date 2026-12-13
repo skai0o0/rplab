@@ -49,6 +49,10 @@ _ONGOING_LOC_RE = re.compile(
     r"\bđang\s+(?:đi|đứng|ngồi|chờ|đợi|ở)\s+(?:ở|tại|trên|dưới|ngoài|trong)\s+([^,.;!?\n*]{2,45})",
     re.I,
 )
+_COLLECTIVE_GROUP_RE = re.compile(
+    r"\b(?:cả\s+(?:đám|nhóm|hội|bọn|phòng)|mọi\s+người|tất\s+cả|tụi\s+mình|chúng\s+tôi|mấy\s+đứa)\b",
+    re.I,
+)
 # Unspecified room departure (leaving current room / hallway / going home without a mapped room name)
 _DEPART_ROOM_RE = re.compile(
     r"\b(?:mở\s+cửa\s+(?:bước|đi)\s+ra(?:\s+ngoài)?|"
@@ -57,6 +61,7 @@ _DEPART_ROOM_RE = re.compile(
     r"(?:quay\s+lưng|quay\s+người|xoay\s+người)\s+(?:bước|đi|bỏ)\s+(?:ra\s+ngoài|đi\s+khỏi|đi\s+ra|đi\s+thẳng|đi\s+về\s+hướng\s+ngược\s+lại)|"
     r"(?:lủi\s+thủi|lặng\s+lẽ|vội\s+vã)\s+(?:bỏ\s+đi|rời\s+đi|đi\s+mất)|"
     r"bước\s+ra\s+khỏi\s+(?:phòng|cửa|hành\s+lang|sảnh)|"
+    r"(?:cả\s+(?:đám|nhóm|hội|bọn|phòng)|mọi\s+người|tất\s+cả|tụi\s+mình|chúng\s+tôi|mấy\s+đứa)\s+(?:cùng\s+(?:nhau\s+)?)?(?:thu\s+dọn[^.!?\n]{0,30}?)?(?:ra\s+về|đi\s+về|về\s+nhà|rời\s+đi|rời\s+phòng|giải\s+tán|tan\s+họp)|"
     r"(?:đeo\s+(?:balo|túi)|xách\s+(?:cặp|túi|đồ)|thu\s+dọn\s+xong)[^.!?\n]{0,40}?\b(?:ra\s+về|về\s+trước|rời\s+đi|bước\s+ra))\b",
     re.I,
 )
@@ -195,7 +200,8 @@ def resolve_location_candidates(
             candidates.append(cid)
     if narration and (
         _COMPANION_CUE_RE.search(narration)
-        or re.search(r"\b(?:cả\s+nhóm|mọi\s+người|tụi\s+mình|hai\s+đứa|chúng\s+tôi|tất\s+cả)\b", narration, re.I)
+        or _COLLECTIVE_GROUP_RE.search(narration)
+        or re.search(r"\b(?:hai\s+đứa)\b", narration, re.I)
     ):
         for cid in presence.co_located_npcs(pack, state):
             if cid not in candidates:
@@ -747,6 +753,7 @@ def extract_chat_movements(
 
             # Determine primary mover(s) for this clause
             clause_actors: list[str] = []
+            is_collective_clause = bool(_COLLECTIVE_GROUP_RE.search(clause))
             if actor_id == "user":
                 # Check if clause starts with an NPC subject doing the action alone (e.g. "Hiển đẩy cửa bước vào phòng")
                 first_npc_pos = None
@@ -756,12 +763,16 @@ def extract_chat_movements(
                         if mm:
                             first_npc_pos = mm.start()
                             break
-                if mentioned_npcs and not has_first_person and (first_npc_pos is not None and first_npc_pos < 24):
+                if mentioned_npcs and not has_first_person and not is_collective_clause and (first_npc_pos is not None and first_npc_pos < 24):
                     clause_actors = list(mentioned_npcs)
                 else:
                     clause_actors = ["user"]
-                    if mentioned_npcs and _COMPANION_CUE_RE.search(clause):
+                    if mentioned_npcs and (_COMPANION_CUE_RE.search(clause) or is_collective_clause):
                         for cid in mentioned_npcs:
+                            if cid not in clause_actors:
+                                clause_actors.append(cid)
+                    if is_collective_clause:
+                        for cid in presence.co_located_npcs(pack, state, user_loc):
                             if cid not in clause_actors:
                                 clause_actors.append(cid)
             else:
@@ -849,10 +860,12 @@ def extract_chat_movements(
                             _record(aid, "arrive_known", known_on, reason=m_ongoing.group(0).strip()[:80])
                     continue
 
-            # C. Unspecified departure (`mở cửa bước ra ngoài`, `rời khỏi phòng`, `xách cặp ra về`)
+            # C. Unspecified departure (`mở cửa bước ra ngoài`, `rời khỏi phòng`, `xách cặp ra về`, `cả đám ra về`)
             if _DEPART_ROOM_RE.search(clause):
                 for aid in clause_actors:
-                    if aid != "user" and aid not in skip_det:
+                    if aid in skip_det:
+                        continue
+                    if aid != "user" or is_collective_clause:
                         _record(aid, "depart_unspecified", None, reason="rời khỏi cảnh")
 
     return moves

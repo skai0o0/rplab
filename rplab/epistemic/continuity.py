@@ -12,23 +12,54 @@ from .embeddings import HybridRetriever, OpenRouterEmbedder
 _QUOTED_RE = re.compile(r'“[^”]*”|"[^"]*"|‘[^’]*’|\'[^\']*\'')
 _THOUGHT_RE = re.compile(r"\b(?:nghĩ thầm|thầm nghĩ|tự nhủ|trong đầu)\b", re.I)
 _WHISPER_RE = re.compile(r"\b(?:thì thầm|nói (?:rất )?nhỏ|nói khẽ|nói thầm|nói riêng|ghé tai|kề tai|rỉ tai)\b", re.I)
-_NOTE_RE = re.compile(r"\b(?:mẩu giấy|tờ giấy|viết lên sổ|viết vào giấy|đẩy giấy|chuyền giấy|ghi chú)\b", re.I)
-_SIGNAL_RE = re.compile(r"\b(?:nháy mắt|hất hàm|ra hiệu|bấu nhẹ|chạm nhẹ dưới bàn)\b", re.I)
-_SCREEN_RE = re.compile(r"\b(?:đưa màn hình|chìa điện thoại|cho xem màn hình|quay laptop|nhìn màn hình)\b", re.I)
-_SPEAKERPHONE_RE = re.compile(r"\b(?:bật loa ngoài|mở loa ngoài|loa ngoài)\b", re.I)
-_VIDEO_CALL_RE = re.compile(r"\b(?:gọi video|facetime|bật cam gọi)\b", re.I)
-_VOICE_CALL_RE = re.compile(r"\b(?:gọi điện|bấm gọi|nhấc máy|nghe máy|alo)\b", re.I)
-_EAVESDROP_RE = re.compile(r"\b(?:nghe lén|áp tai vào cửa|đứng nép nghe|nghe trộm)\b", re.I)
-_INTIMATE_RE = re.compile(r"\b(?:chốt cửa|kéo rèm|khóa cửa|kéo vào góc khuất|hôn sâu|đè xuống)\b", re.I)
-_DOOR_RE = re.compile(r"\b(?:gõ cửa|qua cửa|ngoài cửa|cánh cửa|vọng qua cửa)\b", re.I)
-_PUBLIC_EXIT_RE = re.compile(
-    r"\b(?:quay lại bàn|quay ra nói|nói to|nói lớn|hỏi lớn|hỏi cả|gọi cả|cất điện thoại|ngẩng lên|cúp máy|mở cửa ra)\b",
+_NOTE_RE = re.compile(
+    r"\b(?:mẩu\s+giấy|tờ\s+giấy|viết\s+(?:lên|vào|ra)\s+(?:sổ|giấy)|ghi\s+(?:vào|lên|ra)\s+(?:giấy|sổ)|"
+    r"đẩy\s+(?:mẩu\s+)?giấy|chuyền\s+(?:mẩu\s+)?giấy|nhét\s+(?:mẩu\s+)?giấy|đưa\s+(?:mẩu\s+)?giấy|ghi\s+chú)\b",
     re.I,
 )
-_GROUP_TEXT_RE = re.compile(r"\b(?:nhắn vào nhóm|nhắn lên nhóm|chat nhóm|gửi lên group|nhắn trong group)\b", re.I)
-_DM_RE = re.compile(r"\b(?:nhắn riêng|nhắn tin riêng|nhắn tin cho|nhắn zalo|nhắn messenger|chat riêng|gửi ib|inbox)\b", re.I)
+_SIGNAL_RE = re.compile(
+    r"\b(?:nháy\s+mắt|đá\s+mắt|hất\s+hàm|nhướn\s+mày|ra\s+hiệu|ra\s+dấu|bấu\s+nhẹ|"
+    r"huých\s+tay|hích\s+vai|đá\s+chân\s+dưới\s+bàn|(?:khẽ\s+)?chạm(?:\s+nhẹ)?[^.!?\n]{0,18}dưới\s+bàn)\b",
+    re.I,
+)
+_SCREEN_RE = re.compile(
+    r"\b(?:đưa\s+màn\s+hình|chìa\s+điện\s+thoại|giơ\s+điện\s+thoại|"
+    r"cho\s+[^.!?\n]{0,25}\s+xem\s+(?:màn\s+hình|điện\s+thoại|tin\s+nhắn)|"
+    r"nghiêng\s+điện\s+thoại|quay\s+laptop|xoay\s+màn\s+hình)\b",
+    re.I,
+)
+_SPEAKERPHONE_RE = re.compile(r"\b(?:bật\s+loa\s+ngoài|mở\s+loa\s+ngoài|để\s+loa\s+ngoài|loa\s+ngoài)\b", re.I)
+_VIDEO_CALL_RE = re.compile(r"\b(?:gọi\s+video|video\s+call|facetime|bật\s+cam\s+gọi|gọi\s+có\s+hình)\b", re.I)
+_VOICE_CALL_RE = re.compile(r"\b(?:gọi\s+điện(?:\s+thoại)?|gọi\s+thoại|bấm\s+gọi|nhấc\s+máy|bắt\s+máy|nghe\s+máy|call\s+cho|alo)\b", re.I)
+_EAVESDROP_RE = re.compile(r"\b(?:nghe\s+lén|áp\s+tai\s+vào\s+cửa|đứng\s+nép\s+nghe|nghe\s+trộm)\b", re.I)
+_INTIMATE_RE = re.compile(r"\b(?:chốt\s+cửa|kéo\s+rèm|khóa\s+cửa|kéo\s+vào\s+góc\s+khuất|hôn\s+sâu|đè\s+xuống)\b", re.I)
+_DOOR_RE = re.compile(r"\b(?:gõ\s+cửa|qua\s+cửa|ngoài\s+cửa|cánh\s+cửa|vọng\s+qua\s+cửa)\b", re.I)
+_PUBLIC_EXIT_RE = re.compile(
+    r"\b(?:quay\s+lại\s+bàn|quay\s+ra\s+nói|quay\s+sang\s+nói(?:\s+to)?|nhìn\s+lên\s+nói|"
+    r"nói\s+to|nói\s+lớn|hỏi\s+lớn|hỏi\s+cả|gọi\s+cả|cất\s+điện\s+thoại|đặt\s+điện\s+thoại\s+xuống|"
+    r"bỏ\s+điện\s+thoại\s+xuống|úp\s+điện\s+thoại|tắt\s+màn\s+hình|khóa\s+máy|ngừng\s+nhắn|"
+    r"ngẩng\s+lên|cúp\s+máy|tắt\s+máy|ngắt\s+cuộc\s+gọi|mở\s+cửa\s+ra)\b",
+    re.I,
+)
+_GROUP_TEXT_RE = re.compile(
+    r"\b(?:nhắn(?:\s+tin)?\s+(?:vào|lên|trong|trên)\s+(?:nhóm|group)|nhắn\s+(?:nhóm|group)|"
+    r"gửi(?:\s+tin(?:\s+nhắn)?)?\s+(?:vào|lên|trong)\s+(?:nhóm|group)|"
+    r"chat\s+nhóm|(?:trong|vào|trên)\s+(?:nhóm|group)\s+chat)\b",
+    re.I,
+)
+_DM_RE = re.compile(
+    r"\b(?:nhắn\s+riêng|nhắn\s+tin(?:\s+(?:riêng|cho|với|bảo|hỏi|nói|lại|qua|sang))?|"
+    r"nhắn\s+(?:cho|với|zalo|mess(?:enger)?|qua\s+(?:điện\s+thoại|zalo|mess(?:enger)?|tin\s+nhắn)|vào\s+máy)|"
+    r"gửi\s+tin(?:\s+nhắn)?(?:\s+riêng)?|chat\s+riêng|gửi\s+(?:ib|mess)|inbox|"
+    r"nt\s+(?:cho|riêng|với)|(?:mở|bấm|cầm)\s+điện\s+thoại\s+(?:nhắn|gửi\s+tin|rep)|"
+    r"(?:rep(?:ly)?|trả\s+lời)\s+tin(?:\s+nhắn)?)\b",
+    re.I,
+)
 _DM_PREFIX_RE = re.compile(
-    r"\b(?:nhắn(?:\s+tin)?(?:\s+riêng)?(?:\s+(?:zalo|messenger))?|ib|inbox)\s+(?:(?:cho|riêng|với|lại|tới|đến)\s+)?(?:(?:bà|ông|anh|chị|em|bạn|cậu|thằng|con)\s+)?@?",
+    r"\b(?:nhắn(?:\s+tin)?(?:\s+riêng)?(?:\s+(?:zalo|mess(?:enger)?|qua\s+(?:zalo|mess(?:enger)?|điện\s+thoại)))?|"
+    r"gửi\s+tin(?:\s+nhắn)?(?:\s+riêng)?|chat\s+riêng|nt|ib|inbox|rep(?:ly)?)\s+"
+    r"(?:(?:cho|riêng|với|lại|tới|đến|qua|sang|bảo|hỏi)\s+){0,2}"
+    r"(?:(?:bà|ông|anh|chị|em|bạn|cậu|thằng|con)\s+)?@?",
     re.I,
 )
 _AUDIENCE_PHRASE_RE = re.compile(
@@ -220,6 +251,82 @@ def default_state_for_channel(channel_type: str) -> str:
     return "public_room"
 
 
+def resolve_effective_delivery(state: dict, frame: dict | None = None) -> dict[str, str]:
+    """Derive canonical state_id, channel_type, medium, and Writer mode_key."""
+    st = state or {}
+    ch = st.get("active_channel") or {}
+    ch_type = ch.get("channel_type") if ch.get("channel_type") in ("in_person", "dm_text", "group_text") else "in_person"
+    fr = frame if isinstance(frame, dict) else (st.get("interaction_frame") or {})
+    state_id = fr.get("state_id")
+    if state_id not in pools.INTERACTION_STATE_POOL:
+        state_id = default_state_for_channel(ch_type)
+    spec = pools.INTERACTION_STATE_POOL[state_id]
+
+    medium = spec.get("medium") or ("texting" if spec.get("channel") in ("dm_text", "group_text") else "spoken")
+    eff_channel = spec.get("channel")
+    if eff_channel == "any":
+        eff_channel = ch_type
+    if eff_channel not in ("in_person", "dm_text", "group_text"):
+        eff_channel = ch_type
+    mode_key = "texting" if (medium == "texting" or (eff_channel != "in_person" and ch.get("medium") == "texting" and state_id not in ("voice_call", "video_call", "speakerphone_call"))) else "in_person"
+    return {
+        "state_id": state_id,
+        "channel_type": eff_channel,
+        "medium": medium,
+        "mode_key": mode_key,
+    }
+
+
+def detect_explicit_state_cues(
+    pack: dict,
+    text: str,
+    *,
+    present: list[str] | set[str] | None = None,
+) -> tuple[list[str], str | None]:
+    """Scan unquoted narration for explicit interaction state cues and optional DM recipient."""
+    raw = str(text or "")
+    unquoted = _strip_quotes(raw)
+    all_chars = list(((pack or {}).get("characters") or {}).keys())
+    dm_recipient = resolve_dm_recipient(pack, raw, all_chars) if all_chars else None
+
+    cues: list[str] = []
+    if _THOUGHT_RE.search(unquoted):
+        cues.append("inner_thought")
+    if _GROUP_TEXT_RE.search(unquoted):
+        cues.append("remote_group")
+    if _DM_RE.search(unquoted) or dm_recipient is not None:
+        cues.append("remote_dm")
+    if _NOTE_RE.search(unquoted):
+        cues.append("written_note")
+    if _SIGNAL_RE.search(unquoted):
+        cues.append("nonverbal_signal")
+    if _EAVESDROP_RE.search(unquoted):
+        cues.append("eavesdrop_listen")
+    if _SCREEN_RE.search(unquoted):
+        cues.append("screen_share")
+    if _SPEAKERPHONE_RE.search(unquoted):
+        cues.append("speakerphone_call")
+    if _VIDEO_CALL_RE.search(unquoted):
+        cues.append("video_call")
+    if _VOICE_CALL_RE.search(unquoted):
+        cues.append("voice_call")
+    if _INTIMATE_RE.search(unquoted):
+        cues.append("intimate_secluded")
+    if _DOOR_RE.search(unquoted):
+        cues.append("door_barrier")
+    if _WHISPER_RE.search(unquoted):
+        pool_ids = list(present) if present is not None else all_chars
+        voc_text = strip_audience_phrases(raw)
+        vocs = resolve_vocative_addressees(pack, voc_text, pool_ids) if pool_ids else []
+        if len(vocs) >= 2 or _MULTI_SUBGROUP_RE.search(unquoted):
+            cues.append("subgroup_aside")
+        else:
+            cues.append("private_whisper")
+    elif _SUBGROUP_CUES_RE.search(unquoted):
+        cues.append("subgroup_aside")
+    return list(dict.fromkeys(cues)), dm_recipient
+
+
 def get_active_frame(pack: dict, state: dict) -> dict:
     """Return the validated active interaction frame, auto-resetting if physical conditions broke."""
     st = presence.ensure_v3_state(pack, state)
@@ -340,7 +447,11 @@ def compute_reception(
         return witnesses, observers, (cue if observers else None)
 
     if scope == "channel_participants":
-        witnesses = list(dict.fromkeys([actor_id, "user"] + ch_npcs))
+        active_ch_type = (state.get("active_channel") or {}).get("channel_type")
+        group_pool = ch_npcs if (active_ch_type == "group_text" and ch_npcs) else (
+            targets or [cid for cid in (pack.get("characters") or {}) if cid != actor_id]
+        )
+        witnesses = list(dict.fromkeys([actor_id, "user"] + group_pool))
         observers = [cid for cid in present_all if cid not in witnesses]
         return witnesses, observers, (cue if observers else None)
 
@@ -477,14 +588,14 @@ def _detect_rule_state(
         return "nonverbal_signal", "switch_state"
     if _EAVESDROP_RE.search(unquoted):
         return "eavesdrop_listen", "switch_state"
+    if _SCREEN_RE.search(unquoted):
+        return "screen_share", "switch_state"
     if _SPEAKERPHONE_RE.search(unquoted):
         return "speakerphone_call", "switch_state"
     if _VIDEO_CALL_RE.search(unquoted):
         return "video_call", "switch_state"
     if _VOICE_CALL_RE.search(unquoted):
         return "voice_call", "switch_state"
-    if _SCREEN_RE.search(unquoted):
-        return "screen_share", "switch_state"
     if _INTIMATE_RE.search(unquoted):
         return "intimate_secluded", "switch_state"
     if _DOOR_RE.search(unquoted):
@@ -508,11 +619,13 @@ def _detect_rule_state(
 
     # Explicit exit cues or addressing the whole group or calling someone outside sticky 1-on-1 frame
     if active_spec.get("sticky"):
-        if _PUBLIC_EXIT_RE.search(unquoted) or group_addr:
-            return default_state_for_channel(ch_type), "exit_to_default"
+        if _PUBLIC_EXIT_RE.search(unquoted):
+            return "public_room", "exit_to_default"
+        if group_addr and active_id != "remote_group":
+            return "public_room", "exit_to_default"
         if active_spec["reception_scope"] in ("targeted_only", "channel_dm", "call_remote_only") and vocatives:
             if not any(cid in active_npcs for cid in vocatives):
-                return default_state_for_channel(ch_type), "exit_to_default"
+                return "public_room", "exit_to_default"
         return active_id, "continue"
 
     return default_state_for_channel(ch_type), "continue"
@@ -531,6 +644,7 @@ def validate_stage1_proposal(
     user_ent = (st.get("entities") or {}).get("user") or {}
     user_loc = user_ent.get("location_id")
     present = presence.co_located_npcs(pack, st, user_loc)
+    all_chars = list((pack.get("characters") or {}).keys())
     ch_npcs = [cid for cid in ((st.get("active_channel") or {}).get("participants") or []) if cid in (pack.get("characters") or {})]
     allowed_targets = present if ch_type == "in_person" else ch_npcs
 
@@ -556,6 +670,9 @@ def validate_stage1_proposal(
             "target_ids": proposal.get("target_ids") or [],
         }]
 
+    cue_states, dm_recipient = detect_explicit_state_cues(pack, user_text, present=present)
+    has_exit_cue = bool(_PUBLIC_EXIT_RE.search(_strip_quotes(user_text)))
+
     validated_events: list[dict] = []
     # Check full text coverage if split into multiple events
     for item in raw_events:
@@ -567,6 +684,11 @@ def validate_stage1_proposal(
         state_id = item.get("delivery_state")
         if state_id not in pools.INTERACTION_STATE_POOL:
             state_id = default_state_for_channel(ch_type)
+
+        # Explicit-cue guardrail: prevent Logic LLM from dropping clear texting/call/note/signal cues to public_room
+        if len(raw_events) == 1 and state_id == "public_room" and cue_states and not has_exit_cue:
+            state_id = cue_states[0]
+
         spec = pools.INTERACTION_STATE_POOL[state_id]
 
         # Enforce channel compatibility
@@ -580,8 +702,18 @@ def validate_stage1_proposal(
         if not isinstance(raw_targets, list):
             single = item.get("target_id")
             raw_targets = [single] if isinstance(single, str) else []
-        valid_pool = allowed_targets if spec["channel"] == "in_person" else [cid for cid in (pack.get("characters") or {})]
+        if state_id == "remote_dm" and dm_recipient and dm_recipient not in raw_targets:
+            raw_targets = [dm_recipient] + [t for t in raw_targets if t != dm_recipient]
+        valid_pool = allowed_targets if spec["channel"] == "in_person" else all_chars
         targets = [cid for cid in dict.fromkeys(raw_targets) if cid in valid_pool]
+
+        if state_id in ("remote_dm", "voice_call", "video_call", "speakerphone_call") and not targets:
+            rec = dm_recipient or resolve_dm_recipient(pack, user_text, all_chars)
+            if not rec:
+                found_remote = _find_names(pack, _strip_quotes(user_text), all_chars)
+                rec = found_remote[0] if found_remote else None
+            if rec:
+                targets = [rec]
 
         # If staying in sticky targeted frame without specifying targets, keep frame's NPC participants
         if not targets and spec.get("sticky") and spec["reception_scope"] in ("targeted_only", "targeted_multi", "channel_dm", "call_remote_only"):
@@ -614,7 +746,7 @@ def validate_stage1_proposal(
         }
         validated_events.append(ev)
 
-    # 4. Update active interaction_frame while preserving base frame for non-sticky overlays
+    # 4. Update active interaction_frame while preserving base frame for non-sticky overlays, and sync active_channel
     last_ev = validated_events[-1]
     last_state_id = last_ev["delivery_state"]
     last_spec = pools.INTERACTION_STATE_POOL[last_state_id]
@@ -632,15 +764,32 @@ def validate_stage1_proposal(
         }
     else:
         next_frame = {
-            "state_id": default_state_for_channel(ch_type),
-            "participants": list(dict.fromkeys(["user"] + allowed_targets)),
+            "state_id": "public_room",
+            "participants": list(dict.fromkeys(["user"] + present)),
             "sub_zone": sub_zone,
             "location_id": user_loc,
-            "channel_type": ch_type,
+            "channel_type": "in_person",
             "barrier_id": None,
             "sticky": False,
         }
+    eff = resolve_effective_delivery(st, next_frame)
+    next_frame["channel_type"] = eff["channel_type"]
+    if eff["channel_type"] == "in_person":
+        ch_parts = list(dict.fromkeys(["user"] + present))
+    elif next_frame["state_id"] == "remote_group":
+        grp_npcs = [cid for cid in (last_ev.get("witnesses") or []) if cid in all_chars] or all_chars
+        ch_parts = list(dict.fromkeys(["user"] + grp_npcs))
+    else:
+        rem_npcs = [cid for cid in (last_ev.get("target_ids") or [cid for cid in last_ev["witnesses"] if cid != "user"]) if cid in all_chars][:1]
+        if not rem_npcs:
+            rem_npcs = [cid for cid in next_frame.get("participants", []) if cid in all_chars][:1]
+        ch_parts = ["user"] + rem_npcs
     st["interaction_frame"] = next_frame
+    st["active_channel"] = {
+        "channel_type": eff["channel_type"],
+        "medium": eff["medium"],
+        "participants": ch_parts,
+    }
 
     # 5. Quantitative Time Lapse & Monotonic Duration Resolution
     time_cont, dur_group, duration_minutes, time_reason = time_engine.resolve_turn_duration(

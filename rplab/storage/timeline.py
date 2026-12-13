@@ -8,6 +8,7 @@ from typing import Any
 from rplab.domains import living_world, pools, presence, spatial
 from rplab.epistemic import continuity
 from rplab.epistemic import projection as epistemic
+from rplab.pipeline import stage1_logic
 
 
 def _name(pack: dict, cid: str) -> str:
@@ -99,7 +100,7 @@ def preview_god_edit(pack: dict, state: dict, changes: dict) -> dict[str, Any]:
     locations = st.get("locations") or {}
     entities = st.get("entities") or {}
 
-    # 1. Clock edits
+    # 1. Clock edits (+ time skip / next morning)
     clock = st.get("clock") or {}
     for field, lo, hi in (("hour", 0, 23), ("minute", 0, 59), ("day", 1, 31)):
         if field in changes and changes[field] is not None:
@@ -110,6 +111,23 @@ def preview_god_edit(pack: dict, state: dict, changes: dict) -> dict[str, Any]:
             if old_val != val:
                 clock[field] = val
                 diffs.append({"scope": "clock", "field": field, "before": old_val, "after": val})
+    if "time_skip_minutes" in changes and changes["time_skip_minutes"] is not None:
+        mins = changes["time_skip_minutes"]
+        if isinstance(mins, bool) or not isinstance(mins, int) or not (1 <= mins <= 1440):
+            raise ValueError("Số phút tua phải nằm trong 1..1440.")
+        old_clock = copy.deepcopy(clock)
+        new_clock = stage1_logic.advance_clock(old_clock, mins)
+        st["clock"] = new_clock
+        clock = new_clock
+        diffs.append({"scope": "clock", "field": "time_skip_minutes", "before": old_clock, "after": new_clock})
+    if changes.get("next_morning") is True:
+        old_clock = copy.deepcopy(clock)
+        next_c = stage1_logic.advance_clock(old_clock, 1440)
+        next_c["hour"] = 7
+        next_c["minute"] = 30
+        st["clock"] = next_c
+        clock = next_c
+        diffs.append({"scope": "clock", "field": "next_morning", "before": old_clock, "after": next_c})
 
     # 2. Living World toggle
     if "living_world_enabled" in changes and isinstance(changes["living_world_enabled"], bool):
@@ -165,6 +183,24 @@ def preview_god_edit(pack: dict, state: dict, changes: dict) -> dict[str, Any]:
             if ent.get("activity") != act:
                 diffs.append({"scope": "entity", "actor_id": actor_id, "field": "activity", "before": ent.get("activity"), "after": act})
                 ent["activity"] = act
+        if isinstance(changes.get("physical_state"), dict):
+            phys = ent.setdefault("physical_state", {})
+            if not isinstance(phys, dict):
+                phys = {}
+                ent["physical_state"] = phys
+            for pk, pv in changes["physical_state"].items():
+                if not isinstance(pk, str) or not pk.strip():
+                    continue
+                clean_k = pk.strip()[:40]
+                clean_v = str(pv or "").strip()[:120]
+                old_pv = phys.get(clean_k)
+                if not clean_v:
+                    if clean_k in phys:
+                        del phys[clean_k]
+                        diffs.append({"scope": "entity", "actor_id": actor_id, "field": f"physical_state.{clean_k}", "before": old_pv, "after": None})
+                elif old_pv != clean_v:
+                    phys[clean_k] = clean_v
+                    diffs.append({"scope": "entity", "actor_id": actor_id, "field": f"physical_state.{clean_k}", "before": old_pv, "after": clean_v})
 
     # 4. Directed 3-axis relationship edits (level / trust / friction)
     rel_src, rel_dst = changes.get("rel_src"), changes.get("rel_dst")

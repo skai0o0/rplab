@@ -74,7 +74,7 @@ def _fallback_decision(pack, state, history, source, channel_override, mode, for
 
 def route_turn(key, director, extractor, pack, state, history, *, source, channel_override, mode,
                force=None, reason=None, new_user_turn=False, options=None, session_id="", db_path=None,
-               extract_fn=None, direct_fn=None, embedder=None):
+               extract_fn=None, direct_fn=None, embedder=None, camera_location=None, director_note=None):
     """Run Phase 1 and apply the pre-render state transition on user turns."""
     if state.get("simulation_enabled") is True:
         opts = options or {}
@@ -103,6 +103,7 @@ def route_turn(key, director, extractor, pack, state, history, *, source, channe
             force=force, new_user_turn=new_user_turn, options=options,
             session_id=session_id, db_path=db_path,
             extract_fn=extract_fn, direct_fn=direct_fn, decision_fn=decision_fn, embedder=embedder,
+            camera_location=camera_location, director_note=director_note,
         )
     try:
         decision = group.direct(

@@ -21,6 +21,7 @@ from rplab.epistemic import (  # noqa: E402
     lore,
     memory as v3_memory,
     projection as v3_epistemic,
+    scenes as v3_scenes,
 )
 from rplab.pipeline import (  # noqa: E402
     commands,
@@ -40,6 +41,8 @@ ENV_PATHS = [os.path.join(ROOT_DIR, "..", ".env"), os.path.join(ROOT_DIR, ".env"
 DEFAULT_AGY_BYOM_URL = llm.DEFAULT_AGY_BYOM_URL
 SUMMARY_LOCK = threading.Lock()
 SUMMARY_JOBS = {}  # session_key -> {running, done, end, header, body_text, arc_text, cost, error}
+CONSOLIDATION_LOCK = threading.Lock()
+CONSOLIDATION_JOBS = {}  # session_key -> {running, done, end, scene_capsules, arc_summaries, error}
 ERROR_LOG_LOCK = threading.Lock()
 
 _STATIC_MIME = {
@@ -307,6 +310,54 @@ class Handler(BaseHTTPRequestHandler):
         t.start()
         return job_id
 
+    def _spawn_v3_consolidation(self, session_key, pack, state, history, key, extract_model, end_index, reason, *, persist_db=True):
+        with CONSOLIDATION_LOCK:
+            cur = CONSOLIDATION_JOBS.get(session_key)
+            if cur and cur.get("running"):
+                return None
+            job_id = f"v3_{session_key}_{end_index}_{int(time.time())}"
+            CONSOLIDATION_JOBS[session_key] = {"running": True, "done": False, "job_id": job_id, "end": end_index}
+
+        pack_cp = copy.deepcopy(pack)
+        state_cp = copy.deepcopy(state)
+        hist_cp = copy.deepcopy(history)
+
+        def worker():
+            try:
+                ext_fn = None
+                if group._has_extract_auth(key, extract_model):
+                    ext_fn = lambda sys_p, u_txt: group.extract_json(
+                        key, extract_model, sys_p, u_txt, max_tokens=700, reasoning="off",
+                    )
+                res = v3_scenes.consolidate_scene_with_llm(
+                    pack_cp, state_cp, hist_cp, extract_fn=ext_fn, end_index=end_index, reason=reason,
+                )
+                patch = {
+                    "summarized_upto": res.get("summarized_upto", end_index),
+                    "scene_capsules": copy.deepcopy(state_cp.get("scene_capsules") or []),
+                    "arc_summaries": copy.deepcopy(state_cp.get("arc_summaries") or []),
+                    "closed_scene": True,
+                }
+                if persist_db and session_key:
+                    db.merge_v3_consolidation(session_key, patch)
+                with CONSOLIDATION_LOCK:
+                    CONSOLIDATION_JOBS[session_key] = {
+                        "running": False,
+                        "done": True,
+                        "job_id": job_id,
+                        "summarized_upto": patch["summarized_upto"],
+                        "scene_capsules": patch["scene_capsules"],
+                        "arc_summaries": patch["arc_summaries"],
+                        "cost": res.get("cost", 0.0),
+                    }
+            except Exception as err:
+                with CONSOLIDATION_LOCK:
+                    CONSOLIDATION_JOBS[session_key] = {"running": False, "done": True, "job_id": job_id, "error": str(err)}
+
+        t = threading.Thread(target=worker, daemon=True)
+        t.start()
+        return job_id
+
     def _group_turn(self, req, *, emit_callback=None):
         """1 luot group chat (V2 hoac V3 simulation). Stream SSE hoac tra ve qua emit_callback."""
         raw_pack = req["pack"]
@@ -323,6 +374,11 @@ class Handler(BaseHTTPRequestHandler):
             db_state = session_row.get("state") or {}
             if db_state.get("simulation_enabled") is True:
                 state["three_request_mode"] = db_state.get("three_request_mode") is True if "three_request_mode" not in (req.get("state") or {}) else state.get("three_request_mode") is True
+                if int(db_state.get("summarized_upto") or 0) >= int(state.get("summarized_upto") or 0):
+                    if db_state.get("scene_capsules") or int(db_state.get("summarized_upto") or 0) > int(state.get("summarized_upto") or 0):
+                        state["summarized_upto"] = int(db_state.get("summarized_upto") or 0)
+                        state["scene_capsules"] = copy.deepcopy(db_state.get("scene_capsules") or [])
+                        state["arc_summaries"] = copy.deepcopy(db_state.get("arc_summaries") or [])
 
         o = req.get("options", {})
         budget_on = sim and (state.get("three_request_mode") is True)
@@ -399,6 +455,17 @@ class Handler(BaseHTTPRequestHandler):
                             state["summary_sync"] = {"pending": False, "last_job_id": merged_job.get("job_id")}
                             extra_cost += merged_job.get("cost") or 0
                             emit({"type": "state", "state": state, "info": {"merged_async_summary": True, "summarized_upto": merged_job["end"]}})
+                else:
+                    v3_job = None
+                    with CONSOLIDATION_LOCK:
+                        job = CONSOLIDATION_JOBS.get(session_key)
+                        if job and job.get("done") and not job.get("error"):
+                            v3_job = job
+                    if v3_job and int(v3_job.get("summarized_upto") or 0) > int(state.get("summarized_upto") or 0):
+                        state["summarized_upto"] = int(v3_job["summarized_upto"])
+                        state["scene_capsules"] = copy.deepcopy(v3_job.get("scene_capsules") or [])
+                        state["arc_summaries"] = copy.deepcopy(v3_job.get("arc_summaries") or [])
+                    v3_scenes.expire_stale_memory(pack, state, current_turn=len(history), closed_scene=False)
 
                 prev_loc = (state.get("entities") or {}).get("user", {}).get("location_id")
                 prev_day = (state.get("clock") or {}).get("day")
@@ -406,12 +473,15 @@ class Handler(BaseHTTPRequestHandler):
                 emit({"type": "phase", "phase": "1", "label": "Pha 1: Đang phân tích & định tuyến..."})
                 group_mode = "scene" if (not sim and o.get("group_mode") == "scene") else "single"
                 embedder = v3_pipeline.make_embedder(key, o, db_path=db.DB_PATH) if sim else None
+                cam_loc = (req.get("camera_location") or "").strip() or None
+                dir_note = (req.get("director_note") or "").strip() or None
                 dec, state, routing_cost = turn_pipeline.route_turn(
                     key, dmodel, extract_model, pack, state, history,
                     source=turn_source, channel_override=channel_override, mode=group_mode,
                     force=req.get("force_speaker"), reason=req.get("force_reason"),
                     new_user_turn=bool(user_input),
-                    **({"options": o, "session_id": session_key, "db_path": db.DB_PATH, "embedder": embedder} if sim else {}),
+                    **({"options": o, "session_id": session_key, "db_path": db.DB_PATH, "embedder": embedder,
+                        "camera_location": cam_loc, "director_note": dir_note} if sim else {}),
                 )
                 extra_cost += routing_cost
                 embed_cost_counted = float((((dec.get("v3_meta") or {}).get("costs") or {}).get("embed")) or 0.0) if sim else 0.0
@@ -507,6 +577,7 @@ class Handler(BaseHTTPRequestHandler):
                     if budget:
                         turn_result["request_budget"] = budget.report()
                     history.append({k: v for k, v in turn_result.items() if k not in ("speaker_name", "user_witnesses", "user_events")})
+                    v3_scenes.expire_stale_memory(pack, final_state, current_turn=len(history), closed_scene=False)
                     emit({"type": "turn", **turn_result})
                     handoff = turn_result.get("handoff") or {}
                     v3_m = dec.get("v3_meta") or {}
@@ -532,6 +603,17 @@ class Handler(BaseHTTPRequestHandler):
                         final_state = commit_payload["state"]
                     emit({"type": "state", "state": final_state, "info": sinfo})
                     emit({**commit_payload, "type": "commit"})
+                    try:
+                        due, cons_reason, end_idx = v3_scenes.scene_boundary_due(
+                            pack, final_state, history, prev_state=state_before,
+                        )
+                        if due and end_idx > int(final_state.get("summarized_upto") or 0):
+                            self._spawn_v3_consolidation(
+                                session_key, pack, final_state, history, key, extract_model, end_idx, cons_reason,
+                                persist_db=bool(db_is_sim),
+                            )
+                    except Exception as e:
+                        print(f"V3 consolidation scheduling failed ({type(e).__name__}).", file=sys.stderr)
                 else:
                     turn_ch = (state.get("active_channel") or {}).get("channel_type", "in_person")
                     turn_witnesses = list((state.get("active_channel") or {}).get("participants") or [])
@@ -1101,6 +1183,7 @@ class Handler(BaseHTTPRequestHandler):
                     "turn_type_label": "Đối thoại là chính (Xem trước)",
                     "lore_used": [],
                     "active_modules": [],
+                    "director_note": (req.get("director_note") or "").strip()[:600],
                 }
                 msgs, _, _, _, _ = turn_pipeline.compile_turn(pack, state, history, dec, lorebooks, o)
                 zi = prompts.split_4zones(msgs)
@@ -1196,6 +1279,25 @@ class Handler(BaseHTTPRequestHandler):
                     changes=req.get("changes"),
                     editor=v3_timeline.apply_god_edit,
                     trace_sid=req.get("trace_session_id") or req.get("session_id"),
+                )
+                self._json(res)
+            except db.DeleteRevisionConflict as e:
+                self._json({"error": str(e)}, 409)
+            except db.DeleteSessionNotFound as e:
+                self._json({"error": str(e)}, 404)
+            except ValueError as e:
+                self._json({"error": str(e)}, 400)
+            except Exception as e:
+                self._json({"error": str(e)}, 500)
+            return
+        if self.path == "/api/group/event":
+            try:
+                req = json.loads(self._body().decode("utf-8-sig"))
+                res = db.inject_simulation_event(
+                    req.get("session_id"),
+                    req.get("simulation_revision", 0),
+                    req.get("location_id"),
+                    req.get("text") or "",
                 )
                 self._json(res)
             except db.DeleteRevisionConflict as e:

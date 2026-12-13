@@ -122,6 +122,7 @@ def _help_text():
         "- `/ooc <câu hỏi>` — Hỏi Game Master ngoài vai (thêm `--full` để xem cả bí mật chưa lộ).\n"
         "- `/mem [@Tên]` — Kiểm tra danh sách `Hard Memory` được phép biết và ranh giới nhận thức (`witnesses`).\n"
         "- `/pronoun @Tên <xưng> <gọi>` — Khóa tay nhanh xưng hô (`lock='manual'`, VD `/pronoun @Vy tui bà` hoặc `/pronoun @Vy tui bà / tui ông`).\n"
+        "- `/event <biến cố>` — Bơm biến cố môi trường vào địa điểm camera đang chọn (chỉ nhân vật tại đó chứng kiến).\n"
         "- `/help` — Hiện hướng dẫn này."
     )
 

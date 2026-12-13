@@ -323,8 +323,9 @@ class HybridRetriever:
         top_k: int = 5,
         embedder: OpenRouterEmbedder | None = None,
         query_vec: list[float] | None = None,
+        pin_state_ids: list[str] | tuple[str, ...] | None = None,
     ) -> list[dict]:
-        """Return active_state + default_state + Top-K most relevant states from INTERACTION_STATE_POOL."""
+        """Return active_state + default_state + pinned cue states + Top-K states from INTERACTION_STATE_POOL."""
         docs = pool_documents("interaction_states")
         doc_map = dict(docs)
         vectors: dict[str, list[float]] = {}
@@ -339,7 +340,7 @@ class HybridRetriever:
             else ("remote_dm" if channel_type == "dm_text" else "remote_group")
         )
         pinned: list[str] = []
-        for sid in (active_state_id, default_id):
+        for sid in (active_state_id, default_id, *(pin_state_ids or ())):
             if sid in INTERACTION_STATE_POOL and sid not in pinned:
                 pinned.append(sid)
 
@@ -446,11 +447,13 @@ class HybridRetriever:
         embedder: OpenRouterEmbedder | None = None,
         query_vec: list[float] | None = None,
         exclude_turn_ids: set[Any] | None = None,
+        min_score: float = 0.0,
+        min_vector_score: float = 0.0,
     ) -> list[dict]:
         """Strict Filter-Before-Rank retrieval over episodic events, claims, or facts.
 
         NEVER ranks or embeds items outside `viewers`'s witness intersection.
-        When `exclude_turn_ids` is set, episodic events already inside the Zone 3
+        When `exclude_turn_ids` is set, episodic events and claims already inside the Zone 3
         sliding window are skipped to prevent echo-chamber repetition.
         """
         viewer_set = {v for v in (viewers or []) if isinstance(v, str) and v}
@@ -463,7 +466,7 @@ class HybridRetriever:
         for idx, item in enumerate(memory_items or []):
             if not isinstance(item, dict):
                 continue
-            if excluded and item.get("tier") == "episodic_event" and item.get("turn_id") in excluded:
+            if excluded and item.get("tier") in ("episodic_event", "structured_claim") and item.get("turn_id") in excluded:
                 continue
             text = str(item.get("text") or item.get("content") or "").strip()
             if not text:
@@ -495,9 +498,13 @@ class HybridRetriever:
             if query_vec and key in vectors:
                 score = 0.72 * max(0.0, cos) + 0.28 * kw
                 reason = "hybrid" if kw > 0 else "semantic"
+                if min_vector_score > 0 and score < min_vector_score:
+                    continue
             else:
                 score = kw
                 reason = "keyword" if kw > 0 else "recent"
+                if min_score > 0 and score < min_score:
+                    continue
             enriched = {**item, "_retrieval_score": round(score, 4), "_retrieval_reason": reason}
             ranked.append((score, idx, enriched))
 
