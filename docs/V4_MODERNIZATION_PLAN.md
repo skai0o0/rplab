@@ -140,6 +140,15 @@ Mỗi giai đoạn kết thúc khi đạt đủ ba điều kiện:
    - Trên điện thoại dùng **thanh tab dưới đáy** để chuyển giữa phiên, chat, bản đồ và thế giới.
    - Bản đồ: **dạng cây** (thư mục địa điểm, mỗi nơi ghi ai đang ở đó). Sơ đồ trực quan làm sau.
 
+   **Chuyển động và hiệu ứng (người dùng chốt 14/12/2026):** sinh động **vừa phải, mượt**.
+   - Thời lượng 150–250ms, có nảy nhẹ (spring), dùng thư viện **Motion (Framer Motion)**.
+   - Tôn trọng cài đặt `prefers-reduced-motion`: khi người dùng bật giảm chuyển động thì chỉ còn mờ dần.
+   - **Bong bóng mới:** trượt lên và phóng nhẹ. Dấu "đang gõ…" là 3 chấm nhấp nháy.
+   - **Cắt cảnh / nhảy giờ:** màn mờ tối chốc lát kiểu phim, dải cảnh đổi giờ và địa điểm với số chạy.
+   - **Ai vào / ai ra:** avatar trên dải cảnh trượt vào hoặc ra.
+   - **Chuyển tab / trang:** hiệu ứng trượt (View Transitions).
+   - **Rê chuột** (máy tính) hoặc **nhấn giữ** (điện thoại) vào bong bóng: nâng nhẹ bong bóng và hiện thanh thao tác nhỏ (Tạo lại, Sửa, X-Ray lượt này).
+
    **Quy tắc UX cho nút "Tạo lại":** hiện nay bấm tạo lại phải chờ tin mới sinh xong rồi mới xóa các tin cũ từ lượt đó trở đi, nên trong lúc chờ màn hình vẫn hiện nội dung sắp bị thay. Ở giao diện mới:
    - Bấm là **ẩn ngay** các tin từ lượt được tạo lại trở đi và hiện ô đang sinh ở đúng vị trí đó.
    - Phía máy chủ vẫn chỉ ghi đè lịch sử khi lượt mới **commit thành công**, để dữ liệu không mất khi gọi model lỗi.
