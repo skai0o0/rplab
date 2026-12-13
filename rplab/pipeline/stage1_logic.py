@@ -45,7 +45,9 @@ STAGE1_SYSTEM_PROMPT = (
     "về trạng thái tương tác (delivery_state): nhắn tin riêng 1-1 dùng 'remote_dm' (kể cả khi đang ngồi cùng phòng), "
     "nhắn nhóm chat dùng 'remote_group', gọi điện/video/loa ngoài dùng 'voice_call'/'video_call'/'speakerphone_call', "
     "truyền giấy dùng 'written_note', nháy mắt/ra hiệu dùng 'nonverbal_signal', đưa màn hình dùng 'screen_share', "
-    "cất điện thoại/nói ra tiếng cho cả phòng nghe dùng 'public_room' với continuity_action='exit_to_default'; "
+    "cất điện thoại/nói ra tiếng cho cả phòng nghe dùng 'public_room' với continuity_action='exit_to_default', "
+    "và nếu cùng một tin người chơi kết hợp nhiều kênh (vd vừa nói/hành động công khai vừa nhắn riêng hoặc thì thầm), "
+    "hãy đặt continuity_action='split_events' và tách nguyên văn thành từng mục riêng trong events[] với đúng delivery_state và target_ids của từng phần; "
     "nếu không có dấu hiệu thoát/đổi trạng thái rõ ràng thì giữ continuity_action='continue' với active_frame."
 )
 
@@ -357,7 +359,7 @@ def run_stage1(
             source = "decision_continuity"
 
     if proposal is not None:
-        result = continuity.validate_stage1_proposal(pack, st, user_text, proposal)
+        result = continuity.validate_stage1_proposal(pack, st, user_text, proposal, history=history)
     else:
         result = continuity.deterministic_stage1(pack, st, history, user_text, embedder=embedder, query_vec=query_vec)
 

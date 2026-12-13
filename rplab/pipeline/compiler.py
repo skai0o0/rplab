@@ -720,18 +720,27 @@ def compile_context_4zones(pack, state, history, dec, active_lore=None, v3_pack=
 
     # 5. Stage Directions & Witnesses Anti-Metagaming Boundary
     dir_lines = [f"Loại lượt: {dec.get('turn_type_label', '')}."]
+    ch_label = "nhắn riêng 1-1" if ch_type == "dm_text" else ("nhóm chat" if ch_type == "group_text" else "trực tiếp")
     if mode_key == "texting" or (ch_type in ("dm_text", "group_text") and comm_medium != "spoken"):
-        dir_lines.append(prompts.render("writer.channel_texting", ch_type=ch_type))
+        dir_lines.append(prompts.render("writer.channel_texting", ch_type=ch_label))
         if isinstance(v3_pack, dict):
-            dir_lines.append("KHÔNG tự ghi tiền tố `[dm_text]` hay `[group_text]` vào đầu tin; viết như tin nhắn điện thoại ngắn gọn, tự nhiên (không dùng `*...*` tả cảnh dài trừ một hành động thật khẽ nếu ngồi cùng phòng).")
+            dir_lines.append(
+                "Viết phần tin nhắn điện thoại như chat thật (1–4 dòng ngắn tự nhiên, không bọc tin nhắn trong dấu ngoặc kép \"...\" và không tự viết nhãn kỹ thuật). "
+                "Nếu vừa nhắn tin riêng vừa hành động/nói ra tiếng công khai với người trong phòng trong cùng một lượt, hãy tách bằng một dòng trống: "
+                "dùng định dạng trích dẫn `> nội dung tin nhắn` cho từng dòng tin gửi qua điện thoại, còn lời nói miệng với người trong phòng viết bình thường bằng `*...*` và \"...\"."
+            )
     elif eff_state_id in ("voice_call", "video_call", "speakerphone_call") or (ch_type in ("dm_text", "group_text") and comm_medium == "spoken"):
-        dir_lines.append(prompts.render("writer.channel_voice_call", ch_type=ch_type))
+        dir_lines.append(prompts.render("writer.channel_voice_call", ch_type=ch_label))
         if eff_state_id == "video_call":
             dir_lines.append("Đang gọi VIDEO bật camera: người bên kia thấy hình ảnh/ánh sáng xung quanh bạn; có thể tả ngắn biểu cảm hoặc khung hình trước camera.")
         elif eff_state_id == "speakerphone_call":
             dir_lines.append("Cuộc gọi đang BẬT LOA NGOÀI: mọi người có mặt cùng phòng đều nghe rõ cả hai đầu dây.")
     else:
         dir_lines.append(prompts.get_text("writer.channel_in_person"))
+        if isinstance(v3_pack, dict):
+            dir_lines.append(
+                "Nếu nhân vật đồng thời rút điện thoại nhắn riêng cho ai đó ngay trong lúc đang ở chung phòng, hãy tách phần tin nhắn sau một dòng trống (nêu rõ ngắn gọn đang nhắn cho ai rồi đặt từng dòng tin nhắn dưới dạng `> nội dung tin nhắn`, không ghi nhãn kỹ thuật)."
+            )
         if isinstance(v3_pack, dict):
             if eff_state_id == "private_whisper":
                 dir_lines.append("CHẾ ĐỘ THÌ THẦM 1-1: Nói rất nhỏ sát tai/góc riêng chỉ để người đối diện nghe; người khác cùng phòng không nghe được nội dung.")

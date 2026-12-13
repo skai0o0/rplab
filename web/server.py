@@ -509,9 +509,25 @@ class Handler(BaseHTTPRequestHandler):
                     if isinstance(dec.get("v3_meta"), dict):
                         dec["v3_meta"]["costs"] = cost_breakdown
                         dec["v3_meta"]["embedding"] = embedder.usage_summary() if embedder is not None else None
+                    if user_input and history:
+                        turn_result["user_channel_type"] = history[-1].get("channel_type")
+                        turn_result["user_channel_types"] = list(history[-1].get("channel_types") or [])
+                        turn_result["user_delivery_state"] = history[-1].get("delivery_state")
+                        turn_result["user_witnesses"] = list(history[-1].get("witnesses") or [])
+                        turn_result["user_events"] = list(history[-1].get("events") or [])
                     if budget:
                         turn_result["request_budget"] = budget.report()
-                    history.append({k: v for k, v in turn_result.items() if k != "speaker_name"})
+                    history.append({
+                        k: v for k, v in turn_result.items()
+                        if k not in (
+                            "speaker_name",
+                            "user_witnesses",
+                            "user_events",
+                            "user_channel_type",
+                            "user_channel_types",
+                            "user_delivery_state",
+                        )
+                    })
                     emit({"type": "turn", **turn_result})
                     sinfo = {"next_speaker": None, "silent": True}
                     commit_payload = {"type": "commit", "state": final_state, "info": sinfo, "turn": turn_result}
@@ -572,11 +588,24 @@ class Handler(BaseHTTPRequestHandler):
                     if rendered.get("writer_route"):
                         turn_result["writer_route"] = rendered["writer_route"]
                     if user_input and history:
+                        turn_result["user_channel_type"] = history[-1].get("channel_type")
+                        turn_result["user_channel_types"] = list(history[-1].get("channel_types") or [])
+                        turn_result["user_delivery_state"] = history[-1].get("delivery_state")
                         turn_result["user_witnesses"] = list(history[-1].get("witnesses") or [])
                         turn_result["user_events"] = list(history[-1].get("events") or [])
                     if budget:
                         turn_result["request_budget"] = budget.report()
-                    history.append({k: v for k, v in turn_result.items() if k not in ("speaker_name", "user_witnesses", "user_events")})
+                    history.append({
+                        k: v for k, v in turn_result.items()
+                        if k not in (
+                            "speaker_name",
+                            "user_witnesses",
+                            "user_events",
+                            "user_channel_type",
+                            "user_channel_types",
+                            "user_delivery_state",
+                        )
+                    })
                     v3_scenes.expire_stale_memory(pack, final_state, current_turn=len(history), closed_scene=False)
                     emit({"type": "turn", **turn_result})
                     handoff = turn_result.get("handoff") or {}

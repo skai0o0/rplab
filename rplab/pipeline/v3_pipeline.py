@@ -270,9 +270,11 @@ def build_v3_context_sections(
         part_names = ", ".join(_name(pack, c) for c in local_recipients)
         loc_bc = time_engine.location_breadcrumb(locations, loc_id) if loc_id else ""
         if eff_mode_key == "texting":
-            world_lines.append(f"- Kênh nhắn tin qua điện thoại ({ch_type}): {part_names}.")
+            ch_label = "nhắn riêng 1-1" if ch_type == "dm_text" else "nhóm chat"
+            world_lines.append(f"- Kênh nhắn tin qua điện thoại ({ch_label}): {part_names}.")
         else:
-            world_lines.append(f"- Kênh cuộc gọi qua điện thoại ({eff_state_id}): {part_names}.")
+            call_label = (pools.INTERACTION_STATE_POOL.get(eff_state_id) or {}).get("label") or "Cuộc gọi qua điện thoại"
+            world_lines.append(f"- Kênh cuộc gọi qua điện thoại ({call_label}): {part_names}.")
         if speaker_co_located and loc_id:
             present = presence.co_located_npcs(pack, state, loc_id)
             bystanders = [_name(pack, c) for c in present if c != speaker and c not in local_recipients]
@@ -633,10 +635,18 @@ def route_v3_turn(
         logic_cost = round(float(stage1.get("logic_cost") or 0.0), 7)
         events = stage1["events"]
         last_ev = events[-1]
+        user_ch_types = list(dict.fromkeys(
+            continuity.resolve_effective_delivery(st, {"state_id": ev.get("delivery_state")})["channel_type"]
+            for ev in events
+            if ev.get("delivery_state") != "inner_thought"
+        )) or [st["active_channel"]["channel_type"]]
         history[-1]["events"] = events
         history[-1]["delivery_state"] = last_ev["delivery_state"]
-        history[-1]["channel_type"] = st["active_channel"]["channel_type"]
-        history[-1]["witnesses"] = list(last_ev["witnesses"])
+        history[-1]["channel_type"] = user_ch_types[-1]
+        history[-1]["channel_types"] = user_ch_types
+        history[-1]["witnesses"] = list(dict.fromkeys(
+            w for ev in events if ev.get("delivery_state") != "inner_thought" for w in (ev.get("witnesses") or [])
+        )) or list(last_ev["witnesses"])
         history[-1]["observers"] = list(last_ev["observers"])
         memory.ingest_stage1_extractions(
             st,
@@ -900,14 +910,21 @@ def commit_v3_npc_reply(
         }
         return turn_result, sync_legacy_fields(pack, st)
 
-    reply_ev = epistemic.build_npc_reply_event(pack, st, speaker, text, frame, clock=st.get("clock"))
-    # If an NPC switches out of a private frame into an overt public room action, promote the room frame
+    reply_events = epistemic.build_npc_reply_events(pack, st, speaker, text, frame, clock=st.get("clock"))
+    non_thought_evs = [ev for ev in reply_events if ev.get("delivery_state") != "inner_thought"]
+    last_ev = non_thought_evs[-1] if non_thought_evs else reply_events[-1]
+    clean_content = responder.strip_npc_raw_channel_tags(text) or str(text).strip()
+    chars_map = pack.get("characters") or {}
+    user_loc = (st.get("entities") or {}).get("user", {}).get("location_id")
+    present_now = presence.co_located_npcs(pack, st, user_loc)
+
+    # Symmetric Frame & Channel Sync: promote back to public_room OR enter/switch sticky private/DM channel
+    last_state = last_ev.get("delivery_state") or "public_room"
+    last_spec = pools.INTERACTION_STATE_POOL.get(last_state) or pools.INTERACTION_STATE_POOL["public_room"]
     if (
-        reply_ev.get("delivery_state") == "public_room"
+        last_state == "public_room"
         and frame.get("state_id") in ("remote_dm", "remote_group", "private_whisper", "written_note", "nonverbal_signal", "voice_call", "video_call")
     ):
-        user_loc = (st.get("entities") or {}).get("user", {}).get("location_id")
-        present_now = presence.co_located_npcs(pack, st, user_loc)
         st["interaction_frame"] = {
             "state_id": "public_room",
             "participants": ["user"] + present_now,
@@ -921,6 +938,30 @@ def commit_v3_npc_reply(
             "channel_type": "in_person",
             "medium": "spoken",
             "participants": ["user"] + present_now,
+        }
+    elif last_spec.get("sticky"):
+        sticky_npcs = [cid for cid in (last_ev.get("target_ids") or last_ev.get("witnesses") or []) if cid in chars_map]
+        if speaker in chars_map and speaker not in sticky_npcs and last_state != "remote_group":
+            sticky_npcs = [speaker] + [c for c in sticky_npcs if c != speaker]
+        if last_state == "remote_dm":
+            sticky_npcs = sticky_npcs[:1]
+        elif last_state == "remote_group" and not sticky_npcs:
+            sticky_npcs = list(chars_map.keys())
+        sticky_parts = list(dict.fromkeys(["user"] + sticky_npcs))
+        last_eff_pre = continuity.resolve_effective_delivery(st, {"state_id": last_state})
+        st["interaction_frame"] = {
+            "state_id": last_state,
+            "participants": sticky_parts,
+            "sub_zone": "main_area" if last_eff_pre["channel_type"] != "in_person" else (frame.get("sub_zone") or "main_area"),
+            "location_id": user_loc,
+            "channel_type": last_eff_pre["channel_type"],
+            "barrier_id": frame.get("barrier_id"),
+            "sticky": True,
+        }
+        st["active_channel"] = {
+            "channel_type": last_eff_pre["channel_type"],
+            "medium": last_eff_pre["medium"],
+            "participants": list(sticky_parts),
         }
     entities = st.get("entities") or {}
     for cid in (pack.get("characters") or {}):
@@ -971,8 +1012,9 @@ def commit_v3_npc_reply(
             for idx, ev in enumerate(history[-1].get("events") or []):
                 if isinstance(ev, dict) and ev.get("delivery_state") != "inner_thought" and ev.get("text"):
                     to_cache.append((f"turn:{utid}:{idx}", ev["text"]))
-        if reply_ev.get("delivery_state") != "inner_thought" and reply_ev.get("text"):
-            to_cache.append((f"turn:{turn_id}:0", reply_ev["text"]))
+        for idx, ev in enumerate(reply_events):
+            if isinstance(ev, dict) and ev.get("delivery_state") != "inner_thought" and ev.get("text"):
+                to_cache.append((f"turn:{turn_id}:{idx}", ev["text"]))
         if to_cache:
             embedder.embed_cached(f"session:{session_id}", to_cache)
 
@@ -982,24 +1024,33 @@ def commit_v3_npc_reply(
             float(getattr(embedder, "total_cost", 0.0) or 0.0), 7
         )
 
-    reply_eff = continuity.resolve_effective_delivery(st, {"state_id": reply_ev["delivery_state"]})
+    reply_eff = continuity.resolve_effective_delivery(st, {"state_id": last_ev["delivery_state"]})
+    reply_ch_types = list(dict.fromkeys(
+        continuity.resolve_effective_delivery(st, {"state_id": ev.get("delivery_state")})["channel_type"]
+        for ev in (non_thought_evs or reply_events)
+    )) or [reply_eff["channel_type"]]
+    all_reply_witnesses = list(dict.fromkeys(
+        w for ev in reply_events if ev.get("delivery_state") != "inner_thought" for w in (ev.get("witnesses") or [])
+    )) or list(last_ev["witnesses"])
     turn_result = {
         "turn_id": turn_id,
         "speaker": speaker,
         "speaker_name": _name(pack, speaker),
-        "content": str(text).strip(),
-        "delivery_state": reply_ev["delivery_state"],
+        "content": clean_content,
+        "delivery_state": last_ev["delivery_state"],
         "channel_type": reply_eff["channel_type"],
-        "witnesses": list(reply_ev["witnesses"]),
-        "observers": list(reply_ev["observers"]),
-        "events": [reply_ev],
+        "channel_types": reply_ch_types,
+        "is_mixed_channel": len(reply_ch_types) > 1,
+        "witnesses": all_reply_witnesses,
+        "observers": list(last_ev["observers"]),
+        "events": reply_events,
         "reaction_action": decision.get("reaction_action", "reply"),
         "post_reply_moves": applied_post_moves,
         "post_location_cost": round(float(post_location_cost or 0.0), 7),
         "v3_meta": decision.get("v3_meta"),
     }
     handoff = responder.evaluate_post_reply_handoff(
-        pack, st, list(history or []) + [turn_result], decision, [reply_ev], chain_max=chain_max,
+        pack, st, list(history or []) + [turn_result], decision, reply_events, chain_max=chain_max,
     )
     turn_result["handoff"] = handoff
     if isinstance(decision.get("v3_meta"), dict):

@@ -740,17 +740,28 @@ def commit_simulation_turn(session_id: str, request_id: str, revision: int,
         response = copy.deepcopy(commit)
         response["state"]["simulation_revision"] = revision + 1
         if user_input:
+            u_ch = turn.get("user_channel_type") or turn.get("channel_type")
+            u_chs = turn.get("user_channel_types")
+            u_ds = turn.get("user_delivery_state")
             history.append({
                 "turn_id": turn.get("turn_id", len(history) + 2) - 1,
                 "speaker": "user",
                 "content": user_input,
-                "channel_type": turn.get("channel_type"),
+                "channel_type": u_ch,
+                **({"channel_types": copy.deepcopy(u_chs)} if isinstance(u_chs, list) and u_chs else {}),
+                **({"delivery_state": u_ds} if u_ds else {}),
                 "witnesses": copy.deepcopy(turn.get("user_witnesses") or []),
                 "events": copy.deepcopy(turn.get("user_events") or []),
                 "stateBefore": copy.deepcopy(original_state),
             })
-        assistant_turn = {k: copy.deepcopy(v) for k, v in turn.items()
-                          if k not in ("user_witnesses", "user_events")}
+        _user_meta_keys = (
+            "user_witnesses",
+            "user_events",
+            "user_channel_type",
+            "user_channel_types",
+            "user_delivery_state",
+        )
+        assistant_turn = {k: copy.deepcopy(v) for k, v in turn.items() if k not in _user_meta_keys}
         assistant_turn["stateBefore"] = copy.deepcopy(original_state)
         history.append(assistant_turn)
         for old in history[:-18]:

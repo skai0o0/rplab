@@ -67,6 +67,14 @@ button:disabled{opacity:.5;cursor:default}
 .msg.user{background:var(--user)}.msg.opening{color:var(--muted)}
 .msg.dm{border-left:3px solid var(--accent)}
 .msg.grp{border-left:3px solid var(--ok)}
+.msg.mixed{border-left:3px solid var(--warn, #e5a93c)}
+.ch-pill.mixed{color:var(--accent);border-color:var(--accent);background:var(--soft)}
+.ev-seg + .ev-seg{margin-top:8px;padding-top:8px;border-top:1px dashed var(--line)}
+.ev-seg.ev-dm{background:var(--soft);border-left:3px solid var(--accent);border-radius:6px;padding:6px 10px}
+.ev-seg.ev-whisper{background:var(--soft);border-left:3px solid var(--muted);border-radius:6px;padding:6px 10px}
+.ev-tag{font-size:11px;font-weight:600;color:var(--accent);margin-bottom:4px}
+.ev-seg.ev-whisper .ev-tag{color:var(--muted)}
+.dm-quote{border-left:2px solid var(--accent);background:var(--soft);border-radius:6px;padding:5px 10px;margin:4px 0}
 .msg.cmd{border:1px dashed var(--accent);background:var(--soft);padding:8px 12px}
 details.cmd-box>summary{display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:600;font-size:13px;list-style:none}
 details.cmd-box>summary::-webkit-details-marker{display:none}
@@ -897,13 +905,34 @@ document.querySelectorAll('#groupModeToggle button[data-gmode]').forEach(btn => 
 syncUI();
 
 function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
-function fmt(t) {
-  let h = esc(t);
+function fmtInline(s) {
+  let h = esc(s);
   h = h.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
   h = h.replace(/`([^`\n]+)`/g, '<code>$1</code>');
   h = h.replace(/\*([^*\n]+)\*/g, '<em>$1</em>');
   h = h.replace(/&quot;([^\n]*?)&quot;|“([^”\n]*)”/g, (m, a, b) => `<q>“${a !== undefined ? a : b}”</q>`);
-  return h.replace(/\n/g, '<br>');
+  return h;
+}
+function fmt(t) {
+  const lines = String(t ?? '').split('\n');
+  const out = [];
+  let bq = [];
+  const flushBq = () => {
+    if (!bq.length) return;
+    out.push(`<div class="dm-quote">${bq.map(l => fmtInline(l)).join('<br>')}</div>`);
+    bq = [];
+  };
+  for (let idx = 0; idx < lines.length; idx++) {
+    const ln = lines[idx];
+    if (/^\s*>\s?/.test(ln)) {
+      bq.push(ln.replace(/^\s*>\s?/, ''));
+    } else {
+      flushBq();
+      out.push(fmtInline(ln));
+    }
+  }
+  flushBq();
+  return out.join('<br>').replace(/<div class="dm-quote">([\s\S]*?)<\/div><br>/g, '<div class="dm-quote">$1</div>');
 }
 
 // Helpers tuong thich v2 & v1
@@ -1609,6 +1638,53 @@ function metaHtml(m) {
   return (h ? `<div class="debug-meta">${h}</div>` : '') + costHtml;
 }
 
+function eventStateToChannel(ds) {
+  if (ds === 'remote_dm') return 'dm_text';
+  if (ds === 'remote_group') return 'group_text';
+  return 'in_person';
+}
+function deriveChannelTypes(m) {
+  if (Array.isArray(m && m.channel_types) && m.channel_types.length) {
+    return Array.from(new Set(m.channel_types.filter(Boolean)));
+  }
+  if (Array.isArray(m && m.events) && m.events.length) {
+    const evChs = [];
+    for (const ev of m.events) {
+      if (!ev || ev.delivery_state === 'inner_thought' || !ev.delivery_state) continue;
+      const ch = eventStateToChannel(ev.delivery_state);
+      if (!evChs.includes(ch)) evChs.push(ch);
+    }
+    if (evChs.length) return evChs;
+  }
+  return m && m.channel_type ? [m.channel_type] : [];
+}
+function renderSegmentedBody(m) {
+  const evs = Array.isArray(m && m.events)
+    ? m.events.filter(ev => ev && ev.delivery_state !== 'inner_thought' && String(ev.text || '').trim())
+    : [];
+  if (evs.length < 2) return fmt((m && m.content) || '');
+  const distinctStates = new Set(evs.map(ev => ev.delivery_state || 'public_room'));
+  if (distinctStates.size < 2) return fmt((m && m.content) || '');
+  return evs.map(ev => {
+    const ds = ev.delivery_state || 'public_room';
+    const others = (ev.witnesses || []).filter(w => w !== (m.speaker || '')).map(nameOf);
+    if (ds === 'remote_dm') {
+      const cleanTxt = String(ev.text || '').replace(/^\s*>\s?/gm, '').trim();
+      const lbl = others.length ? `💬 Nhắn riêng → ${others.join(', ')}` : '💬 Nhắn riêng';
+      return `<div class="ev-seg ev-dm"><div class="ev-tag">${esc(lbl)}</div><div>${fmt(cleanTxt)}</div></div>`;
+    }
+    if (ds === 'remote_group') {
+      const cleanTxt = String(ev.text || '').replace(/^\s*>\s?/gm, '').trim();
+      return `<div class="ev-seg ev-dm"><div class="ev-tag">💬 Nhóm chat</div><div>${fmt(cleanTxt)}</div></div>`;
+    }
+    if (ds === 'private_whisper' || ds === 'written_note') {
+      const icon = ds === 'written_note' ? '📝 Ghi chú kín' : '🤫 Thì thầm';
+      const lbl = others.length ? `${icon} → ${others.join(', ')}` : icon;
+      return `<div class="ev-seg ev-whisper"><div class="ev-tag">${esc(lbl)}</div><div>${fmt(ev.text || '')}</div></div>`;
+    }
+    return `<div class="ev-seg">${fmt(ev.text || '')}</div>`;
+  }).join('');
+}
 function msgEl(m) {
   const i = history.indexOf(m);
   if (m.speaker === 'command' || m.in_context === false) {
@@ -1668,9 +1744,14 @@ function msgEl(m) {
   }
   const ai = m.speaker !== 'user';
   const div = document.createElement('div');
-  const chCls = m.channel_type === 'dm_text' ? ' dm' : m.channel_type === 'group_text' ? ' grp' : '';
+  const chTypes = deriveChannelTypes(m);
+  const isMixedCh = chTypes.length > 1;
+  const effCh = m.channel_type || chTypes[chTypes.length - 1] || 'in_person';
+  const chCls = isMixedCh ? ' mixed' : (effCh === 'dm_text' ? ' dm' : effCh === 'group_text' ? ' grp' : '');
   div.className = 'msg ' + (ai ? '' : 'user') + chCls;
-  const chBadge = m.channel_type && m.channel_type !== 'in_person' ? `<span class="ch-pill">${esc(CH_LABELS[m.channel_type] || m.channel_type)}</span>` : '';
+  const chBadge = isMixedCh
+    ? `<span class="ch-pill mixed">${esc(chTypes.map(k => CH_LABELS[k] || k).join(' + '))}</span>`
+    : (effCh && effCh !== 'in_person' ? `<span class="ch-pill">${esc(CH_LABELS[effCh] || effCh)}</span>` : '');
   const cs = m.xray && m.xray.cache_status;
   const cachePill = cs === 'hit' ? '<span class="meta-pill hit" title="Zone 1–2 giữ nguyên Prefix Cache">Cache ✓</span>'
     : (cs === 'miss' ? '<span class="meta-pill miss" title="Zone 1–2 đã đổi so với lượt trước">Cache ⚠</span>'
@@ -1685,7 +1766,7 @@ function msgEl(m) {
     + (hasXray ? `<button data-a="xray" title="Soi X-Ray (Prompt 4 Zone, Decision Traces, State Diff, Raw JSON)">🔍 X-Ray</button>` : '')
     + (i >= 0 && ai && hasFb ? `<button data-a="regen_fb" title="Tạo lại lượt này bằng Model dự phòng (${esc(S.fallback_model)})">🔑 dự phòng</button>` : '')
     + (i >= 0 && ai ? `<button data-a="regen" title="${(m.speaker === 'nguoi_dan_truyen' || m.speaker === 'toan_canh') ? 'Tạo lại lượt này' : `Tạo lại câu này, vẫn do ${esc(nameOf(m.speaker))} nói`}">↻ tạo lại</button>` : '')
-    + (i >= 0 ? `<button data-a="edit">sửa</button><button data-a="del">xoá</button>` : '') + `</span></div><div class="body">${fmt(m.content || '')}</div>`
+    + (i >= 0 ? `<button data-a="edit">sửa</button><button data-a="del">xoá</button>` : '') + `</span></div><div class="body">${renderSegmentedBody(m)}</div>`
     + (m.error ? `<div class="err">${esc(m.error)}</div>` : '') + `<div class="metas">${metaHtml(m)}</div>`;
   const xrayBtn = div.querySelector('[data-a=xray]');
   if (xrayBtn) xrayBtn.onclick = () => openTurnXRay(m);
@@ -2254,10 +2335,15 @@ async function turn(userMsg, forceSpeaker, depth, forceReason, routeOverride) {
         else if (ev.type === 'turn') {
           m.turn_id = ev.turn_id || m.turn_id;
           m.channel_type = ev.channel_type || m.channel_type;
+          if (Array.isArray(ev.channel_types) && ev.channel_types.length) m.channel_types = ev.channel_types;
           m.witnesses = ev.witnesses || [];
+          if (ev.events) m.events = ev.events;
           if (userEntry && ev.user_witnesses) {
-            userEntry.channel_type = ev.channel_type;
+            userEntry.channel_type = ev.user_channel_type || ev.channel_type;
+            if (Array.isArray(ev.user_channel_types) && ev.user_channel_types.length) userEntry.channel_types = ev.user_channel_types;
+            if (ev.user_delivery_state) userEntry.delivery_state = ev.user_delivery_state;
             userEntry.witnesses = ev.user_witnesses;
+            if (ev.user_events) userEntry.events = ev.user_events;
           }
         }
         else if (ev.type === 'state') {
@@ -2275,9 +2361,13 @@ async function turn(userMsg, forceSpeaker, depth, forceReason, routeOverride) {
             throw new Error('Ván đã thay đổi trong khi tạo lượt.');
           }
           if (!ev.turn || (!ev.turn.content && ev.turn.reaction_action !== 'silent') || !ev.state) throw new Error('Kết quả lượt không hợp lệ.');
-          Object.assign(m, ev.turn);
+          const userMetaKeys = new Set(['user_witnesses', 'user_events', 'user_channel_type', 'user_channel_types', 'user_delivery_state']);
+          const cleanTurn = Object.fromEntries(Object.entries(ev.turn).filter(([k]) => !userMetaKeys.has(k)));
+          Object.assign(m, cleanTurn);
           if (userEntry) {
-            userEntry.channel_type = ev.turn.channel_type;
+            userEntry.channel_type = ev.turn.user_channel_type || ev.turn.channel_type;
+            if (Array.isArray(ev.turn.user_channel_types) && ev.turn.user_channel_types.length) userEntry.channel_types = ev.turn.user_channel_types;
+            if (ev.turn.user_delivery_state) userEntry.delivery_state = ev.turn.user_delivery_state;
             userEntry.witnesses = ev.turn.user_witnesses || [];
             if (ev.turn.user_events) userEntry.events = ev.turn.user_events;
             history.push(userEntry);

@@ -198,6 +198,46 @@ def project_history(
     return projected
 
 
+def build_npc_reply_events(
+    pack: dict,
+    state: dict,
+    speaker_id: str,
+    text: str,
+    active_frame: dict | None = None,
+    *,
+    clock: dict | None = None,
+) -> list[dict]:
+    """Create 1+ properly scoped NPC events preserving per-segment delivery_state, witnesses, and observers."""
+    st = presence.ensure_v3_state(pack, state)
+    frame = active_frame or continuity.get_active_frame(pack, st)
+    segments = responder.segment_npc_reply_delivery(pack, st, speaker_id, text, frame)
+    ent = (st.get("entities") or {}).get(speaker_id) or {}
+    clk = copy.deepcopy(clock or st.get("clock") or {})
+    events: list[dict] = []
+    for seg in segments:
+        dstate = seg["delivery_state"]
+        targets = list(seg.get("target_ids") or [])
+        witnesses, observers, cue = continuity.compute_reception(
+            pack, st, dstate, speaker_id, targets, barrier_id=frame.get("barrier_id"),
+        )
+        spec = pools.INTERACTION_STATE_POOL.get(dstate) or pools.INTERACTION_STATE_POOL["public_room"]
+        events.append({
+            "actor_id": speaker_id,
+            "kind": spec["legacy_kind"],
+            "delivery_state": dstate,
+            "text": str(seg.get("text") or "").strip(),
+            "location_id": ent.get("location_id"),
+            "sub_zone": ent.get("sub_zone", "main_area"),
+            "clock": copy.deepcopy(clk),
+            "witnesses": witnesses,
+            "observers": observers,
+            **({"observer_cue": cue} if cue else {}),
+            **({"target_id": "user"} if dstate in ("private_whisper", "remote_dm", "voice_call") else {}),
+            **({"target_ids": targets} if targets else {}),
+        })
+    return events
+
+
 def build_npc_reply_event(
     pack: dict,
     state: dict,
@@ -207,29 +247,10 @@ def build_npc_reply_event(
     *,
     clock: dict | None = None,
 ) -> dict:
-    """Create a properly scoped NPC event preserving delivery_state, witnesses, and observers."""
-    st = presence.ensure_v3_state(pack, state)
-    frame = active_frame or continuity.get_active_frame(pack, st)
-    dstate, targets = responder.detect_npc_reply_delivery(pack, st, speaker_id, text, frame)
-
-    witnesses, observers, cue = continuity.compute_reception(
-        pack, st, dstate, speaker_id, targets, barrier_id=frame.get("barrier_id"),
-    )
-    spec = pools.INTERACTION_STATE_POOL.get(dstate) or pools.INTERACTION_STATE_POOL["public_room"]
-    ent = (st.get("entities") or {}).get(speaker_id) or {}
-    return {
-        "actor_id": speaker_id,
-        "kind": spec["legacy_kind"],
-        "delivery_state": dstate,
-        "text": str(text or "").strip(),
-        "location_id": ent.get("location_id"),
-        "sub_zone": ent.get("sub_zone", "main_area"),
-        "clock": copy.deepcopy(clock or st.get("clock") or {}),
-        "witnesses": witnesses,
-        "observers": observers,
-        **({"observer_cue": cue} if cue else {}),
-        **({"target_id": "user"} if dstate in ("private_whisper", "remote_dm", "voice_call") else {}),
-    }
+    """Create a properly scoped single/dominant NPC event preserving delivery_state, witnesses, and observers."""
+    events = build_npc_reply_events(pack, state, speaker_id, text, active_frame, clock=clock)
+    non_thought = [e for e in events if e.get("delivery_state") != "inner_thought"]
+    return non_thought[-1] if non_thought else events[-1]
 
 
 def select_responder(

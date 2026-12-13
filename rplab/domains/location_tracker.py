@@ -56,8 +56,10 @@ _COLLECTIVE_GROUP_RE = re.compile(
 # Unspecified room departure (leaving current room / hallway / going home without a mapped room name)
 _DEPART_ROOM_RE = re.compile(
     r"\b(?:mở\s+cửa\s+(?:bước|đi)\s+ra(?:\s+ngoài)?|"
+    r"(?:bước|đi)\s+ra\s+ngoài\b|"
     r"(?:đã\s+)?ra\s+khỏi\s+(?:cổng|phòng|thư\s+viện|quán|trường|hành\s+lang|ban\s+công|sảnh|sân|lớp|nhà\s+xe|khu\s+vực|căn\s+tin|nơi\s+này)|"
     r"rời\s+khỏi\s+(?:phòng|bàn|chỗ|thư\s+viện|quán|đây|cổng|hành\s+lang|ban\s+công|sảnh|sân|lớp|nhà\s+xe|khu\s+vực|căn\s+tin|nơi\s+này)|"
+    r"rời\s+phòng\b|"
     r"(?:quay\s+lưng|quay\s+người|xoay\s+người)\s+(?:bước|đi|bỏ)\s+(?:ra\s+ngoài|đi\s+khỏi|đi\s+ra|đi\s+thẳng|đi\s+về\s+hướng\s+ngược\s+lại)|"
     r"(?:lủi\s+thủi|lặng\s+lẽ|vội\s+vã)\s+(?:bỏ\s+đi|rời\s+đi|đi\s+mất)|"
     r"bước\s+ra\s+khỏi\s+(?:phòng|cửa|hành\s+lang|sảnh)|"
@@ -69,10 +71,15 @@ _DEPART_ROOM_RE = re.compile(
 _NEW_PLACE_HEAD_RE = re.compile(
     r"^((?:phòng\s+trọ|nhà\s+trọ|khu\s+trọ|trọ|ký\s+túc\s+xá|ktx|căn\s+tin|quán\s+[\wÀ-ỹ]+|"
     r"nhà\s+xe|thang\s+máy|sảnh(?:\s+[\wÀ-ỹ0-9]+)?|bãi\s+(?:đỗ|giữ|gửi)\s+xe|cổng(?:\s+[\wÀ-ỹ0-9]+)?|"
-    r"lớp(?:\s+[\wÀ-ỹ0-9]+)?|nhà\s+vệ\s+sinh|tiệm\s+[\wÀ-ỹ]+|công\s+viên|sân\s+bóng|"
+    r"lớp(?:\s+[\wÀ-ỹ0-9]+)?|nhà\s+vệ\s+sinh|toilet(?:\s+(?:nam|nữ))?|wc|nhà\s+tắm|tiệm\s+[\wÀ-ỹ]+|công\s+viên|sân\s+bóng|"
     r"cầu\s+thang(?:\s+bộ)?|hành\s+lang|ban\s+công|sân\s+thượng|sân\s+trường|"
     r"cổng\s+trường|thư\s+viện|phòng\s+[\wÀ-ỹ0-9]+|nhà\s+(?:của\s+|riêng\s+)?[\wÀ-ỹ]+|"
     r"cửa\s+hàng[\wÀ-ỹ\s]*|siêu\s+thị[\wÀ-ỹ\s]*)(?:\s+(?:của\s+)?[\wÀ-ỹ0-9]+){0,4})",
+    re.I,
+)
+_OBSERVE_OTHER_MOVE_RE = re.compile(
+    r"\b(?:nhìn\s+theo(?:\s+(?:bóng|dáng|bước\s+chân))?|trông\s+theo|đưa\s+mắt\s+theo|"
+    r"nhìn\s+thấy|thấy|ngắm|để\s+ý\s+thấy|chứng\s+kiến)\s+([^,.;!?\n*]{1,65})",
     re.I,
 )
 _COMPANION_CUE_RE = re.compile(
@@ -105,7 +112,7 @@ _MOTION_SIGNAL_RE = re.compile(
     r"chạy(?:\s+(?:ra|vào|sang|qua|tới|đến|xuống|lên|về|theo))?|"
     r"rời(?:\s+(?:khỏi|đi|phòng|nhà|bàn|chỗ|cổng|trường|hành\s+lang))?|"
     r"ra\s+(?:khỏi|về|ngoài|xe|nhà\s+xe|cổng|sân|ban\s+công|hành\s+lang|căn\s+tin)|"
-    r"vào\s+(?:phòng|lớp|nhà|trọ|cửa|thang\s+máy|nhà\s+vệ\s+sinh)|"
+    r"vào\s+(?:phòng|lớp|nhà|trọ|cửa|thang\s+máy|nhà\s+vệ\s+sinh|toilet|wc)|"
     r"quay\s+(?:lưng|người)|xoay\s+người|"
     r"mở\s+cửa|đẩy\s+cửa|gõ\s+cửa|đứng\s+ngoài|"
     r"về\s+(?:nhà|trọ|phòng|ktx|ký\s+túc\s+xá)|ghé\s+(?:qua|vào|về)|"
@@ -172,6 +179,28 @@ def has_motion_signal(text: str) -> bool:
     return bool(narration and _MOTION_SIGNAL_RE.search(narration))
 
 
+def _mentions_user(pack: dict, text: str) -> bool:
+    if _FIRST_PERSON_RE.search(text):
+        return True
+    user_obj = (pack or {}).get("user") or {}
+    cands = [str(user_obj.get("name") or "").strip()] + [
+        str(al or "").strip() for al in (user_obj.get("aliases") or [])
+    ]
+    for tok in cands:
+        if len(tok) >= 2 and re.search(r"(?<!\w)" + re.escape(tok) + r"(?!\w)", text, re.I):
+            return True
+    return False
+
+
+def _first_alias_pos(pack: dict, text: str, cid: str) -> int | None:
+    best: int | None = None
+    for al in continuity._char_aliases(pack, cid):
+        mm = re.search(r"(?<!\w)" + re.escape(al) + r"(?!\w)", text, re.I)
+        if mm and (best is None or mm.start() < best):
+            best = mm.start()
+    return best
+
+
 def resolve_location_candidates(
     pack: dict,
     state: dict,
@@ -187,11 +216,20 @@ def resolve_location_candidates(
     if context_stage == "post_reply" and actor_id in chars:
         candidates = [actor_id]
         actor_loc = ((state.get("entities") or {}).get(actor_id) or {}).get("location_id")
-        if mentioned and _COMPANION_CUE_RE.search(narration):
-            co_sp = set(presence.co_located_npcs(pack, state, actor_loc))
-            for cid in mentioned:
-                if cid != actor_id and cid in co_sp and cid not in candidates:
-                    candidates.append(cid)
+        co_sp = set(presence.co_located_npcs(pack, state, actor_loc))
+        has_other_move_cue = bool(
+            _OBSERVE_OTHER_MOVE_RE.search(narration)
+            or _COMPANION_CUE_RE.search(narration)
+            or _DEPART_ROOM_RE.search(narration)
+            or _MOVE_DEST_RE.search(narration)
+        )
+        for cid in mentioned:
+            if cid == actor_id or cid in candidates:
+                continue
+            if cid in co_sp or has_other_move_cue:
+                candidates.append(cid)
+                if len(candidates) >= 4:
+                    break
         return candidates
 
     candidates = ["user"]
@@ -776,14 +814,56 @@ def extract_chat_movements(
                             if cid not in clause_actors:
                                 clause_actors.append(cid)
             else:
-                # NPC reply turn: track speaker's own movement (never teleport user involuntarily)
-                clause_actors = [actor_id]
+                # NPC reply turn: check third-party observed departure/movement before blaming the speaker
                 speaker_loc = (entities.get(actor_id) or {}).get("location_id")
-                if mentioned_npcs and _COMPANION_CUE_RE.search(clause):
-                    co_sp = set(presence.co_located_npcs(pack, state, speaker_loc))
-                    for cid in mentioned_npcs:
-                        if cid != actor_id and cid in co_sp and cid not in clause_actors:
-                            clause_actors.append(cid)
+                co_sp = set(presence.co_located_npcs(pack, state, speaker_loc))
+                m_obs = _OBSERVE_OTHER_MOVE_RE.search(clause)
+                handled_other_actor = False
+                if m_obs:
+                    obs_tail = clause[m_obs.start(1):]
+                    obs_has_motion = bool(
+                        _DEPART_ROOM_RE.search(obs_tail)
+                        or _MOVE_DEST_RE.search(obs_tail)
+                        or _DOORWAY_RE.search(obs_tail)
+                    )
+                    pre_has_motion = bool(
+                        _DEPART_ROOM_RE.search(clause[:m_obs.start()])
+                        or _MOVE_DEST_RE.search(clause[:m_obs.start()])
+                    )
+                    if obs_has_motion and not pre_has_motion:
+                        other_npcs = [
+                            c for c in continuity._find_names(pack, m_obs.group(1), list(chars.keys()))
+                            if c != actor_id
+                        ]
+                        if not other_npcs:
+                            other_npcs = [
+                                c for c in continuity._find_names(pack, obs_tail, list(chars.keys()))
+                                if c != actor_id
+                            ]
+                        if other_npcs:
+                            clause_actors = other_npcs
+                            handled_other_actor = True
+                        elif _mentions_user(pack, obs_tail):
+                            clause_actors = []
+                            handled_other_actor = True
+                if not handled_other_actor:
+                    other_mentioned = [c for c in mentioned_npcs if c != actor_id]
+                    first_other_pos = _first_alias_pos(pack, clause, other_mentioned[0]) if other_mentioned else None
+                    actor_pos = _first_alias_pos(pack, clause, actor_id)
+                    if (
+                        other_mentioned
+                        and first_other_pos is not None
+                        and first_other_pos < 24
+                        and (actor_pos is None or first_other_pos < actor_pos)
+                        and not _COMPANION_CUE_RE.search(clause)
+                    ):
+                        clause_actors = other_mentioned
+                    else:
+                        clause_actors = [actor_id]
+                        if mentioned_npcs and _COMPANION_CUE_RE.search(clause):
+                            for cid in mentioned_npcs:
+                                if cid != actor_id and cid in co_sp and cid not in clause_actors:
+                                    clause_actors.append(cid)
 
             # A. Doorway check (`gõ cửa / đứng ngoài cửa`)
             if _DOORWAY_RE.search(clause):

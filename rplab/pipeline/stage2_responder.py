@@ -39,18 +39,46 @@ _AUDIENCE_TARGET_CLAUSES_RE = re.compile(
 _GROUP_CUE_RE = re.compile(r"\b(?:mọi\s+người|cả\s+nhóm|cả\s+phòng|các\s+bạn|các\s+cậu|cả\s+nhà|ai\s+trong)\b", re.I)
 
 _NPC_THOUGHT_RE = re.compile(r"\b(?:nghĩ\s+thầm|thầm\s+nghĩ|tự\s+nhủ|trong\s+đầu)\b", re.I)
+_NPC_WHISPER_RE = re.compile(
+    r"\b(?:thì\s+thầm|nói\s+(?:rất\s+)?nhỏ|nói\s+khẽ|nói\s+thầm|nói\s+riêng|ghé\s+tai|kề\s+tai|rỉ\s+tai|lí\s+nhí)\b",
+    re.I,
+)
+_NPC_DM_ACT_RE = re.compile(
+    r"\b(?:nhắn\s+(?:tin|riêng|lại|trả\s+lời|cho|zalo|mess(?:enger)?|ib)|"
+    r"gửi(?:\s+một\s+loạt)?\s+tin(?:\s+nhắn)?(?:\s+(?:riêng|cho|lại))?|"
+    r"trả\s+lời\s+tin(?:\s+nhắn)?|rep(?:ly)?\s+(?:tin(?:\s+nhắn)?|ib|mess)|"
+    r"gõ(?:\s+nhanh)?\s+(?:lên|trên)\s+màn\s+hình(?:\s+điện\s+thoại)?|"
+    r"lướt(?:\s+nhanh)?\s+trên\s+màn\s+hình\s+điện\s+thoại|"
+    r"bấm\s+(?:máy|điện\s+thoại)\s+(?:nhắn|gửi|rep)|chat\s+riêng)\b",
+    re.I,
+)
+_NPC_GROUP_TEXT_ACT_RE = re.compile(
+    r"\b(?:nhắn(?:\s+tin)?\s+(?:vào|lên|trong|trên)\s+(?:nhóm|group)|"
+    r"gửi(?:\s+tin(?:\s+nhắn)?)?\s+(?:vào|lên|trong)\s+(?:nhóm|group)|chat\s+nhóm)\b",
+    re.I,
+)
 _NPC_PRIVATE_ACT_RE = re.compile(
     r"\b(?:thì\s+thầm|nói\s+(?:rất\s+)?nhỏ|nói\s+khẽ|nói\s+thầm|nói\s+riêng|ghé\s+tai|kề\s+tai|rỉ\s+tai|lí\s+nhí|"
-    r"nhắn\s+lại|nhắn\s+tin|gửi\s+tin|trả\s+lời\s+tin|gõ\s+màn\s+hình|gõ\s+điện\s+thoại|bấm\s+máy|bấm\s+điện\s+thoại)\b",
+    r"nhắn\s+lại|nhắn\s+tin|nhắn\s+riêng|gửi(?:\s+một\s+loạt)?\s+tin(?:\s+nhắn)?|trả\s+lời\s+tin|"
+    r"gõ(?:\s+nhanh)?\s+(?:lên|trên)?\s*màn\s+hình|lướt(?:\s+nhanh)?\s+trên\s+màn\s+hình|gõ\s+điện\s+thoại|"
+    r"bấm\s+(?:máy|điện\s+thoại)\s+(?:nhắn|gửi|rep))\b",
     re.I,
 )
 _NPC_PUBLIC_ACT_RE = re.compile(
     r"\b(?:đứng\s+dậy|đứng\s+lên|bước\s+ra(?:\s+giữa)?|"
     r"vẫy\s+tay|giơ\s+tay|làm\s+trò|làm\s+mặt|múa|nhảy|phá\s+lên\s+cười|cười\s+(?:lớn|vang|to)|"
-    r"vỗ\s+tay|gọi\s+lớn|nói\s+(?:to|lớn)|hỏi\s+(?:to|lớn|vọng)|hét\s+(?:lên|to)|"
-    r"cất\s+điện\s+thoại|bỏ\s+điện\s+thoại\s+xuống|đặt\s+điện\s+thoại\s+xuống|cúp\s+máy|tắt\s+máy|chìa\s+mặt)\b",
+    r"vỗ\s+tay|gọi\s+lớn|nói\s+(?:to|lớn|vọng)|hỏi\s+(?:to|lớn|vọng)|hét\s+(?:lên|to)|"
+    r"ngẩng\s+(?:đầu\s+)?lên|nhìn\s+sang\b|quay\s+(?:sang|ra)\s+(?:nhìn|nói|bảo|hỏi)|"
+    r"cất\s+điện\s+thoại|bỏ\s+(?:chiếc\s+)?điện\s+thoại\s+xuống|đặt\s+(?:chiếc\s+)?(?:điện\s+thoại|máy|nó)\s+xuống(?:\s+bàn)?|"
+    r"cúp\s+máy|tắt\s+máy|chìa\s+mặt)\b",
     re.I,
 )
+_RAW_CHANNEL_TAG_LINE_RE = re.compile(r"^\s*[\(\[]\s*(dm_text|group_text|private_whisper)\s*[\)\]]\s*(.*)$", re.I)
+_TAG_TO_STATE = {
+    "dm_text": "remote_dm",
+    "group_text": "remote_group",
+    "private_whisper": "private_whisper",
+}
 
 
 def _name(pack: dict, cid: str | None) -> str:
@@ -541,6 +569,196 @@ def select_responders(
     }
 
 
+def strip_npc_raw_channel_tags(text: str) -> str:
+    """Remove accidental literal `(dm_text)` / `[dm_text]` / `(group_text)` markers emitted by models."""
+    lines: list[str] = []
+    for ln in str(text or "").splitlines():
+        m = _RAW_CHANNEL_TAG_LINE_RE.match(ln)
+        if m:
+            rest = m.group(2).strip()
+            if rest:
+                lines.append(rest)
+            continue
+        lines.append(ln)
+    cleaned = "\n".join(lines).strip()
+    return re.sub(r"\n{3,}", "\n\n", cleaned)
+
+
+def _resolve_npc_dm_targets(
+    pack: dict,
+    text: str,
+    speaker_id: str,
+    active_frame: dict,
+) -> list[str]:
+    """Resolve private DM recipient(s) for an NPC reply (always includes `user` unless targeting another)."""
+    chars = (pack or {}).get("characters") or {}
+    unquoted = _strip_quotes(text)
+    dm_npc = continuity.resolve_dm_recipient(pack, unquoted, [c for c in chars if c != speaker_id])
+    user_obj = (pack or {}).get("user") or {}
+    user_tokens = [str(user_obj.get("name") or "").strip()] + [
+        str(al or "").strip() for al in (user_obj.get("aliases") or [])
+    ]
+    explicit_user = any(
+        len(tok) >= 2 and re.search(r"(?<!\w)" + re.escape(tok) + r"(?!\w)", unquoted, re.I)
+        for tok in user_tokens
+    )
+    if dm_npc and not explicit_user:
+        return ["user", dm_npc]
+    if active_frame.get("state_id") == "remote_dm":
+        base = [cid for cid in (active_frame.get("participants") or []) if cid != speaker_id]
+        if "user" not in base:
+            base = ["user"] + base
+        return base
+    return ["user"]
+
+
+def _split_npc_reply_blocks(text: str) -> list[dict]:
+    """Split an NPC reply into ordered paragraph/blockquote/tagged blocks while stripping raw tags."""
+    blocks: list[dict] = []
+    cur_lines: list[str] = []
+    cur_tag: str | None = None
+    cur_bq = False
+
+    def _flush() -> None:
+        nonlocal cur_lines, cur_tag, cur_bq
+        body = "\n".join(cur_lines).strip()
+        if body:
+            blocks.append({
+                "text": body,
+                "tag_state": cur_tag,
+                "is_blockquote": cur_bq,
+            })
+        cur_lines = []
+        cur_tag = None
+        cur_bq = False
+
+    for ln in str(text or "").splitlines():
+        if not ln.strip():
+            _flush()
+            continue
+        m_tag = _RAW_CHANNEL_TAG_LINE_RE.match(ln)
+        if m_tag:
+            _flush()
+            cur_tag = _TAG_TO_STATE.get(m_tag.group(1).lower())
+            rest = m_tag.group(2).strip()
+            if rest:
+                cur_bq = rest.lstrip().startswith(">")
+                cur_lines.append(rest)
+            continue
+        is_bq = ln.lstrip().startswith(">")
+        if cur_lines and is_bq != cur_bq:
+            # Split immediately when transitioning into or out of a `>` phone blockquote
+            preserved_tag = cur_tag if not is_bq else None
+            _flush()
+            cur_tag = preserved_tag
+        cur_bq = is_bq
+        cur_lines.append(ln)
+    _flush()
+    return blocks
+
+
+def segment_npc_reply_delivery(
+    pack: dict,
+    state: dict,
+    speaker_id: str,
+    text: str,
+    active_frame: dict,
+) -> list[dict[str, Any]]:
+    """Segment an NPC reply into 1+ isolated delivery events (`remote_dm`, `public_room`, `private_whisper`, ...)."""
+    st = presence.ensure_v3_state(pack, state)
+    present = presence.co_located_npcs(pack, st)
+    other_present = [cid for cid in present if cid != speaker_id]
+    frame_state = active_frame.get("state_id", "public_room")
+    if frame_state not in pools.INTERACTION_STATE_POOL:
+        frame_state = "public_room"
+    private_frames = ("private_whisper", "remote_dm", "written_note", "nonverbal_signal", "voice_call")
+
+    blocks = _split_npc_reply_blocks(text)
+    if not blocks:
+        clean = strip_npc_raw_channel_tags(text) or str(text or "").strip()
+        return [{"delivery_state": frame_state, "target_ids": ["user"] if frame_state != "public_room" else [], "text": clean}]
+
+    cur_state = frame_state
+    cur_targets = [cid for cid in (active_frame.get("participants") or []) if cid != speaker_id]
+    if cur_state != "public_room" and "user" not in cur_targets:
+        cur_targets = ["user"] + cur_targets
+
+    segments: list[dict[str, Any]] = []
+    for blk in blocks:
+        blk_txt = blk["text"]
+        tag_state = blk["tag_state"]
+        is_bq = blk["is_blockquote"]
+        unquoted = _strip_quotes(blk_txt)
+        has_quotes = bool(_QUOTED_RE.search(blk_txt))
+        has_dm_act = bool(_NPC_DM_ACT_RE.search(unquoted))
+        has_group_act = bool(_NPC_GROUP_TEXT_ACT_RE.search(unquoted))
+        has_whisper = bool(_NPC_WHISPER_RE.search(unquoted))
+        has_public_act = bool(_NPC_PUBLIC_ACT_RE.search(unquoted))
+        has_thought = bool(_NPC_THOUGHT_RE.search(unquoted)) and not has_quotes and not has_public_act
+
+        has_speech_cue = has_quotes or bool(re.search(r"\b(?:nói|hỏi|đáp|gọi|quay\s+sang)\b|\bbảo\s+(?:với|rằng)\b", unquoted, re.I))
+        vocs_other_present = (
+            bool(continuity.resolve_vocative_addressees(pack, blk_txt, other_present))
+            if (other_present and has_speech_cue)
+            else False
+        )
+
+        if tag_state == "remote_group" or has_group_act:
+            seg_state = "remote_group"
+            seg_targets = ["user"]
+            cur_state = "remote_group"
+            cur_targets = list(seg_targets)
+        elif tag_state == "remote_dm" or has_dm_act or (is_bq and cur_state in ("remote_dm", "remote_group", "public_room")):
+            seg_state = "remote_group" if (is_bq and cur_state == "remote_group" and not has_dm_act and tag_state != "remote_dm") else "remote_dm"
+            seg_targets = _resolve_npc_dm_targets(pack, unquoted, speaker_id, active_frame)
+            cur_state = seg_state
+            cur_targets = list(seg_targets)
+        elif tag_state == "private_whisper" or (has_whisper and not has_public_act):
+            seg_state = "private_whisper"
+            seg_targets = ["user"]
+            cur_state = "private_whisper"
+            cur_targets = list(seg_targets)
+        elif has_thought:
+            seg_state = "inner_thought"
+            seg_targets = []
+        elif cur_state in private_frames:
+            if speaker_id in present and (has_public_act or (vocs_other_present and not _NPC_PRIVATE_ACT_RE.search(unquoted))):
+                seg_state = "public_room"
+                seg_targets = []
+                cur_state = "public_room"
+                cur_targets = []
+            else:
+                seg_state = cur_state
+                seg_targets = list(cur_targets)
+        elif cur_state in ("subgroup_aside", "remote_group", "speakerphone_call", "video_call", "intimate_secluded", "door_barrier"):
+            if speaker_id in present and cur_state in ("remote_group", "video_call") and has_public_act:
+                seg_state = "public_room"
+                seg_targets = []
+                cur_state = "public_room"
+                cur_targets = []
+            else:
+                seg_state = cur_state
+                seg_targets = list(cur_targets)
+        else:
+            seg_state = "public_room"
+            seg_targets = []
+
+        if (
+            segments
+            and segments[-1]["delivery_state"] == seg_state
+            and segments[-1]["target_ids"] == seg_targets
+        ):
+            segments[-1]["text"] = segments[-1]["text"] + "\n\n" + blk_txt
+        else:
+            segments.append({
+                "delivery_state": seg_state,
+                "target_ids": list(seg_targets),
+                "text": blk_txt,
+            })
+
+    return segments
+
+
 def detect_npc_reply_delivery(
     pack: dict,
     state: dict,
@@ -548,50 +766,11 @@ def detect_npc_reply_delivery(
     text: str,
     active_frame: dict,
 ) -> tuple[str, list[str]]:
-    """Determine actual delivery_state + targets for an NPC's reply.
-
-    Crucially separates:
-      - Private reply (DM text / whisper back) -> keeps private frame (witnesses isolated).
-      - Public physical/vocal act triggered by a private directive -> upgrades reply to `public_room`
-        so everyone present in the room witnesses the act, without exposing User's earlier DM.
-    """
-    st = presence.ensure_v3_state(pack, state)
-    chars = pack.get("characters") or {}
-    present = presence.co_located_npcs(pack, st)
-    raw = str(text or "").strip()
-    unquoted = _strip_quotes(raw)
-    has_quotes = bool(_QUOTED_RE.search(raw))
-    frame_state = active_frame.get("state_id", "public_room")
-
-    if _NPC_THOUGHT_RE.search(unquoted) and not has_quotes and not _NPC_PUBLIC_ACT_RE.search(unquoted):
-        return "inner_thought", []
-
-    private_frames = ("private_whisper", "remote_dm", "written_note", "nonverbal_signal", "voice_call")
-    if frame_state in private_frames:
-        other_present = [cid for cid in present if cid != speaker_id]
-        vocs_other_present = bool(continuity.resolve_vocative_addressees(pack, raw, other_present)) if other_present else False
-        has_public_act = bool(_NPC_PUBLIC_ACT_RE.search(unquoted))
-        has_explicit_private = bool(_NPC_PRIVATE_ACT_RE.search(unquoted))
-
-        # Only keep private frame when NOT performing an overt public act / vocatively addressing another room NPC
-        if speaker_id in present and (has_public_act or (vocs_other_present and not has_explicit_private)):
-            return "public_room", []
-
-        targets = [cid for cid in (active_frame.get("participants") or []) if cid != speaker_id]
-        if "user" not in targets:
-            targets = ["user"] + targets
-        return frame_state, targets
-
-    if frame_state in ("subgroup_aside", "remote_group", "speakerphone_call", "video_call", "intimate_secluded", "door_barrier"):
-        targets = [cid for cid in (active_frame.get("participants") or []) if cid != speaker_id]
-        if "user" not in targets:
-            targets = ["user"] + targets
-        return frame_state, targets
-
-    if _NPC_PRIVATE_ACT_RE.search(unquoted) and re.search(r"\b(?:thì\s+thầm|nói\s+nhỏ|nói\s+khẽ|ghé\s+tai|kề\s+tai)\b", unquoted, re.I):
-        return "private_whisper", ["user"]
-
-    return "public_room", []
+    """Determine final/dominant delivery_state + targets for an NPC's reply."""
+    segs = segment_npc_reply_delivery(pack, state, speaker_id, text, active_frame)
+    non_thought = [s for s in segs if s["delivery_state"] != "inner_thought"]
+    chosen = non_thought[-1] if non_thought else segs[-1]
+    return chosen["delivery_state"], list(chosen["target_ids"])
 
 
 def evaluate_post_reply_handoff(
@@ -713,8 +892,12 @@ def evaluate_post_reply_handoff(
         }
     q_state["pending_responders"] = []
 
-    # 3. NPC passes the ball (`npc_passes_ball`) on public/group replies
-    if q_state.get("trigger_id") != "sticky_private_turn":
+    # 3. NPC passes the ball (`npc_passes_ball`) on public/group replies (even after exiting a sticky private frame)
+    has_public_reply = any(
+        ev.get("delivery_state") in ("public_room", "subgroup_aside", "remote_group")
+        for ev in (reply_events or [])
+    )
+    if q_state.get("trigger_id") != "sticky_private_turn" or has_public_reply:
         for ev in reply_events or []:
             if ev.get("delivery_state") not in ("public_room", "subgroup_aside", "remote_group"):
                 continue
