@@ -31,9 +31,10 @@ STAGE1_SYSTEM_PROMPT = (
     '"new_location":null,'
     '"location_updates":[{"actor_id":"user|<char_id>","phase":"arrived|in_transit|at_door|left_unspecified","to_location_id":null,"new_location_name":null,"evidence_quote":"<trích nguyên văn từ dẫn truyện>"}],'
     '"events":[{"text":"<trích nguyên văn đoạn trong tin người chơi>","delivery_state":"<state_id>","target_ids":["<char_id>"]}],'
-    '"claims":[{"subject":"...","predicate":"...","value":"...","evidence_quote":"<trích nguyên văn>"}],'
+    '"claims":[{"subject":"...","predicate":"...","value":"...","permanent":true,"evidence_quote":"<trích nguyên văn>"}],'
     '"plans":[{"text":"...","place_id":null,"with_actors":[],"due_hours":null,"evidence_quote":"<trích nguyên văn>"}]}\n'
     "Quy tắc cứng: không sửa chữ trong events[].text; không thêm nhân vật vắng mặt hoặc khán giả gián tiếp vào target_ids của sự kiện kín; "
+    "Với claims, permanent=true cho dữ kiện bền vững, false cho hoạt động, vị trí và trạng thái tạm thời. "
     "về vị trí (location_updates): CHỈ ghi nhân vật THỰC SỰ bước đi/rời đi/bước vào ở phần dẫn truyện, kèm evidence_quote nguyên văn ngoài ngoặc kép; KHÔNG ghi nhận suy nghĩ, mong muốn ('khao khát rời', 'muốn về') hay lời nói rủ rê trong ngoặc kép; "
     "nếu cùng 1 câu có nhiều nhóm nhân vật ở các nơi khác nhau, tách rõ từng actor trong location_updates theo đúng vị trí của họ và đặt move_to đúng điểm đến của riêng user; "
     "nếu nhắn/nói riêng cho A làm trò cho B coi thì đặt A là direct_addressee (trong target_ids) và B là intended_audience (NGOÀI target_ids); "
@@ -299,6 +300,7 @@ def run_stage1(
     use_logic_llm: bool = True,
     query_vec: list[float] | None = None,
     camera_location: str | None = None,
+    forced_state: str | None = None,
 ) -> dict[str, Any]:
     """Run Stage 1 (User-scoped State Pool RAG + Logic/Decision + Physical Validator)."""
     st = presence.ensure_v3_state(pack, state)
@@ -358,8 +360,8 @@ def run_stage1(
             proposal = dec_prop
             source = "decision_continuity"
 
-    if proposal is not None:
-        result = continuity.validate_stage1_proposal(pack, st, user_text, proposal, history=history)
+    if proposal is not None or forced_state:
+        result = continuity.validate_stage1_proposal(pack, st, user_text, proposal or {}, history=history, forced_state=forced_state)
     else:
         result = continuity.deterministic_stage1(pack, st, history, user_text, embedder=embedder, query_vec=query_vec)
 
@@ -525,7 +527,10 @@ def run_stage1(
         text = str(pl.get("text") or "").strip()
         if not quote or quote not in user_text or not text:
             continue
-        parent_ev = next((e for e in result["events"] if quote in e["text"]), result["events"][-1])
+        matches = [e for e in result["events"] if quote in e["text"]]
+        if len(matches) != 1:
+            continue
+        parent_ev = matches[0]
         due_clock = None
         due_hours = pl.get("due_hours")
         if isinstance(due_hours, (int, float)) and not isinstance(due_hours, bool) and 0 < float(due_hours) <= 720:

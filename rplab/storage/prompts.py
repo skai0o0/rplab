@@ -417,6 +417,13 @@ def _last_prefix_from_disk(path):
     return None
 
 
+def _cache_trace(key, trace):
+    # A trace contains full replay history. Retain a bounded working set and reload older turns from SQLite.
+    _TRACE_MEM[key] = trace
+    while len(_TRACE_MEM) > 24:
+        _TRACE_MEM.pop(next(iter(_TRACE_MEM)))
+
+
 def save_trace(session_id, trace_obj):
     """Luu ban ghi Turn X-Ray vao SQLite va tra ve metadata ngan gon."""
     sid = _safe_sid(session_id)
@@ -441,13 +448,22 @@ def save_trace(session_id, trace_obj):
 
         db.save_trace(sid, turn_id, trace_obj, prefix_hash=cur_hash)
         _LAST_PREFIX[sid] = cur_hash
-        _TRACE_MEM[(sid, turn_id)] = trace_obj
+        _cache_trace((sid, turn_id), trace_obj)
     return {
         "cache_status": cache_status,
         "prefix_hash": cur_hash,
         "prefix_tokens": zi.get("prefix_tokens", 0),
         "total_tokens": zi.get("total_tokens", 0),
     }
+
+
+def forget_trace_suffix(session_id, cutoff):
+    sid = _safe_sid(session_id)
+    with _TRACE_LOCK:
+        for key in list(_TRACE_MEM):
+            if key[0] == sid and key[1] >= cutoff:
+                del _TRACE_MEM[key]
+        _LAST_PREFIX.pop(sid, None)
 
 
 def load_trace(session_id, turn_id):
@@ -459,10 +475,10 @@ def load_trace(session_id, turn_id):
             return _TRACE_MEM[(sid, tid)]
         obj = db.load_trace(sid, tid)
         if obj is not None:
-            _TRACE_MEM[(sid, tid)] = obj
+            _cache_trace((sid, tid), obj)
             return obj
         path = os.path.join(TRACES_DIR, f"{sid}.jsonl")
-        if not os.path.exists(path):
+        if db.legacy_trace_invalidated(sid, tid) or not os.path.exists(path):
             return None
         found = None
         try:
@@ -477,7 +493,7 @@ def load_trace(session_id, turn_id):
                     if int(item.get("turn_id") or -1) == tid:
                         found = item
             if found is not None:
-                _TRACE_MEM[(sid, tid)] = found
+                _cache_trace((sid, tid), found)
         except OSError:
             return None
         return found

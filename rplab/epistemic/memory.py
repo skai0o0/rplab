@@ -21,6 +21,7 @@ def ingest_stage1_extractions(
         if not isinstance(cl, dict) or not cl.get("value"):
             continue
         claims_store.append({
+            **({"permanent": cl["permanent"]} if isinstance(cl.get("permanent"), bool) else {}),
             "subject": str(cl.get("subject") or "").strip(),
             "predicate": str(cl.get("predicate") or "").strip(),
             "value": str(cl.get("value") or "").strip(),
@@ -97,6 +98,7 @@ def resolve_beliefs_for_viewer(pack: dict, state: dict, viewer: str) -> list[dic
             "clock": copy.deepcopy(best.get("clock") or {}),
             "witnesses": list(best.get("witnesses") or []),
         })
+    resolved.sort(key=lambda b: int(b.get("turn_id") or 0) if str(b.get("turn_id")).isdigit() else 0, reverse=True)
     return resolved
 
 

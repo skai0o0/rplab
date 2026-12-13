@@ -72,7 +72,9 @@
       _setStatus('Chỉ hỗ trợ trên phiên mô phỏng V3 đang lưu SQLite.', true);
       return null;
     }
-    if (_ctx.ensureSynced) await _ctx.ensureSynced();
+    if (_ctx.isBusy?.() || (_ctx.ensureSynced && !await _ctx.ensureSynced()) || sid !== _ctx.getSessionId()) {
+      throw new Error('Không thể đồng bộ phiên. Hãy thử lại khi lượt hiện tại kết thúc.');
+    }
     const freshSt = _ctx.getState();
     const body = Object.assign({
       session_id: sid,
@@ -88,6 +90,7 @@
     if (!r.ok || j.error) {
       throw new Error(j.error || ('HTTP ' + r.status));
     }
+    if (sid !== _ctx.getSessionId()) throw new Error('Phiên đã thay đổi.');
     if (Array.isArray(j.checkpoints)) _checkpoints = j.checkpoints;
     if (j.state) {
       _ctx.applyRemoteUpdate({ state: j.state, history: j.history, pack: j.pack });
@@ -338,8 +341,11 @@
         const bels = j.beliefs || [];
         const ag = j.agenda || [];
         const caps = j.scene_capsules || [];
+        const arcs = j.arc_summaries || [];
         box.innerHTML =
-          `<div><b>Scene Capsules được phép biết (${caps.length}):</b></div>`
+          `<div><b>Tóm tắt dài hạn (${arcs.length}):</b></div>`
+          + (arcs.length ? `<ul class="gm-list">${arcs.map(a => `<li>${esc(a.summary)}</li>`).join('')}</ul>` : '<div>(chưa có)</div>')
+          + `<div><b>Scene Capsules được phép biết (${caps.length}):</b></div>`
           + (caps.length ? `<ul class="gm-list">${caps.map(c => `<li>[${esc(c.time_start)}–${esc(c.time_end)} · ${esc(c.location_name)}] ${esc(c.summary)}</li>`).join('')}</ul>` : '<div>(chưa có)</div>')
           + `<div style="margin-top:6px"><b>Ký ức khớp (${mems.length}):</b></div>`
           + (mems.length ? `<ul class="gm-list">${mems.slice(0, 8).map(m => `<li>[${esc(m.tier)}${m.turn_id ? ' #' + m.turn_id : ''}] ${esc(m.text)}</li>`).join('')}</ul>` : '<div>(không có)</div>')

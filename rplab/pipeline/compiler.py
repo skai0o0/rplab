@@ -208,7 +208,7 @@ def _filter_hard_memory(pack, state, speaker, scan_text, ch_participants, turn_c
             kw_hit = _match_keywords(domain_kws, scan_text) if domain_kws else False
         else:
             kw_hit = _match_keywords(raw_kws, scan_text)
-        if _is_init_bg_fact(pack, fact) and (turn_count > 6 or (turn_count > 2 and not kw_hit)):
+        if _is_init_bg_fact(pack, fact) and turn_count > 2 and not kw_hit and not fact.get("permanent"):
             continue
         if status == "resolved" and not kw_hit:
             continue
@@ -450,7 +450,8 @@ def compile_context_4zones(pack, state, history, dec, active_lore=None, v3_pack=
 
     # ---------------- ZONE 2 — BAN TINH + ZONE 3 — SAWTOOTH WORKING MEMORY (8 -> 16 luot)
     upto = int(state.get("summarized_upto", 0))
-    if isinstance(v3_pack, dict) and len(history) > 10:
+    # V3 history is already witness-filtered. A global scene cursor cannot index it.
+    if isinstance(v3_pack, dict):
         working = history[-10:]
         win_start = len(history) - len(working)
     else:
@@ -483,14 +484,19 @@ def compile_context_4zones(pack, state, history, dec, active_lore=None, v3_pack=
 
     z3_lines = []
     opening_nar = (pack.get("opening") or {}).get("narration", "")
-    if win_start == 0 and opening_nar:
+    if win_start == 0 and opening_nar and not (isinstance(v3_pack, dict) and upto):
         z3_lines.append(f"[MỞ ĐẦU]\n{opening_nar}")
     for idx, m in enumerate(working):
         tid = m.get("turn_id", win_start + idx + 1)
         who = user if m["speaker"] == "user" else name_of(pack, m["speaker"])
         mch = m.get("channel_type")
         ch_badge = " [Nhắn riêng]" if mch == "dm_text" else (" [Nhóm chat]" if mch == "group_text" else "")
-        z3_lines.append(f"[Lượt #{tid}{ch_badge}] {who}: {m.get('content', '')}")
+        content = m.get("content", "")
+        if m.get("visible_parts"):
+            from rplab.epistemic.scenes import delivery_label
+            content = " ".join(f"[{delivery_label(ds)}] {txt}" if delivery_label(ds) else txt
+                               for ds, txt in m["visible_parts"])
+        z3_lines.append(f"[Lượt #{tid}{ch_badge}] {who}: {content}")
 
     zone2_3 = "\n\n".join(
         ([p for p in z2_parts if p])
