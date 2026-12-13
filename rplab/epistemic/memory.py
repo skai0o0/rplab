@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 from typing import Any
 
+from . import atoms as atom_lib
 from .embeddings import HybridRetriever, OpenRouterEmbedder
 
 
@@ -117,9 +118,15 @@ def active_agenda_for_viewers(state: dict, viewers: list[str] | tuple[str, ...])
     return out
 
 
-def collect_searchable_items(pack: dict, state: dict, history: list[dict]) -> list[dict]:
-    """Collect episodic events, structured claims, and hard_memory facts into unified items."""
+def collect_searchable_items(
+    pack: dict, state: dict, history: list[dict], *, atoms: list[dict] | None = None,
+) -> list[dict]:
+    """Collect episodic events, structured claims, hard_memory facts and memory atoms into unified items.
+
+    A raw episodic event is replaced by its atoms once the background atomizer has covered it.
+    """
     items: list[dict] = []
+    covered = {(a.get("turn_id"), int(a.get("event_idx") or 0)) for a in (atoms or []) if isinstance(a, dict)}
     for msg in history or []:
         if not isinstance(msg, dict) or msg.get("in_context") is False:
             continue
@@ -130,7 +137,7 @@ def collect_searchable_items(pack: dict, state: dict, history: list[dict]) -> li
                 if not isinstance(ev, dict) or ev.get("delivery_state") == "inner_thought":
                     continue
                 txt = str(ev.get("text") or "").strip()
-                if not txt:
+                if not txt or (tid, eidx) in covered:
                     continue
                 items.append({
                     "tier": "episodic_event",
@@ -142,7 +149,10 @@ def collect_searchable_items(pack: dict, state: dict, history: list[dict]) -> li
                     "witnesses": list(ev.get("witnesses") or []),
                     "clock": copy.deepcopy(ev.get("clock") or {}),
                 })
-        elif isinstance(msg.get("witnesses"), list) and isinstance(msg.get("content"), str) and msg["content"].strip():
+        elif (
+            isinstance(msg.get("witnesses"), list) and isinstance(msg.get("content"), str)
+            and msg["content"].strip() and (tid, 0) not in covered
+        ):
             items.append({
                 "tier": "episodic_event",
                 "cache_key": f"turn:{tid}:0",
@@ -179,6 +189,9 @@ def collect_searchable_items(pack: dict, state: dict, history: list[dict]) -> li
             "secret": bool(fact.get("secret")) or fact.get("status") == "secret",
             "status": fact.get("status"),
         })
+    if atoms:
+        now_clock = state.get("clock") if isinstance(state.get("clock"), dict) else None
+        items.extend(atom_lib.atoms_to_search_items(atoms, now_clock))
     return items
 
 

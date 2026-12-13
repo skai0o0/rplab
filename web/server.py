@@ -27,6 +27,8 @@ from rplab.pipeline import (  # noqa: E402
     commands,
     group,
     judge,
+    decision_rounds as v3_decision_rounds,
+    memory_atoms as v3_memory_atoms,
     orchestrator as turn_pipeline,
     request_budget as rb,
     stage1_logic as v3_stage1,
@@ -43,6 +45,8 @@ SUMMARY_LOCK = threading.Lock()
 SUMMARY_JOBS = {}  # session_key -> {running, done, end, header, body_text, arc_text, cost, error}
 CONSOLIDATION_LOCK = threading.Lock()
 CONSOLIDATION_JOBS = {}  # session_key -> {running, done, end, scene_capsules, arc_summaries, error}
+ATOM_LOCK = threading.Lock()
+ATOM_JOBS = {}  # session_key -> {running, done, status, atoms, error}
 ERROR_LOG_LOCK = threading.Lock()
 
 _STATIC_MIME = {
@@ -310,6 +314,36 @@ class Handler(BaseHTTPRequestHandler):
         t.start()
         return job_id
 
+    def _spawn_memory_atoms(self, session_key, pack, state, history, key, extract_model):
+        """Atomize freshly committed messages in the background (off the per-turn budget)."""
+        if not session_key or not group._has_extract_auth(key, extract_model):
+            return None
+        with ATOM_LOCK:
+            cur = ATOM_JOBS.get(session_key)
+            if cur and cur.get("running"):
+                return None  # the next commit picks up whatever this run leaves pending
+            ATOM_JOBS[session_key] = {"running": True, "done": False}
+
+        pack_cp = copy.deepcopy(pack)
+        state_cp = copy.deepcopy(state)
+        hist_cp = copy.deepcopy(history)
+
+        def worker():
+            try:
+                ext_fn = lambda sys_p, u_txt: group.extract_json(
+                    key, extract_model, sys_p, u_txt, max_tokens=1200, reasoning="off",
+                )
+                res = v3_memory_atoms.run_atomize_job(session_key, pack_cp, state_cp, hist_cp, ext_fn)
+                with ATOM_LOCK:
+                    ATOM_JOBS[session_key] = {"running": False, "done": True, **res}
+            except Exception as err:
+                with ATOM_LOCK:
+                    ATOM_JOBS[session_key] = {"running": False, "done": True, "status": "error", "error": str(err)}
+                print(f"Memory atomization failed ({type(err).__name__}).", file=sys.stderr)
+
+        threading.Thread(target=worker, daemon=True).start()
+        return True
+
     def _spawn_v3_consolidation(self, session_key, pack, state, history, key, extract_model, end_index, reason, *, persist_db=True):
         with CONSOLIDATION_LOCK:
             cur = CONSOLIDATION_JOBS.get(session_key)
@@ -504,7 +538,8 @@ class Handler(BaseHTTPRequestHandler):
                     prompts.forget_trace_suffix(session_id, cutoff)
                 return result
 
-            with (rb.turn() if budget_on else nullcontext()):
+            decision_rounds = v3_decision_rounds.Planner(o).max_rounds if sim else 1
+            with (rb.turn(decision_rounds=decision_rounds) if budget_on else nullcontext()):
                 budget = rb.current()
                 merged_job = None
                 if not sim:
@@ -707,6 +742,11 @@ class Handler(BaseHTTPRequestHandler):
                             )
                     except Exception as e:
                         print(f"V3 consolidation scheduling failed ({type(e).__name__}).", file=sys.stderr)
+                    if db_is_sim and o.get("atomize_memory", True) is not False:
+                        try:
+                            self._spawn_memory_atoms(session_key, pack, final_state, history, key, extract_model)
+                        except Exception as e:
+                            print(f"Memory atomization scheduling failed ({type(e).__name__}).", file=sys.stderr)
                 else:
                     turn_ch = (state.get("active_channel") or {}).get("channel_type", "in_person")
                     turn_witnesses = list((state.get("active_channel") or {}).get("participants") or [])
@@ -962,7 +1002,7 @@ class Handler(BaseHTTPRequestHandler):
             key, dmodel, extract_model, pack, state, history,
             source=turn_source, channel_override=channel_override, mode=group_mode,
             force=rctx.get("force_speaker"), reason="A/B Replay",
-            new_user_turn=bool(user_input),
+            new_user_turn=bool(user_input), options=o, session_id=session_id, db_path=db.DB_PATH,
         )
         msgs, active_lore, _, _, use_trans = turn_pipeline.compile_turn(pack, state, history, dec, lorebooks, o)
         gen = stream_fn_for(o.get("provider"))
@@ -996,6 +1036,8 @@ class Handler(BaseHTTPRequestHandler):
                 **({"translation": {k: v for k, v in trans_meta.items() if k != "request_body"}} if trans_meta else {}),
                 "zones_info": prompts.split_4zones(msgs),
                 "request_body": rendered["pass2"] or rendered["pass1"],
+                "decision_rounds": (dec.get("v3_meta") or {}).get("decision_rounds") or [],
+                "appraisals": (dec.get("v3_meta") or {}).get("appraisals") or {},
                 "decision_traces": [
                     x for x in (
                         dec.get("decision_trace"),

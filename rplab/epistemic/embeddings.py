@@ -466,7 +466,7 @@ class HybridRetriever:
         for idx, item in enumerate(memory_items or []):
             if not isinstance(item, dict):
                 continue
-            if excluded and item.get("tier") in ("episodic_event", "structured_claim") and item.get("turn_id") in excluded:
+            if excluded and item.get("tier") in ("episodic_event", "structured_claim", "memory_atom") and item.get("turn_id") in excluded:
                 continue
             text = str(item.get("text") or item.get("content") or "").strip()
             if not text:
@@ -505,6 +505,11 @@ class HybridRetriever:
                 reason = "keyword" if kw > 0 else "recent"
                 if min_score > 0 and score < min_score:
                     continue
+            # Thresholds gate on raw relevance; importance/decay only reorders what already qualifies.
+            try:
+                score *= float(item.get("_weight", 1.0) or 1.0)
+            except (TypeError, ValueError):
+                pass
             enriched = {**item, "_retrieval_score": round(score, 4), "_retrieval_reason": reason}
             ranked.append((score, idx, enriched))
 

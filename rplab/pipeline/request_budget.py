@@ -17,8 +17,11 @@ class BudgetExceeded(RuntimeError):
 
 
 class Budget:
-    def __init__(self, limit: int = 3):
-        self._limit = int(limit)
+    def __init__(self, limit: int = 3, decision_rounds: int = 1):
+        self._decision_rounds = max(1, int(decision_rounds or 1))
+        # Logic and writer stay single-shot; only the decision role may take extra rounds.
+        self._limit = int(limit) + self._decision_rounds - 1
+        self._decision_ms = 0.0
         self._start = time.monotonic()
         self._roles = {role: 0 for role in _LLM_ROLES}
         self._blocked = 0
@@ -62,6 +65,8 @@ class Budget:
             "embedding_cost": round(self._embedding_cost, 8),
             "embedding_ms": round(self._embedding_ms, 2),
             "sensor_calls": self._sensor_calls,
+            "decision_rounds": self._decision_rounds,
+            "decision_ms": round(self._decision_ms, 1),
         }
 
 
@@ -70,8 +75,8 @@ def current() -> Budget | None:
 
 
 @contextmanager
-def turn(limit: int = 3):
-    budget = Budget(limit=limit)
+def turn(limit: int = 3, decision_rounds: int = 1):
+    budget = Budget(limit=limit, decision_rounds=decision_rounds)
     turn_token = _turn.set(budget)
     role_token = _role.set(None)
     try:
@@ -87,10 +92,21 @@ def role(name: str):
         yield
         return
     token = _role.set(name)
+    started = time.monotonic()
     try:
         yield
     finally:
         _role.reset(token)
+        if name == "decision":
+            current()._decision_ms += (time.monotonic() - started) * 1000
+
+
+def decision_rounds_left() -> int | None:
+    """Remaining decision requests this turn; ``None`` when no budget is active (unlimited)."""
+    budget = current()
+    if budget is None:
+        return None
+    return max(0, budget._decision_rounds - budget._roles["decision"])
 
 
 def before_send() -> None:
@@ -104,10 +120,11 @@ def before_send() -> None:
             raise BudgetExceeded("External sensor requests exceeded per-turn limit")
         budget._sensor_calls += 1
         return
+    max_for_role = budget._decision_rounds if name == "decision" else 1
     if (
         not isinstance(name, str)
         or name not in _LLM_ROLES
-        or budget._roles[name]
+        or budget._roles[name] >= max_for_role
         or sum(budget._roles.values()) >= budget._limit
     ):
         budget._blocked += 1

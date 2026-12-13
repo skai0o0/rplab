@@ -501,6 +501,13 @@ details.side-sec .sec-body>*:first-child{margin-top:0}
         <div><label>Max tokens Logic</label><input id="extract_max_tokens" type="number" min="900" max="16000" step="200"></div>
       </div>
       <div class="check"><input type="checkbox" id="use_logic_llm"><span>Dùng Logic LLM phân rã ngữ cảnh ở Stage 1 (V3)</span></div>
+      <div class="row">
+        <div><label title="1 = chỉ 1 lệnh gọi decision (cũ). 2–3 = engine tự thêm vòng lọc ký ức (R1) và vòng xem lại (R3) khi cần">Số vòng Decision tối đa (V3)</label><input id="decision_max_rounds" type="number" min="1" max="3" step="1"></div>
+        <div><label title="Tổng thời gian tối đa cho các lệnh gọi decision trong một lượt; vòng tùy chọn bị bỏ nếu vượt">Trần thời gian Decision (giây)</label><input id="decision_time_budget_s" type="number" min="1" max="20" step="0.5"></div>
+      </div>
+      <div class="check"><input type="checkbox" id="memory_gate"><span>R1: để Decision lọc ký ức trước khi chấm nội tâm</span></div>
+      <div class="check"><input type="checkbox" id="appraisal_escalation"><span>R3: hỏi lại khi Decision không chắc hoặc mâu thuẫn quan hệ</span></div>
+      <div class="check"><input type="checkbox" id="atomize_memory"><span>Tách lượt chat thành mẩu ký ức chạy ngầm (Logic LLM)</span></div>
       <label>Model Embedding RAG (OpenRouter VI+EN)</label>
       <input id="embed_model" list="embedModelList" placeholder="qwen/qwen3-embedding-8b">
       <datalist id="embedModelList">
@@ -643,6 +650,7 @@ const DEF = {
   extract_provider: 'openrouter', extract_model: 'deepseek/deepseek-v4.1-flash-1017', extract_base_url: '', extract_api_key: '',
   extract_reasoning: 'medium', extract_max_tokens: 3200,
   use_logic_llm: true, embed_model: 'qwen/qwen3-embedding-8b', rag_embedding_enabled: true,
+  decision_max_rounds: 3, decision_time_budget_s: 4, memory_gate: true, appraisal_escalation: true, atomize_memory: true,
   gate: true, judge_model: 'microsoft/microsoft-decision-1',
   judge_threshold: 0.6, chain_max: 2, group_mode: 'single', lore_recursive: true, lore_whole_words: true, lore_scan_depth: 4, lore_budget: 6000,
 };
@@ -2175,6 +2183,10 @@ function collectOptions() {
     use_logic_llm: S.use_logic_llm !== false, embed_model: S.embed_model || 'qwen/qwen3-embedding-8b', rag_embedding_enabled: S.rag_embedding_enabled !== false,
     gate: S.gate, judge_model: S.judge_model, judge_threshold: S.judge_threshold, group_mode: S.group_mode || 'single',
     chain_max: +S.chain_max || 0,
+    decision_max_rounds: Math.max(1, Math.min(3, +S.decision_max_rounds || 3)),
+    decision_time_budget_s: +S.decision_time_budget_s || 4,
+    memory_gate: S.memory_gate !== false, appraisal_escalation: S.appraisal_escalation !== false,
+    atomize_memory: S.atomize_memory !== false,
     lore_recursive: S.lore_recursive, lore_whole_words: S.lore_whole_words, lore_scan_depth: S.lore_scan_depth, lore_budget: S.lore_budget,
   };
 }

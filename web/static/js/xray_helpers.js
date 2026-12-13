@@ -77,15 +77,21 @@ function renderABBoxHtml(ab) {
   const rep = ab.replay || {};
   const fmtUsage = u => u ? [u.provider, u.prompt_tokens != null && ('vào ' + u.prompt_tokens), u.completion_tokens != null && ('ra ' + u.completion_tokens), u.reasoning_tokens != null && ('suy nghĩ ' + u.reasoning_tokens), u.cost != null && ('$' + (+u.cost).toFixed(5))].filter(Boolean).join(' · ') : '';
   const fmtJudge = j => !j ? '' : `Gate: ${j.passed ? 'ĐẠT' : 'TRƯỢT'} (${j.secs ?? '?'}s)`;
+  const fmtRounds = rs => (rs || []).map(r => `${r.round}: ${r.status === 'ok' ? 'chạy' : r.status === 'skipped' ? 'bỏ qua' : r.status}`
+    + (r.reason ? ` (${r.reason})` : '') + (r.ms != null ? ` ${Math.round(r.ms)}ms` : '') + (r.questions ? ` · ${r.questions} câu` : '')).join(' | ');
+  const fmtAppraisals = ap => Object.values(ap || {}).map(a => `${a.id}: ${a.stance} · mức ${a.intensity} · ${a.drive_kind}`
+    + ` [${a.source}${a.escalated ? ', R3 ' + a.escalated : ''}]`).join('\n');
   const col = (title, obj) => `<div class="ab-col"><h4>${esc(title)}</h4>`
     + (obj.judge ? `<div style="font-size:11.5px;color:var(--muted);margin-bottom:4px">${esc(fmtJudge(obj.judge))}</div>` : '')
     + `<div class="ab-txt">${fmt(obj.final ?? obj.text ?? '')}</div>`
     + (obj.reasoning ? `<details class="meta" style="margin-top:6px"><summary>Suy nghĩ (reasoning)</summary><div style="white-space:pre-wrap">${esc(obj.reasoning)}</div></details>` : '')
     + (obj.usage ? `<div class="meta" style="margin-top:6px">${esc(fmtUsage(obj.usage))}</div>` : '')
+    + (obj.decision_rounds && obj.decision_rounds.length ? `<div class="meta" style="margin-top:6px">Vòng decision: ${esc(fmtRounds(obj.decision_rounds))}</div>` : '')
+    + (obj.appraisals && Object.keys(obj.appraisals).length ? `<details class="meta" style="margin-top:6px"><summary>Nội tâm từng NPC</summary><div style="white-space:pre-wrap">${esc(fmtAppraisals(obj.appraisals))}</div></details>` : '')
     + `</div>`;
   return `<div class="trace-card" style="border-color:#2563eb;margin-bottom:12px">`
     + `<h4><span>⚡ So sánh A/B (Lượt #${ab.turn_id} · Replay ${rep.secs ?? '?'}s · không đổi state thật)</span><button type="button" class="small" id="closeAbBtn">Ẩn so sánh</button></h4>`
-    + `<div class="ab-grid">${col('A · Bản gốc đã lưu', orig)}${col('B · Chạy thử với Prompt hiện tại', rep)}</div>`
+    + `<div class="ab-grid">${col('A · Bản gốc đã lưu', orig)}${col('B · Chạy thử với Prompt & cài đặt hiện tại', rep)}</div>`
     + (rep.zones_info ? `<details style="margin-top:8px"><summary style="cursor:pointer;font-size:12px">Soi 4 Zone & Decision của bản Replay</summary><div style="margin-top:6px">${renderZonesHtml(rep.zones_info, true)}${renderDecisionsHtml(rep.decision_traces, false)}</div></details>` : '')
     + `</div>`;
 }

@@ -613,6 +613,8 @@ def direct(
     group_mode="single",
 ):
     """Pha 1A (user turn) hoac Pha 1B (npc_chain turn)."""
+    appraisal_req = state.get("_appraisal_request") if isinstance(state, dict) else None
+    appraisal_req = appraisal_req if isinstance(appraisal_req, dict) and appraisal_req.get("questions") else None
     history = rp_history(history)
     state = _ensure_v2_state(pack, state)
     dp = decision_provider or DecisionProvider(api_key, model)
@@ -660,6 +662,9 @@ def direct(
             "boi_canh": state_text(pack, state, identify=True),
             "dien_bien_gan_day": transcript(history, pack, 6, identify=True) or (pack.get("opening") or {}).get("narration", ""),
         }
+        if appraisal_req:
+            st["ho_so_noi_tam"] = appraisal_req.get("text") or ""
+            q.update(appraisal_req["questions"])
         res = dp.ask(st, q)
         a = res["answers"]
         chain_turn_type = (a.get("turn_type") or {}).get("choice", "thoai")
@@ -719,6 +724,7 @@ def direct(
             "lore_used": lore_used,
             "active_modules": active_mods,
             "decision_trace": dec_trace_1b,
+            "appraisal_answers": {k: v for k, v in a.items() if k in (appraisal_req or {}).get("questions", {})},
             "cost": res["cost"],
             "secs": res["secs"],
             "model": res["model"],
@@ -926,6 +932,9 @@ def direct(
     if last_is_user:
         st["tin_cuoi_cua_nguoi_choi"] = f"{user}: {last_user}"
 
+    if appraisal_req:
+        st["ho_so_noi_tam"] = appraisal_req.get("text") or ""
+        q.update(appraisal_req["questions"])
     res = dp.ask(st, q)
     a = res["answers"]
 
@@ -1284,6 +1293,7 @@ def direct(
 
     return {
         "turn_source": "user",
+        "appraisal_answers": {k: v for k, v in a.items() if k in (appraisal_req or {}).get("questions", {})},
         "group_mode": "scene" if speaker == SCENE_SPEAKER else "single",
         "channel_type": ch_type,
         "comm_medium": comm_medium,

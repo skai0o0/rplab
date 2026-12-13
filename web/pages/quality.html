@@ -19,7 +19,7 @@ input[type=file]{width:100%}select,textarea{width:100%}textarea{min-height:65px;
 <body>
 <main>
   <header><h1>Chấm A/B</h1><a href="/group">Về chat nhóm</a></header>
-  <p>Chọn hai tệp JSON từ máy, gồm một bản V2 và một bản mô phỏng đã xuất từ cùng hội thoại. Có thể chọn trực tiếp các tệp kết quả chạy thử đã lưu trên máy. Thứ tự A/B được xáo trộn, nguồn chỉ hiện khi hoàn tất. Hội thoại được xử lý tại đây và không lưu vào tiến độ.</p>
+  <p>Chọn hai tệp JSON từ máy, gồm một bản V2 và một bản mô phỏng, hoặc hai bản mô phỏng khác cài đặt (ví dụ 1 vòng và 3 vòng Decision) đã xuất từ cùng chuỗi lượt người chơi; khi so hai bản mô phỏng, tên tệp được dùng làm nhãn. Có thể chọn trực tiếp các tệp kết quả chạy thử đã lưu trên máy. Thứ tự A/B được xáo trộn, nguồn chỉ hiện khi hoàn tất. Hội thoại được xử lý tại đây và không lưu vào tiến độ.</p>
   <section class="panel">
     <div class="row"><div><label for="file1">Tệp thứ nhất</label><input type="file" id="file1" accept=".json,application/json"></div>
       <div><label for="file2">Tệp thứ hai</label><input type="file" id="file2" accept=".json,application/json"></div></div>
@@ -40,11 +40,17 @@ input[type=file]{width:100%}select,textarea{width:100%}textarea{min-height:65px;
 <script>
 const $=id=>document.getElementById(id);
 let scenes=[],criteria=[],pairs=[],index=0,blindStart=0,progress={},demoMode=false,storageKey='';
+const DEFAULT_LABELS={v2:'V2',simulation:'Mô phỏng'},DEFAULT_KEYS={v2:'v2',simulation:'simulation'};
+let LABELS={...DEFAULT_LABELS},KEYS={...DEFAULT_KEYS};
 const empty=()=>({ratings:{A:{},B:{}},issues:{A:{knowledge:false,false_refusal:false},B:{knowledge:false,false_refusal:false}},notes:{A:'',B:''},scene_id:''});
 function validFile(doc) {
   if(!doc || typeof doc!=='object' || !doc.state || typeof doc.state!=='object' || !Array.isArray(doc.history))
     throw Error('Tệp không phải bản Xuất JSON nhóm.');
   return {mode:doc.state.simulation_enabled===true?'simulation':'v2',history:doc.history};
+}
+function fileLabel(file,fallback) {
+  const name=String(file?.name||'').replace(/\.json$/i,'').trim().slice(0,60);
+  return name || fallback;
 }
 function makeBlocks(history) {
   const result=[];let current=null;
@@ -106,7 +112,7 @@ function initPair(v2,sim,isDemo) {
       throw Error('Lượt người chơi số '+(i+1)+' thiếu phản hồi hoặc lượt im lặng ở một bản.');
   }
   pairs=left.map((block,i)=>({input:block.input,v2:block,simulation:right[i]}));index=0;demoMode=isDemo;
-  storageKey='rplab-quality-v1-'+fingerprint(JSON.stringify([left.map(x=>x.input),left.map(x=>x.responses.map(y=>y.content)),right.map(x=>x.responses.map(y=>y.content))]));
+  storageKey='rplab-quality-v1-'+fingerprint(JSON.stringify([...(KEYS.v2==='v2'?[]:[LABELS]),left.map(x=>x.input),left.map(x=>x.responses.map(y=>y.content)),right.map(x=>x.responses.map(y=>y.content))]));
   const seed=new Uint8Array(1);crypto.getRandomValues(seed);blindStart=seed[0]%2;
   progress={};
   if(!isDemo) {
@@ -177,14 +183,15 @@ function summaryText() {
   const summary=['v2','simulation'].map(mode=>{
     let total=0,n=0,knowledge=0,refusal=0,repeated=0;
     for(const row of rows) {
-      for(const criterion of criteria){total+=row.ratings[mode][criterion.id];n++;}
-      knowledge+=Number(row.issues[mode].knowledge);
-      refusal+=Number(row.issues[mode].false_refusal);
-      repeated+=Number(row.metrics[mode].repeated_silence);
+      const key=KEYS[mode];
+      for(const criterion of criteria){total+=row.ratings[key][criterion.id];n++;}
+      knowledge+=Number(row.issues[key].knowledge);
+      refusal+=Number(row.issues[key].false_refusal);
+      repeated+=Number(row.metrics[key].repeated_silence);
     }
-    return (mode==='v2'?'V2':'Mô phỏng')+': điểm trung bình '+(total/n).toFixed(2)+'/5 · Sai kiến thức '+knowledge+' · Từ chối nhầm '+refusal+' · Cặp có im lặng lặp '+repeated;
+    return LABELS[mode]+': điểm trung bình '+(total/n).toFixed(2)+'/5 · Sai kiến thức '+knowledge+' · Từ chối nhầm '+refusal+' · Cặp có im lặng lặp '+repeated;
   });
-  return summary.join('\n')+'\n\n'+pairs.map((_,i)=>'Cặp '+(i+1)+': A là '+(sideMode('A',i)==='v2'?'V2':'mô phỏng')+', B là '+(sideMode('B',i)==='v2'?'V2':'mô phỏng')).join('\n');
+  return summary.join('\n')+'\n\n'+pairs.map((_,i)=>'Cặp '+(i+1)+': A là '+LABELS[sideMode('A',i)]+', B là '+LABELS[sideMode('B',i)]).join('\n');
 }
 function cleanNote(note) {
   let result=note.trim().replace(/\b(?:sk|key|api)[-_][A-Za-z0-9_-]{12,}\b/gi,'[đã ẩn]');
@@ -205,10 +212,10 @@ function savePair() {
 }
 function exportResult() {
   if(demoMode || !allDone()) return null;
-  return {version:1,scores:pairs.map((pair,i)=>{
+  return {version:1,labels:{...LABELS},scores:pairs.map((pair,i)=>{
     const entry=progress[i],out={scene_id:entry.scene_id,pair_index:i,ratings:{},issues:{},notes:{},metrics:{}};
-    for(const side of ['A','B']) {const mode=sideMode(side,i);out.ratings[mode]=entry.ratings[side];out.issues[mode]=entry.issues[side];
-      out.notes[mode]=entry.notes[side];out.metrics[mode]=metrics(pair[mode]);}
+    for(const side of ['A','B']) {const mode=sideMode(side,i),key=KEYS[mode];out.ratings[key]=entry.ratings[side];out.issues[key]=entry.issues[side];
+      out.notes[key]=entry.notes[side];out.metrics[key]=metrics(pair[mode]);}
     return out;
   })};
 }
@@ -217,11 +224,20 @@ $('load').onclick=async()=>{
     if(!$('file1').files[0] || !$('file2').files[0]) throw Error('Chọn đủ hai tệp.');
     const docs=await Promise.all([$('file1').files[0],$('file2').files[0]].map(async file=>{
       if(file.size>20*1024*1024) throw Error('Tệp vượt quá 20 MB.');return validFile(JSON.parse(await file.text()));}));
-    if(docs[0].mode===docs[1].mode) throw Error('Cần một bản V2 và một bản mô phỏng.');
-    initPair(docs.find(x=>x.mode==='v2'),docs.find(x=>x.mode==='simulation'),false);
+    if(docs[0].mode!==docs[1].mode) {
+      LABELS={...DEFAULT_LABELS};KEYS={...DEFAULT_KEYS};
+      initPair(docs.find(x=>x.mode==='v2'),docs.find(x=>x.mode==='simulation'),false);
+    } else {
+      // Same engine on both sides (e.g. 1 vs 3 decision rounds): label each side by its file name.
+      let a=fileLabel($('file1').files[0],'Tệp 1'),b=fileLabel($('file2').files[0],'Tệp 2');
+      if(a===b){a+=' (1)';b+=' (2)';}
+      LABELS={v2:a,simulation:b};KEYS={v2:a,simulation:b};
+      initPair(docs[0],docs[1],false);
+    }
   } catch(error) {$('loadStatus').textContent=error.message;$('workspace').hidden=true;}
 };
 $('demo').onclick=()=>{
+  LABELS={...DEFAULT_LABELS};KEYS={...DEFAULT_KEYS};
   const user={speaker:'user',content:'Ngân, Ánh, kể tiếp đi.'};
   initPair({history:[user,{speaker:'ngan',speaker_name:'Ngân',content:'Mình nhớ chuyện ấy.'},{speaker:'anh',speaker_name:'Ánh',reaction_action:'silent'}]},
     {history:[user,{speaker:'ngan',speaker_name:'Ngân',content:'Cậu có muốn nghe tiếp không?'},{speaker:'anh',speaker_name:'Ánh',content:'Mình muốn nghe.'}]},true);

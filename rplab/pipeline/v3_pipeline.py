@@ -6,10 +6,10 @@ import copy
 from typing import Any, Callable
 
 from rplab.domains import living_world, location_tracker, pools, presence, spatial, time_engine
-from rplab.epistemic import continuity, memory, scenes
+from rplab.epistemic import appraisal, atoms as atom_lib, continuity, memory, scenes
 from rplab.epistemic.embeddings import DEFAULT_EMBED_MODEL, HybridRetriever, OpenRouterEmbedder
 from rplab.epistemic import projection as epistemic
-from . import request_budget as rb, stage1_logic
+from . import decision_rounds, memory_atoms, request_budget as rb, stage1_logic
 from . import stage2_responder as responder
 
 NARRATOR = "nguoi_dan_truyen"
@@ -185,6 +185,7 @@ def build_v3_context_sections(
     embedder: OpenRouterEmbedder | None = None,
     query_vec: list[float] | None = None,
     exclude_turn_ids: set[Any] | None = None,
+    atoms: list[dict] | None = None,
 ) -> dict[str, Any]:
     """Build speaker-centric V3 context sections without duplicating V2 state/tail blocks."""
     speaker = decision.get("speaker")
@@ -325,8 +326,10 @@ def build_v3_context_sections(
     if recent_user and last_user_text != recent_user.get("content"):
         query_vec = None
     # Keep non-secret world facts searchable by semantics while gating secret/resolved facts in compiler
+    if atoms is None:
+        atoms = memory_atoms.load_live_atoms(session_id, history)
     all_items = [
-        it for it in memory.collect_searchable_items(pack, state, history)
+        it for it in memory.collect_searchable_items(pack, state, history, atoms=atoms)
         if not (it["tier"] == "world_fact" and (it.get("secret") or it.get("status") == "resolved"))
     ]
     recalled = HybridRetriever.retrieve_memories(
@@ -368,6 +371,11 @@ def build_v3_context_sections(
         sp_part = f" · {_name(pack, m.get('actor_id'))}" if m.get("actor_id") else ""
         medium = scenes.delivery_label(m.get("delivery_state"))
         medium_part = f" · {medium}" if medium else ""
+        if m.get("tier") == "memory_atom":
+            kind_part = f" · {atom_lib.kind_label(m.get('kind')).split(',')[0]}" if m.get("kind") else ""
+            snippet = " ".join(str(m.get("summary") or m.get("text") or "").split())[:220]
+            mem_lines.append(f"- [Ký ức{kind_part}{tid_part}{time_part}] {snippet}")
+            continue
         snippet = " ".join(str(m.get("text") or "").split())[:220]
         mem_lines.append(f"- [Hồi ức{tid_part}{time_part}{sp_part}{medium_part}] {snippet}")
     for b in beliefs[:3]:
@@ -413,6 +421,9 @@ def build_v3_context_sections(
             psych_lines.append(
                 f"- Quan hệ với {rt_label}: thân thiết {edge.get('level', 50)}/100, tin tưởng {edge.get('trust', 50)}/100, căng thẳng {edge.get('friction', 0)}/100."
             )
+        sp_appraisal = decision.get("_v3_appraisal")
+        if isinstance(sp_appraisal, dict) and sp_appraisal.get("id") == speaker:
+            psych_lines.extend(appraisal.writer_lines(sp_appraisal, _name(pack, sp_appraisal.get("toward"))))
         if decision.get("_group_answer"):
             psych_lines.append("- Đáp lại câu hỏi chung ngắn gọn, tự nhiên; nếu không biết thì nói chưa rõ, không bịa tin đồn.")
         if decision.get("_collective_all"):
@@ -768,21 +779,86 @@ def route_v3_turn(
                     ],
                 }
 
+    # Per-NPC reaction profiles (engine-built, witness-scoped per NPC) answered by adaptive
+    # Decision rounds: R1 memory gate -> R2 appraisal (director call) -> R3 escalation.
+    planner = decision_rounds.Planner(opts)
+    reaction_profiles: list[dict] = []
+    if stage2_viewers and opts.get("use_appraisal", True) is not False:
+        try:
+            max_npcs = int(opts.get("appraisal_max_npcs", appraisal.DEFAULT_MAX_NPCS))
+        except (TypeError, ValueError):
+            max_npcs = appraisal.DEFAULT_MAX_NPCS
+        gate_possible = planner.memory_gate and planner.max_rounds >= 2 and decision_fn is not None
+        try:
+            live_atoms = memory_atoms.load_live_atoms(session_id, history, db_path=db_path)
+            reaction_profiles = appraisal.build_reaction_profiles(
+                pack, st, history, stage1, stage2_viewers,
+                session_id=session_id, embedder=embedder,
+                query_vec=stage1.get("query_vec"), max_npcs=max_npcs, atoms=live_atoms,
+                mem_candidates=int(opts.get("memory_gate_candidates", 6)) if gate_possible else 2,
+            )
+        except Exception:
+            reaction_profiles = []
+
+        # R1 · memory gate (optional; keep one round for R2 when a director exists)
+        if reaction_profiles and gate_possible:
+            if not appraisal.needs_memory_gate(reaction_profiles):
+                planner.skip("R1_memory_gate", "few_candidates")
+            else:
+                ok, why = planner.can_run_optional(reserve=1 if direct_fn is not None else 0)
+                if not ok:
+                    planner.skip("R1_memory_gate", why)
+                else:
+                    gate_state, gate_q = appraisal.build_memory_gate_request(reaction_profiles)
+                    res = planner.run("R1_memory_gate", lambda: decision_fn(gate_state, gate_q), questions=len(gate_q))
+                    if res:
+                        appraisal.apply_memory_gate(reaction_profiles, res.get("answers"))
+
     directed: dict = {}
     decision_cost = 0.0
     if stage2_viewers and direct_fn is not None:
         s2_pack = scoped_pack(pack, stage2_viewers)
         s2_state = scoped_state_for_viewers(pack, st, stage2_viewers)
+        if reaction_profiles:
+            s2_state["_appraisal_request"] = {
+                "text": appraisal.render_profiles_for_decision(reaction_profiles),
+                "questions": appraisal.build_appraisal_questions(reaction_profiles),
+            }
         s2_history = epistemic.project_history(history, stage2_viewers, perspective="witness")
         try:
-            with rb.role("decision"):
-                directed = direct_fn(s2_pack, s2_state, s2_history) or {}
-            decision_cost = round(float(directed.get("cost") or 0.0), 7)
+            directed = planner.run(
+                "R2_appraisal", lambda: direct_fn(s2_pack, s2_state, s2_history) or {},
+                questions=len((s2_state.get("_appraisal_request") or {}).get("questions") or {}), required=True,
+            ) or {}
         except rb.BudgetExceeded:
             raise
         except Exception:
             directed = {}
 
+    appraisals = appraisal.resolve_appraisals(reaction_profiles, directed.get("appraisal_answers"))
+
+    # R3 · escalation, only for shaky or contradictory R2 answers
+    if reaction_profiles and planner.escalation and decision_fn is not None and planner.max_rounds >= 2:
+        uncertain = appraisal.find_uncertain(reaction_profiles, appraisals)
+        if not uncertain:
+            planner.skip("R3_escalation", "confident")
+        else:
+            ok, why = planner.can_run_optional()
+            if not ok:
+                planner.skip("R3_escalation", why)
+            else:
+                esc_state, esc_q = appraisal.build_escalation_request(reaction_profiles, appraisals, uncertain)
+                res = planner.run("R3_escalation", lambda: decision_fn(esc_state, esc_q), questions=len(esc_q))
+                for u in uncertain:
+                    appraisals[u["id"]]["escalated"] = u["reason"]
+                if res:
+                    appraisal.merge_escalation(reaction_profiles, appraisals, uncertain, res.get("answers"))
+
+    decision_cost = round(
+        float(directed.get("cost") or 0.0)
+        + sum(float(e.get("cost") or 0.0) for e in planner.log if e["round"] != "R2_appraisal"),
+        7,
+    )
     embed_cost_route = (
         round(max(0.0, float(getattr(embedder, "total_cost", 0.0) or 0.0) - embed_cost_before), 7)
         if embedder is not None
@@ -790,7 +866,13 @@ def route_v3_turn(
     )
     total_cost = round(logic_cost + decision_cost + embed_cost_route, 7)
 
-    directed_probs = responder.parse_directed_probs(pack, directed.get("speaker_probs"))
+    directed_probs = appraisal.blend_speaker_probs(
+        responder.parse_directed_probs(pack, directed.get("speaker_probs")), appraisals,
+    )
+    suggested_actions = directed.get("_reaction_suggestions") or {
+        cid: act for cid, act in appraisal.reaction_suggestions(appraisals).items()
+        if str(appraisals[cid].get("source") or "").startswith("decision")
+    }
     try:
         chain_max = int(opts.get("chain_max", 2)) if opts.get("chain_max") is not None else 2
     except (TypeError, ValueError):
@@ -802,7 +884,7 @@ def route_v3_turn(
         stage1,
         directed_speaker=directed.get("speaker"),
         directed_probs=directed_probs,
-        suggested_actions=directed.get("_reaction_suggestions"),
+        suggested_actions=suggested_actions or None,
         force=force,
         chain_max=chain_max,
         source=source,
@@ -844,6 +926,9 @@ def route_v3_turn(
         "entity_moves": list(stage1.get("entity_moves") or []),
         "occupied_locations": presence.occupied_locations_summary(pack, st),
         "stage2_viewers": stage2_viewers,
+        "reaction_profiles": [appraisal.public_profile(p) for p in reaction_profiles],
+        "decision_rounds": planner.log,
+        "appraisals": appraisals,
         "living_world_events": lw_events,
         "responder": {k: v for k, v in reaction.items() if k not in ("queue", "deferred_audience", "participant_roles", "candidates_debug")},
         "costs": {
@@ -884,6 +969,7 @@ def route_v3_turn(
         "cost": total_cost,
         "v3_meta": v3_meta,
         "_v3_query_vec": stage1.get("query_vec"),
+        "_v3_appraisal": appraisals.get(speaker),
         "_v3_time_info": {
             "duration_minutes": stage1.get("duration_minutes", 0),
             "group": stage1.get("action_duration_group"),
