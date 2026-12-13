@@ -130,6 +130,16 @@ Mỗi giai đoạn kết thúc khi đạt đủ ba điều kiện:
 
    Chuyển `group.html` trước. Các trang cũ vẫn chạy cho tới khi trang mới làm được đủ những gì trang cũ làm.
 
+   **Thiết kế giao diện (người dùng chốt 14/12/2026):**
+   - Màn chat kiểu **bong bóng như Messenger**: avatar từng nhân vật, người chơi bên phải.
+   - Màu **theo hệ thống**: có cả sáng và tối, trung tính, ít trang trí.
+   - Thông tin cảnh nằm ở **dải mỏng trên đầu** (ví dụ "14:05 · Căn tin · Vy, Khánh"), chạm vào để xem chi tiết: ai có mặt, ai nghe được.
+   - Director / God Mode dùng **lệnh gõ trong ô chat** (`/…`), có gợi ý tự hoàn thành.
+   - Nhiều NPC đáp nối tiếp thì **hiện lần lượt, kèm dấu "đang gõ…"** như nhóm chat thật.
+   - Phản ứng không lời của người không được gọi: **dòng chữ nghiêng, màu xám, căn giữa màn**, không có khung, giống dòng hệ thống.
+   - Trên điện thoại dùng **thanh tab dưới đáy** để chuyển giữa phiên, chat, bản đồ và thế giới.
+   - Bản đồ: **dạng cây** (thư mục địa điểm, mỗi nơi ghi ai đang ở đó). Sơ đồ trực quan làm sau.
+
    **Quy tắc UX cho nút "Tạo lại":** hiện nay bấm tạo lại phải chờ tin mới sinh xong rồi mới xóa các tin cũ từ lượt đó trở đi, nên trong lúc chờ màn hình vẫn hiện nội dung sắp bị thay. Ở giao diện mới:
    - Bấm là **ẩn ngay** các tin từ lượt được tạo lại trở đi và hiện ô đang sinh ở đúng vị trí đó.
    - Phía máy chủ vẫn chỉ ghi đè lịch sử khi lượt mới **commit thành công**, để dữ liệu không mất khi gọi model lỗi.
