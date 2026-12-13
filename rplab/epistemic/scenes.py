@@ -11,7 +11,8 @@ MAX_SCENE_CAPSULES = 5
 
 _EPHEMERAL_CLAIM_RE = re.compile(
     r"(?:nói\s+tạm\s+biệt|sẽ\s+thực\s+hiện|đang\s+nhờ|vừa\s+hỏi|đang\s+đi|"
-    r"trạng\s+thái|tâm\s+trạng|vị\s+trí|đang\s+ở|đang\s+làm|hiện\s+tại|định\s+làm|đang\s+mua|tạm\s+biệt|chuẩn\s+bị|vừa\s+xuống|chạy\s+đi)",
+    r"trạng\s+thái|tâm\s+trạng|vị\s+trí|đang\s+ở|đang\s+làm|hiện\s+tại|"
+    r"định\s+làm|đang\s+mua|tạm\s+biệt|chuẩn\s+bị|vừa\s+xuống|chạy\s+đi)",
     re.I,
 )
 _FAR_FUTURE_AGENDA_RE = re.compile(
@@ -26,10 +27,17 @@ _TRANSIENT_INIT_RE = re.compile(
 )
 
 
-def delivery_label(state_id):
-    return {"inner_thought": "Ý nghĩ riêng", "remote_dm": "Nhắn riêng", "remote_group": "Nhóm chat", "voice_call": "Gọi thoại",
-            "video_call": "Gọi video", "speakerphone_call": "Loa ngoài",
-            "private_whisper": "Thì thầm", "written_note": "Mẩu giấy"}.get(state_id, "")
+def delivery_label(state_id: str | None) -> str:
+    return {
+        "inner_thought": "Ý nghĩ riêng",
+        "remote_dm": "Nhắn riêng",
+        "remote_group": "Nhóm chat",
+        "voice_call": "Gọi thoại",
+        "video_call": "Gọi video",
+        "speakerphone_call": "Loa ngoài",
+        "private_whisper": "Thì thầm",
+        "written_note": "Mẩu giấy",
+    }.get(state_id or "", "")
 
 
 def _char_name(pack: dict, cid: str | None) -> str:
@@ -131,8 +139,12 @@ def expire_stale_memory(
             if not isinstance(cl, dict) or cl.get("status") in ("expired", "superseded"):
                 continue
             # A private update must not erase another witness's prior belief.
-            key = (str(cl.get("subject") or "").casefold(), str(cl.get("predicate") or "").casefold(),
-                   cl.get("source_actor"), tuple(sorted(set(cl.get("witnesses") or []))))
+            key = (
+                str(cl.get("subject") or "").casefold(),
+                str(cl.get("predicate") or "").casefold(),
+                cl.get("source_actor"),
+                tuple(sorted(set(cl.get("witnesses") or []))),
+            )
             if key in latest_idx:
                 prev_idx = latest_idx[key]
                 claims[prev_idx]["status"] = "superseded"
@@ -342,12 +354,22 @@ def consolidate_scene_deterministic(
                     yield idx, msg
                 continue
             for ev in msg["events"]:
-                if (not isinstance(ev, dict) or not ev.get("witnesses") or not ev.get("text")
-                        or ev.get("kind") == "thought" or ev.get("delivery_state") == "inner_thought"):
+                if (
+                    not isinstance(ev, dict)
+                    or not ev.get("witnesses")
+                    or not ev.get("text")
+                    or ev.get("kind") == "thought"
+                    or ev.get("delivery_state") == "inner_thought"
+                ):
                     continue
-                yield idx, {"speaker": ev.get("actor_id") or msg.get("speaker"), "turn_id": msg.get("turn_id"),
-                            "content": ev["text"], "events": [ev], "witnesses": ev["witnesses"],
-                            "delivery_state": ev.get("delivery_state")}
+                yield idx, {
+                    "speaker": ev.get("actor_id") or msg.get("speaker"),
+                    "turn_id": msg.get("turn_id"),
+                    "content": ev["text"],
+                    "events": [ev],
+                    "witnesses": ev["witnesses"],
+                    "delivery_state": ev.get("delivery_state"),
+                }
 
     for idx, msg in scene_rows():
         w_raw = msg.get("witnesses")
@@ -356,8 +378,11 @@ def consolidate_scene_deterministic(
         else:
             sp = msg.get("speaker")
             w_list = list(dict.fromkeys(["user"] + ([sp] if isinstance(sp, str) and sp not in ("user", "nguoi_dan_truyen") else [])))
-        w_key = (str(_turn_location(msg, fallback_loc)), str(msg.get("delivery_state") or "public_room"),
-                 *sorted(set(w_list or ["user"])))
+        w_key = (
+            str(_turn_location(msg, fallback_loc)),
+            str(msg.get("delivery_state") or "public_room"),
+            *sorted(set(w_list or ["user"])),
+        )
         if cur_seg and (w_key != cur_key or len(cur_seg) >= 10):
             segments.append(cur_seg)
             cur_seg = []

@@ -34,7 +34,7 @@ STAGE1_SYSTEM_PROMPT = (
     '"claims":[{"subject":"...","predicate":"...","value":"...","permanent":true,"evidence_quote":"<trích nguyên văn>"}],'
     '"plans":[{"text":"...","place_id":null,"with_actors":[],"due_hours":null,"evidence_quote":"<trích nguyên văn>"}]}\n'
     "Quy tắc cứng: không sửa chữ trong events[].text; không thêm nhân vật vắng mặt hoặc khán giả gián tiếp vào target_ids của sự kiện kín; "
-    "Với claims, permanent=true cho dữ kiện bền vững, false cho hoạt động, vị trí và trạng thái tạm thời. "
+    "với claims, đặt permanent=true cho dữ kiện bền vững (quê quán, bí mật, lời thề) và permanent=false cho hoạt động, vị trí và trạng thái tạm thời; "
     "về vị trí (location_updates): CHỈ ghi nhân vật THỰC SỰ bước đi/rời đi/bước vào ở phần dẫn truyện, kèm evidence_quote nguyên văn ngoài ngoặc kép; KHÔNG ghi nhận suy nghĩ, mong muốn ('khao khát rời', 'muốn về') hay lời nói rủ rê trong ngoặc kép; "
     "nếu cùng 1 câu có nhiều nhóm nhân vật ở các nơi khác nhau, tách rõ từng actor trong location_updates theo đúng vị trí của họ và đặt move_to đúng điểm đến của riêng user; "
     "nếu nhắn/nói riêng cho A làm trò cho B coi thì đặt A là direct_addressee (trong target_ids) và B là intended_audience (NGOÀI target_ids); "
@@ -361,7 +361,9 @@ def run_stage1(
             source = "decision_continuity"
 
     if proposal is not None or forced_state:
-        result = continuity.validate_stage1_proposal(pack, st, user_text, proposal or {}, history=history, forced_state=forced_state)
+        result = continuity.validate_stage1_proposal(
+            pack, st, user_text, proposal or {}, history=history, forced_state=forced_state,
+        )
     else:
         result = continuity.deterministic_stage1(pack, st, history, user_text, embedder=embedder, query_vec=query_vec)
 

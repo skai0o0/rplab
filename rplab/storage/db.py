@@ -245,8 +245,10 @@ def upsert_session(
                     raise ValueError("Phiên đã thay đổi. Hãy tải lại trước khi lưu.")
                 # A metadata-only UI save can race a completed background summary.
                 upto = int(existing.get("summarized_upto") or 0)
-                if (upto > int(stored_state.get("summarized_upto") or 0)
-                        and history_fingerprint(hist_list, upto) == history_fingerprint(_loads(row["history_json"], []), upto)):
+                if (
+                    upto > int(stored_state.get("summarized_upto") or 0)
+                    and history_fingerprint(hist_list, upto) == history_fingerprint(_loads(row["history_json"], []), upto)
+                ):
                     for field in ("summarized_upto", "scene_capsules", "arc_summaries"):
                         stored_state[field] = existing.get(field)
                 revision += 1
@@ -442,23 +444,28 @@ def edit_simulation_message(session_id, revision, index, content, trace_sid, *, 
         return {"state": state, "history": history, "_trace_cutoff": cutoff}
 
 
-def _store_snapshot(conn, sid, state):
-    # Keep long-term rewind points out of browser storage and normal history reads.
+def _store_snapshot(conn, sid: str, state: dict) -> str:
+    """Store compressed turn rewind snapshot in SQLite out of browser localStorage."""
     key = uuid.uuid4().hex
-    conn.execute("INSERT INTO turn_snapshots VALUES (?, ?, ?)",
-                 (sid, key, zlib.compress(_dumps(state).encode("utf-8"))))
+    conn.execute(
+        "INSERT INTO turn_snapshots VALUES (?, ?, ?)",
+        (sid, key, zlib.compress(_dumps(state).encode("utf-8"))),
+    )
     return key
 
 
-def turn_snapshot(sid, message, *, db_path=None):
-    key = message.get("snapshot_id")
+def turn_snapshot(sid: str, message: dict, *, db_path: str | None = None):
+    """Fetch pre-turn rewind snapshot from `turn_snapshots` with `stateBefore` fallback."""
+    key = message.get("snapshot_id") if isinstance(message, dict) else None
     if key:
         with _LOCK, _db(db_path) as conn:
-            row = conn.execute("SELECT payload FROM turn_snapshots WHERE session_id=? AND snapshot_id=?",
-                               (sid, key)).fetchone()
+            row = conn.execute(
+                "SELECT payload FROM turn_snapshots WHERE session_id=? AND snapshot_id=?",
+                (sid, key),
+            ).fetchone()
             if row:
                 return json.loads(zlib.decompress(row["payload"]))
-    return copy.deepcopy(message.get("stateBefore"))
+    return copy.deepcopy(message.get("stateBefore") if isinstance(message, dict) else None)
 
 
 def commit_regenerated_turn(session_id, request_id, revision, index, commit, snapshot, trace_sid, *, db_path=None):
@@ -496,14 +503,19 @@ def commit_regenerated_turn(session_id, request_id, revision, index, commit, sna
         replacement["turn_id"] = turn.get("turn_id")
         replacement["stateBefore"] = copy.deepcopy(snapshot)
         updated_history = history[:index] + [replacement]
-        # Preserve rewind points referenced by existing God Mode checkpoints.
+        # Preserve rewind points referenced by surviving messages or existing God Mode checkpoints.
         discarded = {m.get("snapshot_id") for m in history[index + 1:] if isinstance(m, dict) and m.get("snapshot_id")}
         if discarded:
-            discarded.difference_update(m.get("snapshot_id") for m in updated_history)
+            discarded.difference_update(m.get("snapshot_id") for m in updated_history if isinstance(m, dict))
             for cp in conn.execute("SELECT history_json FROM timeline_checkpoints WHERE session_id=?", (session_id,)):
-                discarded.difference_update(m.get("snapshot_id") for m in _loads(cp["history_json"], []))
-            conn.executemany("DELETE FROM turn_snapshots WHERE session_id=? AND snapshot_id=?",
-                             [(session_id, key) for key in discarded])
+                discarded.difference_update(
+                    m.get("snapshot_id") for m in _loads(cp["history_json"], []) if isinstance(m, dict)
+                )
+            if discarded:
+                conn.executemany(
+                    "DELETE FROM turn_snapshots WHERE session_id=? AND snapshot_id=?",
+                    [(session_id, key) for key in discarded],
+                )
         updated_state = copy.deepcopy(new_state)
         updated_state["simulation_revision"] = revision + 1
         response = {**copy.deepcopy(commit), "state": updated_state, "turn": replacement,
@@ -516,17 +528,17 @@ def commit_regenerated_turn(session_id, request_id, revision, index, commit, sna
         return response, cutoff
 
 
-def history_fingerprint(history, count):
+def history_fingerprint(history: list, count: int) -> str:
     """Bind an async summary to its exact RP prefix, ignoring UI metadata."""
     import hashlib
     rows = []
-    for m in history:
+    for m in history or []:
         if len(rows) >= count:
             break
-        if m.get("in_context") is False or m.get("speaker") == "command":
+        if not isinstance(m, dict) or m.get("in_context") is False or m.get("speaker") == "command":
             continue
         rows.append([m.get(k) for k in ("speaker", "content", "witnesses", "events")])
-    return hashlib.sha256(json.dumps(rows, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+    return hashlib.sha256(json.dumps(rows, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
 
 
 def merge_v3_consolidation(session_id: str, patch: dict, *, db_path: str | None = None) -> dict | None:
@@ -617,8 +629,10 @@ def timeline_action(session_id, revision, action, *, label=None, checkpoint_id=N
             conn.execute("INSERT INTO sessions VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                          (branch_id, "group", (label or target["label"]).strip() or "Nhánh mới", target["pack_json"],
                           _dumps(branch_state), _dumps(branch_history), len(branch_history), now, now))
-            conn.execute("INSERT INTO turn_snapshots SELECT ?, snapshot_id, payload FROM turn_snapshots WHERE session_id=?",
-                         (branch_id, session_id))
+            conn.execute(
+                "INSERT INTO turn_snapshots SELECT ?, snapshot_id, payload FROM turn_snapshots WHERE session_id=?",
+                (branch_id, session_id),
+            )
             result["branch_id"] = branch_id
         elif action in ("preview", "apply"):
             if not callable(editor) or not isinstance(changes, dict):

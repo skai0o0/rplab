@@ -73,13 +73,27 @@ _NPC_PUBLIC_ACT_RE = re.compile(
     r"cúp\s+máy|tắt\s+máy|chìa\s+mặt)\b",
     re.I,
 )
-_RAW_CHANNEL_TAG_LINE_RE = re.compile(r"^\s*[\(\[]\s*(dm_text|group_text|private_whisper|voice_call|video_call|speakerphone_call)\s*[\)\]]\s*(.*)$", re.I)
+_RAW_CHANNEL_TAG_LINE_RE = re.compile(
+    r"^\s*[\(\[]\s*(dm_text|group_text|private_whisper|voice_call|video_call|speakerphone_call)\s*[\)\]]\s*(.*)$",
+    re.I,
+)
 _TAG_TO_STATE = {
     "dm_text": "remote_dm",
     "group_text": "remote_group",
     "private_whisper": "private_whisper",
     **{state: state for state in continuity.CALL_STATES},
 }
+_PAST_OR_RECALL_CALL_RE = re.compile(
+    r"\b(?:nhớ\s+(?:lại|về)|kể\s+(?:lại|chuyện)|nghĩ\s+(?:đến|về|lại)|nhắc\s+(?:đến|tới)|"
+    r"hôm\s+qua|lúc\s+sáng|lúc\s+nãy|vừa\s+nãy|hồi\s+nãy|cuộc\s+gọi\s+(?:nhỡ|cũ|lúc\s+sáng))\b",
+    re.I,
+)
+_ACTIVE_CALL_START_RE = re.compile(
+    r"\b(?:bấm\s+gọi|gọi\s+video|video\s+call|facetime|bật\s+cam\s+gọi|nhấc\s+máy|bắt\s+máy|nghe\s+máy|"
+    r"bật\s+loa\s+ngoài|mở\s+loa\s+ngoài|để\s+loa\s+ngoài|tắt\s+loa\s+ngoài|tắt\s+(?:cam|camera)|"
+    r"chuyển\s+sang\s+gọi\s+thoại|call\s+cho|gọi\s+(?:điện(?:\s+thoại)?|thoại)\s+(?:cho|tới|đến))\b",
+    re.I,
+)
 
 
 def _name(pack: dict, cid: str | None) -> str:
@@ -704,12 +718,23 @@ def segment_npc_reply_delivery(
             else False
         )
 
-        call_cue = next((c for c in continuity.detect_explicit_state_cues(pack, blk_txt)[0]
-                         if c in continuity.CALL_STATES), None)
+        call_cue = next(
+            (c for c in continuity.detect_explicit_state_cues(pack, blk_txt)[0] if c in continuity.CALL_STATES),
+            None,
+        )
+        can_switch_call = (
+            bool(call_cue)
+            and not tag_state
+            and not is_bq
+            and not (has_dm_act or has_group_act or continuity._HANGUP_RE.search(unquoted))
+            and not _PAST_OR_RECALL_CALL_RE.search(unquoted)
+            and (cur_state in continuity.CALL_STATES or bool(_ACTIVE_CALL_START_RE.search(unquoted)))
+        )
+
         if tag_state in continuity.CALL_STATES:
             seg_state = cur_state = tag_state
             seg_targets = cur_targets = ["user"]
-        elif not tag_state and not is_bq and call_cue and not (has_dm_act or has_group_act or continuity._HANGUP_RE.search(unquoted)):
+        elif can_switch_call:
             seg_state = cur_state = call_cue
             seg_targets = cur_targets = ["user"]
         elif tag_state == "remote_group" or has_group_act:
@@ -734,7 +759,7 @@ def segment_npc_reply_delivery(
             seg_state = "inner_thought"
             seg_targets = []
         elif cur_state in continuity.CALL_STATES:
-            # A gesture, raised voice or quoted name does not disconnect a call.
+            # A gesture, raised voice or quoted name does not disconnect an active call.
             seg_state = cur_state
             seg_targets = list(cur_targets)
             quote = _QUOTED_RE.search(blk_txt)
@@ -742,7 +767,11 @@ def segment_npc_reply_delivery(
                 seg_state = cur_state = "public_room"
                 seg_targets = cur_targets = []
         elif cur_state in private_frames:
-            if speaker_id in present and (has_public_act or continuity.room_exit(unquoted, cur_state) or (vocs_other_present and not _NPC_PRIVATE_ACT_RE.search(unquoted))):
+            if speaker_id in present and (
+                has_public_act
+                or continuity.room_exit(unquoted, cur_state)
+                or (vocs_other_present and not _NPC_PRIVATE_ACT_RE.search(unquoted))
+            ):
                 seg_state = "public_room"
                 seg_targets = []
                 cur_state = "public_room"

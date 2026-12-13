@@ -59,12 +59,26 @@ _DEPART_ROOM_RE = re.compile(
     r"(?:bước|đi)\s+ra\s+ngoài\b|"
     r"(?:đã\s+)?ra\s+khỏi\s+(?:cổng|phòng|thư\s+viện|quán|trường|hành\s+lang|ban\s+công|sảnh|sân|lớp|nhà\s+xe|khu\s+vực|căn\s+tin|nơi\s+này)|"
     r"rời\s+khỏi\s+(?:phòng|bàn|chỗ|thư\s+viện|quán|đây|cổng|hành\s+lang|ban\s+công|sảnh|sân|lớp|nhà\s+xe|khu\s+vực|căn\s+tin|nơi\s+này)|"
-    r"rời\s+(?:phòng|đi)|bỏ\s+đi|ra\s+về|đi\s+khỏi\s+(?:phòng|đây|quán|lớp)|"
+    r"rời\s+(?:phòng|đi)\b|\bbỏ\s+đi\b|\bra\s+về\b|đi\s+khỏi\s+(?:phòng|đây|quán|lớp)\b|"
     r"(?:quay\s+lưng|quay\s+người|xoay\s+người)\s+(?:bước|đi|bỏ)\s+(?:ra\s+ngoài|đi\s+khỏi|đi\s+ra|đi\s+thẳng|đi\s+về\s+hướng\s+ngược\s+lại)|"
     r"(?:lủi\s+thủi|lặng\s+lẽ|vội\s+vã)\s+(?:bỏ\s+đi|rời\s+đi|đi\s+mất)|"
     r"bước\s+ra\s+khỏi\s+(?:phòng|cửa|hành\s+lang|sảnh)|"
     r"(?:cả\s+(?:đám|nhóm|hội|bọn|phòng)|mọi\s+người|tất\s+cả|tụi\s+mình|chúng\s+tôi|mấy\s+đứa)\s+(?:cùng\s+(?:nhau\s+)?)?(?:thu\s+dọn[^.!?\n]{0,30}?)?(?:ra\s+về|đi\s+về|về\s+nhà|rời\s+đi|rời\s+phòng|giải\s+tán|tan\s+họp)|"
     r"(?:đeo\s+(?:balo|túi)|xách\s+(?:cặp|túi|đồ)|thu\s+dọn\s+xong)[^.!?\n]{0,40}?\b(?:ra\s+về|về\s+trước|rời\s+đi|bước\s+ra))\b",
+    re.I,
+)
+_ABSTRACT_OR_MENTAL_DEPART_RE = re.compile(
+    r"(?:\b(?:gạt|vứt|xóa|loại|cắt|lược)\s+bỏ\s+đi\b|"
+    r"\bbỏ\s+đi\s+(?:một|những|các|đoạn|phần|câu|chữ|chi\s+tiết|suy\s+nghĩ|ý\s+định)\b|"
+    r"\b(?:cảm\s+giác|nỗi|sự|ý\s+nghĩ|suy\s+nghĩ|cơn|áp\s+lực|mệt\s+mỏi|căng\s+thẳng)[^.!?\n]{0,30}\brời\s+đi\b|"
+    r"\b(?:nghĩ|tưởng|tính|bàn|nói|nhắc)\b[^.!?\n]{0,35}\b(?:ra\s+về|rời\s+đi|bỏ\s+đi)\b)",
+    re.I,
+)
+_EXPLICIT_USER_EXIT_RE = re.compile(
+    r"\b(?:mở\s+cửa\s+(?:bước|đi)\s+ra(?:\s+ngoài)?|(?:bước|đi)\s+ra\s+ngoài|"
+    r"(?:đã\s+)?ra\s+khỏi\s+(?:cổng|phòng|thư\s+viện|quán|trường|hành\s+lang|ban\s+công|sảnh|sân|lớp|nhà\s+xe|khu\s+vực|căn\s+tin|nơi\s+này)|"
+    r"rời\s+(?:khỏi\s+)?(?:phòng|thư\s+viện|quán|đây|cổng|hành\s+lang|ban\s+công|sảnh|sân|lớp|nhà\s+xe|khu\s+vực|căn\s+tin|nơi\s+này)|"
+    r"bước\s+ra\s+khỏi\s+(?:phòng|cửa|hành\s+lang|sảnh))\b",
     re.I,
 )
 # Dynamic new place noun heads permitted for automatic spatial expansion from chat
@@ -177,12 +191,13 @@ _COMPLETED_EXIT = re.compile(
     r"^(?:tôi|mình|tớ|tao|anh|em|chị|tui)\s+(?:"
     r"(?:đã|vừa(?:\s+mới)?)\s+(?:rời\s+(?:đi|phòng|khỏi\s+(?:phòng|đây|quán|lớp))|ra\s+khỏi\s+(?:phòng|quán|lớp)|ra\s+về)"
     r"|(?:rời\s+(?:đi|phòng|khỏi\s+(?:phòng|đây|quán|lớp))|ra\s+khỏi\s+phòng|về\s+nhà)\s+rồi)"
-    r"(?:\s+(?:rồi|đấy|nha|nhé|ạ|đó|nè))*[.!…]*$", re.I,
+    r"(?:\s+(?:rồi|đấy|nha|nhé|ạ|đó|nè))*[.!…]*$",
+    re.I,
 )
 
 
 def reports_completed_exit(text: str) -> bool:
-    """Only accept a standalone, completed first-person report, never a plan or a question."""
+    """Only accept a standalone, completed first-person exit report, never a plan or question."""
     text = str(text or "").strip()
     lines = [m.group()[1:-1].strip() for m in _QUOTED_RE.finditer(text)]
     if not lines:
@@ -893,11 +908,12 @@ def extract_chat_movements(
                     continue
 
             # C. Unspecified departure (`mở cửa bước ra ngoài`, `rời khỏi phòng`, `xách cặp ra về`, `cả đám ra về`)
-            if _DEPART_ROOM_RE.search(clause):
+            if _DEPART_ROOM_RE.search(clause) and not _ABSTRACT_OR_MENTAL_DEPART_RE.search(clause):
                 for aid in clause_actors:
                     if aid in skip_det:
                         continue
-                    _record(aid, "depart_unspecified", None, reason="rời khỏi cảnh")
+                    if aid != "user" or is_collective_clause or _EXPLICIT_USER_EXIT_RE.search(clause):
+                        _record(aid, "depart_unspecified", None, reason="rời khỏi cảnh")
 
     return moves
 

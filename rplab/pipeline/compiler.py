@@ -450,7 +450,7 @@ def compile_context_4zones(pack, state, history, dec, active_lore=None, v3_pack=
 
     # ---------------- ZONE 2 — BAN TINH + ZONE 3 — SAWTOOTH WORKING MEMORY (8 -> 16 luot)
     upto = int(state.get("summarized_upto", 0))
-    # V3 history is already witness-filtered. A global scene cursor cannot index it.
+    # V3 history is already witness-filtered, so a global scene cursor cannot index it.
     if isinstance(v3_pack, dict):
         working = history[-10:]
         win_start = len(history) - len(working)
@@ -494,8 +494,10 @@ def compile_context_4zones(pack, state, history, dec, active_lore=None, v3_pack=
         content = m.get("content", "")
         if m.get("visible_parts"):
             from rplab.epistemic.scenes import delivery_label
-            content = " ".join(f"[{delivery_label(ds)}] {txt}" if delivery_label(ds) else txt
-                               for ds, txt in m["visible_parts"])
+            content = " ".join(
+                f"[{delivery_label(ds)}] {txt}" if delivery_label(ds) else txt
+                for ds, txt in m["visible_parts"]
+            )
         z3_lines.append(f"[Lượt #{tid}{ch_badge}] {who}: {content}")
 
     zone2_3 = "\n\n".join(

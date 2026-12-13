@@ -159,10 +159,10 @@ def project_history(
                 projected.append({"speaker": author, "content": content, "turn_id": msg.get("turn_id")})
             continue
 
-        visible_parts = []
         # Witness perspective (Stage 2 & Writer)
         if not viewer_set:
             continue
+        visible_parts: list[tuple[str, str]] = []
         if isinstance(events, list) and events:
             pieces = []
             for ev in events:

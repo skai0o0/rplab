@@ -332,12 +332,13 @@ class Handler(BaseHTTPRequestHandler):
                 res = v3_scenes.consolidate_scene_with_llm(
                     pack_cp, state_cp, hist_cp, extract_fn=ext_fn, end_index=end_index, reason=reason,
                 )
+                prefix_hash = db.history_fingerprint(hist_cp, end_index)
                 patch = {
                     "summarized_upto": res.get("summarized_upto", end_index),
                     "scene_capsules": copy.deepcopy(state_cp.get("scene_capsules") or []),
                     "arc_summaries": copy.deepcopy(state_cp.get("arc_summaries") or []),
                     "closed_scene": True,
-                    "prefix_hash": db.history_fingerprint(hist_cp, end_index),
+                    "prefix_hash": prefix_hash,
                 }
                 if persist_db and session_key:
                     db.merge_v3_consolidation(session_key, patch)
@@ -346,7 +347,7 @@ class Handler(BaseHTTPRequestHandler):
                         "running": False,
                         "done": True,
                         "job_id": job_id,
-                        "prefix_hash": patch["prefix_hash"],
+                        "prefix_hash": prefix_hash,
                         "summarized_upto": patch["summarized_upto"],
                         "scene_capsules": patch["scene_capsules"],
                         "arc_summaries": patch["arc_summaries"],
@@ -430,8 +431,8 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         # Idempotent replay check for committed V3 simulation turns
+        revision = state.get("simulation_revision")
         if sim and db_is_sim and request_id:
-            revision = state.get("simulation_revision")
             if isinstance(revision, int) and not isinstance(revision, bool):
                 try:
                     cached_commit = db.check_simulation_turn(session_id, request_id, revision)
@@ -445,6 +446,7 @@ class Handler(BaseHTTPRequestHandler):
                     return
 
         t0, extra_cost = time.time(), 0.0
+        snapshot = None
         try:
             if regen is not None:
                 saved = session_row["history"]
@@ -473,9 +475,14 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError("Tin cũ thiếu bản lưu trạng thái trước lượt. Lịch sử vẫn được giữ nguyên.")
                 state = v3_presence.ensure_v3_state(pack, copy.deepcopy(snapshot))
                 state["simulation_revision"] = revision
-                history = [{k: copy.deepcopy(m[k]) for k in (
-                    "speaker", "turn_id", "content", "channel_type", "delivery_state", "events", "witnesses", "observers"
-                ) if k in m} for m in group.rp_history(saved[:regen])]
+                history = [
+                    {
+                        k: copy.deepcopy(m[k])
+                        for k in ("speaker", "turn_id", "content", "channel_type", "delivery_state", "events", "witnesses", "observers")
+                        if k in m
+                    }
+                    for m in group.rp_history(saved[:regen])
+                ]
                 user_input = ""
                 channel_override = old.get("channel_override") or replay.get("channel_override") or "auto"
                 if history and history[-1]["speaker"] == "user":
@@ -520,8 +527,11 @@ class Handler(BaseHTTPRequestHandler):
                         job = CONSOLIDATION_JOBS.get(session_key)
                         if job and job.get("done") and not job.get("error"):
                             v3_job = job
-                    if (v3_job and int(v3_job.get("summarized_upto") or 0) > int(state.get("summarized_upto") or 0)
-                            and v3_job.get("prefix_hash") == db.history_fingerprint(history_before, v3_job["summarized_upto"])):
+                    if (
+                        v3_job
+                        and int(v3_job.get("summarized_upto") or 0) > int(state.get("summarized_upto") or 0)
+                        and v3_job.get("prefix_hash") == db.history_fingerprint(history_before, v3_job["summarized_upto"])
+                    ):
                         state["summarized_upto"] = int(v3_job["summarized_upto"])
                         state["scene_capsules"] = copy.deepcopy(v3_job.get("scene_capsules") or [])
                         state["arc_summaries"] = copy.deepcopy(v3_job.get("arc_summaries") or [])

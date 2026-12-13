@@ -141,16 +141,26 @@ class V3ServerIntegrationTests(unittest.TestCase):
         start = self._post("/api/group/simulation/create", {"pack": pack, "three_request_mode": True})["body"]
         sid = start["session_id"]
         handler = object.__new__(server.Handler)
+
         def run(req_id, answer, **extra):
             session = db.get_session(sid)
             events = []
+
             def writer(*args):
                 if not answer:
                     raise RuntimeError("Simulated provider failure")
                 yield {"type": "content", "text": answer}
                 yield {"type": "usage", "cost": 0}
-            req = {"session_id": sid, "request_id": req_id, "pack": pack,
-                   "state": session["state"], "history": session["history"], "options": {"chain_max": 0}, **extra}
+
+            req = {
+                "session_id": sid,
+                "request_id": req_id,
+                "pack": pack,
+                "state": session["state"],
+                "history": session["history"],
+                "options": {"chain_max": 0},
+                **extra,
+            }
             with patch.object(server, "env", return_value=""), patch.object(server, "_log_turn_error"), \
                     patch.object(server, "stream_fn_for", return_value=writer), \
                     patch.object(handler, "_spawn_v3_consolidation"):
@@ -164,8 +174,11 @@ class V3ServerIntegrationTests(unittest.TestCase):
         self.assertNotIn("stateBefore", before["history"][1])
         self.assertEqual(len(before["history"]), 22)
         self.assertTrue(db.turn_snapshot(sid, before["history"][1]))
-        stale = {"prefix_hash": db.history_fingerprint(before["history"], 2), "summarized_upto": 2,
-                 "scene_capsules": [{"summary": "DISCARDED_BRANCH"}]}
+        stale = {
+            "prefix_hash": db.history_fingerprint(before["history"], 2),
+            "summarized_upto": 2,
+            "scene_capsules": [{"summary": "DISCARDED_BRANCH"}],
+        }
         failed = run("fail", "", regenerate_index=1)
         self.assertTrue(any(e["type"] == "error" for e in failed))
         self.assertEqual(before, db.get_session(sid))

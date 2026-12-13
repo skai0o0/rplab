@@ -418,7 +418,7 @@ def _last_prefix_from_disk(path):
 
 
 def _cache_trace(key, trace):
-    # A trace contains full replay history. Retain a bounded working set and reload older turns from SQLite.
+    """Retain a bounded working set in RAM and reload older traces from SQLite."""
     _TRACE_MEM[key] = trace
     while len(_TRACE_MEM) > 24:
         _TRACE_MEM.pop(next(iter(_TRACE_MEM)))

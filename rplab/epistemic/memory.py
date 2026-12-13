@@ -176,6 +176,8 @@ def collect_searchable_items(pack: dict, state: dict, history: list[dict]) -> li
             "cache_key": f"fact:{fact.get('id') or len(items)}",
             "text": txt,
             "witnesses": list(fact.get("known_by") or []),
+            "secret": bool(fact.get("secret")) or fact.get("status") == "secret",
+            "status": fact.get("status"),
         })
     return items
 
