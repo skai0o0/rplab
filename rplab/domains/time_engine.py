@@ -7,8 +7,9 @@ import re
 from typing import Any
 
 from . import pools
+from rplab.text.names import QUOTED_RE
 
-_QUOTED_RE = re.compile(r'“[^”]*”|"[^"]*"|‘[^’]*’|\'[^\']*\'')
+_QUOTED_RE = QUOTED_RE
 _ITALIC_RE = re.compile(r"\*([^*\n]+)\*")
 _FUTURE_WORD_RE = re.compile(
     r"\b(?:hẹn|lát\s+nữa|chút\s+nữa|tí\s+nữa|mai\s+mốt|tuần\s+tới|sẽ|dự\s+định)\b",

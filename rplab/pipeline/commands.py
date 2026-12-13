@@ -165,7 +165,7 @@ def execute_command(raw_cmd, pack, state, history):
     arg_clean = re.sub(r"(?:^|\s)--full(?=\s|$)", " ", arg_str).strip()
 
     rp_hist = group.rp_history(history)
-    state = group._ensure_v2_state(pack, state)
+    state = group.ensure_v2_state(pack, state)
     chars = pack.get("characters") or {}
     user_name = group.user_name_of(pack)
     locs = state.get("locations") or pack.get("locations") or {}

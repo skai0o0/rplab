@@ -39,7 +39,21 @@ Hệ thống RP Lab v2 tách bạch dữ liệu thành **3 lớp độc lập** 
   - `private_possible`: Phòng riêng hoặc góc vắng (phòng ký túc xá, phòng CLB kín, quán cà phê góc khuất) → khi `in_person` chỉ có `user` + **đúng 1 NPC** và `tension < 3`, hệ thống kích hoạt tầng `private`.
   - `indoor`: Không gian trong nhà.
   - **Lưu ý quan trọng:** Không gắn tag `public` vào phòng riêng có `private_possible`, vì `public_formal` có độ ưu tiên cao hơn `private`.
-- Đặt `travel_min` (phút) hợp lý (1–15 phút) để đồng hồ tự cộng giờ khi di chuyển.
+- Đặt `travel_min` (phút) hợp lý (1–15 phút) để đồng hồ tự cộng giờ khi di chuyển. `travel_min` là số phút đi từ node này lên node cha.
+- **Một node gốc chung (bắt buộc từ V3):** mọi địa điểm phải cùng thuộc một cây có đúng một node gốc (`"parent": null`), ví dụ cả khuôn viên trường hoặc cả thành phố. Engine tính đường đi và thời gian dọc theo cây. Hai gốc tách rời thì không tính được đường đi giữa chúng.
+- **Phòng sát vách (`adjacent`):** chỉ khai báo cho những nơi thông cửa thật sự, kèm `barrier` quyết định ai nghe lỏm được:
+
+  | `barrier` | Ý nghĩa | Âm thanh lọt qua |
+  |---|---|---|
+  | `open_air` | Không gian mở | rõ |
+  | `shared_room` | Cùng phòng kín | rõ |
+  | `door_ajar` | Cửa khép hờ | nghe lõm bõm |
+  | `closed_curtain_glass` | Cửa kính kéo rèm / vách ngăn | nghe lõm bõm |
+  | `soundproof_locked` | Đóng kín / cách âm | không |
+
+  Ví dụ: `"adjacent": [{"to": "hanh_lang_3", "travel_min": 1, "barrier": "closed_curtain_glass"}]`.
+- **Nơi xa (`routes`):** nơi ở xa nhưng đi tới được (nhà riêng ở quận khác, quê) có thể khai báo tuyến đường thay vì kề cận: `"routes": [{"to": "goc_thanh_pho", "travel_min": 30}]`.
+- **Không cần liệt kê mọi nơi:** khi nhân vật đi tới một nơi chưa có trên bản đồ, engine tự tạo node mới và đặt nó theo quy mô: khu bên trong, sát vách, cùng tòa, gần đây, trong thành phố hoặc xa. Chỉ khai báo những nơi quan trọng với cốt truyện.
 
 ### 2.2. Giọng Nói 2 Chế Độ (`voice.modes`) & Xưng Hô Bất Đối Xứng (`relationships.edges`)
 - **`voice.modes.in_person`:** Văn nói trực tiếp, lồng cử chỉ vào văn xuôi, lời thoại nằm trong ngoặc kép `"..."`, có `tics` (câu cửa miệng dùng thỉnh thoảng) và **3 `samples` ngắn đậm khẩu ngữ/từ đệm** để đóng vai trò mỏ neo văn phong tiếng Việt cho cả Writer lẫn Translator.
@@ -358,13 +372,14 @@ Khi bật pipeline **Writer (ZH/EN) → Translator (VI)**, bối cảnh được
 1. **Khi tạo xong file JSON**, kiểm tra ngay bằng `rpformat.py` (không đoán bằng mắt):
    - **Kiểm tra `char-v2`:**
      ```bash
-     python -c "import sys, json; sys.path.insert(0, 'rp/webui'); import rpformat; rpformat.validate_char_v2(json.load(open('duong_dan_char.json', encoding='utf-8'))); print('char-v2 OK')"
+     python -c "import json; from rplab.schemas.cards import validate_char_v2; validate_char_v2(json.load(open('duong_dan_char.json', encoding='utf-8'))); print('char-v2 OK')"
      ```
    - **Kiểm tra `world-v2` & Turn 0 Bootstrap:**
      ```bash
-     python -c "import sys, json; sys.path.insert(0, 'rp/webui'); import rpformat; p, w = rpformat.load_world(json.load(open('duong_dan_world.json', encoding='utf-8'))); s = rpformat.bootstrap_session(p); print('world-v2 OK:', p['meta']['name'], '| cast:', len(p['cast']), '| locs:', len(p['locations']), '| clock:', rpformat.format_clock(s['clock']), '| warnings:', w)"
+     python -c "import json; from rplab.schemas.world import load_world, bootstrap_session; from rplab.domains.time_engine import format_clock; p, w = load_world(json.load(open('duong_dan_world.json', encoding='utf-8'))); s = bootstrap_session(p); print('world-v2 OK:', p['meta']['name'], '| cast:', len(p['cast']), '| locs:', len(p['locations']), '| clock:', format_clock(s['clock']), '| warnings:', w)"
      ```
 2. **Kiểm tra chéo trước khi bàn giao:**
-   - Mọi `char_id` trong `cast` đều có mặt trong `characters` (hoặc tồn tại file `rp/samples/chars/<char_id>.json`).
+   - Mọi `char_id` trong `cast` đều có mặt trong `characters` (hoặc tồn tại file `samples/chars/<char_id>.json`).
    - Mọi `start_location` và `opening.user_start_location` đều tồn tại trong `locations`.
+   - Cây địa điểm có đúng một node gốc, mọi `adjacent.to` / `routes.to` trỏ tới id có thật.
    - Nếu `opening.narration` có nội dung, `clock.start` khớp ngày/thứ/giờ được mô tả trong `opening.narration`; nếu có từ 2 nhân vật trở lên ở `user_start_location`, đảm bảo `opening.narration` nhắc tự nhiên sự hiện diện của họ (còn nhân vật ở địa điểm khác phù hợp để người chơi đi gặp hoặc nhắn tin `dm_text`/`group_text`).

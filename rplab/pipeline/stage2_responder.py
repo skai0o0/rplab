@@ -8,8 +8,11 @@ from typing import Any
 
 from rplab.domains import pools, presence
 from rplab.epistemic import continuity
+from rplab.text.names import QUOTED_RE
+from rplab.text import names
+from rplab.text import vi_lexicon as lex
 
-_QUOTED_RE = re.compile(r'“[^”]*”|"[^"]*"|‘[^’]*’|\'[^\']*\'')
+_QUOTED_RE = QUOTED_RE
 _OBSERVATION_RE = re.compile(
     r"\b(?:nhìn\s+(?:sang|về\s+phía|thấy|chằm\s+chằm)|liếc\s+(?:sang|nhìn)|"
     r"để\s+ý\s+thấy|quan\s+sát|thấy\s+[\w\s]{1,25}\bđang)\b",
@@ -123,9 +126,9 @@ def _find_audience_targets(
     for match in _AUDIENCE_TARGET_CLAUSES_RE.finditer(str(text or "")):
         segment = (match.group(1) or match.group(2) or "").strip()
         if segment:
-            hits.extend(continuity._find_names(pack, segment, pool))
+            hits.extend(names.find_names(pack, segment, pool))
     if not hits and _PERFORMANCE_AUDIENCE_RE.search(_strip_quotes(text)):
-        hits.extend(continuity._find_names(pack, _strip_quotes(text), pool))
+        hits.extend(names.find_names(pack, _strip_quotes(text), pool))
     return list(dict.fromkeys(hits))
 
 
@@ -225,7 +228,7 @@ def infer_participant_roles(
         for cid in audience_npcs:
             _add(cid, "intended_audience", "khán giả mục tiêu chờ NPC #1 diễn công khai")
     elif dstate == "public_room" and _OBSERVATION_RE.search(unquoted):
-        mentioned_witnesses = continuity._find_names(pack, unquoted, beat1_witnesses)
+        mentioned_witnesses = names.find_names(pack, unquoted, beat1_witnesses)
         dyad_pool = list(dict.fromkeys([*explicit_targets, *mentioned_witnesses]))
         if len(dyad_pool) >= 2 and (_INTERACTION_RE.search(unquoted) or len(mentioned_witnesses) >= 2):
             trigger_id = "observed_dyad_interaction"
@@ -243,7 +246,7 @@ def infer_participant_roles(
             _add(cid, role, f"đối tác trong khung kín ({dstate})")
     elif dstate == "public_room" and _DISRUPTION_RE.search(unquoted):
         trigger_id = "social_disruption_or_shock"
-        for cid in (explicit_targets or continuity._find_names(pack, unquoted, beat1_witnesses)):
+        for cid in (explicit_targets or names.find_names(pack, unquoted, beat1_witnesses)):
             _add(cid, "action_target", "chịu tác động trực tiếp từ sự cố công khai")
     elif collective_addr and beat1_witnesses:
         trigger_id = "collective_all_present"
@@ -273,7 +276,7 @@ def infer_participant_roles(
             _add(cid, "bystander_witness", "chứng kiến công khai trong phòng/kênh")
 
     # Any present NPC explicitly mentioned in text outside Beat 1 witnesses who isn't intended_audience
-    for cid in continuity._find_names(pack, user_text, list(chars.keys())):
+    for cid in names.find_names(pack, user_text, list(chars.keys())):
         _add(cid, "mentioned_only", "chỉ nhắc tên hoặc ngoài phạm vi tiếp nhận")
 
     return trigger_id, role_entries
@@ -726,7 +729,7 @@ def segment_npc_reply_delivery(
             bool(call_cue)
             and not tag_state
             and not is_bq
-            and not (has_dm_act or has_group_act or continuity._HANGUP_RE.search(unquoted))
+            and not (has_dm_act or has_group_act or lex.HANGUP_RE.search(unquoted))
             and not _PAST_OR_RECALL_CALL_RE.search(unquoted)
             and (cur_state in continuity.CALL_STATES or bool(_ACTIVE_CALL_START_RE.search(unquoted)))
         )

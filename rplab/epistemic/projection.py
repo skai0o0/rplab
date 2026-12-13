@@ -8,10 +8,13 @@ import re
 from rplab.domains import pools, presence
 from rplab.pipeline import stage2_responder as responder
 from . import continuity
+from rplab.text.names import QUOTED_RE
+from rplab.text import names
+from rplab.text import vi_lexicon as lex
 
 _NPC_WHISPER_RE = re.compile(r"\b(?:thì thầm|nói (?:rất )?nhỏ|nói khẽ|nói thầm|nói riêng|ghé tai|kề tai|rỉ tai|lí nhí)\b", re.I)
 _NPC_THOUGHT_RE = re.compile(r"\b(?:nghĩ thầm|thầm nghĩ|tự nhủ|trong đầu)\b", re.I)
-_QUOTED_RE = re.compile(r'“[^”]*”|"[^"]*"|‘[^’]*’|\'[^\']*\'')
+_QUOTED_RE = QUOTED_RE
 
 
 def sanitize_legacy_history_witnesses(pack: dict, state: dict, history: list[dict]) -> bool:
@@ -53,7 +56,7 @@ def sanitize_legacy_history_witnesses(pack: dict, state: dict, history: list[dic
                 if len(w_cids) == 1:
                     partner = w_cids[0]
                 else:
-                    found = continuity._find_names(pack, continuity._strip_quotes(content), all_cids)
+                    found = names.find_names(pack, names.strip_quotes(content), all_cids)
                     partner = found[0] if found else None
             if partner:
                 msg["delivery_state"] = "remote_dm"
@@ -63,11 +66,11 @@ def sanitize_legacy_history_witnesses(pack: dict, state: dict, history: list[dic
                 changed = True
             continue
 
-        unquoted = continuity._strip_quotes(content)
+        unquoted = names.strip_quotes(content)
         if speaker == "user":
-            if continuity._WHISPER_RE.search(unquoted):
+            if lex.WHISPER_RE.search(unquoted):
                 vocs = continuity.resolve_vocative_addressees(pack, content, all_cids)
-                names_unq = continuity._find_names(pack, unquoted, all_cids)
+                names_unq = names.find_names(pack, unquoted, all_cids)
                 targets = vocs or names_unq
                 if targets:
                     t_id = targets[0]
@@ -80,9 +83,9 @@ def sanitize_legacy_history_witnesses(pack: dict, state: dict, history: list[dic
                     continue
             if sticky_whisper_partner:
                 other_vocs = [c for c in continuity.resolve_vocative_addressees(pack, content, all_cids) if c != sticky_whisper_partner]
-                other_unq = [c for c in continuity._find_names(pack, unquoted, all_cids) if c != sticky_whisper_partner]
+                other_unq = [c for c in names.find_names(pack, unquoted, all_cids) if c != sticky_whisper_partner]
                 exits = (
-                    bool(continuity._PUBLIC_EXIT_RE.search(unquoted))
+                    bool(lex.PUBLIC_EXIT_RE.search(unquoted))
                     or continuity.has_collective_address(content)
                     or bool(other_vocs)
                     or bool(other_unq)
@@ -97,7 +100,7 @@ def sanitize_legacy_history_witnesses(pack: dict, state: dict, history: list[dic
                     changed = True
                     continue
         elif speaker in chars:
-            if sticky_whisper_partner == speaker and not continuity._PUBLIC_EXIT_RE.search(unquoted):
+            if sticky_whisper_partner == speaker and not lex.PUBLIC_EXIT_RE.search(unquoted):
                 prev_wit = [w for w in (msg.get("witnesses") or []) if w in chars and w != speaker]
                 msg["delivery_state"] = "private_whisper"
                 msg["witnesses"] = ["user", speaker]
