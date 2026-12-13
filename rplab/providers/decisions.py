@@ -1,0 +1,493 @@
+"""Decision Sensor API, structured JSON extraction, and turn-0 relationship bootstrap."""
+
+from concurrent.futures import ThreadPoolExecutor
+import copy
+import json
+import re
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+from rplab.domains.constants import (
+    DECISIONS_URL,
+    MOODS,
+    OPENROUTER_CHAT_URL,
+    SCENE_VIBES,
+    SCENE_VIBE_CRITERIA,
+    TENSION,
+)
+from rplab.domains.pronouns import cast_by_id, user_name_of
+from rplab.domains.relationships import relationship_evidence
+from rplab.storage import prompts
+from rplab import schemas as rpformat
+
+def _post_headers(url, headers, body, timeout=60):
+    import os
+    import sys
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    if root not in sys.path:
+        sys.path.insert(0, root)
+    from rplab.pipeline import request_budget as rb
+
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(body).encode(),
+        headers={"Content-Type": "application/json", **headers},
+    )
+    last = None
+    for attempt in range(3):
+        try:
+            rb.before_send()
+            result = json.loads(urllib.request.urlopen(req, timeout=timeout).read())
+            rb.record_usage(result.get("usage") if isinstance(result, dict) else None)
+            return result
+        except rb.BudgetExceeded:
+            raise
+        except urllib.error.HTTPError as e:
+            last = f"HTTP {e.code}: {e.read().decode(errors='replace')[:300]}"
+            if rb.current() is None and e.code in (429, 500, 502, 503, 529) and attempt < 2:
+                time.sleep(2 * (attempt + 1))
+                continue
+            break
+        except Exception as e:
+            last = str(e)
+            break
+    raise RuntimeError(last)
+
+
+def _post(url, api_key, body, timeout=60):
+    return _post_headers(
+        url,
+        {"Authorization": f"Bearer {api_key}", "X-Title": "RP Lab"},
+        body,
+        timeout=timeout,
+    )
+
+
+# ----------------------------------------------------------------------------- Tang 2 & 3 Abstraction
+def _decision_number(value, low, high):
+    try:
+        result = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return result if low <= result <= high else None
+
+
+def _decision_answers(questions, raw):
+    if not isinstance(raw, dict):
+        return {}
+    answers = {}
+    for key, question in questions.items():
+        response = raw.get(key)
+        if not isinstance(response, dict):
+            continue
+        kind = question.get("type")
+        criteria = question.get("criteria") or {}
+        if kind == "choice":
+            choice = response.get("choice")
+            confidence = _decision_number(response.get("confidence"), 0, 1)
+            if isinstance(choice, str) and choice in criteria:
+                answer = {"choice": choice, "confidence": confidence if confidence is not None else 0.0}
+                probabilities = response.get("probabilities")
+                if isinstance(probabilities, dict):
+                    answer["probabilities"] = {
+                        item: probability for item in criteria if
+                        (probability := _decision_number(probabilities.get(item), 0, 1)) is not None
+                    }
+                answers[key] = answer
+        elif kind in ("noul", "score"):
+            maximum = len(criteria) - 1 if kind == "score" and criteria else 1
+            number = _decision_number(response.get(kind), 0, maximum)
+            if number is not None:
+                answers[key] = {kind: number}
+    return answers
+
+
+class DecisionProvider:
+    """Lop truu tuong cho Decision API (noul / choice / score)."""
+
+    def __init__(self, api_key, model="microsoft/microsoft-decision-1", url=DECISIONS_URL):
+        self.api_key = api_key
+        self.model = model
+        self.url = url
+
+    def ask(self, state_dict, questions_dict):
+        t = time.time()
+        d = _post(self.url, self.api_key, {"model": self.model, "state": state_dict, "questions": questions_dict})
+        return {
+            "answers": _decision_answers(questions_dict, d.get("answers")),
+            "cost": (d.get("usage") or {}).get("cost") or 0,
+            "model": d.get("model", self.model),
+            "secs": round(time.time() - t, 2),
+        }
+
+
+def _strip_json_fences(txt):
+    s = (txt or "").strip()
+    m = re.search(r"```(?:json)?\s*([\s\S]*?)```", s, re.I)
+    if m:
+        s = m.group(1).strip()
+    elif "```" in s:
+        # Truong hop block ```json bi cat cut nen khong co dau ``` dong
+        s = re.sub(r"^[\s\S]*?```(?:json)?\s*", "", s, count=1, flags=re.I).strip()
+    idx = s.find("{")
+    if idx > 0:
+        s = s[idx:]
+    return s
+
+
+def _balance_brackets(snippet):
+    """Tinh chuoi ngoac dong con thieu ben ngoai chuoi string."""
+    stack, in_str, esc = [], False, False
+    for ch in snippet:
+        if in_str:
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == '"':
+                in_str = False
+            continue
+        if ch == '"':
+            in_str = True
+        elif ch in "{[":
+            stack.append("}" if ch == "{" else "]")
+        elif ch in "}]" and stack and stack[-1] == ch:
+            stack.pop()
+    return stack, in_str
+
+
+def _parse_or_repair_json(raw_text):
+    """Parse JSON voi kha nang tu sua loi trailing comma, thieu dau phay va cat cut do max_tokens."""
+    cleaned = _strip_json_fences(raw_text)
+    if not cleaned:
+        return {}
+    # 1. Thu parse truc tiep va xoa trailing comma
+    candidates = [
+        cleaned,
+        re.sub(r",\s*([}\]])", r"\1", cleaned),
+    ]
+    # Thu sua loi thieu dau phay giua hai dong JSON ("val"\n"next_key": hoac }\n"next_key":)
+    comma_fixed = re.sub(r'([}\]"0-9]|true|false|null)[ \t]*\r?\n[ \t]*(")', r"\1,\n\2", candidates[1])
+    candidates.append(comma_fixed)
+
+    for cand in candidates:
+        try:
+            return json.loads(cand)
+        except json.JSONDecodeError:
+            pass
+
+    # 2. Neu bi cat cut giua chung: thu cat lui ve cac moc '}', ']', ',' hoac dong ngoac con thieu
+    base = candidates[-1]
+    cut_points = [len(base)]
+    in_str, esc = False, False
+    for i, ch in enumerate(base):
+        if in_str:
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == '"':
+                in_str = False
+            continue
+        if ch == '"':
+            in_str = True
+        elif ch in "}]":
+            cut_points.append(i + 1)
+        elif ch == ",":
+            cut_points.append(i)
+
+    # Thu tu vi tri xa nhat lui dan ve phia truoc
+    for pos in reversed(cut_points):
+        sub = base[:pos].rstrip(" \t\r\n,:")
+        if not sub:
+            continue
+        stack, still_str = _balance_brackets(sub)
+        if still_str:
+            sub += '"'
+        sub = re.sub(r",\s*([}\]])", r"\1", sub)
+        trial = sub + "".join(reversed(stack))
+        try:
+            obj = json.loads(trial)
+            if isinstance(obj, dict):
+                return obj
+        except json.JSONDecodeError:
+            continue
+    raise json.JSONDecodeError("Không thể phục hồi JSON bị lỗi cú pháp hoặc cắt cụt", cleaned, len(cleaned))
+
+
+def _extract_spec(api_key, model):
+    if isinstance(model, dict):
+        spec = dict(model)
+        spec.setdefault("provider", "openrouter")
+        return spec
+    return {"provider": "openrouter", "model": model or "", "api_key": api_key or ""}
+
+
+def _has_extract_auth(api_key, extract_model):
+    if not isinstance(extract_model, dict):
+        return bool(api_key)
+    prov = (extract_model.get("provider") or "openrouter").strip().lower()
+    if prov == "openrouter":
+        return bool(extract_model.get("api_key") or api_key)
+    if prov == "agy_byom":
+        return bool((extract_model.get("model") or "").strip())
+    if prov == "google":
+        return bool((extract_model.get("gemini_api_key") or "").strip())
+    if prov == "vertex":
+        return bool((extract_model.get("vertex_api_key") or extract_model.get("gemini_api_key") or "").strip())
+    if prov == "custom":
+        return bool((extract_model.get("base_url") or "").strip())
+    return False
+
+
+def extract_json(api_key, model, system_prompt, user_text, max_tokens=500, reasoning=None):
+    """Tang 3 — Small JSON LLM goi co dieu kien (explicit_time, new_place, mem_worthy, bootstrap)."""
+    spec = _extract_spec(api_key, model)
+    prov = (spec.get("provider") or "openrouter").strip().lower()
+    sys_msg = system_prompt + "\nChỉ trả về JSON minified hợp lệ trên 1 dòng (không markdown, không thụt dòng, không giải thích)."
+
+    eff_reasoning = str((reasoning if reasoning is not None else spec.get("reasoning")) or "off").strip().lower()
+    if eff_reasoning not in ("off", "auto", "minimal", "low", "medium", "high", "xhigh", "max"):
+        eff_reasoning = "off"
+    floors = {"off": 0, "auto": 2400, "minimal": 1600, "low": 2200, "medium": 3200, "high": 4800, "xhigh": 6400, "max": 6400}
+    eff_max_tokens = max(int(max_tokens or 500), floors.get(eff_reasoning, 2400))
+
+    if prov == "openrouter":
+        or_key = spec.get("api_key") or api_key
+        if not or_key:
+            raise RuntimeError("Thiếu OPENROUTER_API_KEY để gọi Extractor")
+        raw_model = spec.get("model")
+        use_model = raw_model if (raw_model and raw_model != "cloudflare/clairic") else "deepseek/deepseek-v4.1-flash-1017"
+        if eff_reasoning == "off":
+            or_reason = {"enabled": False}
+        elif eff_reasoning == "auto":
+            or_reason = {"enabled": True}
+        else:
+            or_reason = {"enabled": True, "effort": ("xhigh" if eff_reasoning == "max" else eff_reasoning)}
+        body = {
+            "model": use_model,
+            "messages": [{"role": "system", "content": sys_msg}, {"role": "user", "content": user_text}],
+            "temperature": 0.1,
+            "max_tokens": eff_max_tokens,
+            "reasoning": or_reason,
+            "usage": {"include": True},
+        }
+        res = _post(OPENROUTER_CHAT_URL, or_key, body, timeout=60)
+        raw = (((res.get("choices") or [{}])[0].get("message") or {}).get("content")) or "{}"
+        raw = re.sub(r"<(?:thought|think)>[\s\S]*?</(?:thought|think)>", "", raw, flags=re.I)
+        parsed = _parse_or_repair_json(raw)
+        return parsed, float((res.get("usage") or {}).get("cost") or 0)
+
+    if prov == "custom":
+        base = (spec.get("base_url") or "").strip().rstrip("/")
+        if base.lower().endswith("/chat/completions"):
+            base = base[:-len("/chat/completions")].rstrip("/")
+        if not base:
+            raise RuntimeError("Thiếu Base URL cho Extractor (OpenAI-compatible)")
+        use_model = (spec.get("model") or "").strip()
+        if not use_model:
+            raise RuntimeError("Thiếu tên model cho Extractor")
+        ckey = (spec.get("api_key") or "").strip()
+        headers = {"Authorization": f"Bearer {ckey}"} if ckey else {}
+        body = {
+            "model": use_model,
+            "messages": [{"role": "system", "content": sys_msg}, {"role": "user", "content": user_text}],
+            "temperature": 0.1,
+            "max_tokens": eff_max_tokens,
+        }
+        if eff_reasoning == "off":
+            body["thinking"] = {"type": "disabled"}
+        elif eff_reasoning == "auto":
+            body["thinking"] = {"type": "enabled"}
+        else:
+            body["thinking"] = {"type": "enabled"}
+            body["reasoning_effort"] = eff_reasoning
+        res = _post_headers(base + "/chat/completions", headers, body, timeout=60)
+        raw = (((res.get("choices") or [{}])[0].get("message") or {}).get("content")) or "{}"
+        raw = re.sub(r"<(?:thought|think)>[\s\S]*?</(?:thought|think)>", "", raw, flags=re.I)
+        parsed = _parse_or_repair_json(raw)
+        return parsed, 0.0
+
+    if prov in ("agy_byom", "google", "vertex"):
+        use_model = (spec.get("model") or "").strip()
+        if use_model.startswith("models/"):
+            use_model = use_model.split("/", 1)[1]
+        if not use_model:
+            use_model = "gpt-6-luna" if prov == "agy_byom" else "gemini-2.5-flash"
+        q_model = urllib.parse.quote(use_model, safe="/:")
+        gem_max_tok = max(eff_max_tokens, 2400 if eff_reasoning != "off" else 1500) if prov == "agy_byom" else eff_max_tokens
+        gen_cfg = {"temperature": 0.1, "maxOutputTokens": gem_max_tok}
+        if prov == "agy_byom":
+            if eff_reasoning in ("low", "medium", "high", "xhigh", "max"):
+                gen_cfg["thinkingConfig"] = {"thinkingLevel": eff_reasoning, "includeThoughts": True}
+        elif prov in ("google", "vertex"):
+            is_25 = "gemini-2.5" in use_model.lower()
+            if eff_reasoning == "off":
+                if is_25:
+                    gen_cfg["thinkingConfig"] = {"thinkingBudget": 0}
+            elif eff_reasoning == "auto":
+                gen_cfg["thinkingConfig"] = {"includeThoughts": True}
+            elif is_25:
+                budgets = {"minimal": 512, "low": 1024, "medium": 2048, "high": 4096, "xhigh": 6144, "max": 8192}
+                gen_cfg["thinkingConfig"] = {"thinkingBudget": budgets.get(eff_reasoning, 2048), "includeThoughts": True}
+            else:
+                gen_cfg["thinkingConfig"] = {"thinkingLevel": ("high" if eff_reasoning == "max" else eff_reasoning), "includeThoughts": True}
+        body = {
+            "systemInstruction": {"parts": [{"text": sys_msg}]},
+            "contents": [{"role": "user", "parts": [{"text": user_text}]}],
+            "generationConfig": gen_cfg,
+        }
+        if prov == "agy_byom":
+            byom_base = (spec.get("agy_byom_url") or "http://127.0.0.1:24180").strip().rstrip("/")
+            url = f"{byom_base}/v1beta/models/{q_model}:generateContent"
+            gkey = "byom"
+        elif prov == "vertex":
+            gkey = (spec.get("vertex_api_key") or spec.get("gemini_api_key") or "").strip()
+            if not gkey:
+                raise RuntimeError("Thiếu VERTEX_API_KEY / GEMINI_API_KEY cho Extractor")
+            url = f"https://aiplatform.googleapis.com/v1/publishers/google/models/{q_model}:generateContent"
+        else:
+            gkey = (spec.get("gemini_api_key") or "").strip()
+            if not gkey:
+                raise RuntimeError("Thiếu GEMINI_API_KEY cho Extractor")
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{q_model}:generateContent"
+        if prov in ("google", "vertex"):
+            body["safetySettings"] = [
+                {"category": c, "threshold": "BLOCK_NONE"}
+                for c in ("HARM_CATEGORY_HARASSMENT", "HARM_CATEGORY_HATE_SPEECH",
+                          "HARM_CATEGORY_SEXUALLY_EXPLICIT", "HARM_CATEGORY_DANGEROUS_CONTENT")
+            ]
+        res = _post_headers(url, {"x-goog-api-key": gkey}, body, timeout=60)
+        parts = (((res.get("candidates") or [{}])[0].get("content") or {}).get("parts") or [])
+        raw = "".join(p.get("text") or "" for p in parts if p.get("text") and not p.get("thought"))
+        raw = re.sub(r"<(?:thought|think)>[\s\S]*?</(?:thought|think)>", "", raw, flags=re.I)
+        parsed = _parse_or_repair_json(raw or "{}")
+        return parsed, 0.0
+
+    raise RuntimeError(f"Nhà cung cấp Extractor không hỗ trợ: {prov}")
+
+
+def bootstrap_relationships_llm(api_key, model, pack, state, force_refresh=False):
+    """Turn 0 Bootstrap (tuy chon LLM): sinh ma tran xung ho bat doi xung theo lo an toan (khong cat cut)."""
+    chars = pack.get("characters") or {}
+    if not chars:
+        return state, 0.0
+    new_state = copy.deepcopy(state)
+    cur_edges = new_state.setdefault("relationships", {}).setdefault("edges", {})
+    raw_world_edges = (pack.get("relationships") or {}).get("edges") or {}
+
+    all_pairs = [(s, t) for s in cur_edges for t in (cur_edges[s] or {}) if s != "user"]
+    missing_or_generic = [
+        (s, t) for (s, t) in all_pairs
+        if (cur_edges[s][t].get("tag") in ("", "quen biết") or not (cur_edges[s][t].get("default") or {}).get("self"))
+        and t not in (raw_world_edges.get(s) or {})
+        and (cur_edges[s][t] or {}).get("lock") not in ("manual", "observed")
+    ]
+
+    if force_refresh:
+        llm_pairs = [
+            (s, t) for (s, t) in all_pairs
+            if (cur_edges[s][t] or {}).get("source") == "llm"
+            and (cur_edges[s][t] or {}).get("lock") not in ("manual", "observed")
+            and (s, t) not in missing_or_generic
+            and (
+                t not in (raw_world_edges.get(s) or {})
+                or ((raw_world_edges.get(s) or {}).get(t) or {}).get("source") == "llm"
+            )
+        ]
+        pairs_to_gen = missing_or_generic + llm_pairs
+    else:
+        pairs_to_gen = missing_or_generic
+
+    if not pairs_to_gen:
+        return new_state, 0.0
+
+    cast_brief = "\n".join(
+        f"- {cid} ({c['meta']['name']}, {c['meta'].get('age', '?')}t, giới tính: {c['meta'].get('gender') or 'không rõ'}): {c['core']['one_liner']} | vai trò: {e.get('role_in_world', '')} | "
+        f"giọng: {c['voice'].get('dialect', '')}"
+        for e in pack.get("cast") or []
+        if (cid := e["char_id"]) in chars and (c := chars[cid])
+    )
+    sys_p = prompts.get_text("commands.bootstrap_rel_sys")
+
+    user_g = rpformat.gender_of(pack, "user")
+    user_g_lbl = "nam" if user_g == "nam" else ("nữ" if user_g == "nu" else "không rõ")
+    total_cost = 0.0
+    batch_size = 8
+    for i in range(0, len(pairs_to_gen), batch_size):
+        batch = pairs_to_gen[i:i + batch_size]
+        pair_desc = ", ".join(f"{s}->{t}" for s, t in batch)
+        sample_cur = {}
+        evidence = {}
+        for s, t in batch:
+            sample_cur.setdefault(s, {})[t] = cur_edges[s][t]
+            evidence[f"{s}->{t}"] = rpformat.relationship_evidence(pack, s, t)
+        user_p = (
+            f"Người chơi: id='user', tên='{pack['user']['name']}', giới tính='{user_g_lbl}', persona='{pack['user'].get('persona', '')}'.\n"
+            f"Nhân vật:\n{cast_brief}\n\n"
+            f"Các cặp cần tạo/làm giàu: {pair_desc}\n"
+            f"Tham khảo hiện tại: {json.dumps(sample_cur, ensure_ascii=False, separators=(',', ':'))}\n"
+            f"Lore và sự kiện công khai cho từng cặp, phải tôn trọng khi xây dựng quan hệ: "
+            f"{json.dumps(evidence, ensure_ascii=False, separators=(',', ':'))}"
+        )
+        try:
+            data, cost = extract_json(api_key, model, sys_p, user_p, max_tokens=2500)
+            total_cost += cost
+        except Exception:
+            # Giu nguyen canh deterministic neu 1 lo gap su co
+            continue
+
+        gen_edges = data.get("edges") if isinstance(data, dict) else {}
+        if not isinstance(gen_edges, dict):
+            continue
+        for s, t in batch:
+            edge = (gen_edges.get(s) or {}).get(t) if isinstance(gen_edges.get(s), dict) else None
+            raw_edge = (raw_world_edges.get(s) or {}).get(t)
+            if (cur_edges[s][t] or {}).get("lock") in ("manual", "observed"):
+                continue
+            if t in (raw_world_edges.get(s) or {}) and (raw_edge or {}).get("source") != "llm":
+                continue
+            if isinstance(edge, dict) and isinstance(edge.get("default"), dict):
+                old = cur_edges[s][t]
+                tgt_g = rpformat.gender_of(pack, t)
+                tgt_short = pack["user"]["name"] if t == "user" else (chars.get(t, {}).get("meta", {}).get("name") or t).split()[-1]
+                raw_ov = edge.get("overrides") if isinstance(edge.get("overrides"), dict) else old.get("overrides", {})
+                norm_ov = {}
+                for ok, ov_pair in (raw_ov or {}).items():
+                    if isinstance(ov_pair, dict):
+                        norm_ov[ok] = {
+                            **ov_pair,
+                            "call": rpformat.adapt_call(ov_pair.get("call") or old["default"].get("call", "bạn"), tgt_g, tgt_short),
+                        }
+                cur_edges[s][t] = {
+                    "tag": edge.get("tag") or old.get("tag", "quen biết"),
+                    "level": max(0, min(100, int(edge.get("level") if edge.get("level") is not None else old.get("level", 50)))),
+                    "source": "llm",
+                    "lock": None,
+                    "default": {
+                        "self": edge["default"].get("self") or old["default"].get("self", "tui"),
+                        "call": rpformat.adapt_call(edge["default"].get("call") or old["default"].get("call", "bạn"), tgt_g, tgt_short),
+                        "ref_3rd": edge["default"].get("ref_3rd") or old["default"].get("ref_3rd", tgt_short),
+                    },
+                    "overrides": norm_ov,
+                }
+    return new_state, total_cost
+
+
+
+def decision_models(options):
+    director = (options.get("director_model") or "").strip() or "microsoft/microsoft-decision-1"
+    ex_prov = (options.get("extract_provider") or "openrouter").strip().lower()
+    ex_model = (options.get("extract_model") or "").strip()
+    if ex_prov == "openrouter":
+        return director, ex_model or "deepseek/deepseek-v4.1-flash-1017"
+    fallback_default = "gpt-6-luna" if ex_prov == "agy_byom" else (options.get("model") or "")
+    return director, {
+        "provider": ex_prov,
+        "model": ex_model or fallback_default,
+        "base_url": options.get("extract_base_url") or "",
+        "api_key": options.get("extract_api_key") or "",
+        "agy_byom_url": options.get("agy_byom_url") or "",
+    }

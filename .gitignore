@@ -8,9 +8,11 @@ __pycache__/
 Thumbs.db
 
 # Du lieu chay cuc bo (DB chat, traces, prompt tuy chinh) - khong dua len repo
+data/*
+!data/prompts_custom.json
+archive/
 webui/data/*
 !webui/data/prompts_custom.json
-iso_engine/data/*.db
 
 # Local replay and gate evaluation outputs
 /scene.json

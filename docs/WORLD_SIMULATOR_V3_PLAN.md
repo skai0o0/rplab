@@ -242,7 +242,7 @@ flowchart TD
 
 Để theo dõi chính xác vị trí từng nhân vật trực tiếp từ diễn biến chat và hiển thị trực quan theo nguyên tắc **"địa điểm nào có người thì hiển thị ra"**, V3 bổ sung **Domain 2B**:
 
-1. **`SPATIAL_TRANSITION_POOL` (7 trạng thái chuyển dịch vị trí trong [pools.py](../sim_v3/pools.py)):**
+1. **`SPATIAL_TRANSITION_POOL` (7 trạng thái chuyển dịch vị trí trong [pools.py](../rplab/domains/pools.py)):**
    - `stay_here` (giữ nguyên — chặn đứng mọi trường hợp chỉ mới hỏi/rủ rê/hẹn tương lai trong lời thoại).
    - `shift_subzone` (đổi góc đứng trong cùng phòng).
    - `at_doorway` (đứng ngoài ngưỡng cửa / gõ cửa).
@@ -250,25 +250,29 @@ flowchart TD
    - `arrive_known` (đã di chuyển tới địa điểm có sẵn trong cây không gian).
    - `arrive_new_place` (đã di chuyển tới địa điểm mới phát sinh từ chat → tự động mở rộng cây `state["locations"]`).
    - `depart_unspecified` (nhân vật tạm biệt rời khỏi phòng/ra về → chuyển sang node lối ra / `Bên Ngoài / Trên Đường Về`, không để `location_id = null`).
-2. **Character Location Question Pool & Dual-Point Chat Tracker ([location_tracker.py](../sim_v3/location_tracker.py)):**
+2. **Character Location Question Pool & Dual-Point Chat Tracker ([location_tracker.py](../rplab/domains/location_tracker.py)):**
    - `build_character_location_questions()`: sinh bộ câu hỏi chuẩn `loc_transition__<actor>` + `loc_destination__<actor>` cho cả Stage 1 và Decision API (`run_decision_location_check`).
    - `extract_chat_movements()` + `apply_tracked_movements()` chạy ở **cả 2 chiều**:
      - **Lượt người chơi (Stage 1):** bắt di chuyển của người chơi, bạn đồng hành đi cùng (`Tôi và Ánh đi về phòng trọ`), hoặc lời kể về NPC bước vào/rời đi (`Hiển đẩy cửa bước vào phòng 302`).
      - **Lượt phản hồi của NPC (`commit_v3_npc_reply`):** bắt di chuyển tự thân của NPC trong lời dẫn hành động (ví dụ *Ngân đeo balo mở cửa bước ra ngoài về ký túc xá*), tự động phát sự kiện chứng kiến (`departure` / `arrival`) và cập nhật `interaction_frame`.
-3. **Bản đồ Địa điểm Đang Có Người (`occupied_locations_summary` & Sidebar UI trong [group.html](../webui/group.html)):**
+3. **Bản đồ Địa điểm Đang Có Người (`occupied_locations_summary` & Sidebar UI trong [group.html](../web/pages/group.html)):**
    - Chỉ render những địa điểm hiện có `>= 1` thực thể (`present`, `at_door`, hoặc `in_transit`), ghim địa điểm của người chơi lên đầu (`Tại đây`), ẩn toàn bộ địa điểm trống, và hỗ trợ đổi/tạo nhanh địa điểm từng nhân vật ngay trên danh sách cast.
 
 ---
 
-## 9. Trạng thái hoàn thành (`Bản 0 → Bản 4 + Domain 7 + Time Engine + Domain 2B`)
+## 9. Trạng thái hoàn thành (`Bản 0 → Bản 4 + Domain 7 + Time Engine + Domain 2B + Phase 1-2 Cleanup`)
 
-Toàn bộ kiến trúc V3 đã được triển khai trên nhánh `main` / `v3/world-simulator`:
+Toàn bộ kiến trúc V3 đã được mô-đun hóa vào `rplab/` và `web/`:
 
-- **Lõi Engine (`sim_v3/`):** [pools.py](../sim_v3/pools.py), [spatial.py](../sim_v3/spatial.py), [presence.py](../sim_v3/presence.py), [location_tracker.py](../sim_v3/location_tracker.py), [time_engine.py](../sim_v3/time_engine.py), [embeddings.py](../sim_v3/embeddings.py), [continuity.py](../sim_v3/continuity.py), [responder.py](../sim_v3/responder.py), [epistemic.py](../sim_v3/epistemic.py), [stage1_logic.py](../sim_v3/stage1_logic.py), [memory.py](../sim_v3/memory.py), [living_world.py](../sim_v3/living_world.py), [timeline.py](../sim_v3/timeline.py), [pipeline.py](../sim_v3/pipeline.py), [request_budget.py](../sim_v3/request_budget.py), [benchmark.py](../sim_v3/benchmark.py).
-- **WebUI & SQLite:** [db.py](../webui/db.py), [turn_pipeline.py](../webui/turn_pipeline.py), [turn_writer.py](../webui/turn_writer.py), [group.py](../webui/group.py), [server.py](../webui/server.py), [group.html](../webui/group.html), [player.html](../webui/player.html), [quality.html](../webui/quality.html).
+- **Lõi Engine (`rplab/`):**
+  - `rplab/domains/`: [pools.py](../rplab/domains/pools.py), [spatial.py](../rplab/domains/spatial.py), [presence.py](../rplab/domains/presence.py), [location_tracker.py](../rplab/domains/location_tracker.py), [time_engine.py](../rplab/domains/time_engine.py), [living_world.py](../rplab/domains/living_world.py), [pronouns.py](../rplab/domains/pronouns.py), [relationships.py](../rplab/domains/relationships.py), [constants.py](../rplab/domains/constants.py).
+  - `rplab/epistemic/`: [embeddings.py](../rplab/epistemic/embeddings.py), [lore.py](../rplab/epistemic/lore.py), [continuity.py](../rplab/epistemic/continuity.py), [memory.py](../rplab/epistemic/memory.py), [projection.py](../rplab/epistemic/projection.py).
+  - `rplab/pipeline/`: [stage1_logic.py](../rplab/pipeline/stage1_logic.py), [stage2_responder.py](../rplab/pipeline/stage2_responder.py), [v3_pipeline.py](../rplab/pipeline/v3_pipeline.py), [compiler.py](../rplab/pipeline/compiler.py), [orchestrator.py](../rplab/pipeline/orchestrator.py), [writer.py](../rplab/pipeline/writer.py), [judge.py](../rplab/pipeline/judge.py), [translator.py](../rplab/pipeline/translator.py), [legacy_v2.py](../rplab/pipeline/legacy_v2.py), [group.py](../rplab/pipeline/group.py), [request_budget.py](../rplab/pipeline/request_budget.py), [benchmark.py](../rplab/pipeline/benchmark.py).
+  - `rplab/storage/`: [db.py](../rplab/storage/db.py), [prompts.py](../rplab/storage/prompts.py), [timeline.py](../rplab/storage/timeline.py).
+- **WebUI (`web/`):** [server.py](../web/server.py), [group.html](../web/pages/group.html), [player.html](../web/pages/player.html), [quality.html](../web/pages/quality.html), [occupied_map.js](../web/static/js/occupied_map.js), [xray_helpers.js](../web/static/js/xray_helpers.js).
 - **Lệnh kiểm thử & đối chiếu:**
   ```powershell
-  python -B -m unittest discover -s sim_v3/tests -v
-  python -B -m unittest discover -s webui/tests -v
-  python -B -m sim_v3.benchmark --offline
+  py -3 -B -m unittest discover -s tests/v3 -v
+  py -3 -B -m unittest discover -s tests/webui -v
+  py -3 -B -m rplab.pipeline.benchmark --offline
   ```

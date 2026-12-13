@@ -1,0 +1,462 @@
+"""LLM streaming adapters (OpenAI-compatible, OpenRouter, Gemini, Vertex, agy-byom)."""
+
+import copy
+import json
+import os
+import urllib.error
+import urllib.request
+import urllib.parse
+
+from rplab.pipeline import request_budget as rb
+
+ROOT_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+ENV_PATHS = [
+    os.path.join(ROOT_DIR, "..", ".env"),
+    os.path.join(ROOT_DIR, ".env"),
+]
+DEFAULT_AGY_BYOM_URL = "http://127.0.0.1:24180"
+_DECISION_PINNED = [
+    "openai/gpt-6-luna-decisions",
+    "microsoft/microsoft-decision-1",
+    "microsoft/microsoft-decision-1.1",
+    "google/gemini-decision-1",
+    "typesafe/jev-1.14",
+    "perplexity/pplx-decider-v1.3:free",
+    "antdigital/lingdt-decision-fast-1.0:free",
+]
+
+
+def env(name):
+    if os.environ.get(name):
+        return os.environ[name]
+    for p in ENV_PATHS:
+        if os.path.exists(p):
+            with open(p, encoding="utf-8") as env_file:
+                for line in env_file:
+                    if line.strip().startswith(name + "="):
+                        return line.split("=", 1)[1].strip()
+    return ""
+
+
+def agy_byom_base_url(o=None, env_fn=None):
+    """Resolve the local agy-byom gateway root URL cleanly."""
+    _env = env_fn or env
+    raw = (o or {}).get("agy_byom_url") or _env("AGY_BYOM_URL") or DEFAULT_AGY_BYOM_URL
+    base = str(raw).strip().rstrip("/")
+    low = base.lower()
+    for suffix in ("/v1beta/models", "/v1beta", "/models"):
+        if low.endswith(suffix):
+            base = base[: -len(suffix)].rstrip("/")
+            break
+    return base or DEFAULT_AGY_BYOM_URL
+
+
+def is_gemini_provider(provider):
+    return (provider or "") in ("google", "vertex", "agy_byom")
+
+
+class _InlineThoughtSplitter:
+    """Split leading <thought>...</thought> blocks streamed inside plain text parts."""
+
+    OPEN_TAG = "<thought>"
+    CLOSE_TAG = "</thought>"
+
+    def __init__(self):
+        self.state = "init"  # init -> in_thought -> prose (or init -> prose)
+        self.buf = ""
+
+    def feed(self, chunk):
+        if not chunk:
+            return []
+        if self.state == "prose":
+            return [("content", chunk)]
+        out = []
+        self.buf += chunk
+        while self.buf:
+            if self.state == "init":
+                stripped = self.buf.lstrip()
+                if not stripped:
+                    break
+                low = stripped.lower()
+                if low.startswith(self.OPEN_TAG):
+                    pos = self.buf.lower().find(self.OPEN_TAG) + len(self.OPEN_TAG)
+                    self.buf = self.buf[pos:].lstrip("\r\n")
+                    self.state = "in_thought"
+                    continue
+                if self.OPEN_TAG.startswith(low):
+                    break
+                self.state = "prose"
+                out.append(("content", self.buf))
+                self.buf = ""
+                break
+            if self.state == "in_thought":
+                idx = self.buf.lower().find(self.CLOSE_TAG)
+                if idx >= 0:
+                    if idx > 0:
+                        out.append(("reasoning", self.buf[:idx]))
+                    after = self.buf[idx + len(self.CLOSE_TAG):].lstrip("\r\n")
+                    self.buf = ""
+                    self.state = "prose"
+                    if after:
+                        out.append(("content", after))
+                    break
+                last_lt = self.buf.rfind("<")
+                if last_lt >= 0 and self.CLOSE_TAG.startswith(self.buf[last_lt:].lower()):
+                    safe = self.buf[:last_lt]
+                    if safe:
+                        out.append(("reasoning", safe))
+                    self.buf = self.buf[last_lt:]
+                else:
+                    out.append(("reasoning", self.buf))
+                    self.buf = ""
+                break
+        return out
+
+    def flush(self):
+        if not self.buf:
+            return []
+        ev_type = "reasoning" if self.state == "in_thought" else "content"
+        text = self.buf
+        self.buf = ""
+        return [(ev_type, text)]
+
+
+
+def sse_lines(resp):
+    buf = b""
+    for chunk in iter(lambda: resp.read1(65536) if hasattr(resp, "read1") else resp.read(4096), b""):
+        buf += chunk
+        while b"\n" in buf:
+            line, buf = buf.split(b"\n", 1)
+            line = line.strip()
+            if line.startswith(b"data:"):
+                yield line[5:].strip().decode("utf-8", errors="replace")
+
+
+def open_stream(url, body, headers):
+    rb.before_send()
+    req = urllib.request.Request(url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json", **headers})
+    try:
+        return urllib.request.urlopen(req, timeout=300)
+    except urllib.error.HTTPError as e:
+        raise RuntimeError(f"HTTP {e.code}: {e.read().decode(errors='replace')[:2000]}  [URL gọi: {url}]")
+
+
+def effective_writer_options(o):
+    """Dam bao tran max_tokens du rong cho thinking_content + content khi bat suy luan."""
+    min_tok = 2000 if o.get("reasoning", "off") == "off" else 4096
+    return {**o, "max_tokens": max(int(o.get("max_tokens", min_tok)), min_tok)}
+
+
+def build_openai_body(msgs, o):
+    """Dung JSON request body chuan cho OpenRouter va OpenAI-compatible (ModelArk / DeepSeek API)."""
+    r = o.get("reasoning", "off")
+    body = {
+        "model": o.get("model"),
+        "messages": msgs,
+        "stream": True,
+        "temperature": float(o.get("temperature", 1.0)),
+        "top_p": float(o.get("top_p", 0.95)),
+        "max_tokens": int(o.get("max_tokens", 1500)),
+    }
+    if o.get("provider") == "openrouter":
+        body["usage"] = {"include": True}
+        if r == "off":
+            body["reasoning"] = {"enabled": False}
+        elif r == "auto":
+            body["reasoning"] = {"enabled": True}
+        else:
+            or_effort = "xhigh" if r == "max" else r
+            body["reasoning"] = {"enabled": True, "effort": or_effort}
+        order = [x.strip() for x in (o.get("or_providers") or "").split(",") if x.strip()]
+        quants = [x.strip() for x in (o.get("or_quant") or "").split(",") if x.strip()]
+        if order or quants or not o.get("or_fallbacks", True):
+            body["provider"] = {
+                **({"order": order} if order else {}),
+                **({"quantizations": quants} if quants else {}),
+                "allow_fallbacks": bool(o.get("or_fallbacks", True)),
+            }
+    else:
+        if r == "off":
+            body["thinking"] = {"type": "disabled"}
+        elif r == "auto":
+            body["thinking"] = {"type": "enabled"}
+        else:
+            body["thinking"] = {"type": "enabled"}
+            body["reasoning_effort"] = r
+    return body
+
+
+
+def stream_openai(msgs, o, env_fn=None, open_stream_fn=None):
+    _env = env_fn or env
+    _open_stream = open_stream_fn or open_stream
+    prov = o["provider"]
+    if prov == "openrouter":
+        url, key = "https://openrouter.ai/api/v1/chat/completions", _env("OPENROUTER_API_KEY")
+        if not key:
+            raise RuntimeError("Thiếu OPENROUTER_API_KEY trong .env")
+    else:
+        base = (o.get("base_url") or "").strip().rstrip("/")
+        if base.lower().endswith("/chat/completions"):  # nguoi dung dan nham ca endpoint -> tranh path bi lap
+            base = base[: -len("/chat/completions")].rstrip("/")
+        if not base:
+            raise RuntimeError("Chưa nhập Base URL")
+        url, key = base + "/chat/completions", o.get("api_key") or ""
+    body = build_openai_body(msgs, o)
+    yield {"type": "request", "url": url, "body": body}
+    headers = {"Authorization": f"Bearer {key}"} if key else {}
+    if prov == "openrouter":
+        headers["X-Title"] = "RP Lab"
+    resp = _open_stream(url, body, headers)
+    usage, provider_name = {}, None
+    for data in sse_lines(resp):
+        if data == "[DONE]":
+            break
+        try:
+            j = json.loads(data)
+        except json.JSONDecodeError:
+            continue
+        if j.get("error"):
+            raise RuntimeError(json.dumps(j["error"], ensure_ascii=False)[:1500])
+        provider_name = j.get("provider") or provider_name
+        for ch in j.get("choices") or []:
+            dl = ch.get("delta") or {}
+            rs = dl.get("reasoning") or dl.get("reasoning_content")
+            if rs:
+                yield {"type": "reasoning", "text": rs}
+            if dl.get("content"):
+                yield {"type": "content", "text": dl["content"]}
+            if ch.get("finish_reason") == "length":
+                yield {"type": "notice", "text": "Bị cắt vì chạm Max tokens (token suy nghĩ cũng tính vào đây) — tăng Max tokens rồi tạo lại."}
+            elif ch.get("finish_reason") == "content_filter":
+                yield {"type": "notice", "text": "Bị chặn: content_filter"}
+        if j.get("usage"):
+            usage = j["usage"]
+    det = usage.get("completion_tokens_details") or {}
+    yield {"type": "usage", "provider": provider_name, "prompt_tokens": usage.get("prompt_tokens"),
+           "completion_tokens": usage.get("completion_tokens"), "reasoning_tokens": det.get("reasoning_tokens"),
+           "cost": usage.get("cost")}
+
+
+
+def to_gemini(msgs):
+    """system dau -> systemInstruction; system giua/cuoi (depth, post-history) -> gop vao tin user cuoi."""
+    sys_inst = msgs[0]["content"] if msgs and msgs[0]["role"] == "system" else ""
+    rest = msgs[1:] if sys_inst else msgs
+    extra = [m["content"] for m in rest if m["role"] == "system"]
+    convo = [m for m in rest if m["role"] != "system"]
+    contents = []
+    if convo and convo[0]["role"] == "assistant":
+        contents.append({"role": "user", "parts": [{"text": "(Bắt đầu.)"}]})
+    for m in convo:
+        role = "model" if m["role"] == "assistant" else "user"
+        if contents and contents[-1]["role"] == role:
+            contents[-1]["parts"].append({"text": m["content"]})
+        else:
+            contents.append({"role": role, "parts": [{"text": m["content"]}]})
+    if extra and contents:
+        contents[-1]["parts"].append({"text": "\n\n[Hướng dẫn cho người viết: " + " ".join(extra) + "]"})
+    return sys_inst, contents
+
+
+def stream_gemini(msgs, o, env_fn=None, open_stream_fn=None):
+    _env = env_fn or env
+    _open_stream = open_stream_fn or open_stream
+    sys_inst, contents = to_gemini(msgs)
+    prov = o.get("provider") or "google"
+    model = (o.get("model") or "").strip()
+    if model.startswith("models/"):
+        model = model.split("/", 1)[1]
+    is_byom = prov == "agy_byom"
+    is_25 = "gemini-2.5" in model.lower()
+    r = o.get("reasoning", "off")
+    gen = {
+        "temperature": float(o.get("temperature", 1.0)),
+        "topP": float(o.get("top_p", 0.95)),
+        "maxOutputTokens": int(o.get("max_tokens", 1500)) + (8000 if (r not in ("off", "", None)) else 0),
+    }
+    if is_byom:
+        # agy-byom tra HTTP 400 neu thinkingConfig la 'minimal' hoac thinkingBudget=0; chi gui khi user chon muc ro rang
+        if r in ("low", "medium", "high", "xhigh", "max"):
+            gen["thinkingConfig"] = {"thinkingLevel": r, "includeThoughts": True}
+    else:
+        if r == "off":
+            gen["thinkingConfig"] = {"thinkingBudget": 0} if is_25 else {"thinkingLevel": "minimal"}
+        elif r != "auto":
+            if is_25:
+                budgets = {"minimal": 512, "low": 1024, "medium": 4096, "high": 8192, "max": 16384}
+                gen["thinkingConfig"] = {"thinkingBudget": budgets.get(r, 1024), "includeThoughts": True}
+            else:
+                gen["thinkingConfig"] = {"thinkingLevel": ("high" if r == "max" else r), "includeThoughts": True}
+        else:
+            gen["thinkingConfig"] = {"includeThoughts": True}
+    body = {"contents": contents, "generationConfig": gen}
+    if not is_byom:
+        body["safetySettings"] = [
+            {"category": c, "threshold": o.get("safety", "BLOCK_ONLY_HIGH")}
+            for c in ("HARM_CATEGORY_HARASSMENT", "HARM_CATEGORY_HATE_SPEECH",
+                      "HARM_CATEGORY_SEXUALLY_EXPLICIT", "HARM_CATEGORY_DANGEROUS_CONTENT")
+        ]
+    if sys_inst:
+        body["systemInstruction"] = {"parts": [{"text": sys_inst}]}
+    q_model = urllib.parse.quote(model, safe="/:")
+    if is_byom:
+        key = "byom"
+        url = f"{agy_byom_base_url(o, env_fn=_env)}/v1beta/models/{q_model}:streamGenerateContent?alt=sse"
+    elif prov == "vertex":
+        key = _env("VERTEX_API_KEY") or _env("GEMINI_API_KEY")
+        url = f"https://aiplatform.googleapis.com/v1/publishers/google/models/{q_model}:streamGenerateContent?alt=sse"
+    else:
+        key = _env("GEMINI_API_KEY")
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{q_model}:streamGenerateContent?alt=sse"
+    if not key:
+        raise RuntimeError("Thiếu GEMINI_API_KEY / VERTEX_API_KEY trong .env")
+    yield {"type": "request", "url": url, "body": body}
+    try:
+        resp = _open_stream(url, body, {"x-goog-api-key": key})
+    except RuntimeError as e:
+        if is_byom and "HTTP 400" in str(e) and "thinkingConfig" in body.get("generationConfig", {}):
+            retry_body = copy.deepcopy(body)
+            retry_body["generationConfig"].pop("thinkingConfig", None)
+            yield {"type": "request", "url": url, "body": retry_body}
+            resp = _open_stream(url, retry_body, {"x-goog-api-key": key})
+        else:
+            raise
+    usage, version = {}, model
+    had_content, had_thought, saw_notice = False, False, False
+    splitter = _InlineThoughtSplitter()
+    for data in sse_lines(resp):
+        try:
+            j = json.loads(data)
+        except json.JSONDecodeError:
+            continue
+        if j.get("error"):
+            raise RuntimeError(json.dumps(j["error"], ensure_ascii=False)[:1500])
+        version = j.get("modelVersion", version)
+        for c in j.get("candidates") or []:
+            for p in (c.get("content") or {}).get("parts", []):
+                if p.get("text"):
+                    if p.get("thought"):
+                        had_thought = True
+                        yield {"type": "reasoning", "text": p["text"]}
+                    else:
+                        for ev_type, ev_txt in splitter.feed(p["text"]):
+                            if ev_type == "reasoning":
+                                had_thought = True
+                            else:
+                                had_content = True
+                            yield {"type": ev_type, "text": ev_txt}
+            fr = c.get("finishReason")
+            if fr == "MAX_TOKENS":
+                saw_notice = True
+                yield {"type": "notice", "text": "Bị cắt vì chạm Max tokens — tăng Max tokens rồi tạo lại."}
+            elif fr and fr != "STOP":
+                saw_notice = True
+                flagged = [
+                    f"{rt.get('category', '').replace('HARM_CATEGORY_', '')}:{rt.get('probability', '')}"
+                    + ("(blocked)" if rt.get("blocked") else "")
+                    for rt in (c.get("safetyRatings") or [])
+                    if rt.get("blocked") or rt.get("probability") not in (None, "NEGLIGIBLE", "LOW")
+                ]
+                extra_fr = f" ({', '.join(flagged)})" if flagged else ""
+                yield {"type": "notice", "text": f"finishReason: {fr}{extra_fr}"}
+        pf = j.get("promptFeedback") or {}
+        if pf.get("blockReason"):
+            saw_notice = True
+            msg = f" — {pf['blockReasonMessage']}" if pf.get("blockReasonMessage") else ""
+            yield {"type": "notice", "text": f"Bị chặn: {pf['blockReason']}{msg}"}
+        if j.get("usageMetadata"):
+            usage = j["usageMetadata"]
+    for ev_type, ev_txt in splitter.flush():
+        if ev_type == "reasoning":
+            had_thought = True
+        else:
+            had_content = True
+        yield {"type": ev_type, "text": ev_txt}
+    if not had_content and not saw_notice:
+        why_empty = "chỉ có thought, chưa xuất content" if had_thought else "stream không có candidate/text nào"
+        yield {"type": "notice", "text": f"Gemini kết thúc stream rỗng ({why_empty})"}
+    cost = 0.0 if (is_byom and str(version).startswith("chatgpt-sub/")) else None
+    yield {"type": "usage", "provider": f"{prov}/{version}", "prompt_tokens": usage.get("promptTokenCount"),
+           "completion_tokens": usage.get("candidatesTokenCount"), "reasoning_tokens": usage.get("thoughtsTokenCount"),
+           "cost": cost}
+
+
+
+def list_models_detailed(provider, base_url="", env_fn=None, judge_models=()):
+    _env = env_fn or env
+    """Return both flat model IDs and display metadata for a provider."""
+    prov = (provider or "").strip().lower()
+    if prov == "agy_byom":
+        url = f"{agy_byom_base_url({'agy_byom_url': base_url}, env_fn=_env)}/v1beta/models"
+        with urllib.request.urlopen(url, timeout=10) as r:
+            raw_models = json.loads(r.read()).get("models") or []
+        items = []
+        for m in raw_models:
+            name = m.get("name") or ""
+            mid = name.split("/", 1)[1] if name.startswith("models/") else name
+            if not mid:
+                continue
+            label = m.get("displayName") or mid
+            desc = m.get("description") or ""
+            is_sub = ("chatgpt subscription" in label.lower()) or ("chatgpt-sub" in desc.lower())
+            items.append((0 if is_sub else 1, mid.lower(), {"id": mid, "label": label, "description": desc}))
+        items.sort(key=lambda x: (x[0], x[1]))
+        return {"models": [x[2]["id"] for x in items], "items": [x[2] for x in items]}
+    if prov == "openrouter_decisions":
+        pin_idx = {mid: i for i, mid in enumerate(_DECISION_PINNED)}
+        try:
+            with urllib.request.urlopen("https://openrouter.ai/api/v1/models?output_modalities=decisions", timeout=20) as r:
+                raw_models = json.loads(r.read()).get("data") or []
+            items = []
+            for m in raw_models:
+                mid = m.get("id") or ""
+                if not mid:
+                    continue
+                items.append((pin_idx.get(mid, 999), mid.lower(), {"id": mid, "label": m.get("name") or mid, "description": ""}))
+            items.sort(key=lambda x: (x[0], x[1]))
+            return {"models": [x[2]["id"] for x in items], "items": [x[2] for x in items]}
+        except Exception:
+            fallback = list(judge_models)
+            return {"models": fallback, "items": [{"id": m, "label": m, "description": ""} for m in fallback]}
+    if prov == "openrouter":
+        with urllib.request.urlopen("https://openrouter.ai/api/v1/models", timeout=30) as r:
+            raw_models = json.loads(r.read()).get("data") or []
+        items = sorted(
+            [{"id": m["id"], "label": m.get("name") or m["id"], "description": ""} for m in raw_models if m.get("id")],
+            key=lambda x: x["id"],
+        )
+        return {"models": [x["id"] for x in items], "items": items}
+    if prov in ("google", "vertex"):
+        key = (_env("VERTEX_API_KEY") or _env("GEMINI_API_KEY")) if prov == "vertex" else _env("GEMINI_API_KEY")
+        req = urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/models?pageSize=500",
+                                     headers={"x-goog-api-key": key})
+        with urllib.request.urlopen(req, timeout=30) as r:
+            raw_models = json.loads(r.read()).get("models", [])
+        items = sorted(
+            [
+                {"id": m["name"].split("/", 1)[1], "label": m.get("displayName") or m["name"].split("/", 1)[1], "description": ""}
+                for m in raw_models
+                if "generateContent" in m.get("supportedGenerationMethods", [])
+            ],
+            key=lambda x: x["id"],
+        )
+        return {"models": [x["id"] for x in items], "items": items}
+    return {"models": [], "items": []}
+
+
+def list_models(provider, base_url=""):
+    return list_models_detailed(provider, base_url=base_url)["models"]
+
+
+def _attach_extract_env(extract_model, o=None, env_fn=None):
+    _env = env_fn or env
+    if not isinstance(extract_model, dict):
+        return extract_model
+    return {
+        **extract_model,
+        "agy_byom_url": extract_model.get("agy_byom_url") or agy_byom_base_url(o, env_fn=_env),
+        "gemini_api_key": _env("GEMINI_API_KEY"),
+        "vertex_api_key": _env("VERTEX_API_KEY") or _env("GEMINI_API_KEY"),
+    }
