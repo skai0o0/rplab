@@ -8,7 +8,7 @@ import json
 from typing import Any, Callable
 
 from rplab.domains import location_tracker, pools, presence, spatial
-from rplab.epistemic import continuity
+from rplab.epistemic import continuity, next_questions, segments as msg_segments
 from rplab.epistemic.embeddings import HybridRetriever, OpenRouterEmbedder
 from rplab.epistemic import projection as epistemic
 from . import request_budget as rb
@@ -17,7 +17,8 @@ from rplab.text import names
 STAGE1_SYSTEM_PROMPT = (
     "Bạn là tầng Logic phân rã ngữ cảnh cho RP Lab V3 (chỉ dùng góc nhìn người chơi).\n"
     "Dựa vào active_frame, candidate_states (từ State Pool RAG), candidate_durations ([min, max] phút), "
-    "candidate_triggers (từ Responder Trigger Pool RAG), continuity_questions, known_locations và recent_user_history, "
+    "candidate_triggers (từ Responder Trigger Pool RAG), known_locations, recent_user_history và message_segments "
+    "(tin nhắn mới đã được engine đánh số s1, s2…; KHÔNG chép lại chữ của tin nhắn, chỉ trỏ tới id đoạn), "
     "hãy phân tích tin nhắn mới của người chơi và trả về JSON minified hợp lệ trên 1 dòng theo schema:\n"
     '{"continuity_action":"continue|exit_to_default|switch_state|split_events",'
     '"delivery_state":"<state_id trong candidate_states>",'
@@ -30,13 +31,14 @@ STAGE1_SYSTEM_PROMPT = (
     '"duration_minutes":<số nguyên trong [min_min, max_min]>,'
     '"move_to":null,"moving_companions":[],'
     '"new_location":null,'
-    '"location_updates":[{"actor_id":"user|<char_id>","phase":"arrived|in_transit|at_door|left_unspecified","to_location_id":null,"new_location_name":null,"new_location_scale":null,"new_location_parent_id":null,"travel_min":null,"evidence_quote":"<trích nguyên văn từ dẫn truyện>"}],'
-    '"events":[{"text":"<trích nguyên văn đoạn trong tin người chơi>","delivery_state":"<state_id>","target_ids":["<char_id>"]}],'
-    '"claims":[{"subject":"...","predicate":"...","value":"...","permanent":true,"evidence_quote":"<trích nguyên văn>"}],'
-    '"plans":[{"text":"...","place_id":null,"with_actors":[],"due_hours":null,"evidence_quote":"<trích nguyên văn>"}]}\n'
-    "Quy tắc cứng: không sửa chữ trong events[].text; không thêm nhân vật vắng mặt hoặc khán giả gián tiếp vào target_ids của sự kiện kín; "
+    '"location_updates":[{"actor_id":"user|<char_id>","phase":"arrived|in_transit|at_door|left_unspecified","to_location_id":null,"new_location_name":null,"new_location_scale":null,"new_location_parent_id":null,"travel_min":null,"evidence_segments":["<id đoạn dẫn truyện, vd s1>"]}],'
+    '"events":[{"segments":["<id đoạn liên tiếp, vd s1,s2>"],"delivery_state":"<state_id>","target_ids":["<char_id>"]}],'
+    '"claims":[{"subject":"...","predicate":"...","value":"...","permanent":true,"evidence_segments":["<id đoạn>"]}],'
+    '"plans":[{"text":"...","place_id":null,"with_actors":[],"due_hours":null,"evidence_segments":["<id đoạn>"]}]'
+    + next_questions.SCHEMA_FIELD + "}\n"
+    "Quy tắc cứng: events[] chia tin nhắn theo thứ tự, mỗi event gồm các đoạn liên tiếp và tất cả events phủ hết s1..sN; không thêm nhân vật vắng mặt hoặc khán giả gián tiếp vào target_ids của sự kiện kín; "
     "với claims, đặt permanent=true cho dữ kiện bền vững (quê quán, bí mật, lời thề) và permanent=false cho hoạt động, vị trí và trạng thái tạm thời; "
-    "về vị trí (location_updates): CHỈ ghi nhân vật THỰC SỰ bước đi/rời đi/bước vào ở phần dẫn truyện, kèm evidence_quote nguyên văn ngoài ngoặc kép; KHÔNG ghi nhận suy nghĩ, mong muốn ('khao khát rời', 'muốn về') hay lời nói rủ rê trong ngoặc kép; "
+    "về vị trí (location_updates): CHỈ ghi nhân vật THỰC SỰ bước đi/rời đi/bước vào ở phần dẫn truyện, kèm evidence_segments trỏ tới đoạn dẫn truyện (ngoài ngoặc kép); KHÔNG ghi nhận suy nghĩ, mong muốn ('khao khát rời', 'muốn về') hay lời nói rủ rê trong ngoặc kép; "
     "nếu điểm đến CHƯA có trong danh sách địa điểm: để to_location_id null, ghi new_location_name là tên riêng có dấu đầy đủ (không phải id), "
     "new_location_scale chọn 1 trong sub_area (khu bên trong nơi đang đứng, như nhà vệ sinh của quán) | next_door (sát vách, thông cửa) | "
     "same_building (cùng tòa/khuôn viên) | nearby (đi bộ vài phút) | city (phải đi xe trong thành phố) | far (liên tỉnh, về quê), "
@@ -53,8 +55,9 @@ STAGE1_SYSTEM_PROMPT = (
     "truyền giấy dùng 'written_note', nháy mắt/ra hiệu dùng 'nonverbal_signal', đưa màn hình dùng 'screen_share', "
     "cất điện thoại/nói ra tiếng cho cả phòng nghe dùng 'public_room' với continuity_action='exit_to_default', "
     "và nếu cùng một tin người chơi kết hợp nhiều kênh (vd vừa nói/hành động công khai vừa nhắn riêng hoặc thì thầm), "
-    "hãy đặt continuity_action='split_events' và tách nguyên văn thành từng mục riêng trong events[] với đúng delivery_state và target_ids của từng phần; "
-    "nếu không có dấu hiệu thoát/đổi trạng thái rõ ràng thì giữ continuity_action='continue' với active_frame."
+    "hãy đặt continuity_action='split_events' và tách thành từng mục riêng trong events[] (theo id đoạn) với đúng delivery_state và target_ids của từng phần; "
+    "nếu không có dấu hiệu thoát/đổi trạng thái rõ ràng thì giữ continuity_action='continue' với active_frame"
+    + next_questions.PROMPT_RULE + "."
 )
 
 
@@ -88,6 +91,21 @@ def advance_clock(clock: dict | None, minutes: int) -> dict:
     total = int(c.get("day", 1)) * 1440 + int(c.get("hour", 12)) * 60 + int(c.get("minute", 0)) + mins
     day, rem = divmod(total, 1440)
     return {"mode": mode, "day": day, "hour": rem // 60, "minute": rem % 60}
+
+
+HISTORY_CLIP = (300, 300, 500, 700)  # oldest -> newest of the last 4 messages
+
+
+def _compact_history(msgs: list[dict]) -> list[dict]:
+    """Keep the last messages short: Logic needs the thread, not every sentence of old replies."""
+    out = []
+    clips = HISTORY_CLIP[-len(msgs):] if msgs else ()
+    for m, limit in zip(msgs, clips):
+        text = str(m.get("content") or "")
+        if len(text) > limit:
+            text = text[:limit].rstrip() + "…"
+        out.append({"speaker": m.get("speaker"), "content": text})
+    return out
 
 
 def build_stage1_payload(
@@ -161,11 +179,11 @@ def build_stage1_payload(
             }
             for t in (candidate_triggers or [])
         ],
-        "continuity_questions": {
-            k: list((q.get("criteria") or {}).keys()) for k, q in continuity_questions.items()
-        },
-        "recent_user_history": epistemic.project_history(history, ["user"], perspective="user")[-6:],
+        # continuity_questions are not sent: their options repeat candidate_* and present_npcs,
+        # and the extra choices only made the reasoning model deliberate longer.
+        "recent_user_history": _compact_history(epistemic.project_history(history, ["user"], perspective="user")[-4:]),
         "user_message": user_text,
+        "message_segments": msg_segments.for_payload(msg_segments.split(user_text)),
     }
 
 
@@ -347,6 +365,8 @@ def run_stage1(
             with rb.role("logic"):
                 raw_obj, cost = extract_fn(STAGE1_SYSTEM_PROMPT, json.dumps(payload, ensure_ascii=False))
             stage1_cost += float(cost or 0.0)
+            if isinstance(raw_obj, dict):
+                raw_obj = msg_segments.expand(raw_obj, user_text, msg_segments.split(user_text))
             if isinstance(raw_obj, dict) and (raw_obj.get("events") or raw_obj.get("delivery_state")):
                 proposal = raw_obj
                 source = "logic_llm"
@@ -562,6 +582,8 @@ def run_stage1(
         result["location_sensor"] = loc_sensor_meta
     result["stage1_source"] = source
     result["logic_error"] = logic_error
+    result["next_questions_raw"] = (proposal or {}).get("next_questions") if source == "logic_llm" else None
+    result["logic_retry"] = (proposal or {}).get("_logic_retry") if source == "logic_llm" else None
     result["logic_cost"] = round(stage1_cost, 7)
     result["candidate_states"] = [s["id"] for s in cand_states]
     result["candidate_durations"] = [d["id"] for d in cand_durations]

@@ -76,25 +76,21 @@ Mỗi giai đoạn kết thúc khi đạt đủ ba điều kiện:
 
 ### Giai đoạn 2 — Cân bằng chi phí và chất lượng
 
-1. **Trung tính hóa cho decision/logic (NSFW):**
-   - Engine gắn nhãn nội dung cho từng sự kiện, ví dụ `thân mật`, `bạo lực`, kèm cường độ 0–3.
-   - Decision chỉ nhận nhãn và số đo.
-   - Logic nhận bản văn đã thay các đoạn nhạy cảm bằng nhãn trung tính.
-   - Chỉ người viết thấy nội dung thật.
-   - Giữ đường dự phòng khi model bị từ chối. *Cần quyết định:* hiện nay logic phải trích nguyên văn (`evidence_quote`) để chứng minh nhân vật có di chuyển. Bản văn đã che phải được khớp ngược lại về câu gốc.
+1. **NSFW và Logic — ĐÃ LÀM (14/12/2026), chọn theo chất lượng:**
+   - *Quyết định:* Logic vẫn đọc **nguyên văn** tin nhắn, vì che bằng nhãn làm model hiểu sai ngữ cảnh (ai làm gì với ai, ở đâu) và đó là phần quan trọng nhất của Logic. Thay vào đó Logic **không bao giờ phải viết lại** chữ của người chơi: engine đánh số tin nhắn thành các đoạn `s1, s2…` (`rplab/epistemic/segments.py`), Logic trả về id đoạn (`events[].segments`, `evidence_segments`), engine tự ghép lại câu gốc chính xác trước khi kiểm tra.
+   - *Lợi ích:* model an toàn hơn (Qwen, Muse Ember) không phải tự viết nội dung NSFW ra JSON, nơi chúng hay từ chối; DeepSeek (tiếng Việt yếu) không còn chép sai dấu làm hỏng `evidence_quote`; ít token đầu ra hơn.
+   - Decision vẫn nhận hồ sơ nội tâm và câu hỏi như cũ. Nếu sau này đổi Logic sang Qwen/Muse mà vẫn bị từ chối vì đầu vào, bước tiếp theo là model dự phòng cho riêng vai Logic.
 2. **Sắp xếp prompt cho prompt cache:** đặt phần ổn định ở đầu prompt của người viết (luật, hồ sơ nhân vật, xưng hô cố định), phần thay đổi theo lượt ở cuối. Đo tỷ lệ cache hit trên OpenRouter.
 3. **Chi phí trong X-Ray:** mỗi lượt hiện chi phí và độ trễ từng vai. Thêm bảng tổng theo phiên.
 4. **So sánh A/B 1 vòng và 3 vòng decision** trên bộ cảnh mẫu, rồi chọn mặc định. Vì ưu tiên chất lượng, chấp nhận 3 vòng nếu thắng rõ.
 5. **Việc chạy nền dùng model rẻ,** ví dụ tách ký ức thành mẩu. Model này cấu hình riêng.
-6. **Sửa Logic hỏng âm thầm, giữ suy luận sâu (ưu tiên cao, làm trước mục 1–5):**
-   - *Hiện trạng đo được:* phiên chơi 13/12 (12:54–14:16) có **12/26 lượt người chơi (46%) Logic hỏng**. Nguyên nhân: ở mức suy luận `medium`, DeepSeek V4.1 Flash dùng hết 3.200 token cho phần suy luận rồi trả về nội dung rỗng. Trước đây engine coi `{}` là câu trả lời. Từ commit `8f62296` lỗi này đã được ghi rõ vào `logic_error`. A/B trên 6 cảnh vàng: `off` mất 2,2 s, không lần nào hỏng, bỏ sót 1 cảnh "quay lại"; `medium` mất khoảng 10 s và hỏng thường xuyên.
-   - *Mong muốn của người dùng:* **không tắt suy luận.** Logic phải suy luận sâu từ điều kiện trong tin nhắn của người chơi, rồi **đặt ra các câu hỏi để sinh tình huống tiếp theo** nối tiếp tin nhắn đó: ai có lý do phản ứng, điều gì sắp xảy ra, điều kiện nào vừa thay đổi. Các câu hỏi này đưa cho Decision trả lời.
-   - *Hướng sửa:*
-     - Tách giới hạn token cho phần suy luận và phần trả lời: dùng `reasoning.max_tokens` của OpenRouter, ví dụ 4.000–6.000 token cho suy luận, và nâng `max_tokens` tổng để luôn còn chỗ cho JSON.
-     - Khi vẫn hết token (`finish_reason=length` với nội dung rỗng): gọi lại một lần với suy luận thấp hơn, thay vì rơi về đoán bằng mẫu câu. Lần gọi lại tính vào trần thời gian của lượt.
-     - Rút gọn dữ liệu đầu vào (khoảng 3.700 token) để model không tốn suy luận vào phần thừa.
-     - Thêm vào đầu ra của Logic một trường `next_questions`: các câu hỏi chọn/xác suất cho tình huống kế tiếp, dựng từ ngân hàng định lượng. Engine kiểm tra rồi ghép vào lệnh gọi Decision R2. Câu hỏi nào không hợp lệ thì bỏ.
-     - Đo lại tỷ lệ hỏng, thời gian và chi phí trên bộ cảnh vàng cùng một phiên chơi thật trước khi chốt mặc định.
+6. **ĐÃ LÀM (14/12/2026) — Logic không còn hỏng âm thầm, vẫn suy luận sâu (`medium`):**
+   - Đo trên 6 lượt thật của phiên 13/12: ở trần 3.200 token, 3/4 lượt hỏng. `reasoning.max_tokens` của OpenRouter **không** giới hạn được DeepSeek (dùng 4.500 khi đặt 2.500), và mức `low` không ngắn hơn `medium`. Nên trần tổng được nâng theo độ dài suy luận tự nhiên (medium 8.000), và khi vẫn bị cắt thì gọi lại một lần không suy luận (2–3 giây) thay vì rơi về regex.
+   - Bỏ `continuity_questions` khỏi dữ liệu gửi Logic (trùng với candidate_*), rút lịch sử còn 4 tin ngắn.
+   - Logic đặt tối đa 3 câu hỏi `next_questions` (who_reacts, what_next, condition_change, hidden_motive) — engine kiểm tra rồi ghép vào lệnh gọi Decision R2; câu trả lời đi vào prompt người viết (không lộ động cơ ngầm của NPC khác).
+   - Sửa kèm: Logic hay gắn "đang di chuyển" cho câu "đi ra căn tin…"; engine chỉ nhận trạng thái đó khi câu dẫn truyện nói rõ "trên đường / đang đạp xe tới…".
+   - Sửa kèm (lỗi lớn): câu hỏi `score` (mức thể hiện cảm xúc) gửi dạng dict khiến Decision API trả HTTP 400 cho **cả** lệnh gọi R2, nên từ khi có hồ sơ phản ứng, R2 luôn hỏng. Giờ gửi dạng mảng.
+   - Kết quả 6 cảnh vàng với model thật: 0 lượt Logic hỏng, 0 kiểm tra fail (trước: 3 fail).
 
 ### Giai đoạn 3 — Hành vi nhóm và cắt cảnh
 
@@ -170,7 +166,7 @@ Khi tất cả trang đã chuyển xong, gỡ server và trang cũ, gỡ phần 
 
 ## 4. Câu hỏi còn mở
 
-- **Che nội dung cho Logic:** che theo đoạn hay theo câu, và khớp lại `evidence_quote` thế nào. Chủ dự án sẽ định hướng sau. Chốt trước khi làm mục 1 của Giai đoạn 2.
+- ~~Che nội dung cho Logic~~: đã chốt 14/12/2026, xem Giai đoạn 2 mục 1 (Logic đọc nguyên văn, trả về id đoạn).
 
 Đã chốt ngày 13/12/2026:
 

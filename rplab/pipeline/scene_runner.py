@@ -73,6 +73,12 @@ def _record(res: dict, depth: int) -> dict:
         "cost_breakdown": usage.get("cost_breakdown") or {},
         "request_budget": usage.get("request_budget"),
         "decision_rounds": vm.get("decision_rounds"),
+        "stage1_source": vm.get("stage1_source"),
+        "logic_error": vm.get("logic_error"),
+        "logic_retry": vm.get("logic_retry"),
+        "next_questions": vm.get("next_questions") or [],
+        "entity_moves": vm.get("entity_moves") or [],
+        "user_location": ((((res.get("commit") or {}).get("state") or {}).get("entities") or {}).get("user") or {}).get("location_id"),
         "error": res.get("error"),
     }
 
