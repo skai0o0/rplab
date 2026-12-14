@@ -311,6 +311,32 @@ def _apply_validated_movement(
     return max(duration_minutes, travel), move_to
 
 
+_ONE_TO_ONE_REMOTE = ("remote_dm", "voice_call", "video_call", "speakerphone_call")
+
+
+def _phone_partner_arrived(pack: dict, result: dict, arrived: list[str]) -> None:
+    """A texting/call partner who is now standing next to the player ends the remote frame.
+
+    The turn's events become in-person scene events, so reception is recomputed from who is
+    physically there (the caller of this helper refreshes witnesses for ``public_room`` events).
+    """
+    st = result["state"]
+    frame = result.get("active_frame") or st.get("interaction_frame") or {}
+    if frame.get("state_id") not in _ONE_TO_ONE_REMOTE:
+        return
+    partners = [c for c in (frame.get("participants") or []) if c != "user"]
+    here = set(presence.co_located_npcs(pack, st))
+    if not partners or not set(partners) <= here or not set(partners) & set(arrived):
+        return
+    st["active_channel"] = {"channel_type": "in_person", "participants": ["user", *sorted(here)]}
+    st["interaction_frame"] = {"state_id": "public_room", "participants": ["user", *sorted(here)], "sticky": False}
+    st["interaction_frame"] = continuity.get_active_frame(pack, st)
+    result["active_frame"] = copy.deepcopy(st["interaction_frame"])
+    for ev in result.get("events") or []:
+        if ev.get("delivery_state") in _ONE_TO_ONE_REMOTE:
+            ev["delivery_state"] = "public_room"
+
+
 def run_stage1(
     pack: dict,
     state: dict,
@@ -428,6 +454,7 @@ def run_stage1(
         raw_moves = location_tracker.extract_chat_movements(
             pack, result["state"], user_text, actor_id="user", llm_proposal=proposal if isinstance(proposal, dict) else None,
         )
+    with_user_before = set(presence.co_located_npcs(pack, result["state"]))
     travel_min, applied_moves, move_events = location_tracker.apply_tracked_movements(
         pack, result["state"], raw_moves, clock=result["state"].get("clock"),
     )
@@ -439,6 +466,22 @@ def run_stage1(
             result["created_location"] = next(
                 (m["created_location"] for m in applied_moves if m.get("created_location")), None,
             )
+
+    # Advance the clock and finish journeys BEFORE deciding who hears this turn: someone whose
+    # trip ends inside this turn's time ("Sau 15 phút thì Ánh cũng tới") is in the scene by now.
+    clock_before = copy.deepcopy(result["state"].get("clock"))
+    result["state"]["clock"] = advance_clock(clock_before, result["duration_minutes"])
+    result["clock_before"] = clock_before
+    result["clock_after"] = copy.deepcopy(result["state"]["clock"])
+    transit_events = location_tracker.advance_in_transit_entities(
+        pack, result["state"], result["duration_minutes"], clock=result["state"].get("clock"),
+    )
+    if transit_events:
+        move_events = list(move_events) + list(transit_events)
+    arrived = [c for c in presence.co_located_npcs(pack, result["state"]) if c not in with_user_before]
+    result["arrived"] = arrived
+    if arrived:
+        _phone_partner_arrived(pack, result, arrived)
 
     # Refresh reception on public_room events (supporting both user-loc moves and off-screen director scenes)
     chars_map = pack.get("characters") or {}
@@ -522,7 +565,7 @@ def run_stage1(
             if ev is result["events"][-1]:
                 result["vocatives"] = voc_off
                 result["participant_roles"] = []
-        elif applied_moves:
+        elif applied_moves or arrived:
             ev["location_id"] = u_loc_now
             w_now, o_now, _ = continuity.compute_reception(pack, result["state"], "public_room", "user", voc_at_user)
             ev["witnesses"] = w_now
@@ -533,15 +576,6 @@ def run_stage1(
                 result["vocatives"] = voc_at_user
                 result["participant_roles"] = []
 
-    clock_before = copy.deepcopy(result["state"].get("clock"))
-    result["state"]["clock"] = advance_clock(clock_before, result["duration_minutes"])
-    result["clock_before"] = clock_before
-    result["clock_after"] = copy.deepcopy(result["state"]["clock"])
-    transit_events = location_tracker.advance_in_transit_entities(
-        pack, result["state"], result["duration_minutes"], clock=result["state"].get("clock"),
-    )
-    if transit_events:
-        move_events = list(move_events) + list(transit_events)
     for ev in result["events"]:
         ev["clock"] = copy.deepcopy(result["state"]["clock"])
 

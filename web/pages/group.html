@@ -71,7 +71,7 @@ button:disabled{opacity:.5;cursor:default}
 .director-toast.show{opacity:1;transform:translate(-50%,0)}
 .director-toast.err{border-color:var(--err);color:var(--err)}
 @media (prefers-reduced-motion:reduce){.ambient-line{animation:none}.director-toast{transition:none}}
-.msg.user{background:var(--user)}.msg.opening{color:var(--muted)}
+.msg.silent-line{background:none;border:0;box-shadow:none;padding:2px 8px;text-align:center;color:var(--muted);font-style:italic;font-size:13px}.msg.user{background:var(--user)}.msg.opening{color:var(--muted)}
 .msg.dm{border-left:3px solid var(--accent)}
 .msg.grp{border-left:3px solid var(--ok)}
 .msg.mixed{border-left:3px solid var(--warn, #e5a93c)}
@@ -1755,6 +1755,14 @@ function msgEl(m) {
       delBtn.onclick = e => { e.preventDefault(); e.stopPropagation(); delMsg(i); };
     }
     div.append(det);
+    return div;
+  }
+  if (m.speaker !== 'user' && m.reaction_action === 'silent' && !String(m.content || '').trim()) {
+    // A silent turn has no text: show one grey line instead of an empty message box.
+    const div = document.createElement('div');
+    div.className = 'msg silent-line';
+    const who = pack?.characters?.[m.speaker]?.meta?.name;
+    div.textContent = who ? `${who} im lặng.` : 'Không ai lên tiếng ở lượt này.';
     return div;
   }
   const ai = m.speaker !== 'user';

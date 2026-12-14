@@ -25,7 +25,17 @@ type BubbleProps = {
   onXray?: () => void;
 };
 
-export function Bubble({ pack, msg, streaming, onRegen, onXray }: BubbleProps) {
+export function Bubble(props: BubbleProps) {
+  const { msg, pack, streaming } = props;
+  if (!streaming && msg.speaker !== 'user' && msg.reaction_action === 'silent' && !String(msg.content || '').trim()) {
+    // A silent turn has no text: one grey line, never an empty bubble.
+    const who = msg.speaker === NARRATOR ? '' : nameOf(pack, msg.speaker);
+    return <AmbientLine text={who ? `${who} im lặng.` : 'Không ai lên tiếng ở lượt này.'} />;
+  }
+  return <SpokenBubble {...props} />;
+}
+
+function SpokenBubble({ pack, msg, streaming, onRegen, onXray }: BubbleProps) {
   const reduce = useReducedMotion();
   const [held, setHeld] = useState(false);
   const mine = msg.speaker === 'user';
@@ -52,8 +62,6 @@ export function Bubble({ pack, msg, streaming, onRegen, onXray }: BubbleProps) {
         <div className={`bubble ${streaming ? 'streaming' : ''}`}>
           {msg.content ? (
             <div className="text" dangerouslySetInnerHTML={{ __html: formatRp(msg.content) }} />
-          ) : msg.reaction_action === 'silent' ? (
-            <div className="text muted"><em>(im lặng)</em></div>
           ) : null}
         </div>
         {!streaming && (
