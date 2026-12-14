@@ -22,7 +22,7 @@ const DECISION_PRESETS = [
   'microsoft/microsoft-decision-1.1', 'microsoft/microsoft-decision-1', 'typesafe/jev-1.14',
   'openai/gpt-6-luna-decisions', 'google/gemini-decision-1',
 ];
-const LOGIC_PRESETS: Record<string, string[]> = { openrouter: ['deepseek/deepseek-v4.1-flash-1017'], agy_byom: ['gpt-6-luna'] };
+const LOGIC_PRESETS: Record<string, string[]> = { openrouter: ['deepseek/deepseek-v4.1-flash-1214'], agy_byom: ['gpt-6-luna'] };
 
 /** Same defaults the engine falls back to, so the form shows what actually runs. */
 export function withDefaults(s: S): S {
@@ -33,7 +33,7 @@ export function withDefaults(s: S): S {
     reasoning: s.reasoning || 'high',
     director_model: s.director_model || 'microsoft/microsoft-decision-1',
     extract_provider: exProv,
-    extract_model: s.extract_model || (exProv === 'openrouter' ? 'deepseek/deepseek-v4.1-flash-1017' : exProv === 'agy_byom' ? 'gpt-6-luna' : ''),
+    extract_model: s.extract_model || (exProv === 'openrouter' ? 'deepseek/deepseek-v4.1-flash-1214' : exProv === 'agy_byom' ? 'gpt-6-luna' : ''),
     extract_reasoning: s.extract_reasoning || 'medium',
     extract_max_tokens: s.extract_max_tokens || 3200,
     use_logic_llm: s.use_logic_llm !== false,

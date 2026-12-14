@@ -24,7 +24,7 @@ from rplab.epistemic.projection import project_history
 from rplab.pipeline import request_budget as rb
 from rplab.pipeline.v3_pipeline import build_micro_context_pack, commit_v3_npc_reply, route_v3_turn
 
-DEFAULT_LOGIC_MODEL = "deepseek/deepseek-v4.1-flash-1017"
+DEFAULT_LOGIC_MODEL = "deepseek/deepseek-v4.1-flash-1214"
 DEFAULT_DECISION_MODEL = "microsoft/microsoft-decision-1"
 DEFAULT_WRITER_MODEL = "google/gemma-4-26b-a4b-it"
 

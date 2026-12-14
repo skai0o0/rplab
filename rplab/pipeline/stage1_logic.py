@@ -8,56 +8,92 @@ import json
 from typing import Any, Callable
 
 from rplab.domains import location_tracker, pools, presence, spatial
-from rplab.epistemic import continuity, next_questions, segments as msg_segments
+from rplab.epistemic import continuity, segments as msg_segments
 from rplab.epistemic.embeddings import HybridRetriever, OpenRouterEmbedder
 from rplab.epistemic import projection as epistemic
 from . import request_budget as rb
 from rplab.text import names
 
 STAGE1_SYSTEM_PROMPT = (
-    "Bạn là tầng Logic phân rã ngữ cảnh cho RP Lab V3 (chỉ dùng góc nhìn người chơi).\n"
-    "Dựa vào active_frame, candidate_states (từ State Pool RAG), candidate_durations ([min, max] phút), "
-    "candidate_triggers (từ Responder Trigger Pool RAG), known_locations, recent_user_history và message_segments "
-    "(tin nhắn mới đã được engine đánh số s1, s2…; KHÔNG chép lại chữ của tin nhắn, chỉ trỏ tới id đoạn), "
-    "hãy phân tích tin nhắn mới của người chơi và trả về JSON minified hợp lệ trên 1 dòng theo schema:\n"
-    '{"continuity_action":"continue|exit_to_default|switch_state|split_events",'
-    '"delivery_state":"<state_id trong candidate_states>",'
-    '"target_ids":["<char_id>"],'
-    '"responder_trigger":"<trigger_id trong candidate_triggers>",'
-    '"participant_roles":[{"id":"<char_id>","role":"direct_addressee|scene_co_actor|action_target|frame_partner|collective_member|intended_audience|bystander_witness|mentioned_only","priority":1,"reason":"..."}],'
-    '"sub_zone":"main_area|corner|doorway|window_balcony|<tên ngắn>",'
-    '"time_continuity":"simultaneous|sequential|ongoing_activity|time_skip|future_mention_only",'
-    '"action_duration_group":"<group_id trong candidate_durations>",'
-    '"duration_minutes":<số nguyên trong [min_min, max_min]>,'
-    '"move_to":null,"moving_companions":[],'
-    '"new_location":null,'
-    '"location_updates":[{"actor_id":"user|<char_id>","phase":"arrived|in_transit|at_door|left_unspecified","to_location_id":null,"new_location_name":null,"new_location_scale":null,"new_location_parent_id":null,"travel_min":null,"evidence_segments":["<id đoạn dẫn truyện, vd s1>"]}],'
-    '"events":[{"segments":["<id đoạn liên tiếp, vd s1,s2>"],"delivery_state":"<state_id>","target_ids":["<char_id>"]}],'
-    '"claims":[{"subject":"...","predicate":"...","value":"...","permanent":true,"evidence_segments":["<id đoạn>"]}],'
-    '"plans":[{"text":"...","place_id":null,"with_actors":[],"due_hours":null,"evidence_segments":["<id đoạn>"]}]'
-    + next_questions.SCHEMA_FIELD + "}\n"
-    "Quy tắc cứng: events[] chia tin nhắn theo thứ tự, mỗi event gồm các đoạn liên tiếp và tất cả events phủ hết s1..sN; không thêm nhân vật vắng mặt hoặc khán giả gián tiếp vào target_ids của sự kiện kín; "
-    "với claims, đặt permanent=true cho dữ kiện bền vững (quê quán, bí mật, lời thề) và permanent=false cho hoạt động, vị trí và trạng thái tạm thời; "
-    "về vị trí (location_updates): CHỈ ghi nhân vật THỰC SỰ bước đi/rời đi/bước vào ở phần dẫn truyện, kèm evidence_segments trỏ tới đoạn dẫn truyện (ngoài ngoặc kép); KHÔNG ghi nhận suy nghĩ, mong muốn ('khao khát rời', 'muốn về') hay lời nói rủ rê trong ngoặc kép; "
-    "nếu điểm đến CHƯA có trong danh sách địa điểm: để to_location_id null, ghi new_location_name là tên riêng có dấu đầy đủ (không phải id), "
-    "new_location_scale chọn 1 trong sub_area (khu bên trong nơi đang đứng, như nhà vệ sinh của quán) | next_door (sát vách, thông cửa) | "
-    "same_building (cùng tòa/khuôn viên) | nearby (đi bộ vài phút) | city (phải đi xe trong thành phố) | far (liên tỉnh, về quê), "
-    "new_location_parent_id là id địa điểm đã có chứa nơi mới nếu biết, travel_min là số phút đi ước tính nếu câu chuyện cho biết; "
-    "nếu cùng 1 câu có nhiều nhóm nhân vật ở các nơi khác nhau, tách rõ từng actor trong location_updates theo đúng vị trí của họ và đặt move_to đúng điểm đến của riêng user; "
-    "nếu nhắn/nói riêng cho A làm trò cho B coi thì đặt A là direct_addressee (trong target_ids) và B là intended_audience (NGOÀI target_ids); "
-    "nếu người chơi quan sát 2 nhân vật A và B đang tương tác trực tiếp với nhau thì đặt cả A và B là scene_co_actor; "
-    "nếu người chơi nói với 'mọi người / cả nhóm / cả phòng / tất cả / các cậu' (kể cả khi gọi thêm tên riêng 1 người như 'tạm biệt mọi người, chào Ngân nha!'), "
-    "đặt responder_trigger='collective_all_present', người được gọi tên riêng là 'direct_addressee', và TẤT CẢ nhân vật có mặt còn lại là 'collective_member'; "
-    "về thời gian: lời trao đổi/hành động thực tế luôn trôi >= 1 phút (dialogue_turn 1-4p), 'lát sau/một lúc sau' dùng brief_pause (5-15p), "
-    "'sau 1 tiếng 30 phút/2 tiếng' dùng explicit_duration_skip với đúng tổng phút, chuyển buổi dùng day_part_shift; "
-    "về trạng thái tương tác (delivery_state): nhắn tin riêng 1-1 dùng 'remote_dm' (kể cả khi đang ngồi cùng phòng), "
-    "nhắn nhóm chat dùng 'remote_group', gọi điện/video/loa ngoài dùng 'voice_call'/'video_call'/'speakerphone_call', "
-    "truyền giấy dùng 'written_note', nháy mắt/ra hiệu dùng 'nonverbal_signal', đưa màn hình dùng 'screen_share', "
-    "cất điện thoại/nói ra tiếng cho cả phòng nghe dùng 'public_room' với continuity_action='exit_to_default', "
-    "và nếu cùng một tin người chơi kết hợp nhiều kênh (vd vừa nói/hành động công khai vừa nhắn riêng hoặc thì thầm), "
-    "hãy đặt continuity_action='split_events' và tách thành từng mục riêng trong events[] (theo id đoạn) với đúng delivery_state và target_ids của từng phần; "
-    "nếu không có dấu hiệu thoát/đổi trạng thái rõ ràng thì giữ continuity_action='continue' với active_frame"
-    + next_questions.PROMPT_RULE + "."
+    "# VAI TRÒ\n"
+    "Bạn là hàm `analyze(payload) -> Stage1Result` trong engine mô phỏng thế giới RP Lab. "
+    "Bạn KHÔNG nhập vai, KHÔNG viết truyện, KHÔNG bình luận: chỉ đọc payload JSON (góc nhìn người chơi), "
+    "suy luận như khi viết code rồi trả về đúng 1 object JSON kiểu Stage1Result.\n\n"
+    "# INPUT\n"
+    "- message_segments: tin nhắn mới đã được engine chia đoạn [{id:'s1',text}, …]. Trỏ tới id đoạn, KHÔNG chép lại chữ.\n"
+    "- user_message, recent_user_history (vài tin gần nhất), clock, user_location, user_sub_zone.\n"
+    "- active_frame: trạng thái tương tác đang diễn ra (state_id, participants, channel_type).\n"
+    "- present_npcs (cùng chỗ với người chơi), absent_npcs (ở nơi khác, kèm location_id), known_locations {id:{name,parent,travel_min}}.\n"
+    "- candidate_states / candidate_durations / candidate_triggers: danh sách id DUY NHẤT được phép chọn cho các trường tương ứng.\n\n"
+    "# OUTPUT\n"
+    "```ts\n"
+    "type CharId = string;   // id trong present_npcs/absent_npcs, hoặc 'user'\n"
+    "type LocId = string;    // id trong known_locations\n"
+    "type SegId = string;    // 's1', 's2', …\n"
+    "interface Stage1Result {\n"
+    "  continuity_action: 'continue' | 'exit_to_default' | 'switch_state' | 'split_events';\n"
+    "  delivery_state: string;            // ∈ candidate_states[].id — kênh của phần CUỐI tin nhắn\n"
+    "  target_ids: CharId[];              // người nhận trực tiếp; [] nếu chỉ là độc thoại/hành động không nhắm ai\n"
+    "  responder_trigger: string;         // ∈ candidate_triggers[].id\n"
+    "  participant_roles: { id: CharId; role: 'direct_addressee' | 'scene_co_actor' | 'action_target' | 'frame_partner'\n"
+    "    | 'collective_member' | 'intended_audience' | 'bystander_witness' | 'mentioned_only'; priority: number; reason: string }[];\n"
+    "  sub_zone: 'main_area' | 'corner' | 'doorway' | 'window_balcony' | string;\n"
+    "  time_continuity: 'simultaneous' | 'sequential' | 'ongoing_activity' | 'time_skip' | 'future_mention_only';\n"
+    "  action_duration_group: string;     // ∈ candidate_durations[].id\n"
+    "  duration_minutes: number;          // số nguyên trong [min_min, max_min] của nhóm đã chọn\n"
+    "  move_to: LocId | null;             // điểm đến của riêng người chơi\n"
+    "  moving_companions: CharId[];\n"
+    "  new_location: null;\n"
+    "  location_updates: { actor_id: CharId; phase: 'arrived' | 'in_transit' | 'at_door' | 'left_unspecified';\n"
+    "    to_location_id: LocId | null; new_location_name: string | null;\n"
+    "    new_location_scale: 'sub_area' | 'next_door' | 'same_building' | 'nearby' | 'city' | 'far' | null;\n"
+    "    new_location_parent_id: LocId | null; travel_min: number | null; evidence_segments: SegId[] }[];\n"
+    "  events: { segments: SegId[]; delivery_state: string; target_ids: CharId[] }[];\n"
+    "  claims: { subject: string; predicate: string; value: string; permanent: boolean; evidence_segments: SegId[] }[];\n"
+    "  plans: { text: string; place_id: LocId | null; with_actors: CharId[]; due_hours: number | null; evidence_segments: SegId[] }[];\n"
+    "  next_questions: { kind: 'who_reacts' | 'what_next' | 'condition_change' | 'hidden_motive';\n"
+    "    about: CharId | 'scene'; question: string; options: string[] }[];\n"
+    "}\n"
+    "```\n\n"
+    "# LUẬT\n"
+    "R1 events: chia tin nhắn theo thứ tự; mỗi event là các đoạn LIÊN TIẾP; tất cả events phủ đủ s1..sN, không trùng. "
+    "Không đưa nhân vật vắng mặt hay khán giả gián tiếp vào target_ids của một sự kiện kín.\n"
+    "R2 kênh (delivery_state): nhắn tin riêng 1-1 → 'remote_dm' (kể cả khi đang ngồi cùng phòng); nhắn nhóm chat → 'remote_group'; "
+    "gọi thoại/video/bật loa ngoài → 'voice_call'/'video_call'/'speakerphone_call'; truyền giấy → 'written_note'; "
+    "nháy mắt/ra hiệu → 'nonverbal_signal'; đưa màn hình cho xem → 'screen_share'; nghĩ thầm không nói ra → 'inner_thought'; "
+    "cất điện thoại/nói ra tiếng cho cả phòng → 'public_room' với continuity_action='exit_to_default'. "
+    "Không có dấu hiệu đổi kênh rõ ràng → continuity_action='continue' và giữ active_frame.\n"
+    "R3 nhiều kênh trong cùng 1 tin (vd vừa nói công khai vừa lén nhắn riêng/thì thầm) → continuity_action='split_events', "
+    "mỗi phần là 1 event với delivery_state và target_ids riêng.\n"
+    "R4 vai trò: nhắn/nói riêng cho A để diễn cho B xem → A là direct_addressee (trong target_ids), B là intended_audience (NGOÀI target_ids). "
+    "Người chơi quan sát A và B đang tương tác với nhau → cả hai là scene_co_actor. "
+    "Nói với 'mọi người / cả nhóm / cả phòng / tất cả / các cậu' (kể cả khi gọi thêm 1 tên riêng, vd 'tạm biệt mọi người, chào Ngân nha!') "
+    "→ responder_trigger='collective_all_present', người được gọi tên là direct_addressee, mọi nhân vật có mặt còn lại là collective_member.\n"
+    "R5 di chuyển (location_updates): CHỈ ghi nhân vật THỰC SỰ bước đi/rời đi/bước vào trong phần dẫn truyện (ngoài ngoặc kép), "
+    "evidence_segments trỏ tới đoạn dẫn truyện đó. KHÔNG ghi suy nghĩ, mong muốn ('muốn về', 'khao khát rời đi') hay lời rủ rê trong ngoặc kép. "
+    "Nhiều nhóm ở nhiều nơi → tách từng actor theo đúng vị trí của họ; move_to chỉ là điểm đến của người chơi. "
+    "Điểm đến chưa có trong known_locations → to_location_id=null, new_location_name là tên riêng có dấu đầy đủ (không phải id), "
+    "new_location_scale: sub_area (khu bên trong nơi đang đứng) | next_door (sát vách) | same_building (cùng tòa/khuôn viên) | "
+    "nearby (đi bộ vài phút) | city (phải đi xe trong thành phố) | far (liên tỉnh); new_location_parent_id là id nơi chứa nó nếu biết; "
+    "travel_min nếu câu chuyện cho biết.\n"
+    "R6 thời gian: lời nói/hành động thực tế luôn trôi >= 1 phút (dialogue_turn 1-4p); 'lát sau/một lúc sau' → brief_pause (5-15p); "
+    "'sau 1 tiếng 30 phút/2 tiếng' → explicit_duration_skip với đúng tổng số phút; 'đến 7 giờ tối' (mốc giờ cụ thể) → explicit_clock_jump; "
+    "chuyển buổi/sang hôm sau → day_part_shift; mọi bước nhảy thời gian đều đặt time_continuity='time_skip'.\n"
+    "R7 claims: permanent=true cho dữ kiện bền vững (quê quán, bí mật, lời thề); permanent=false cho hoạt động, vị trí, trạng thái tạm thời.\n"
+    "R8 next_questions: tối đa 3 câu giúp quyết định tình huống kế tiếp, mỗi câu 1 loại: who_reacts (about=<char_id> có mặt, "
+    "hỏi xác suất người đó phản ứng ngay, không cần options), what_next (about='scene', 2-4 options là diễn biến khả dĩ ngay sau đó), "
+    "condition_change (about='scene', 2-4 options là hệ quả của điều kiện vừa đổi: ai đến/đi, giờ giấc, đồ vật, bí mật bị lộ), "
+    "hidden_motive (about=<char_id> có mặt, 2-4 options là động cơ ngầm khả dĩ). Options ngắn, khác nhau rõ, không bịa nhân vật vắng mặt. "
+    "Tin nhắn bình thường không có gì đáng hỏi → [].\n"
+    "R9 mọi id (state, duration, trigger, nhân vật, địa điểm) phải lấy đúng từ payload; không có id phù hợp thì dùng null/[] thay vì bịa.\n\n"
+    "# CÁCH SUY NGHĨ\n"
+    "Suy nghĩ ngắn gọn như đang trace code, mỗi bước 1-2 dòng, rồi xuất JSON:\n"
+    "1. Duyệt s1..sN: đoạn nào là dẫn truyện, đoạn nào là lời nói; mỗi đoạn đi qua kênh nào, tới ai.\n"
+    "2. Có >= 2 kênh khác nhau? → R3. Ngược lại so với active_frame để chọn continue / switch_state / exit_to_default.\n"
+    "3. Ai thực sự di chuyển trong dẫn truyện? Tới id nào? (R5)\n"
+    "4. Thời gian trôi bao lâu? Chọn nhóm trong candidate_durations và số phút. (R6)\n"
+    "5. Ai được nhắm tới, ai sẽ phản ứng? Chọn target_ids, participant_roles, responder_trigger. (R4)\n"
+    "6. Claims, plans, next_questions nếu có. Kiểm tra lại R9 trước khi xuất."
 )
 
 
@@ -337,6 +373,27 @@ def _phone_partner_arrived(pack: dict, result: dict, arrived: list[str]) -> None
             ev["delivery_state"] = "public_room"
 
 
+def retrieve_candidates(pack: dict, st: dict, user_text: str, embedder=None, query_vec=None) -> tuple[list, list, list]:
+    """State Pool RAG for Logic: the only states, durations and triggers it may pick from."""
+    active_frame = continuity.get_active_frame(pack, st)
+    cue_states, _ = continuity.detect_explicit_state_cues(pack, user_text)
+    cand_states = HybridRetriever.retrieve_states(
+        user_text, active_frame["state_id"], active_frame["channel_type"], top_k=5, embedder=embedder, query_vec=query_vec,
+        pin_state_ids=cue_states,
+    )
+    cand_durations = HybridRetriever.retrieve_durations(
+        user_text, top_k=4, embedder=embedder, query_vec=query_vec,
+    )
+    # A short message naming two present people ("Ánh với Ngân thấy sao?") is too close to an open question
+    # for embeddings to tell apart, so the multi-address pattern is pinned whenever 2+ present NPCs are named.
+    named_present = names.find_names(pack, user_text, presence.co_located_npcs(pack, st))
+    cand_triggers = HybridRetriever.retrieve_responder_triggers(
+        user_text, active_frame["state_id"], top_k=4, embedder=embedder, query_vec=query_vec,
+        pin_trigger_ids=["direct_address_multi"] if len(named_present) >= 2 else None,
+    )
+    return cand_states, cand_durations, cand_triggers
+
+
 def run_stage1(
     pack: dict,
     state: dict,
@@ -353,23 +410,11 @@ def run_stage1(
 ) -> dict[str, Any]:
     """Run Stage 1 (User-scoped State Pool RAG + Logic/Decision + Physical Validator)."""
     st = presence.ensure_v3_state(pack, state)
-    active_frame = continuity.get_active_frame(pack, st)
-    ch_type = active_frame["channel_type"]
 
     if query_vec is None and embedder is not None:
         query_vec = HybridRetriever.embed_query(user_text, embedder)
 
-    cue_states, _ = continuity.detect_explicit_state_cues(pack, user_text)
-    cand_states = HybridRetriever.retrieve_states(
-        user_text, active_frame["state_id"], ch_type, top_k=5, embedder=embedder, query_vec=query_vec,
-        pin_state_ids=cue_states,
-    )
-    cand_durations = HybridRetriever.retrieve_durations(
-        user_text, top_k=4, embedder=embedder, query_vec=query_vec,
-    )
-    cand_triggers = HybridRetriever.retrieve_responder_triggers(
-        user_text, active_frame["state_id"], top_k=4, embedder=embedder, query_vec=query_vec,
-    )
+    cand_states, cand_durations, cand_triggers = retrieve_candidates(pack, st, user_text, embedder, query_vec)
     questions = continuity.build_continuity_questions(
         pack, st, user_text, candidate_states=cand_states, candidate_durations=cand_durations,
     )

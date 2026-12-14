@@ -335,7 +335,7 @@ details.side-sec .sec-body>*:first-child{margin-top:0}
         <option value="custom">OpenAI-compatible (tuỳ chỉnh)</option>
       </select>
       <label>Model dự phòng (để trống = tắt dự phòng Writer)</label>
-      <div class="row"><input id="fallback_model" list="fallbackModelList" style="flex:1" placeholder="deepseek/deepseek-v4.1-flash-1017"><button type="button" id="loadFallbackModels" style="flex:0 0 38px" title="Tải danh sách model dự phòng">⟳</button></div>
+      <div class="row"><input id="fallback_model" list="fallbackModelList" style="flex:1" placeholder="deepseek/deepseek-v4.1-flash-1214"><button type="button" id="loadFallbackModels" style="flex:0 0 38px" title="Tải danh sách model dự phòng">⟳</button></div>
       <datalist id="fallbackModelList"></datalist>
       <div id="fallbackOrBox" class="row">
         <div><label>Provider OR dự phòng</label><input id="fallback_or_providers" placeholder="Tự động"></div>
@@ -431,7 +431,7 @@ details.side-sec .sec-body>*:first-child{margin-top:0}
         <option value="custom">OpenAI-compatible (tuỳ chỉnh)</option>
       </select>
       <label>Model Extractor JSON (tự do chọn/nhập)</label>
-      <div class="row"><input id="extract_model" list="extractModelList" style="flex:1" placeholder="deepseek/deepseek-v4.1-flash-1017"><button type="button" id="loadExtractModels" style="flex:0 0 38px" title="Tải danh sách model Extractor">⟳</button></div>
+      <div class="row"><input id="extract_model" list="extractModelList" style="flex:1" placeholder="deepseek/deepseek-v4.1-flash-1214"><button type="button" id="loadExtractModels" style="flex:0 0 38px" title="Tải danh sách model Extractor">⟳</button></div>
       <datalist id="extractModelList"></datalist>
       <div id="extractCustomBox" class="row hidden">
         <div><label>Base URL Extractor</label><input id="extract_base_url" placeholder="https://api.example.com/v1"></div>
@@ -514,21 +514,21 @@ const store = {
 function legacyGet(key, d) { try { const v = localStorage.getItem(key); return v === null ? d : JSON.parse(v); } catch { return d; } }
 
 const DEF = {
-  provider: 'openrouter', agy_byom_url: 'http://127.0.0.1:24180', base_url: '', api_key: '', model: 'deepseek/deepseek-v4.1-flash-1017', or_providers: '', or_quant: '',
+  provider: 'openrouter', agy_byom_url: 'http://127.0.0.1:24180', base_url: '', api_key: '', model: 'deepseek/deepseek-v4.1-flash-1214', or_providers: '', or_quant: '',
   or_fallbacks: true, safety: 'BLOCK_ONLY_HIGH', reasoning: 'high', temperature: 1.0, top_p: 0.95, max_tokens: 4096,
   writer_route_mode: 'primary', fallback_enabled: true, fallback_on_intimate: false,
-  fallback_provider: 'openrouter', fallback_model: 'deepseek/deepseek-v4.1-flash-1017',
+  fallback_provider: 'openrouter', fallback_model: 'deepseek/deepseek-v4.1-flash-1214',
   fallback_base_url: '', fallback_api_key: '', fallback_or_providers: '', fallback_or_quant: '', fallback_reasoning: '',
   translate_enabled: false, translate_mode: 'outline', translate_pivot: 'zh', translate_provider: 'openrouter',
   translate_model: 'google/gemini-2.5-flash-lite', translate_base_url: '', translate_api_key: '',
   translate_fallback_provider: '', translate_fallback_model: '', translate_temperature: 0.7, translate_or_providers: '',
   director_model: 'microsoft/microsoft-decision-1',
-  extract_provider: 'openrouter', extract_model: 'deepseek/deepseek-v4.1-flash-1017', extract_base_url: '', extract_api_key: '',
+  extract_provider: 'openrouter', extract_model: 'deepseek/deepseek-v4.1-flash-1214', extract_base_url: '', extract_api_key: '',
   gate: true, judge_model: 'microsoft/microsoft-decision-1', judge_threshold: 0.6,
   card_lore: true, lore_recursive: true, lore_whole_words: true, lore_scan_depth: 4, lore_budget: 6000,
   user: 'Nem', user_gender: 'nam', persona: '', writing_style: '',
 };
-const MODEL_DEFAULT = { openrouter: 'deepseek/deepseek-v4.1-flash-1017', agy_byom: 'gpt-6.2-sol', google: 'gemini-3.8-flash', vertex: 'gemini-3.8-flash', custom: '' };
+const MODEL_DEFAULT = { openrouter: 'deepseek/deepseek-v4.1-flash-1214', agy_byom: 'gpt-6.2-sol', google: 'gemini-3.8-flash', vertex: 'gemini-3.8-flash', custom: '' };
 
 const legacyS = legacyGet('rplab.settings', {});
 const savedS = store.get('settings', null);
@@ -747,7 +747,7 @@ if ($('extract_provider')) $('extract_provider').addEventListener('change', () =
   if (p === 'agy_byom' && (!$('extract_model').value || $('extract_model').value.includes('/'))) {
     $('extract_model').value = 'gpt-6-luna'; S.extract_model = 'gpt-6-luna'; store.set('settings', S); syncSettingsToDB();
   } else if (p === 'openrouter' && $('extract_model').value === 'gpt-6-luna') {
-    $('extract_model').value = 'deepseek/deepseek-v4.1-flash-1017'; S.extract_model = 'deepseek/deepseek-v4.1-flash-1017'; store.set('settings', S); syncSettingsToDB();
+    $('extract_model').value = 'deepseek/deepseek-v4.1-flash-1214'; S.extract_model = 'deepseek/deepseek-v4.1-flash-1214'; store.set('settings', S); syncSettingsToDB();
   }
   loadDatalistFor(p, 'extractModelList', { silent: true });
 });

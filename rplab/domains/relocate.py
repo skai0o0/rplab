@@ -10,7 +10,7 @@ import re
 
 from rplab.domains import location_tracker, presence
 
-MODEL = "deepseek/deepseek-v4.1-flash-1017"
+MODEL = "deepseek/deepseek-v4.1-flash-1214"
 HISTORY_MESSAGES = 16
 MESSAGE_CHARS = 700
 

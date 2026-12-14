@@ -258,6 +258,9 @@ def has_extract_auth(api_key, extract_model):
     return False
 
 
+DEFAULT_LOGIC_MODEL = "deepseek/deepseek-v4.1-flash-1214"
+
+
 def extract_json(api_key, model, system_prompt, user_text, max_tokens=500, reasoning=None):
     """Tang 3 — Small JSON LLM goi co dieu kien (explicit_time, new_place, mem_worthy, bootstrap)."""
     spec = _extract_spec(api_key, model)
@@ -278,7 +281,7 @@ def extract_json(api_key, model, system_prompt, user_text, max_tokens=500, reaso
         if not or_key:
             raise RuntimeError("Thiếu OPENROUTER_API_KEY để gọi Extractor")
         raw_model = spec.get("model")
-        use_model = raw_model if (raw_model and raw_model != "cloudflare/clairic") else "deepseek/deepseek-v4.1-flash-1017"
+        use_model = raw_model if (raw_model and raw_model != "cloudflare/clairic") else DEFAULT_LOGIC_MODEL
         if eff_reasoning == "off":
             or_reason = {"enabled": False}
         elif eff_reasoning == "auto":
@@ -293,6 +296,9 @@ def extract_json(api_key, model, system_prompt, user_text, max_tokens=500, reaso
             "reasoning": or_reason,
             "usage": {"include": True},
         }
+        if "deepseek" in use_model.lower():
+            # DeepSeek's JSON mode: guarantees parseable output (thinking mode ignores temperature anyway).
+            body["response_format"] = {"type": "json_object"}
         res = _post(OPENROUTER_CHAT_URL, or_key, body, timeout=90)
         cost = float((res.get("usage") or {}).get("cost") or 0)
         choice0 = (res.get("choices") or [{}])[0]
@@ -520,7 +526,7 @@ def decision_models(options):
     ex_prov = (options.get("extract_provider") or "openrouter").strip().lower()
     ex_model = (options.get("extract_model") or "").strip()
     if ex_prov == "openrouter":
-        return director, ex_model or "deepseek/deepseek-v4.1-flash-1017"
+        return director, ex_model or DEFAULT_LOGIC_MODEL
     fallback_default = "gpt-6-luna" if ex_prov == "agy_byom" else (options.get("model") or "")
     return director, {
         "provider": ex_prov,

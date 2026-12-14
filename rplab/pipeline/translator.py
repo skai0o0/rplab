@@ -452,7 +452,7 @@ def build_translator_options(o, use_fallback=False):
     return {
         **common,
         "provider": o.get("provider") or "openrouter",
-        "model": o.get("model") or "deepseek/deepseek-v4.1-flash-1017",
+        "model": o.get("model") or "deepseek/deepseek-v4.1-flash-1214",
         "base_url": o.get("base_url") or "",
         "api_key": o.get("api_key") or "",
         "or_providers": o.get("or_providers") or "",
@@ -557,7 +557,7 @@ def build_translator_fallback_chain(o, primary_opts, has_gemini_key=False):
             )
 
     # 3. Writer model
-    writer_model = (o.get("model") or "deepseek/deepseek-v4.1-flash-1017").strip()
+    writer_model = (o.get("model") or "deepseek/deepseek-v4.1-flash-1214").strip()
     _push(
         writer_model,
         {

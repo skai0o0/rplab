@@ -389,7 +389,7 @@ details.side-sec .sec-body>*:first-child{margin-top:0}
         <option value="custom">OpenAI-compatible (tuỳ chỉnh)</option>
       </select>
       <label>Model dự phòng (để trống = tắt dự phòng Writer)</label>
-      <div class="row"><input id="fallback_model" list="fallbackModelList" style="flex:1" placeholder="deepseek/deepseek-v4.1-flash-1017"><button type="button" id="loadFallbackModels" style="flex:0 0 38px" title="Tải danh sách model dự phòng">⟳</button></div>
+      <div class="row"><input id="fallback_model" list="fallbackModelList" style="flex:1" placeholder="deepseek/deepseek-v4.1-flash-1214"><button type="button" id="loadFallbackModels" style="flex:0 0 38px" title="Tải danh sách model dự phòng">⟳</button></div>
       <datalist id="fallbackModelList"></datalist>
       <div id="fallbackOrBox" class="row">
         <div><label>Provider OR dự phòng</label><input id="fallback_or_providers" placeholder="Tự động"></div>
@@ -491,7 +491,7 @@ details.side-sec .sec-body>*:first-child{margin-top:0}
         <option value="custom">OpenAI-compatible (tuỳ chỉnh)</option>
       </select>
       <label>Model Extractor / Logic LLM (Stage 1)</label>
-      <div class="row"><input id="extract_model" list="extractModelList" style="flex:1" placeholder="deepseek/deepseek-v4.1-flash-1017"><button type="button" id="loadExtractModels" style="flex:0 0 38px" title="Tải danh sách model Extractor">⟳</button></div>
+      <div class="row"><input id="extract_model" list="extractModelList" style="flex:1" placeholder="deepseek/deepseek-v4.1-flash-1214"><button type="button" id="loadExtractModels" style="flex:0 0 38px" title="Tải danh sách model Extractor">⟳</button></div>
       <datalist id="extractModelList"></datalist>
       <div class="row">
         <div>
@@ -645,23 +645,23 @@ const store = {
 };
 const DEF = {
   provider: 'openrouter', agy_byom_url: 'http://127.0.0.1:24180', base_url: '', api_key: '',
-  model: 'deepseek/deepseek-v4.1-flash-1017', or_providers: '', or_quant: '',
+  model: 'deepseek/deepseek-v4.1-flash-1214', or_providers: '', or_quant: '',
   or_fallbacks: true, safety: 'BLOCK_ONLY_HIGH', reasoning: 'high', temperature: 1.0, max_tokens: 4096,
   writer_route_mode: 'primary', fallback_enabled: true, fallback_on_intimate: false,
-  fallback_provider: 'openrouter', fallback_model: 'deepseek/deepseek-v4.1-flash-1017',
+  fallback_provider: 'openrouter', fallback_model: 'deepseek/deepseek-v4.1-flash-1214',
   fallback_base_url: '', fallback_api_key: '', fallback_or_providers: '', fallback_or_quant: '', fallback_reasoning: '',
   translate_enabled: false, translate_mode: 'outline', translate_pivot: 'zh', translate_provider: 'openrouter',
   translate_model: 'google/gemini-2.5-flash-lite', translate_base_url: '', translate_api_key: '',
   translate_fallback_provider: '', translate_fallback_model: '', translate_temperature: 0.7, translate_or_providers: '',
   director_model: 'microsoft/microsoft-decision-1',
-  extract_provider: 'openrouter', extract_model: 'deepseek/deepseek-v4.1-flash-1017', extract_base_url: '', extract_api_key: '',
+  extract_provider: 'openrouter', extract_model: 'deepseek/deepseek-v4.1-flash-1214', extract_base_url: '', extract_api_key: '',
   extract_reasoning: 'medium', extract_max_tokens: 3200,
   use_logic_llm: true, embed_model: 'qwen/qwen3-embedding-8b', rag_embedding_enabled: true,
   decision_max_rounds: 3, decision_time_budget_s: 4, memory_gate: true, appraisal_escalation: true, atomize_memory: true,
   gate: true, judge_model: 'microsoft/microsoft-decision-1',
   judge_threshold: 0.6, chain_max: 2, group_mode: 'single', lore_recursive: true, lore_whole_words: true, lore_scan_depth: 4, lore_budget: 6000,
 };
-const MODEL_DEFAULT = { openrouter: 'deepseek/deepseek-v4.1-flash-1017', agy_byom: 'gpt-6.2-sol', google: 'gemini-3.8-flash', vertex: 'gemini-3.8-flash', custom: '' };
+const MODEL_DEFAULT = { openrouter: 'deepseek/deepseek-v4.1-flash-1214', agy_byom: 'gpt-6.2-sol', google: 'gemini-3.8-flash', vertex: 'gemini-3.8-flash', custom: '' };
 let S = Object.assign({}, DEF, store.get('settings', {}));
 if (S.translate_pivot === 'outline') { S.translate_pivot = 'zh'; S.translate_mode = 'outline'; store.set('settings', S); }
 if (S.translate_mode !== 'classic' && S.translate_mode !== 'outline') S.translate_mode = 'outline';
@@ -874,7 +874,7 @@ if ($('extract_provider')) $('extract_provider').addEventListener('change', () =
   if (p === 'agy_byom' && (!$('extract_model').value || $('extract_model').value.includes('/'))) {
     $('extract_model').value = 'gpt-6-luna'; S.extract_model = 'gpt-6-luna'; store.set('settings', S); syncSettingsToDB();
   } else if (p === 'openrouter' && $('extract_model').value === 'gpt-6-luna') {
-    $('extract_model').value = 'deepseek/deepseek-v4.1-flash-1017'; S.extract_model = 'deepseek/deepseek-v4.1-flash-1017'; store.set('settings', S); syncSettingsToDB();
+    $('extract_model').value = 'deepseek/deepseek-v4.1-flash-1214'; S.extract_model = 'deepseek/deepseek-v4.1-flash-1214'; store.set('settings', S); syncSettingsToDB();
   }
   loadDatalistFor(p, 'extractModelList', { silent: true });
 });

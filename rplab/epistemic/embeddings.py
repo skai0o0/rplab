@@ -308,6 +308,34 @@ class HybridRetriever:
     """Unified RAG over State Pools and strict witness-filtered Episodic/Belief Memory."""
 
     @staticmethod
+    def score_pool(
+        pool_name: str,
+        query: str,
+        embedder: OpenRouterEmbedder | None,
+        query_vec: list[float] | None,
+    ) -> list[tuple[float, str]]:
+        """Score every item of a static pool against the player's message, best first.
+
+        0.7 x cosine similarity with the item's document + 0.3 x keyword overlap (keyword only without vectors).
+        """
+        docs = pool_documents(pool_name)
+        vectors: dict[str, list[float]] = {}
+        if embedder is not None:
+            vectors = embedder.embed_cached(f"pool:{pool_name}:{catalog_hash(pool_name)}", docs)
+            if query_vec is None and vectors:
+                query_vec = HybridRetriever.embed_query(query, embedder)
+        scored: list[tuple[float, str]] = []
+        for item_id, doc in docs:
+            kw = keyword_score(query, doc)
+            if query_vec and item_id in vectors:
+                score = 0.7 * max(0.0, cosine_similarity(query_vec, vectors[item_id])) + 0.3 * kw
+            else:
+                score = kw
+            scored.append((score, item_id))
+        scored.sort(key=lambda item: (-item[0], item[1]))
+        return scored
+
+    @staticmethod
     def embed_query(query: str, embedder: OpenRouterEmbedder | None) -> list[float] | None:
         if embedder is None or not isinstance(query, str) or not query.strip():
             return None
@@ -326,15 +354,6 @@ class HybridRetriever:
         pin_state_ids: list[str] | tuple[str, ...] | None = None,
     ) -> list[dict]:
         """Return active_state + default_state + pinned cue states + Top-K states from INTERACTION_STATE_POOL."""
-        docs = pool_documents("interaction_states")
-        doc_map = dict(docs)
-        vectors: dict[str, list[float]] = {}
-        if embedder is not None:
-            scope = f"pool:interaction_states:{catalog_hash('interaction_states')}"
-            vectors = embedder.embed_cached(scope, docs)
-            if query_vec is None and vectors:
-                query_vec = HybridRetriever.embed_query(query, embedder)
-
         default_id = (
             "public_room" if channel_type == "in_person"
             else ("remote_dm" if channel_type == "dm_text" else "remote_group")
@@ -344,15 +363,10 @@ class HybridRetriever:
             if sid in INTERACTION_STATE_POOL and sid not in pinned:
                 pinned.append(sid)
 
-        scored: list[tuple[float, str]] = []
-        for sid, doc in docs:
-            if sid in pinned:
-                continue
-            kw = keyword_score(query, doc)
-            cos = cosine_similarity(query_vec, vectors.get(sid)) if (query_vec and sid in vectors) else 0.0
-            score = (0.7 * max(0.0, cos) + 0.3 * kw) if (query_vec and sid in vectors) else kw
-            scored.append((score, sid))
-        scored.sort(key=lambda item: (-item[0], item[1]))
+        scored = [
+            row for row in HybridRetriever.score_pool("interaction_states", query, embedder, query_vec)
+            if row[1] not in pinned
+        ]
 
         limit = max(len(pinned), int(top_k))
         selected = list(pinned)
@@ -371,21 +385,7 @@ class HybridRetriever:
         query_vec: list[float] | None = None,
     ) -> list[dict]:
         """Return Top-K candidate action duration groups from ACTION_DURATION_POOL."""
-        docs = pool_documents("action_durations")
-        vectors: dict[str, list[float]] = {}
-        if embedder is not None:
-            scope = f"pool:action_durations:{catalog_hash('action_durations')}"
-            vectors = embedder.embed_cached(scope, docs)
-            if query_vec is None and vectors:
-                query_vec = HybridRetriever.embed_query(query, embedder)
-
-        scored: list[tuple[float, str]] = []
-        for gid, doc in docs:
-            kw = keyword_score(query, doc)
-            cos = cosine_similarity(query_vec, vectors.get(gid)) if (query_vec and gid in vectors) else 0.0
-            score = (0.7 * max(0.0, cos) + 0.3 * kw) if (query_vec and gid in vectors) else kw
-            scored.append((score, gid))
-        scored.sort(key=lambda item: (-item[0], item[1]))
+        scored = HybridRetriever.score_pool("action_durations", query, embedder, query_vec)
         chosen = [gid for _, gid in scored[:max(1, int(top_k))]]
         if "dialogue_turn" not in chosen:
             chosen = chosen[:-1] + ["dialogue_turn"] if len(chosen) >= top_k else chosen + ["dialogue_turn"]
@@ -399,29 +399,20 @@ class HybridRetriever:
         top_k: int = 4,
         embedder: OpenRouterEmbedder | None = None,
         query_vec: list[float] | None = None,
+        pin_trigger_ids: list[str] | tuple[str, ...] | None = None,
     ) -> list[dict]:
         """Return Top-K candidate responder trigger patterns from RESPONDER_TRIGGER_POOL."""
-        docs = pool_documents("responder_triggers")
-        vectors: dict[str, list[float]] = {}
-        if embedder is not None:
-            scope = f"pool:responder_triggers:{catalog_hash('responder_triggers')}"
-            vectors = embedder.embed_cached(scope, docs)
-            if query_vec is None and vectors:
-                query_vec = HybridRetriever.embed_query(query, embedder)
-
         pinned: list[str] = []
         if active_state_id in ("private_whisper", "remote_dm", "voice_call", "intimate_secluded"):
             pinned.append("sticky_private_turn")
+        for tid in pin_trigger_ids or ():
+            if tid in RESPONDER_TRIGGER_POOL and tid not in pinned:
+                pinned.append(tid)
 
-        scored: list[tuple[float, str]] = []
-        for tid, doc in docs:
-            if tid in pinned:
-                continue
-            kw = keyword_score(query, doc)
-            cos = cosine_similarity(query_vec, vectors.get(tid)) if (query_vec and tid in vectors) else 0.0
-            score = (0.7 * max(0.0, cos) + 0.3 * kw) if (query_vec and tid in vectors) else kw
-            scored.append((score, tid))
-        scored.sort(key=lambda item: (-item[0], item[1]))
+        scored = [
+            row for row in HybridRetriever.score_pool("responder_triggers", query, embedder, query_vec)
+            if row[1] not in pinned
+        ]
 
         limit = max(len(pinned) + 1, int(top_k))
         selected = list(pinned)

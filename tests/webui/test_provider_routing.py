@@ -169,14 +169,14 @@ class ProviderRoutingTests(unittest.TestCase):
         self.assertEqual(r_or, {"place": "Cafe"})
         self.assertAlmostEqual(c_or, 0.0001)
 
-        # Empty extract_model on openrouter must default to deepseek-v4.1-flash-1017, NOT Writer's model
+        # Empty extract_model on openrouter must default to deepseek-v4.1-flash-1214, NOT Writer's model
         _, ex_default = turn_pipeline.decision_models({
             "provider": "openrouter",
             "model": "google/gemma-4-31b-it",
             "extract_provider": "openrouter",
             "extract_model": "",
         })
-        self.assertEqual(ex_default, "deepseek/deepseek-v4.1-flash-1017")
+        self.assertEqual(ex_default, "deepseek/deepseek-v4.1-flash-1214")
 
         # extract_json enables reasoning and bumps max_tokens when reasoning='medium'
         called_reason = []

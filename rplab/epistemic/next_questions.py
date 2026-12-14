@@ -24,19 +24,6 @@ NEXT_QUESTION_POOL: dict[str, dict[str, Any]] = {
     "hidden_motive": {"type": "choice", "needs_char": True, "label": "động cơ ngầm của một nhân vật"},
 }
 
-PROMPT_RULE = (
-    "; về next_questions: suy luận sâu từ điều kiện trong tin người chơi rồi đặt tối đa 3 câu hỏi giúp quyết định "
-    "tình huống kế tiếp, mỗi câu thuộc 1 loại: who_reacts (about=<char_id> có mặt, câu hỏi xác suất người đó phản ứng ngay, "
-    "không cần options), what_next (about='scene', 2-4 options là các diễn biến khả dĩ ngay sau đó), condition_change "
-    "(about='scene', 2-4 options là hệ quả của điều kiện vừa thay đổi như ai vừa đến/đi, giờ giấc, đồ vật, bí mật bị lộ), "
-    "hidden_motive (about=<char_id> có mặt, 2-4 options là động cơ ngầm khả dĩ); options ngắn gọn, khác nhau rõ ràng, "
-    "không bịa nhân vật vắng mặt; nếu tin nhắn bình thường không có gì đáng hỏi thì để next_questions rỗng"
-)
-SCHEMA_FIELD = (
-    ',"next_questions":[{"kind":"who_reacts|what_next|condition_change|hidden_motive",'
-    '"about":"<char_id>|scene","question":"<câu hỏi ngắn>","options":["<lựa chọn>","<lựa chọn>"]}]'
-)
-
 _WS_RE = re.compile(r"\s+")
 
 

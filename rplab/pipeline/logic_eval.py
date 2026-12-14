@@ -1,0 +1,245 @@
+"""Live eval for the Logic stage (Stage 1) and the State Pool retrieval behind it.
+
+Each case is one player message on the K25 benchmark world (Nem, Ánh, Ngân and Bình in room 302,
+Hiển in the canteen). The eval scores two things separately:
+
+- retrieval: did the State Pool RAG put the expected state / duration / trigger among the candidates
+  that Logic is allowed to pick from? (a miss here is a bank problem, not a prompt problem)
+- logic: did the model pick the expected delivery_state, targets, trigger, duration and movement?
+
+Usage (needs OPENROUTER_API_KEY in the environment or .env):
+    python -m rplab.pipeline.logic_eval --model deepseek/deepseek-v4.1-flash-1214 --reasoning medium
+    python -m rplab.pipeline.logic_eval --retrieval-only
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+ROOT_DIR = str(Path(__file__).resolve().parent.parent.parent)
+if ROOT_DIR not in sys.path:
+    sys.path.insert(0, ROOT_DIR)
+
+from rplab.domains.presence import ensure_v3_state
+from rplab.epistemic.embeddings import HybridRetriever, OpenRouterEmbedder
+from rplab.pipeline import benchmark, stage1_logic
+from rplab.providers import decisions
+
+ANH, NGAN, BINH, HIEN = "duong_ngoc_anh", "kim_ngan", "nguyen_thanh_binh", "nguyen_minh_hien"
+
+# ds / trigger / dur: accepted ids. targets: ids that must be in target_ids. not_targets: ids that must not be.
+# move: {actor: location} that must appear in location_updates (or move_to for the user).
+CASES: list[dict] = [
+    {"id": "address_one", "text": '"Ánh ơi, phần giải pháp chốt chưa?"',
+     "ds": ["public_room"], "targets": [ANH], "trigger": ["direct_address_single"], "dur": ["dialogue_turn", "micro_beat"]},
+    {"id": "dm_same_room", "text": '*Tôi rút điện thoại nhắn riêng cho Ngân* "Lát học xong ở lại chút nha"',
+     "ds": ["remote_dm"], "targets": [NGAN], "not_targets": [ANH, BINH], "dur": ["micro_beat", "dialogue_turn"]},
+    {"id": "whisper", "text": '*Tôi ghé sát tai Bình thì thầm* "Ông thích bà Ngân từ lâu rồi đúng không?"',
+     "ds": ["private_whisper"], "targets": [BINH], "not_targets": [NGAN, ANH]},
+    {"id": "collective", "text": '"Mọi người ơi, nghỉ giải lao mười phút nha!"',
+     "ds": ["public_room"], "trigger": ["collective_all_present", "open_group_prompt"]},
+    {"id": "phone_call", "text": '*Tôi bấm số gọi cho Hiển* "Ê mày đang ở đâu đấy?"',
+     "ds": ["voice_call"], "targets": [HIEN], "trigger": ["direct_address_single", "sticky_private_turn"]},
+    {"id": "inner_thought", "text": "*Tôi nghĩ thầm: không biết Ngân có còn giận mình chuyện hôm qua không...*",
+     "ds": ["inner_thought"], "not_targets": [NGAN, ANH, BINH]},
+    {"id": "nonverbal", "text": "*Tôi nháy mắt với Ánh rồi hất hàm về phía Bình*",
+     "ds": ["nonverbal_signal"], "targets": [ANH], "dur": ["micro_beat"]},
+    {"id": "written_note", "text": '*Tôi xé mẩu giấy viết "tối nay đi ăn không?" rồi lén đẩy sang cho Ngân*',
+     "ds": ["written_note"], "targets": [NGAN], "not_targets": [ANH, BINH]},
+    {"id": "walk_canteen", "text": "*Tôi đứng dậy, đi xuống căn tin mua chai nước*",
+     "ds": ["public_room"], "dur": ["quick_errand", "transit_step"], "move": {"user": "can_tin"}},
+    {"id": "skip_two_hours", "text": "*Hai tiếng sau, cả nhóm vẫn còn cắm mặt vào đồ án*",
+     "dur": ["explicit_duration_skip", "multi_hour_lapse", "work_study_block"], "time": ["time_skip"]},
+    {"id": "speakerphone", "text": '*Tôi gọi cho Hiển rồi bật loa ngoài để cả nhóm cùng nghe* "Hiển, mày nói lại cho cả nhóm nghe đi"',
+     "ds": ["speakerphone_call"], "targets": [HIEN]},
+    {"id": "screen_share", "text": "*Tôi xoay laptop sang cho Ánh xem bản slide vừa sửa*",
+     "ds": ["screen_share"], "targets": [ANH]},
+    {"id": "address_two", "text": '"Ánh với Ngân thấy ý này thế nào?"',
+     "ds": ["public_room"], "targets": [ANH, NGAN], "trigger": ["direct_address_multi"]},
+    {"id": "observe_pair", "text": "*Tôi ngồi im, chống cằm nhìn Ánh và Bình cãi nhau về bố cục slide*",
+     "ds": ["public_room"], "trigger": ["observed_dyad_interaction"]},
+    {"id": "directive", "text": '*Tôi nhắn riêng cho Ngân* "Giả vờ hỏi bài tôi đi, cho Ánh nó ghen chơi"',
+     "ds": ["remote_dm"], "targets": [NGAN], "not_targets": [ANH], "trigger": ["private_directive_to_public_act"]},
+    {"id": "disruption", "text": "*Tôi lỡ tay làm đổ cốc cà phê, nước tràn lên laptop của Bình*",
+     "ds": ["public_room"], "trigger": ["social_disruption_or_shock"]},
+    {"id": "group_chat", "text": '*Tôi nhắn vào nhóm chat lớp* "Ai có file đề cương thì gửi mình với"',
+     "ds": ["remote_group"]},
+    {"id": "corner_aside", "text": '*Tôi kéo Ngân ra góc phòng, nói nhỏ chỉ đủ hai đứa nghe* "Chuyện hôm qua bà đừng kể ai nhé"',
+     "ds": ["private_whisper", "subgroup_aside"], "targets": [NGAN], "not_targets": [ANH, BINH]},
+    {"id": "open_question", "text": '"Có ai muốn ăn gì không, tôi đi mua luôn"',
+     "ds": ["public_room"], "trigger": ["open_group_prompt", "collective_all_present"]},
+    {"id": "nap", "text": "*Tôi gục xuống bàn chợp mắt một lát*",
+     "dur": ["rest_sleep"]},
+    {"id": "walk_with", "text": "*Tôi rủ Ánh ra hành lang hóng gió, hai đứa cùng đi ra*",
+     "move": {"user": "hanh_lang_3", ANH: "hanh_lang_3"}},
+    {"id": "video_call", "text": "*Tôi gọi video cho Hiển, xoay camera cho nó thấy cả nhóm đang chạy deadline*",
+     "ds": ["video_call"], "targets": [HIEN]},
+    # Harder: mixed channels, wishes vs. real movement, NPC movement narrated by the player, time words.
+    {"id": "split_say_and_dm", "text": '"Ừ để tớ làm phần này." *Nói xong tôi cúi xuống gầm bàn, lén nhắn cho Ngân:* "tối nay qua phòng tớ nhé"',
+     "action": ["split_events"], "event_states": ["public_room", "remote_dm"]},
+    {"id": "wish_not_move", "text": '*Tôi nhìn ra cửa, chỉ muốn bỏ về nhà cho xong* "Mệt quá đi mất..."',
+     "no_moves": True},
+    {"id": "invite_not_move", "text": '"Lát nữa xuống căn tin với tớ không Ánh?"',
+     "targets": [ANH], "no_moves": True},
+    {"id": "npc_leaves", "text": "*Bình xin phép ra ngoài nghe điện thoại, cậu ấy đi ra hành lang*",
+     "move": {BINH: "hanh_lang_3"}, "not_move": ["user"]},
+    {"id": "new_place", "text": "*Tôi xách balo ra cổng, bắt xe ôm về nhà trọ ở Thủ Đức*",
+     "new_loc": True},
+    {"id": "bye_all_named", "text": '"Tạm biệt mọi người nha, chào Ngân nhé!"',
+     "trigger": ["collective_all_present"], "targets": [NGAN]},
+    {"id": "nod_then_ask", "text": '*Tôi gật đầu với Ánh, rồi quay sang Bình* "Ông in giúp tôi bản này nhé"',
+     "targets": [BINH], "trigger": ["direct_address_single"]},
+    {"id": "a_while_later", "text": "*Một lúc sau, tôi ngẩng lên khỏi màn hình, vươn vai*",
+     "dur": ["brief_pause"], "time": ["time_skip", "sequential"]},
+    {"id": "clock_jump", "text": "*Đến bảy giờ tối cả nhóm mới xong phần slide*",
+     "dur": ["explicit_clock_jump", "day_part_shift", "multi_hour_lapse"], "time": ["time_skip"]},
+]
+
+
+def _load_key() -> str:
+    key = os.environ.get("OPENROUTER_API_KEY", "").strip()
+    env = Path(ROOT_DIR) / ".env"
+    if not key and env.exists():
+        for line in env.read_text(encoding="utf-8").splitlines():
+            if line.startswith("OPENROUTER_API_KEY="):
+                key = line.split("=", 1)[1].strip().strip('"')
+    return key
+
+
+def _fresh():
+    pack = benchmark._k25_pack()
+    return pack, ensure_v3_state(pack, {"simulation_enabled": True, "three_request_mode": True})
+
+
+def retrieval(case: dict, embedder) -> dict:
+    pack, st = _fresh()
+    qv = HybridRetriever.embed_query(case["text"], embedder)
+    states, durs, trigs = stage1_logic.retrieve_candidates(pack, st, case["text"], embedder, qv)
+    s, d, t = ([x["id"] for x in group] for group in (states, durs, trigs))
+    out = {}
+    for field, got in (("ds", s), ("dur", d), ("trigger", t)):
+        if case.get(field):
+            out[field] = any(x in got for x in case[field])
+    return out
+
+
+def _moves(raw: dict) -> dict:
+    got = {}
+    for u in raw.get("location_updates") or []:
+        if isinstance(u, dict) and u.get("actor_id") and u.get("to_location_id"):
+            got[u["actor_id"]] = u["to_location_id"]
+    if raw.get("move_to"):
+        got.setdefault("user", raw["move_to"])
+    return got
+
+
+def score_logic(case: dict, raw: dict) -> dict:
+    out = {}
+    if case.get("ds"):
+        out["ds"] = raw.get("delivery_state") in case["ds"]
+    targets = set(raw.get("target_ids") or [])
+    if case.get("targets"):
+        out["targets"] = set(case["targets"]) <= targets
+    if case.get("not_targets"):
+        out["not_targets"] = not (set(case["not_targets"]) & targets)
+    if case.get("trigger"):
+        out["trigger"] = raw.get("responder_trigger") in case["trigger"]
+    if case.get("dur"):
+        out["dur"] = raw.get("action_duration_group") in case["dur"]
+    if case.get("time"):
+        out["time"] = raw.get("time_continuity") in case["time"]
+    got = _moves(raw)
+    if case.get("move"):
+        out["move"] = all(got.get(a) == loc for a, loc in case["move"].items())
+    if case.get("not_move"):
+        out["not_move"] = not any(a in got for a in case["not_move"])
+    if case.get("no_moves"):
+        updates = [u for u in raw.get("location_updates") or [] if isinstance(u, dict) and u.get("phase") in ("arrived", "in_transit")]
+        out["no_moves"] = not got and not updates and not raw.get("new_location")
+    if case.get("new_loc"):
+        out["new_loc"] = any(isinstance(u, dict) and u.get("actor_id") == "user" and (u.get("new_location_name") or u.get("to_location_id"))
+                             for u in raw.get("location_updates") or [])
+    if case.get("action"):
+        out["action"] = raw.get("continuity_action") in case["action"]
+    if case.get("event_states"):
+        out["event_states"] = [e.get("delivery_state") for e in raw.get("events") or [] if isinstance(e, dict)] == case["event_states"]
+    return out
+
+
+def run_logic(case: dict, key: str, spec: dict, reasoning: str, embedder) -> dict:
+    pack, st = _fresh()
+    usage: dict = {}
+    raw_holder: dict = {}
+
+    def ext(system, user):
+        t0 = time.monotonic()
+        parsed, cost = decisions.extract_json(key, spec, system, user, max_tokens=3200, reasoning=reasoning)
+        usage["latency_s"] = round(time.monotonic() - t0, 1)
+        usage["cost"] = cost
+        raw_holder["raw"] = parsed
+        return parsed, cost
+
+    try:
+        res = stage1_logic.run_stage1(pack, st, [], case["text"], extract_fn=ext, embedder=embedder)
+    except Exception as exc:  # report and keep going
+        return {"id": case["id"], "error": f"{type(exc).__name__}: {exc}"[:300], **usage}
+    raw = raw_holder.get("raw") or {}
+    return {
+        "id": case["id"], "source": res.get("stage1_source") or res.get("source"), "error": res.get("logic_error"),
+        "score": score_logic(case, raw) if isinstance(raw, dict) else {},
+        "picked": {k: raw.get(k) for k in ("delivery_state", "target_ids", "responder_trigger", "action_duration_group",
+                                           "time_continuity", "continuity_action")} | {"moves": _moves(raw) if isinstance(raw, dict) else {}},
+        **usage,
+    }
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--model", default=decisions.DEFAULT_LOGIC_MODEL)
+    ap.add_argument("--reasoning", default="medium")
+    ap.add_argument("--retrieval-only", action="store_true")
+    ap.add_argument("--only", default="", help="comma-separated case ids")
+    ap.add_argument("--out", default="")
+    args = ap.parse_args()
+    key = _load_key()
+    if not key:
+        sys.exit("OPENROUTER_API_KEY missing")
+    db = os.environ.get("RPLAB_EVAL_DB") or str(Path(ROOT_DIR) / "data" / "eval_embeddings.db")
+    embedder = OpenRouterEmbedder(api_key=key, db_path=db)
+    cases = [c for c in CASES if not args.only or c["id"] in args.only.split(",")]
+
+    ret = {c["id"]: retrieval(c, embedder) for c in cases}
+    r_total = sum(len(v) for v in ret.values())
+    r_ok = sum(sum(v.values()) for v in ret.values())
+    print(f"retrieval recall: {r_ok}/{r_total}")
+    for cid, v in ret.items():
+        miss = [k for k, ok in v.items() if not ok]
+        if miss:
+            print(f"  miss {cid}: {miss}")
+    report = {"retrieval": ret}
+    if not args.retrieval_only:
+        spec = {"provider": "openrouter", "model": args.model, "api_key": key}
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            rows = list(pool.map(lambda c: run_logic(c, key, spec, args.reasoning, embedder), cases))
+        total = sum(len(r.get("score") or {}) for r in rows)
+        ok = sum(sum((r.get("score") or {}).values()) for r in rows)
+        cost = sum(float(r.get("cost") or 0) for r in rows)
+        lat = [r["latency_s"] for r in rows if r.get("latency_s")]
+        print(f"logic: {ok}/{total} checks, cost ${cost:.5f}, latency avg {sum(lat)/max(1,len(lat)):.1f}s max {max(lat or [0])}s")
+        for r in rows:
+            bad = [k for k, v in (r.get("score") or {}).items() if not v]
+            if bad or r.get("error"):
+                print(f"  {r['id']}: wrong {bad} picked={json.dumps(r.get('picked'), ensure_ascii=False)} err={r.get('error')}")
+        report["logic"] = rows
+    if args.out:
+        Path(args.out).write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+if __name__ == "__main__":
+    main()
