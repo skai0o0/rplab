@@ -3,14 +3,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, streamTurn } from './api';
 import { AmbientLine, Bubble, SystemNote, Typing } from './components/Bubbles';
 import { Composer } from './components/Composer';
-import { IconChat, IconGlobe, IconList, IconMap } from './components/Icons';
-import { MapTree, SessionList, VaultGate, WorldPanel } from './components/Panels';
+import { IconChat, IconGlobe, IconList, IconMap, IconPen } from './components/Icons';
+import { MapTree, NewSessionSheet, SessionList, VaultGate, WorldPanel } from './components/Panels';
+import { WorldEditor } from './editor/Editor';
 import { SceneStrip } from './components/SceneStrip';
 import { XrayDrawer } from './components/Xray';
 import type { Message, Session, SessionMeta, StreamEvent, VaultInfo } from './types';
-import { castIds, locations, nameOf, NARRATOR } from './world';
+import { castIds, formatRp, locations, nameOf, NARRATOR } from './world';
 
-type Tab = 'sessions' | 'chat' | 'map' | 'world';
+type Tab = 'sessions' | 'chat' | 'map' | 'editor' | 'world';
 type Note = { id: number; afterIndex: number; text: string; error?: boolean };
 const SERVER_DIRECTOR = ['/skip', '/move', '/mood', '/rel', '/fact', '/mute', '/unmute', '/checkpoint'];
 
@@ -52,6 +53,7 @@ export default function App() {
   const [notes, setNotes] = useState<Note[]>([]);
   const [camera, setCamera] = useState<string | null>(null);
   const [xray, setXray] = useState<number | null>(null);
+  const [newOpen, setNewOpen] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
   const sessionRef = useRef<Session | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -86,6 +88,12 @@ export default function App() {
       else setTab('sessions');
     }).catch(() => undefined);
   }, [vault?.open, loadSessions, openSession]);
+
+  const created = useCallback(async (id: string) => {
+    setNewOpen(false);
+    await loadSessions();
+    await openSession(id);
+  }, [loadSessions, openSession]);
 
   const scrollDown = useCallback(() => {
     requestAnimationFrame(() => {
@@ -201,6 +209,8 @@ export default function App() {
   const history = session?.history || [];
   const visible = useMemo(() => history.map((m, i) => ({ m, i })).filter(({ m, i }) => m.speaker !== 'command' && (hideFrom == null || i < hideFrom)), [history, hideFrom]);
   const lastUser = [...history].reverse().find(m => m.speaker === 'user');
+  const op = (session?.pack as any)?.opening;
+  const opening: string = (typeof op === 'object' && op ? op.narration : op) || '';
   const mentionNames = useMemo(() => castIds(session?.pack || null).map(id => (nameOf(session?.pack || null, id).split(/\s+/).pop() || id)), [session?.pack]);
 
   if (!vault) return <div className="boot" />;
@@ -210,6 +220,7 @@ export default function App() {
     { id: 'sessions', label: 'Phiên', icon: <IconList /> },
     { id: 'chat', label: 'Chat', icon: <IconChat /> },
     { id: 'map', label: 'Bản đồ', icon: <IconMap /> },
+    { id: 'editor', label: 'Soạn', icon: <IconPen /> },
     { id: 'world', label: 'Thế giới', icon: <IconGlobe /> },
   ];
   const slide = reduce ? { initial: { opacity: 0 }, animate: { opacity: 1 }, exit: { opacity: 0 } }
@@ -228,7 +239,8 @@ export default function App() {
       <main className="stage">
         <AnimatePresence mode="wait" initial={false}>
           <motion.section key={tab} className={`view view-${tab}`} {...slide} transition={{ duration: reduce ? 0.12 : 0.2 }}>
-            {tab === 'sessions' && <SessionList sessions={sessions} current={session?.id} onPick={id => openSession(id)} />}
+            {tab === 'sessions' && <SessionList sessions={sessions} current={session?.id} onPick={id => openSession(id)} onNew={() => setNewOpen(true)} />}
+            {tab === 'editor' && <WorldEditor options={options} onPlay={async (pack, title) => { const r = await api.createSimulation(pack, title); await created(r.session_id); }} />}
             {tab === 'map' && <MapTree pack={session?.pack || null} state={session?.state || null} />}
             {tab === 'world' && <WorldPanel vault={vault} pack={session?.pack || null} onVault={setVault} onLocked={() => { setVault({ open: false }); setSession(null); }} />}
             {tab === 'chat' && (
@@ -236,7 +248,8 @@ export default function App() {
                 {session ? <SceneStrip pack={session.pack} state={session.state} lastUser={lastUser} /> : null}
                 {camera && <div className="camera-tag">Camera: {locations(session?.pack || null, session?.state || null)[camera]?.name || camera} <button type="button" onClick={() => setCamera(null)}>về chỗ bạn</button></div>}
                 <div className="messages" ref={scrollRef}>
-                  {!session && <p className="muted center">Chọn một phiên ở tab Phiên.</p>}
+                  {!session && <p className="muted center">Chọn hoặc tạo một phiên ở tab Phiên.</p>}
+                  {opening && <div className="opening" dangerouslySetInnerHTML={{ __html: formatRp(opening) }} />}
                   {visible.map(({ m, i }) => (
                     <div key={`${i}-${m.turn_id}`} className="msg-block">
                       <Bubble pack={session!.pack} msg={m}
@@ -263,6 +276,7 @@ export default function App() {
           </motion.section>
         </AnimatePresence>
       </main>
+      <NewSessionSheet open={newOpen} onClose={() => setNewOpen(false)} onCreated={created} onEdit={() => { setNewOpen(false); setTab('editor'); }} />
       <XrayDrawer sessionId={session?.id || null} turnId={xray} pack={session?.pack || null} onClose={() => setXray(null)} />
     </div>
   );

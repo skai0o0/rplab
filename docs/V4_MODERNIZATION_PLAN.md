@@ -120,7 +120,8 @@ Mỗi giai đoạn kết thúc khi đạt đủ ba điều kiện:
 - `web/v4_app.py` (FastAPI, cổng 8800): mở/khóa vault, lưu key API mã hóa theo vault, chặn đoán khóa theo IP; mọi `/api/*` cũ đi qua cầu nối nên engine không đổi. Phiên, cài đặt, lorebook, thế giới soạn thảo đều tách theo vault; vault của bạn bè không bao giờ dùng key trong `.env`.
 - `webapp/` (React + Vite + TS + Motion): màn khóa vault, danh sách phiên, chat bong bóng, dải cảnh, "đang gõ…", dòng phản ứng xám, lệnh `/…` có gợi ý, tạo lại ẩn ngay tin cũ, X-Ray, bản đồ dạng cây, thanh tab dưới đáy trên điện thoại.
 - Chạy: `cd webapp && npm install && npm run build`, rồi `py -3 web/v4_app.py`. Tạo vault: `py -3 web/v4_app.py vault create --name "Tên" [--owner]` (khóa chỉ in một lần). Cloudflare Tunnel trỏ `rplab.skai0o0.id.vn` về `http://127.0.0.1:8800`.
-- Chưa có: tạo phiên mới và soạn thế giới trong giao diện mới (vẫn dùng `/group`, `/editor` cũ qua cùng cổng), lịch sử "phiên bản 1/2" khi tạo lại, hàng đợi việc nền thay thread.
+- Đã có thêm: tạo phiên mới (từ bản đang soạn, thế giới mẫu hoặc file world-v2) qua `/api/group/simulation/create`; tab Soạn thay `/editor` cũ (chung, cây địa điểm, nhân vật kèm nhập card SillyTavern, mở đầu và sự kiện có sẵn, lore, quan hệ kèm sinh bằng AI, kiểm tra lỗi), tự lưu bản soạn theo vault.
+- Chưa có: lịch sử "phiên bản 1/2" khi tạo lại, hàng đợi việc nền thay thread, đổi tên/xóa phiên trong giao diện mới.
 
 1. **FastAPI chạy song song server cũ,** dùng chung engine và DB:
    - streaming bằng SSE;

@@ -79,7 +79,7 @@ export function Composer({ busy, onSend, onStop, mentionNames }: Props) {
         ref={ref}
         rows={1}
         value={text}
-        placeholder="Nhắn, *hành động*, hoặc / để ra lệnh đạo diễn…"
+        placeholder="Nhắn tin, hoặc gõ / để ra lệnh"
         onChange={e => { setText(e.target.value); setActive(0); autosize(); }}
         onKeyDown={e => {
           if (suggestions.length && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {

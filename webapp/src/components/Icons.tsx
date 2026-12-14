@@ -50,3 +50,30 @@ export const IconEar = ({ size }: P) => (
 export const IconClock = ({ size }: P) => (
   <svg {...base(size)}><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
 );
+export const IconPen = ({ size }: P) => (
+  <svg {...base(size)}><path d="M4 20h4L19 9l-4-4L4 16v4Z" /><path d="m13.5 6.5 4 4" /></svg>
+);
+export const IconPlus = ({ size }: P) => (
+  <svg {...base(size)}><path d="M12 5v14M5 12h14" /></svg>
+);
+export const IconTrash = ({ size }: P) => (
+  <svg {...base(size)}><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg>
+);
+export const IconUpload = ({ size }: P) => (
+  <svg {...base(size)}><path d="M12 16V4M7 9l5-5 5 5M4 20h16" /></svg>
+);
+export const IconDownload = ({ size }: P) => (
+  <svg {...base(size)}><path d="M12 4v12M7 11l5 5 5-5M4 20h16" /></svg>
+);
+export const IconPlay = ({ size }: P) => (
+  <svg {...base(size)}><path d="M7 5v14l12-7L7 5Z" /></svg>
+);
+export const IconSpark = ({ size }: P) => (
+  <svg {...base(size)}><path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6" /></svg>
+);
+export const IconAlert = ({ size }: P) => (
+  <svg {...base(size)}><path d="M12 4 2.5 20h19L12 4Z" /><path d="M12 10v4M12 17.5v.01" /></svg>
+);
+export const IconBook = ({ size }: P) => (
+  <svg {...base(size)}><path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3V4Z" /><path d="M5 17a3 3 0 0 1 3-3h11" /></svg>
+);

@@ -1,10 +1,10 @@
-import { motion } from 'motion/react';
-import { useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import { useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import type { Pack, SessionMeta, SimState, VaultInfo } from '../types';
 import { castIds, locations, nameOf, userLocation } from '../world';
 import { Avatar } from './Bubbles';
-import { IconChevron, IconKey, IconLock } from './Icons';
+import { IconChevron, IconClose, IconKey, IconLock, IconPen, IconPlus, IconUpload } from './Icons';
 
 export function VaultGate({ onOpen }: { onOpen: (v: VaultInfo) => void }) {
   const [key, setKey] = useState('');
@@ -36,23 +36,119 @@ export function VaultGate({ onOpen }: { onOpen: (v: VaultInfo) => void }) {
   );
 }
 
-export function SessionList({ sessions, current, onPick }: { sessions: SessionMeta[]; current?: string; onPick: (id: string) => void }) {
-  if (!sessions.length) return <div className="panel"><p className="muted">Chưa có phiên nào. Tạo phiên mô phỏng V3 ở giao diện cũ (/group) rồi quay lại đây.</p></div>;
+export function SessionList({ sessions, current, onPick, onNew }: { sessions: SessionMeta[]; current?: string; onPick: (id: string) => void; onNew: () => void }) {
   return (
     <div className="panel">
-      <h2>Phiên chơi</h2>
+      <div className="panel-head">
+        <h2>Phiên chơi</h2>
+        <button type="button" className="primary pill-btn" onClick={onNew}><IconPlus size={16} /> Phiên mới</button>
+      </div>
+      {!sessions.length && <p className="muted">Chưa có phiên nào. Bấm "Phiên mới" để bắt đầu từ một thế giới mẫu, bản đang soạn hoặc file của bạn.</p>}
       <ul className="list">
         {sessions.map(s => (
-          <li key={s.id}>
+          <motion.li key={s.id} layout="position" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }}>
             <button type="button" className={s.id === current ? 'on' : ''} onClick={() => onPick(s.id)}>
               <span className="title">{s.title || s.id}</span>
               <span className="muted">{s.turn_count} lượt · {new Date(s.updated_at * 1000).toLocaleString('vi-VN')}</span>
               <IconChevron size={16} />
             </button>
-          </li>
+          </motion.li>
         ))}
       </ul>
     </div>
+  );
+}
+
+type Source = { key: string; label: string; sub: string; get: () => Promise<unknown> };
+
+/** Bottom sheet: pick a world, the engine creates a V3 simulation session from it. */
+export function NewSessionSheet({ open, onClose, onCreated, onEdit }: { open: boolean; onClose: () => void; onCreated: (id: string) => void; onEdit: () => void }) {
+  const [draft, setDraft] = useState<Record<string, any> | null>(null);
+  const [title, setTitle] = useState('');
+  const [busy, setBusy] = useState('');
+  const [err, setErr] = useState('');
+  const fileRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    setErr('');
+    api.editorDraft().then(setDraft).catch(() => setDraft(null));
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+
+  const create = async (key: string, get: () => Promise<unknown>) => {
+    setBusy(key);
+    setErr('');
+    try {
+      const { pack } = await api.loadWorld(await get());
+      const name = title.trim() || pack.meta?.name || 'Thế giới mới';
+      const r = await api.createSimulation(pack, name);
+      setTitle('');
+      onCreated(r.session_id);
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy('');
+    }
+  };
+  const fromFile = (f: File | undefined) => {
+    if (!f) return;
+    create('file', async () => JSON.parse((await f.text()).replace(/^\uFEFF/, '')));
+    if (fileRef.current) fileRef.current.value = '';
+  };
+
+  const draftCast = (draft?.cast || []).length;
+  const sources: Source[] = [
+    ...(draft && draftCast ? [{ key: 'draft', label: `Bản đang soạn: ${draft.meta?.name || 'Thế giới mới'}`, sub: `${draftCast} nhân vật`, get: async () => draft }] : []),
+    { key: 'ben_nghe', label: 'Mẫu: ĐH Bến Nghé', sub: 'Thế giới mẫu dùng cho bộ cảnh kiểm tra', get: () => api.sampleWorld('ben_nghe') },
+    { key: 'hoa_phuong', label: 'Mẫu: Hoa Phượng', sub: 'Thế giới mẫu nhỏ', get: () => api.sampleWorld('hoa_phuong') },
+  ];
+  return (
+    <AnimatePresence>
+      {open && (
+        <motion.div className="sheet-backdrop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose}>
+          <motion.div className="sheet" role="dialog" aria-label="Phiên mới" onClick={e => e.stopPropagation()}
+            initial={{ y: 40, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 40, opacity: 0 }} transition={{ type: 'spring', stiffness: 420, damping: 36 }}>
+            <div className="sheet-head">
+              <strong>Phiên mới</strong>
+              <button type="button" className="icon-btn" onClick={onClose} aria-label="Đóng"><IconClose size={18} /></button>
+            </div>
+            <label className="field">
+              <span>Tên phiên (để trống thì lấy tên thế giới)</span>
+              <input value={title} onChange={e => setTitle(e.target.value)} placeholder="Ví dụ: Chiều thứ Sáu ở thư viện" />
+            </label>
+            <ul className="list">
+              {sources.map(s => (
+                <li key={s.key}>
+                  <button type="button" disabled={!!busy} onClick={() => create(s.key, s.get)}>
+                    <span className="title">{s.label}</span>
+                    <span className="muted">{busy === s.key ? 'Đang tạo phiên…' : s.sub}</span>
+                    <IconChevron size={16} />
+                  </button>
+                </li>
+              ))}
+              <li>
+                <button type="button" disabled={!!busy} onClick={() => fileRef.current?.click()}>
+                  <span className="title"><IconUpload size={15} /> Mở file thế giới</span>
+                  <span className="muted">{busy === 'file' ? 'Đang tạo phiên…' : 'world-v2, rplab-world-1 (.json)'}</span>
+                  <IconChevron size={16} />
+                </button>
+              </li>
+              <li>
+                <button type="button" disabled={!!busy} onClick={onEdit}>
+                  <span className="title"><IconPen size={15} /> Soạn thế giới mới</span>
+                  <span className="muted">Mở tab Soạn, xong bấm "Chơi ngay"</span>
+                  <IconChevron size={16} />
+                </button>
+              </li>
+            </ul>
+            <input ref={fileRef} type="file" accept=".json" hidden onChange={e => fromFile(e.target.files?.[0])} />
+            {err && <p className="error-text" role="alert">{err}</p>}
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }
 
@@ -115,7 +211,7 @@ export function WorldPanel({ vault, pack, onVault, onLocked }: { vault: VaultInf
         <>
           <p><strong>{pack.meta?.name || pack.world?.name || 'Thế giới hiện tại'}</strong></p>
           <ul className="people">{castIds(pack).map(id => <li key={id}><Avatar pack={pack} id={id} size={26} /> {nameOf(pack, id)}</li>)}</ul>
-          <p className="muted">Sửa thế giới, nhân vật và quan hệ: dùng trình soạn ở giao diện cũ (<a href="/editor">/editor</a>) trong lúc trang mới hoàn thiện.</p>
+          <p className="muted">Thế giới của phiên này được chép lúc tạo phiên. Sửa thế giới ở tab Soạn rồi tạo phiên mới để dùng bản sửa.</p>
         </>
       ) : <p className="muted">Chọn một phiên để xem thế giới.</p>}
 

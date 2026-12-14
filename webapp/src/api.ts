@@ -54,7 +54,22 @@ export const api = {
   director: (session: Session, command: string) =>
     post('/api/group/director', { session_id: session.id, simulation_revision: session.state.simulation_revision || 0, command })
       .then(r => json<{ ok: boolean; summary: string; state: SimState }>(r)),
+
+  // ---- creating sessions and editing worlds ----
+  loadWorld: (world: unknown) => post('/api/group/load', world).then(r => json<{ pack: Pack; warnings?: string[] }>(r)),
+  sampleWorld: (key: 'hoa_phuong' | 'ben_nghe') => fetch(`/api/group/sample_world?world=${key}`).then(r => json<Record<string, any>>(r)),
+  createSimulation: (pack: Pack, title: string) =>
+    post('/api/group/simulation/create', { pack, state: (pack as any).state || {}, history: [], title, three_request_mode: false, living_world_enabled: true })
+      .then(r => json<{ ok: boolean; session_id: string; title: string }>(r)),
+  editorDraft: () => fetch('/api/db/editor?id=current').then(r => json<{ draft: { world?: Record<string, any> } | null }>(r)).then(b => b.draft?.world || null),
+  saveEditor: (world: unknown) => post('/api/db/editor', { id: 'current', world }).then(r => json<unknown>(r)),
+  importCard: (buf: ArrayBuffer, existingIds: string[]) =>
+    fetch('/api/group/card', { method: 'POST', body: buf, headers: { 'X-Existing-Ids': encodeURIComponent(JSON.stringify(existingIds)) } })
+      .then(r => json<{ char: Record<string, any>; mo_dau?: { loi_dan?: string; boi_canh?: string } | null }>(r)),
+  bootstrapRelations: (pack: unknown, options: Record<string, unknown>) =>
+    post('/api/group/bootstrap', { pack, force_refresh: true, use_llm: true, options }).then(r => json<{ state?: SimState; cost?: number }>(r)),
 };
+
 
 /** History as the engine expects it (same mapping as the legacy page). */
 export function rpHistory(history: Message[]) {
