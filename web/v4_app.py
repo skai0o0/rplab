@@ -282,6 +282,9 @@ def _session_ids(request: Request, body: bytes) -> list[str]:
     return [i for i in ids if isinstance(i, str) and i.strip()]
 
 
+HEARTBEAT_SECS = 10
+
+
 def run_legacy(method: str, path: str, headers: dict[str, str], body: bytes, ctx: dict | None) -> tuple[int, list, Iterator[bytes]]:
     """Run ``web.server.Handler`` for one request in a worker thread; stream its output."""
     q: queue.Queue = queue.Queue()
@@ -326,9 +329,17 @@ def run_legacy(method: str, path: str, headers: dict[str, str], body: bytes, ctx
     threading.Thread(target=contextvars.copy_context().run, args=(work,), daemon=True).start()
     ready.wait()
 
+    streaming = any(k.lower() == "content-type" and "text/event-stream" in v for k, v in head["headers"])
+
     def chunks() -> Iterator[bytes]:
         while True:
-            item = q.get()
+            try:
+                item = q.get(timeout=HEARTBEAT_SECS if streaming else None)
+            except queue.Empty:
+                # An SSE comment: keeps proxies from closing a quiet stream and lets the client
+                # tell a slow model from a dead connection.
+                yield b": ping\n\n"
+                continue
             if item is done:
                 return
             yield item
