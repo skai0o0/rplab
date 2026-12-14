@@ -3,9 +3,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, streamTurn } from './api';
 import { AmbientLine, Bubble, SystemNote, Typing } from './components/Bubbles';
 import { Composer } from './components/Composer';
-import { IconBug, IconChat, IconGlobe, IconList, IconMap, IconPen } from './components/Icons';
+import { IconBug, IconChat, IconGlobe, IconList, IconMap, IconPen, IconUsers } from './components/Icons';
 import { MapTree, NewSessionSheet, SessionList, VaultGate, WorldPanel } from './components/Panels';
 import { WorldEditor } from './editor/Editor';
+import { CastDashboard } from './components/CastDashboard';
+import { DOCK_QUERY, RightPane, SideDrawer, useLayout, useMedia } from './components/Sidebars';
 import { SceneStrip } from './components/SceneStrip';
 import { DebugPanel, sessionCost, useDebugMode, type PhaseStep } from './components/Debug';
 import { XrayDrawer } from './components/Xray';
@@ -56,6 +58,10 @@ export default function App() {
   const [xray, setXray] = useState<number | null>(null);
   const [newOpen, setNewOpen] = useState(false);
   const [debug, setDebug] = useDebugMode();
+  const [layout, setLayout] = useLayout();
+  const wide = useMedia(DOCK_QUERY);
+  const [drawer, setDrawer] = useState<'left' | 'right' | null>(null);
+  const closeDrawer = useCallback(() => setDrawer(null), []);
   const [steps, setSteps] = useState<PhaseStep[]>([]);
   const [seenUpTo, setSeenUpTo] = useState(0); // messages before this index were there when the chat opened
   const abortRef = useRef<AbortController | null>(null);
@@ -242,6 +248,18 @@ export default function App() {
     { id: 'editor', label: 'Soạn', icon: <IconPen /> },
     { id: 'world', label: 'Thế giới', icon: <IconGlobe /> },
   ];
+  const leftDock = wide && layout.left;
+  const rightDock = wide && layout.right;
+  const worldPanel = (
+    <WorldPanel debug={debug} onDebug={setDebug} onSettings={s => setOptions(optionsFrom(s))} sessionId={busy ? undefined : session?.id}
+      onPack={p => setSession(s => (s ? { ...s, pack: p } : s))} vault={vault} pack={session?.pack || null} onVault={setVault}
+      onLocked={() => { setVault({ open: false }); setSession(null); }} layout={layout} onLayout={setLayout} />
+  );
+  const mapPanel = <MapTree pack={session?.pack || null} state={session?.state || null} />;
+  const rightPane = (
+    <RightPane mode={layout.rightMode} onMode={m => setLayout({ rightMode: m })} world={worldPanel}
+      cast={<CastDashboard pack={session?.pack || null} state={session?.state || null} />} />
+  );
   const slide = reduce ? { initial: { opacity: 0 }, animate: { opacity: 1 }, exit: { opacity: 0 } }
     : { initial: { opacity: 0, x: 16 }, animate: { opacity: 1, x: 0 }, exit: { opacity: 0, x: -16 } };
 
@@ -260,18 +278,29 @@ export default function App() {
           <motion.section key={tab} className={`view view-${tab}`} {...slide} transition={{ duration: reduce ? 0.12 : 0.2 }}>
             {tab === 'sessions' && <SessionList sessions={sessions} current={session?.id} onPick={id => openSession(id)} onNew={() => setNewOpen(true)} />}
             {tab === 'editor' && <WorldEditor options={options} onPlay={async (pack, title) => { const r = await api.createSimulation(pack, title); await created(r.session_id); }} />}
-            {tab === 'map' && <MapTree pack={session?.pack || null} state={session?.state || null} />}
-            {tab === 'world' && <WorldPanel debug={debug} onDebug={setDebug} onSettings={s => setOptions(optionsFrom(s))} sessionId={busy ? undefined : session?.id} onPack={p => setSession(s => (s ? { ...s, pack: p } : s))} vault={vault} pack={session?.pack || null} onVault={setVault} onLocked={() => { setVault({ open: false }); setSession(null); }} />}
+            {tab === 'map' && mapPanel}
+            {tab === 'world' && worldPanel}
             {tab === 'chat' && (
+              <div className="chat-wrap">
+              {leftDock && <aside className="dock dock-left" aria-label="Bản đồ">{mapPanel}</aside>}
               <div className="chat">
                 {session ? (
                   <div className="chat-head">
+                    {!leftDock && (
+                      <button type="button" className="icon-btn side-btn" onClick={() => setDrawer('left')} aria-label="Mở bản đồ" title="Bản đồ"><IconMap size={18} /></button>
+                    )}
                     <SceneStrip pack={session.pack} state={session.state} lastUser={lastUser} />
                     {debug && <span className="session-cost" title="Tổng chi phí phiên">${sessionCost(history).toFixed(4)}</span>}
                     <button type="button" className={`icon-btn dbg-toggle ${debug ? 'on' : ''}`} onClick={() => setDebug(!debug)}
                       aria-pressed={debug} title={debug ? 'Tắt Debug' : 'Bật Debug: model, thinking, quyết định, chi phí'} aria-label="Chế độ Debug">
                       <IconBug size={18} />
                     </button>
+                    {!rightDock && (
+                      <button type="button" className="icon-btn side-btn" onClick={() => setDrawer('right')}
+                        aria-label={layout.rightMode === 'cast' ? 'Mở bảng nhân vật' : 'Mở khung thế giới'} title={layout.rightMode === 'cast' ? 'Nhân vật' : 'Thế giới'}>
+                        {layout.rightMode === 'cast' ? <IconUsers size={18} /> : <IconGlobe size={18} />}
+                      </button>
+                    )}
                   </div>
                 ) : null}
                 {camera && <div className="camera-tag">Camera: {locations(session?.pack || null, session?.state || null)[camera]?.name || camera} <button type="button" onClick={() => setCamera(null)}>về chỗ bạn</button></div>}
@@ -313,10 +342,14 @@ export default function App() {
                 <Composer busy={busy} onSend={send} onStop={() => abortRef.current?.abort()}
                   onContinue={() => { if (sessionRef.current) runTurn('', null, 0, null); }} mentionNames={mentionNames} />
               </div>
+              {rightDock && <aside className="dock dock-right">{rightPane}</aside>}
+              </div>
             )}
           </motion.section>
         </AnimatePresence>
       </main>
+      <SideDrawer side="left" open={drawer === 'left' && !leftDock} onClose={closeDrawer} label="Bản đồ">{mapPanel}</SideDrawer>
+      <SideDrawer side="right" open={drawer === 'right' && !rightDock} onClose={closeDrawer} label="Nhân vật và thế giới">{rightPane}</SideDrawer>
       <NewSessionSheet open={newOpen} onClose={() => setNewOpen(false)} onCreated={created} onEdit={() => { setNewOpen(false); setTab('editor'); }} />
       <XrayDrawer sessionId={session?.id || null} turnId={xray} pack={session?.pack || null} onClose={() => setXray(null)} />
     </div>

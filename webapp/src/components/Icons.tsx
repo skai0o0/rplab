@@ -95,3 +95,9 @@ export const IconContinue = ({ size }: P) => (
 export const IconChip = ({ size }: P) => (
   <svg {...base(size)}><rect x="6" y="6" width="12" height="12" rx="2" /><rect x="9.5" y="9.5" width="5" height="5" rx="1" /><path d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3" /></svg>
 );
+export const IconUsers = ({ size }: P) => (
+  <svg {...base(size)}><circle cx="9" cy="8" r="3.2" /><path d="M3 19.5a6 6 0 0 1 12 0" /><path d="M15.5 5.2a3 3 0 0 1 0 5.6M18 14.2a5.6 5.6 0 0 1 3 5.3" /></svg>
+);
+export const IconLayout = ({ size }: P) => (
+  <svg {...base(size)}><rect x="3" y="4" width="18" height="16" rx="2.5" /><path d="M8.5 4v16M15.5 4v16" /></svg>
+);

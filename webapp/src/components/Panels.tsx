@@ -6,7 +6,8 @@ import { castIds, locations, nameOf, userLocation } from '../world';
 import { Avatar } from './Bubbles';
 import { Lorebooks } from './Lorebooks';
 import { ModelSettings } from './ModelSettings';
-import { IconBook, IconBug, IconChevron, IconChip, IconClose, IconKey, IconLock, IconPen, IconPlus, IconUpload } from './Icons';
+import type { Layout } from './Sidebars';
+import { IconBook, IconBug, IconLayout, IconChevron, IconChip, IconClose, IconKey, IconLock, IconPen, IconPlus, IconUpload } from './Icons';
 
 export function VaultGate({ onOpen }: { onOpen: (v: VaultInfo) => void }) {
   const [key, setKey] = useState('');
@@ -232,10 +233,11 @@ const KEY_LABELS: Record<string, string> = {
   VERTEX_API_KEY: 'Vertex AI',
 };
 
-export function WorldPanel({ vault, pack, sessionId, onPack, onVault, onLocked, debug, onDebug, onSettings }: {
+export function WorldPanel({ vault, pack, sessionId, onPack, onVault, onLocked, debug, onDebug, onSettings, layout, onLayout }: {
   vault: VaultInfo; pack: Pack | null; sessionId?: string; onPack: (p: Pack) => void;
   onVault: (v: VaultInfo) => void; onLocked: () => void; debug: boolean; onDebug: (on: boolean) => void;
   onSettings: (settings: Record<string, any>) => void;
+  layout: Layout; onLayout: (change: Partial<Layout>) => void;
 }) {
   const [vals, setVals] = useState<Record<string, string>>({});
   const [msg, setMsg] = useState('');
@@ -267,6 +269,17 @@ export function WorldPanel({ vault, pack, sessionId, onPack, onVault, onLocked, 
       <h2><IconBook size={18} /> Lorebook</h2>
       <p className="muted">Định dạng rplab-lore-1, dùng cho mọi phiên trong vault này. Chỉ mục khớp với cảnh mới được gửi cho model.</p>
       <Lorebooks />
+
+      <h2><IconLayout size={18} /> Bố cục màn hình rộng</h2>
+      <label className="ed-check">
+        <input type="checkbox" checked={layout.left} onChange={e => onLayout({ left: e.target.checked })} />
+        Luôn hiện Bản đồ ở cột trái khung chat
+      </label>
+      <label className="ed-check">
+        <input type="checkbox" checked={layout.right} onChange={e => onLayout({ right: e.target.checked })} />
+        Luôn hiện Nhân vật / Thế giới ở cột phải khung chat
+      </label>
+      <p className="muted">Chỉ áp dụng khi cửa sổ rộng từ 1200px. Trên điện thoại hoặc cửa sổ hẹp, mở hai khung này bằng nút ở hai đầu thanh cảnh trong tab Chat.</p>
 
       <h2><IconBug size={18} /> Debug</h2>
       <label className="ed-check">
