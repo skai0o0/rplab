@@ -212,6 +212,38 @@ async def get_avatar(name: str, request: Request) -> Response:
     return FileResponse(path, media_type=AVATAR_MEDIA[m.group(1)], headers={"Cache-Control": "private, max-age=31536000, immutable"})
 
 
+@app.post("/v4/session/avatars")
+async def session_avatars(request: Request) -> Response:
+    """Put avatars into a session that already exists (its world was copied when it was created)."""
+    v = opened_vault(request)
+    if not v:
+        return JSONResponse({"error": "Vault đang khóa."}, 401)
+    try:
+        body = await request.json()
+    except ValueError:
+        body = None
+    sid = str((body or {}).get("session_id") or "").strip()
+    avatars = (body or {}).get("avatars")
+    if not sid or not isinstance(avatars, dict):
+        return JSONResponse({"error": "Thiếu session_id hoặc avatars."}, 400)
+    clean: dict[str, str | None] = {}
+    for cid, url in avatars.items():
+        if url in (None, ""):
+            clean[str(cid)] = None
+        elif isinstance(url, str) and url.startswith("/v4/avatar/") and AVATAR_NAME.match(url[len("/v4/avatar/"):]):
+            clean[str(cid)] = url
+        else:
+            return JSONResponse({"error": f"Đường dẫn avatar không hợp lệ cho {cid}."}, 400)
+    with vault.use(_ctx(v)):
+        try:
+            pack = legacy.db.set_pack_avatars(sid, clean)
+        except KeyError:
+            return JSONResponse({"error": "Không tìm thấy phiên."}, 404)
+        except ValueError as e:
+            return JSONResponse({"error": str(e)}, 403)
+    return JSONResponse({"ok": True, "pack": pack})
+
+
 # ---- bridge to the existing engine server ------------------------------------------------
 class _Headers(dict):
     def get(self, key, default=None):  # case-insensitive like http.client headers

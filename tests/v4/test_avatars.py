@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
+from rplab.pipeline import golden
 from rplab.storage import db, vault
 from web import v4_app
 
@@ -30,6 +31,8 @@ class AvatarTests(unittest.TestCase):
         db.init_db(path)
         vault.create_vault("Chủ", OWNER_KEY, owner=True)
         vault.create_vault("Bạn", FRIEND_KEY)
+        self.pack, _ = golden.load_golden()
+        db.upsert_session("old_session", "group", "Cũ", self.pack, {"x": 1}, [{"speaker": "user", "content": "chào"}])
 
     def client(self, key=None):
         c = TestClient(v4_app.app)
@@ -72,6 +75,25 @@ class AvatarTests(unittest.TestCase):
         c = self.client(OWNER_KEY)
         for bad in ("..%2Fv4.db", "abc.webp", "0" * 24 + ".svg"):
             self.assertIn(c.get("/v4/avatar/" + bad).status_code, (404,))
+
+    def test_session_avatars_change_only_the_pack(self):
+        owner, friend = self.client(OWNER_KEY), self.client(FRIEND_KEY)
+        cid = next(iter(self.pack["characters"]))
+        url = self.upload(owner, WEBP).json()["url"]
+        r = owner.post("/v4/session/avatars", json={"session_id": "old_session", "avatars": {cid: url, "khong_co": url}})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["pack"]["characters"][cid]["meta"]["avatar"], url)
+        s = db.get_session("old_session")
+        self.assertEqual(s["pack"]["characters"][cid]["meta"]["avatar"], url)
+        self.assertEqual(s["state"], {"x": 1})
+        self.assertEqual(len(s["history"]), 1)
+        # removing, bad URLs, other vaults
+        owner.post("/v4/session/avatars", json={"session_id": "old_session", "avatars": {cid: None}})
+        self.assertNotIn("avatar", db.get_session("old_session")["pack"]["characters"][cid]["meta"])
+        bad = owner.post("/v4/session/avatars", json={"session_id": "old_session", "avatars": {cid: "javascript:alert(1)"}})
+        self.assertEqual(bad.status_code, 400)
+        self.assertEqual(friend.post("/v4/session/avatars", json={"session_id": "old_session", "avatars": {cid: url}}).status_code, 403)
+        self.assertEqual(owner.post("/v4/session/avatars", json={"session_id": "khong_co", "avatars": {}}).status_code, 404)
 
 
 if __name__ == "__main__":
