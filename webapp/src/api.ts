@@ -77,6 +77,10 @@ export const api = {
     post('/api/group/simulation/edit', { session_id: session.id, simulation_revision: session.state.simulation_revision || 0, index, content })
       .then(r => json<{ ok: boolean; state: SimState; history: Message[] }>(r)),
 
+  deleteMessage: (session: Session, index: number) =>
+    post('/api/group/simulation/delete', { session_id: session.id, simulation_revision: session.state.simulation_revision || 0, index })
+      .then(r => json<{ ok: boolean; state: SimState; history: Message[] }>(r)),
+
   director: (session: Session, command: string) =>
     post('/api/group/director', { session_id: session.id, simulation_revision: session.state.simulation_revision || 0, command })
       .then(r => json<{ ok: boolean; summary: string; state: SimState }>(r)),

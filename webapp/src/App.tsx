@@ -321,6 +321,13 @@ export default function App() {
                           if (!s) return;
                           const r = await api.editMessage(s, i, content);
                           setSession(cur => (cur && cur.id === s.id ? { ...cur, state: r.state, history: r.history } : cur));
+                        } : undefined}
+                        onDelete={!busy ? async () => {
+                          const s = sessionRef.current;
+                          if (!s) return;
+                          const r = await api.deleteMessage(s, i);
+                          setNotes(ns => ns.filter(n => n.afterIndex !== i).map(n => (n.afterIndex > i ? { ...n, afterIndex: n.afterIndex - 1 } : n)));
+                          setSession(cur => (cur && cur.id === s.id ? { ...cur, state: r.state, history: r.history } : cur));
                         } : undefined} />
                       {m.ambient?.text && <AmbientLine text={m.ambient.text} />}
                       {notes.filter(n => n.afterIndex === i).map(n => <SystemNote key={n.id} text={n.text} error={n.error} />)}

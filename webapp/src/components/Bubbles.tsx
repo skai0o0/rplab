@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Message, Pack } from '../types';
 import { formatRp, hueOf, initials, nameOf, NARRATOR } from '../world';
 import { parseSpeech, formatSpeech } from '../speech';
-import { IconCopy, IconEye, IconPen, IconRegen } from './Icons';
+import { IconCopy, IconEye, IconPen, IconRegen, IconTrash } from './Icons';
 import { CallCard, PhoneTexts } from './Speech';
 import { DebugPanel, turnCost, type PhaseStep } from './Debug';
 
@@ -34,6 +34,8 @@ type BubbleProps = {
   onXray?: () => void;
   /** Save new text for this message; rejects with a readable error. */
   onEdit?: (content: string) => Promise<void>;
+  /** Remove this message from the session; rejects with a readable error. */
+  onDelete?: () => Promise<void>;
 };
 
 export function Bubble(props: BubbleProps) {
@@ -46,10 +48,24 @@ export function Bubble(props: BubbleProps) {
   return <SpokenBubble {...props} />;
 }
 
-function SpokenBubble({ pack, msg, streaming, fresh, debug, steps, onRegen, onXray, onEdit }: BubbleProps) {
+function SpokenBubble({ pack, msg, streaming, fresh, debug, steps, onRegen, onXray, onEdit, onDelete }: BubbleProps) {
   const reduce = useReducedMotion();
   const [held, setHeld] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [delError, setDelError] = useState('');
+  const remove = async () => {
+    if (!onDelete || !confirm(mine ? 'Xoá tin này của bạn?' : `Xoá tin này của ${nameOf(pack, msg.speaker)}?`)) return;
+    setHeld(false);
+    setDeleting(true);
+    setDelError('');
+    try {
+      await onDelete();
+    } catch (e) {
+      setDelError((e as Error).message || 'Không xoá được.');
+      setDeleting(false);
+    }
+  };
   const mine = msg.speaker === 'user';
   const narrator = msg.speaker === NARRATOR;
   let pressTimer = 0;
@@ -105,8 +121,10 @@ function SpokenBubble({ pack, msg, streaming, fresh, debug, steps, onRegen, onXr
             {onRegen && <button type="button" onClick={onRegen} title="Tạo lại" aria-label="Tạo lại"><IconRegen size={16} /></button>}
             <button type="button" onClick={copy} title="Sao chép" aria-label="Sao chép"><IconCopy size={16} /></button>
             {onXray && <button type="button" onClick={onXray} title="X-Ray lượt này" aria-label="X-Ray lượt này"><IconEye size={16} /></button>}
+            {onDelete && <button type="button" className="danger" onClick={remove} disabled={deleting} title="Xoá tin" aria-label="Xoá tin"><IconTrash size={16} /></button>}
           </div>
         )}
+        {delError && <div className="del-error" role="alert">{delError}</div>}
       </div>
     </motion.div>
   );
