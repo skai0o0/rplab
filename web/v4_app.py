@@ -1,0 +1,325 @@
+"""RP Lab V4 server: FastAPI + vault keys, running the existing engine (V4 Phase 4).
+
+Run:  py -3 web/v4_app.py --port 8800      (behind Cloudflare Tunnel: rplab.skai0o0.id.vn)
+
+- ``/v4/vault/*``  unlock / lock / status / save API keys (cookie ``rplab_vault``, HttpOnly).
+- ``/app/``        the new React interface (``webapp/dist``).
+- ``/api/*``, old pages and ``/static/*`` are served by the existing ``web/server.py`` handler
+  through a bridge, inside the opened vault: sessions, settings and API keys are the vault's own.
+- Every request that names a session is checked against the vault before the engine sees it.
+
+Manage vaults:  py -3 web/v4_app.py vault create --name "Tên" [--owner]
+                py -3 web/v4_app.py vault list | vault rekey <vault_id>
+"""
+
+from __future__ import annotations
+
+import argparse
+import collections
+import contextvars
+import io
+import json
+import os
+import queue
+import secrets
+import sys
+import threading
+import time
+import urllib.parse
+from typing import Any, Iterator
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT_DIR = os.path.dirname(HERE)
+sys.path.insert(0, ROOT_DIR)
+
+from fastapi import FastAPI, Request  # noqa: E402
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response, StreamingResponse  # noqa: E402
+
+from rplab.storage import vault  # noqa: E402
+from web import server as legacy  # noqa: E402
+
+COOKIE = "rplab_vault"
+SESSION_TTL = 12 * 3600
+FAIL_WINDOW = 600
+FAIL_LIMIT = 6
+DIST_DIR = os.path.join(ROOT_DIR, "webapp", "dist")
+SESSION_KEYS = ("session_id", "sid", "trace_session_id", "source_session_id", "session")
+# /api/db/session* name the session "id" (editor worlds also use "id", but those are scoped by vault in db).
+ID_IS_SESSION = ("/api/db/session",)
+
+app = FastAPI(title="RP Lab V4", docs_url=None, redoc_url=None, openapi_url=None)
+
+_SESSIONS: dict[str, dict] = {}  # cookie token -> {"vault": {...}, "exp": ts}
+_FAILS: dict[str, collections.deque] = collections.defaultdict(collections.deque)
+_LOCK = threading.Lock()
+
+
+# ---- vault sessions ----------------------------------------------------------------------
+def client_ip(request: Request) -> str:
+    """Real client IP: Cloudflare sets CF-Connecting-IP; fall back to the socket peer."""
+    return (request.headers.get("cf-connecting-ip") or (request.client.host if request.client else "") or "?").strip()
+
+
+def _too_many_fails(ip: str) -> bool:
+    now = time.time()
+    with _LOCK:
+        q = _FAILS[ip]
+        while q and now - q[0] > FAIL_WINDOW:
+            q.popleft()
+        return len(q) >= FAIL_LIMIT
+
+
+def _record_fail(ip: str) -> None:
+    with _LOCK:
+        _FAILS[ip].append(time.time())
+
+
+def opened_vault(request: Request) -> dict | None:
+    token = request.cookies.get(COOKIE) or ""
+    with _LOCK:
+        sess = _SESSIONS.get(token)
+        if not sess:
+            return None
+        if sess["exp"] < time.time():
+            _SESSIONS.pop(token, None)
+            return None
+        sess["exp"] = time.time() + SESSION_TTL
+        return sess["vault"]
+
+
+def _ctx(v: dict) -> dict:
+    """Request context for the engine (no encryption key inside)."""
+    return {"id": v["id"], "name": v["name"], "owner": v["owner"], "keys": dict(v.get("keys") or {})}
+
+
+def _secure(request: Request) -> bool:
+    return request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https" or bool(request.headers.get("cf-ray"))
+
+
+@app.post("/v4/vault/unlock")
+async def unlock(request: Request) -> Response:
+    ip = client_ip(request)
+    if _too_many_fails(ip):
+        return JSONResponse({"error": "Thử sai quá nhiều lần. Đợi 10 phút rồi thử lại."}, 429)
+    try:
+        body = await request.json()
+    except ValueError:
+        body = {}
+    key = str((body or {}).get("key") or "")
+    v = vault.find_vault(key)
+    if not v:
+        _record_fail(ip)
+        return JSONResponse({"error": "Khóa vault không đúng."}, 401)
+    v["keys"] = vault.load_secrets(v)
+    token = secrets.token_urlsafe(32)
+    with _LOCK:
+        _SESSIONS[token] = {"vault": v, "exp": time.time() + SESSION_TTL}
+    resp = JSONResponse(vault.public_info(_ctx(v)))
+    resp.set_cookie(COOKIE, token, max_age=SESSION_TTL, httponly=True, secure=_secure(request), samesite="lax", path="/")
+    return resp
+
+
+@app.post("/v4/vault/lock")
+async def lock(request: Request) -> Response:
+    with _LOCK:
+        _SESSIONS.pop(request.cookies.get(COOKIE) or "", None)
+    resp = JSONResponse({"open": False})
+    resp.delete_cookie(COOKIE, path="/")
+    return resp
+
+
+@app.get("/v4/vault/status")
+async def status(request: Request) -> Response:
+    v = opened_vault(request)
+    return JSONResponse(vault.public_info(_ctx(v)) if v else {"open": False})
+
+
+@app.post("/v4/vault/keys")
+async def save_keys(request: Request) -> Response:
+    v = opened_vault(request)
+    if not v:
+        return JSONResponse({"error": "Vault đang khóa."}, 401)
+    body = await request.json()
+    try:
+        for name, value in (body or {}).items():
+            vault.set_secret(v, name, str(value or "").strip())
+    except ValueError as e:
+        return JSONResponse({"error": str(e)}, 400)
+    v["keys"] = vault.load_secrets(v)
+    return JSONResponse(vault.public_info(_ctx(v)))
+
+
+# ---- bridge to the existing engine server ------------------------------------------------
+class _Headers(dict):
+    def get(self, key, default=None):  # case-insensitive like http.client headers
+        return super().get(str(key).lower(), default)
+
+
+class _Pipe(io.RawIOBase):
+    """``wfile`` for the legacy handler: every write becomes a chunk of the streaming response."""
+
+    def __init__(self, q: queue.Queue):
+        self.q = q
+
+    def writable(self) -> bool:
+        return True
+
+    def write(self, b) -> int:
+        data = bytes(b)
+        if data:
+            self.q.put(data)
+        return len(data)
+
+    def flush(self) -> None:
+        return None
+
+
+def _session_ids(request: Request, body: bytes) -> list[str]:
+    keys = SESSION_KEYS + (("id",) if request.url.path.startswith(ID_IS_SESSION) else ())
+    ids = [request.query_params.get(k) for k in keys]
+    if body and (request.headers.get("content-type") or "").startswith("application/json"):
+        try:
+            data = json.loads(body.decode("utf-8-sig"))
+        except ValueError:
+            data = None
+        if isinstance(data, dict):
+            ids += [data.get(k) for k in keys]
+    return [i for i in ids if isinstance(i, str) and i.strip()]
+
+
+def run_legacy(method: str, path: str, headers: dict[str, str], body: bytes, ctx: dict | None) -> tuple[int, list, Iterator[bytes]]:
+    """Run ``web.server.Handler`` for one request in a worker thread; stream its output."""
+    q: queue.Queue = queue.Queue()
+    head: dict[str, Any] = {"code": 200, "headers": []}
+    ready = threading.Event()
+    done = object()
+
+    h = object.__new__(legacy.Handler)
+    h.path = path
+    h.command = method
+    h.headers = _Headers({k.lower(): v for k, v in headers.items()} | {"content-length": str(len(body))})
+    h.rfile = io.BytesIO(body)
+    h.wfile = _Pipe(q)
+    h.client_address = ("127.0.0.1", 0)
+    h.request_version = "HTTP/1.1"
+    h.send_response = lambda code, message=None: head.update(code=int(code))
+    h.send_header = lambda k, v: head["headers"].append((k, str(v)))
+    h.end_headers = ready.set
+
+    def send_error(code, message=None, explain=None):
+        payload = json.dumps({"error": message or "Không tìm thấy."}, ensure_ascii=False).encode()
+        head.update(code=int(code))
+        head["headers"] = [("Content-Type", "application/json; charset=utf-8")]
+        ready.set()
+        q.put(payload)
+
+    h.send_error = send_error
+
+    def work():
+        try:
+            with vault.use(ctx):
+                (h.do_POST if method == "POST" else h.do_GET)()
+        except Exception as e:  # pragma: no cover - surfaced to the client
+            if not ready.is_set():
+                head.update(code=500, headers=[("Content-Type", "application/json; charset=utf-8")])
+                ready.set()
+                q.put(json.dumps({"error": str(e)}, ensure_ascii=False).encode())
+        finally:
+            ready.set()
+            q.put(done)
+
+    threading.Thread(target=contextvars.copy_context().run, args=(work,), daemon=True).start()
+    ready.wait()
+
+    def chunks() -> Iterator[bytes]:
+        while True:
+            item = q.get()
+            if item is done:
+                return
+            yield item
+
+    return head["code"], head["headers"], chunks()
+
+
+async def _bridge(request: Request) -> Response:
+    v = opened_vault(request)
+    if not v:
+        if request.url.path.startswith("/api/"):
+            return JSONResponse({"error": "Vault đang khóa."}, 401)
+        return RedirectResponse("/app/")
+    body = await request.body()
+    with vault.use(_ctx(v)):
+        for sid in _session_ids(request, body):
+            if not vault.may_access_session(sid):
+                return JSONResponse({"error": "Phiên này thuộc vault khác."}, 403)
+    url_path = "/" if request.url.path == "/legacy" else request.url.path
+    path = url_path + (("?" + request.url.query) if request.url.query else "")
+    code, headers, chunks = run_legacy(request.method, path, dict(request.headers), body, _ctx(v))
+    hdrs = {k: val for k, val in headers if k.lower() not in ("content-length", "connection", "transfer-encoding")}
+    media = hdrs.pop("Content-Type", None) or hdrs.pop("content-type", None)
+    return StreamingResponse(chunks, status_code=code, headers=hdrs, media_type=media)
+
+
+# ---- new interface -----------------------------------------------------------------------
+@app.get("/")
+async def root() -> Response:
+    return RedirectResponse("/app/")
+
+
+@app.get("/app/{rest:path}")
+async def spa(rest: str) -> Response:
+    base = os.path.realpath(DIST_DIR)
+    cand = os.path.realpath(os.path.join(DIST_DIR, urllib.parse.unquote(rest)))
+    if rest and cand.startswith(base + os.sep) and os.path.isfile(cand):
+        return FileResponse(cand, headers={"Cache-Control": "public, max-age=31536000, immutable"} if "/assets/" in cand.replace("\\", "/") else None)
+    index = os.path.join(DIST_DIR, "index.html")
+    if not os.path.isfile(index):
+        return JSONResponse({"error": "Chưa build giao diện mới: chạy `npm run build` trong webapp/."}, 503)
+    return FileResponse(index, headers={"Cache-Control": "no-store"})
+
+
+app.add_api_route("/api/{rest:path}", _bridge, methods=["GET", "POST"])
+app.add_api_route("/static/{rest:path}", _bridge, methods=["GET"])
+for _page in ("/legacy", "/group", "/editor", "/prompts", "/player", "/quality", "/index.html"):
+    app.add_api_route(_page, _bridge, methods=["GET"])
+
+
+# ---- CLI ---------------------------------------------------------------------------------
+def _cli(argv: list[str]) -> None:
+    p = argparse.ArgumentParser(prog="v4_app.py vault")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    c = sub.add_parser("create")
+    c.add_argument("--name", required=True)
+    c.add_argument("--owner", action="store_true")
+    c.add_argument("--key", help="để trống để tự sinh khóa ngẫu nhiên")
+    sub.add_parser("list")
+    r = sub.add_parser("rekey")
+    r.add_argument("vault_id")
+    a = p.parse_args(argv)
+    if a.cmd == "create":
+        vid, key = vault.create_vault(a.name, a.key, owner=a.owner)
+        print(f"Đã tạo vault {vid} ({a.name}). Khóa (chỉ hiện một lần): {key}")
+    elif a.cmd == "list":
+        for v in vault.list_vaults():
+            print(f"{v['id']}  {'[chủ] ' if v['owner'] else ''}{v['name']}")
+    else:
+        print(f"Khóa mới (chỉ hiện một lần): {vault.rekey_vault(a.vault_id)}")
+
+
+def main() -> None:
+    if len(sys.argv) > 1 and sys.argv[1] == "vault":
+        _cli(sys.argv[2:])
+        return
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--host", default="127.0.0.1")
+    ap.add_argument("--port", type=int, default=8800)
+    a = ap.parse_args()
+    import uvicorn
+
+    legacy.db.init_db()
+    vault.init()
+    uvicorn.run(app, host=a.host, port=a.port, proxy_headers=True, forwarded_allow_ips="127.0.0.1")
+
+
+if __name__ == "__main__":
+    main()

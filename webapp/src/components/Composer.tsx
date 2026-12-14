@@ -1,0 +1,105 @@
+import { AnimatePresence, motion } from 'motion/react';
+import { useMemo, useRef, useState } from 'react';
+import { IconSend, IconStop } from './Icons';
+
+export const COMMANDS: { cmd: string; desc: string }[] = [
+  { cmd: '/say @', desc: 'NPC nói tiếp, kèm hướng' },
+  { cmd: '/goto ', desc: 'Chuyển camera (trống = theo bạn)' },
+  { cmd: '/skip ', desc: 'Tua giờ: 2 tiếng, tối nay, sáng mai' },
+  { cmd: '/move @', desc: 'Kéo nhân vật sang nơi khác' },
+  { cmd: '/mood @', desc: 'Đổi tâm trạng' },
+  { cmd: '/rel @', desc: 'Sửa quan hệ level/trust/friction' },
+  { cmd: '/fact ', desc: 'Ký ức chỉ người được gắn @ biết' },
+  { cmd: '/mute @', desc: 'NPC im lặng (vẫn nghe)' },
+  { cmd: '/unmute @', desc: 'Cho NPC nói lại' },
+  { cmd: '/event ', desc: 'Biến cố tại nơi camera đứng' },
+  { cmd: '/checkpoint ', desc: 'Lưu điểm để tua lại' },
+  { cmd: '/state', desc: 'Soi trạng thái cả phòng' },
+  { cmd: '/mind @', desc: 'Độc thoại nội tâm' },
+  { cmd: '/mem @', desc: 'Bộ nhớ & người chứng kiến' },
+  { cmd: '/ooc ', desc: 'Hỏi Game Master' },
+  { cmd: '/help', desc: 'Hướng dẫn lệnh' },
+];
+
+type Props = {
+  busy: boolean;
+  onSend: (text: string) => void;
+  onStop: () => void;
+  mentionNames: string[];
+};
+
+export function Composer({ busy, onSend, onStop, mentionNames }: Props) {
+  const [text, setText] = useState('');
+  const [active, setActive] = useState(0);
+  const ref = useRef<HTMLTextAreaElement>(null);
+
+  const suggestions = useMemo(() => {
+    if (!text.startsWith('/')) return [];
+    const head = text.split(/\s/)[0].toLowerCase();
+    const atMatch = text.match(/@([^\s]*)$/);
+    if (atMatch && text.includes(' ')) {
+      const q = atMatch[1].toLowerCase();
+      return mentionNames.filter(n => n.toLowerCase().startsWith(q)).slice(0, 6)
+        .map(n => ({ cmd: text.slice(0, text.length - atMatch[1].length) + n + ' ', desc: '' }));
+    }
+    if (text.includes(' ')) return [];
+    return COMMANDS.filter(c => c.cmd.trim().startsWith(head)).slice(0, 8);
+  }, [text, mentionNames]);
+
+  const autosize = () => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = Math.min(el.scrollHeight, 180) + 'px';
+  };
+  const pick = (v: string) => { setText(v); setActive(0); requestAnimationFrame(() => { ref.current?.focus(); autosize(); }); };
+  const submit = () => {
+    const t = text.trim();
+    if (!t || busy) return;
+    onSend(t);
+    setText('');
+    requestAnimationFrame(autosize);
+  };
+
+  return (
+    <div className="composer">
+      <AnimatePresence>
+        {suggestions.length > 0 && (
+          <motion.ul className="suggest" role="listbox" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 6 }} transition={{ duration: 0.15 }}>
+            {suggestions.map((s, i) => (
+              <li key={s.cmd} role="option" aria-selected={i === active} className={i === active ? 'on' : ''}
+                onMouseDown={e => { e.preventDefault(); pick(s.cmd); }}>
+                <code>{s.cmd.trim()}</code>{s.desc && <span>{s.desc}</span>}
+              </li>
+            ))}
+          </motion.ul>
+        )}
+      </AnimatePresence>
+      <textarea
+        ref={ref}
+        rows={1}
+        value={text}
+        placeholder="Nhắn tin, hoặc gõ / để ra lệnh"
+        onChange={e => { setText(e.target.value); setActive(0); autosize(); }}
+        onKeyDown={e => {
+          if (suggestions.length && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+            e.preventDefault();
+            setActive(a => (a + (e.key === 'ArrowDown' ? 1 : suggestions.length - 1)) % suggestions.length);
+          } else if (suggestions.length && e.key === 'Tab') {
+            e.preventDefault();
+            pick(suggestions[active].cmd);
+          } else if (e.key === 'Enter' && !e.shiftKey) {
+            e.preventDefault();
+            if (suggestions.length && text.trim() !== suggestions[active].cmd.trim() && !text.includes(' ')) pick(suggestions[active].cmd);
+            else submit();
+          }
+        }}
+      />
+      {busy ? (
+        <button type="button" className="send stop" onClick={onStop} aria-label="Dừng"><IconStop /></button>
+      ) : (
+        <button type="button" className="send" onClick={submit} disabled={!text.trim()} aria-label="Gửi"><IconSend /></button>
+      )}
+    </div>
+  );
+}

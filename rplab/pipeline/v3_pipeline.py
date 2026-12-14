@@ -14,7 +14,7 @@ from . import stage2_responder as responder
 from rplab.text import names
 from rplab.text import vi_lexicon as lex
 from rplab.schemas import llm_io
-from rplab.epistemic import ambient, causality
+from rplab.epistemic import ambient, causality, next_questions
 
 NARRATOR = "nguoi_dan_truyen"
 SCENE_SPEAKER = "toan_canh"
@@ -432,6 +432,7 @@ def build_v3_context_sections(
             psych_lines.append("- Đáp lại câu hỏi chung ngắn gọn, tự nhiên; nếu không biết thì nói chưa rõ, không bịa tin đồn.")
         if decision.get("_collective_all"):
             psych_lines.append("- Lượt gọi 'mọi người/cả nhóm': chỉ viết phản ứng/lời chào của riêng nhân vật lượt này, KHÔNG viết hộ lời thoại của các thành viên khác vì họ sẽ tự đáp nối tiếp.")
+        psych_lines.extend(next_questions.writer_lines(decision.get("_next_questions") or [], speaker, lambda c: _name(pack, c)))
         psych_lines.extend(ambient.writer_instruction(decision.get("_ambient") or []))
 
     director_note = str(decision.get("director_note") or "").strip()
@@ -668,6 +669,12 @@ def _run_reaction_rounds(
                 "text": appraisal.render_profiles_for_decision(reaction_profiles),
                 "questions": appraisal.build_appraisal_questions(reaction_profiles),
             }
+        # Logic's questions about the next situation ride along in the same R2 call.
+        nq = next_questions.validate(stage1.get("next_questions_raw"), stage2_viewers)
+        stage1["_next_questions"] = nq
+        if nq:
+            req = s2_state.setdefault("_appraisal_request", {"text": "", "questions": {}})
+            req["questions"] = {**req["questions"], **next_questions.build_decision_questions(nq, lambda c: _name(pack, c))}
         s2_history = epistemic.project_history(history, stage2_viewers, perspective="witness")
         try:
             directed = planner.run(
@@ -680,6 +687,7 @@ def _run_reaction_rounds(
             directed = {}
 
     appraisals = appraisal.resolve_appraisals(reaction_profiles, directed.get("appraisal_answers"))
+    stage1["_next_questions"] = next_questions.resolve(stage1.get("_next_questions") or [], directed.get("appraisal_answers"))
 
     # R3 · escalation, only for shaky or contradictory R2 answers
     if reaction_profiles and planner.escalation and decision_fn is not None and planner.max_rounds >= 2:
@@ -990,6 +998,8 @@ def route_v3_turn(
         "decision_rounds": planner.log,
         "appraisals": appraisals,
         "ambient": ambient_reactors,
+        "next_questions": stage1.get("_next_questions") or [],
+        "logic_retry": stage1.get("logic_retry"),
         "living_world_events": lw_events,
         "responder": {k: v for k, v in reaction.items() if k not in ("queue", "deferred_audience", "participant_roles", "candidates_debug")},
         "costs": {
@@ -1014,6 +1024,7 @@ def route_v3_turn(
         "_group_answer": bool(reaction.get("is_group_question")),
         "_collective_all": bool(reaction.get("collective_all")),
         "_ambient": ambient_reactors,
+        "_next_questions": stage1.get("_next_questions") or [],
         "owed": [],
         "requested_replies": [],
         "arriving": [],

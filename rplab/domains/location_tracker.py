@@ -646,6 +646,10 @@ def extract_chat_movements(
             if not phase or phase == "stay_here":
                 continue
             trans = phase_to_trans.get(phase, phase)
+            if trans == "depart_in_transit" and not lex.TRANSIT_ONLY_RE.search(ev_quote or narration_full):
+                # Logic often labels "đi ra căn tin", "bắt xe buýt ra nhà sách" as in transit; the
+                # narration only says the trip happened, so treat it as arrived (same rule as the parser).
+                trans = "arrive_known"
             dest = lu.get("to_location_id")
             new_name = str(lu.get("new_location_name") or "").strip()
             new_loc = _llm_place_spec(lu, new_name, ev_quote) if new_name else None

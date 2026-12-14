@@ -1,0 +1,95 @@
+"""V4 Phase 4: vault keys, per-vault data and API keys, and the FastAPI bridge."""
+
+from __future__ import annotations
+
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+
+from rplab.pipeline import golden
+from rplab.providers import llm
+from rplab.storage import db, vault
+from web import server as legacy
+from web import v4_app
+
+OWNER_KEY = "owner-key-1234567890"
+FRIEND_KEY = "friend-key-0987654321"
+
+
+class VaultServerTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        path = str(Path(self.temp.name) / "v4.db")
+        for p in (patch.object(db, "DB_PATH", path), patch.object(legacy.prompts, "TRACES_DIR", self.temp.name),
+                  patch.dict(v4_app._SESSIONS, {}, clear=True), patch.dict(v4_app._FAILS, {}, clear=True),
+                  patch.dict("os.environ", {"OPENROUTER_API_KEY": "server-env-key"})):
+            p.start()
+            self.addCleanup(p.stop)
+        db.init_db(path)
+        self.owner_id, _ = vault.create_vault("Chủ", OWNER_KEY, owner=True)
+        self.friend_id, _ = vault.create_vault("Bạn", FRIEND_KEY)
+        # a pre-vault session belongs to the owner
+        pack, _ = golden.load_golden()
+        self.pack = pack
+        db.upsert_session("old_session", "group", "Cũ", pack, {}, [])
+
+    def client(self, key=None):
+        c = TestClient(v4_app.app)
+        if key:
+            r = c.post("/v4/vault/unlock", json={"key": key})
+            self.assertEqual(r.status_code, 200, r.text)
+        return c
+
+    def test_locked_requests_are_refused(self):
+        c = self.client()
+        self.assertEqual(c.get("/api/db/sessions").status_code, 401)
+        self.assertEqual(c.post("/v4/vault/unlock", json={"key": "sai-khoa-hoan-toan-123"}).status_code, 401)
+
+    def test_sessions_are_separated(self):
+        owner, friend = self.client(OWNER_KEY), self.client(FRIEND_KEY)
+        r = friend.post("/api/db/session", json={"id": "friend_s", "mode": "group", "title": "Của bạn",
+                                                 "pack": self.pack, "state": {}, "history": []})
+        self.assertEqual(r.status_code, 200, r.text)
+        ids = lambda c: {s["id"] for s in c.get("/api/db/sessions").json()["sessions"]}
+        self.assertEqual(ids(friend), {"friend_s"})
+        self.assertEqual(ids(owner), {"old_session"})
+        self.assertEqual(friend.get("/api/db/session?id=old_session").status_code, 403)
+        self.assertEqual(owner.post("/api/db/session/delete", json={"id": "friend_s"}).status_code, 403)
+
+    def test_api_keys_are_per_vault_and_encrypted(self):
+        friend = self.client(FRIEND_KEY)
+        with vault.use({"id": self.friend_id, "name": "Bạn", "owner": False, "keys": {}}):
+            self.assertEqual(llm.env("OPENROUTER_API_KEY"), "")  # never the server's key
+        with vault.use({"id": self.owner_id, "name": "Chủ", "owner": True, "keys": {}}):
+            self.assertEqual(llm.env("OPENROUTER_API_KEY"), "server-env-key")
+        r = friend.post("/v4/vault/keys", json={"OPENROUTER_API_KEY": "sk-friend"})
+        self.assertTrue(r.json()["keys"]["OPENROUTER_API_KEY"])
+        with db._db() as conn:
+            stored = conn.execute("SELECT ciphertext FROM vault_secrets").fetchone()[0]
+        self.assertNotIn("sk-friend", stored)
+        v = vault.find_vault(FRIEND_KEY)
+        self.assertEqual(vault.load_secrets(v)["OPENROUTER_API_KEY"], "sk-friend")
+
+    def test_rate_limit_after_repeated_failures(self):
+        c = self.client()
+        for _ in range(v4_app.FAIL_LIMIT):
+            c.post("/v4/vault/unlock", json={"key": "sai-khoa-hoan-toan-123"})
+        self.assertEqual(c.post("/v4/vault/unlock", json={"key": OWNER_KEY}).status_code, 429)
+
+    def test_lock_ends_the_session(self):
+        c = self.client(OWNER_KEY)
+        self.assertTrue(c.get("/v4/vault/status").json()["open"])
+        c.post("/v4/vault/lock")
+        self.assertFalse(c.get("/v4/vault/status").json()["open"])
+
+    def test_short_keys_are_rejected(self):
+        with self.assertRaises(ValueError):
+            vault.create_vault("x", "ngan")
+
+
+if __name__ == "__main__":
+    unittest.main()

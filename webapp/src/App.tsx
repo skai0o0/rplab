@@ -1,0 +1,283 @@
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { api, streamTurn } from './api';
+import { AmbientLine, Bubble, SystemNote, Typing } from './components/Bubbles';
+import { Composer } from './components/Composer';
+import { IconChat, IconGlobe, IconList, IconMap, IconPen } from './components/Icons';
+import { MapTree, NewSessionSheet, SessionList, VaultGate, WorldPanel } from './components/Panels';
+import { WorldEditor } from './editor/Editor';
+import { SceneStrip } from './components/SceneStrip';
+import { XrayDrawer } from './components/Xray';
+import type { Message, Session, SessionMeta, StreamEvent, VaultInfo } from './types';
+import { castIds, formatRp, locations, nameOf, NARRATOR } from './world';
+
+type Tab = 'sessions' | 'chat' | 'map' | 'editor' | 'world';
+type Note = { id: number; afterIndex: number; text: string; error?: boolean };
+const SERVER_DIRECTOR = ['/skip', '/move', '/mood', '/rel', '/fact', '/mute', '/unmute', '/checkpoint'];
+
+/** Engine options from the saved group settings (same keys as the legacy page's collectOptions). */
+function optionsFrom(S: Record<string, any>): Record<string, unknown> {
+  return {
+    ...S,
+    provider: S.provider || 'openrouter',
+    writer_route_mode: S.writer_route_mode || 'primary',
+    extract_provider: S.extract_provider || 'openrouter',
+    extract_reasoning: S.extract_reasoning || 'medium',
+    extract_max_tokens: +S.extract_max_tokens || 3200,
+    use_logic_llm: S.use_logic_llm !== false,
+    embed_model: S.embed_model || 'qwen/qwen3-embedding-8b',
+    rag_embedding_enabled: S.rag_embedding_enabled !== false,
+    group_mode: S.group_mode || 'single',
+    chain_max: S.chain_max === undefined ? 2 : +S.chain_max || 0,
+    decision_max_rounds: Math.max(1, Math.min(3, +S.decision_max_rounds || 3)),
+    decision_time_budget_s: +S.decision_time_budget_s || 4,
+    memory_gate: S.memory_gate !== false,
+    appraisal_escalation: S.appraisal_escalation !== false,
+    atomize_memory: S.atomize_memory !== false,
+    top_p: 0.95,
+  };
+}
+
+export default function App() {
+  const reduce = useReducedMotion();
+  const [vault, setVault] = useState<VaultInfo | null>(null);
+  const [tab, setTab] = useState<Tab>('chat');
+  const [sessions, setSessions] = useState<SessionMeta[]>([]);
+  const [session, setSession] = useState<Session | null>(null);
+  const [options, setOptions] = useState<Record<string, unknown>>({});
+  const [busy, setBusy] = useState(false);
+  const [live, setLive] = useState<Message | null>(null);
+  const [pendingUser, setPendingUser] = useState<string | null>(null);
+  const [phase, setPhase] = useState('');
+  const [hideFrom, setHideFrom] = useState<number | null>(null);
+  const [notes, setNotes] = useState<Note[]>([]);
+  const [camera, setCamera] = useState<string | null>(null);
+  const [xray, setXray] = useState<number | null>(null);
+  const [newOpen, setNewOpen] = useState(false);
+  const abortRef = useRef<AbortController | null>(null);
+  const sessionRef = useRef<Session | null>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const noteId = useRef(0);
+  sessionRef.current = session;
+
+  useEffect(() => { api.vaultStatus().then(setVault).catch(() => setVault({ open: false })); }, []);
+
+  const loadSessions = useCallback(async () => {
+    const list = await api.sessions();
+    setSessions(list);
+    return list;
+  }, []);
+
+  const openSession = useCallback(async (id: string) => {
+    const s = await api.session(id);
+    setSession(s);
+    setNotes([]);
+    setHideFrom(null);
+    setCamera(null);
+    localStorage.setItem('rplab.v4.session', id);
+    setTab('chat');
+  }, []);
+
+  useEffect(() => {
+    if (!vault?.open) return;
+    api.settings().then(r => setOptions(optionsFrom((r.data as Record<string, any>) || {}))).catch(() => setOptions(optionsFrom({})));
+    loadSessions().then(list => {
+      const last = localStorage.getItem('rplab.v4.session');
+      const pick = list.find(s => s.id === last) || list[0];
+      if (pick) openSession(pick.id).catch(() => setTab('sessions'));
+      else setTab('sessions');
+    }).catch(() => undefined);
+  }, [vault?.open, loadSessions, openSession]);
+
+  const created = useCallback(async (id: string) => {
+    setNewOpen(false);
+    await loadSessions();
+    await openSession(id);
+  }, [loadSessions, openSession]);
+
+  const scrollDown = useCallback(() => {
+    requestAnimationFrame(() => {
+      const el = scrollRef.current;
+      if (el) el.scrollTo({ top: el.scrollHeight, behavior: reduce ? 'auto' : 'smooth' });
+    });
+  }, [reduce]);
+  useEffect(scrollDown, [session?.history.length, live?.content, pendingUser, notes.length, scrollDown]);
+
+  const addNote = (text: string, error = false) => {
+    const s = sessionRef.current;
+    setNotes(n => [...n, { id: ++noteId.current, afterIndex: (s?.history.length || 0) - 1, text, error }]);
+  };
+
+  const resolveChar = (token: string): string | null => {
+    const fold = (x: string) => x.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').toLowerCase();
+    const q = fold(token.replace(/^@/, ''));
+    const pack = sessionRef.current?.pack || null;
+    return castIds(pack).find(id => fold(id) === q || fold(nameOf(pack, id)) === q || fold(nameOf(pack, id).split(/\s+/).pop() || '') === q) || null;
+  };
+
+  const runTurn = useCallback(async (userMsg: string, forceSpeaker: string | null, depth: number, reason: string | null, regenIndex: number | null = null, note?: string) => {
+    const s = sessionRef.current;
+    if (!s) return;
+    setBusy(true);
+    if (regenIndex != null) setHideFrom(regenIndex); // hide the replaced messages at once
+    if (userMsg) setPendingUser(userMsg);
+    const msg: Message = { speaker: forceSpeaker || NARRATOR, content: '' };
+    setLive({ ...msg });
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
+    let committed: StreamEvent | null = null;
+    let error = '';
+    try {
+      await streamTurn({
+        session: s, options, userMsg, forceSpeaker, forceReason: reason, depth, regenerateIndex: regenIndex, signal: ctrl.signal,
+        director: { ...(camera ? { camera_location: camera } : {}), ...(note ? { director_note: note } : {}) },
+      }, ev => {
+        if (ev.type === 'phase') setPhase(ev.label || '');
+        else if (ev.type === 'director') { msg.speaker = ev.speaker || msg.speaker; setLive({ ...msg }); }
+        else if (ev.type === 'content') { msg.content += ev.text || ''; setLive({ ...msg }); }
+        else if (ev.type === 'reset_content') { msg.content = ''; setLive({ ...msg }); }
+        else if (ev.type === 'commit') committed = ev;
+        else if (ev.type === 'error') error = ev.text || 'Lượt chưa hoàn tất.';
+        else if (ev.type === 'notice' && ev.text) setPhase(ev.text);
+      });
+    } catch (e) {
+      error = ctrl.signal.aborted ? 'Đã dừng.' : (e as Error).message;
+    }
+    abortRef.current = null;
+    setPhase('');
+    if (committed && !error) {
+      const fresh = await api.session(s.id).catch(() => null);
+      setLive(null);
+      setPendingUser(null);
+      setHideFrom(null);
+      if (fresh) setSession(fresh);
+      setBusy(false);
+      const info = (committed as StreamEvent).info || {};
+      const chainMax = Number(options.chain_max) || 0;
+      const nxt = info.next_speaker;
+      const canChain = depth < chainMax || (!!info.collective_all && depth < 7);
+      if (regenIndex == null && nxt && chainMax > 0 && canChain && fresh) {
+        sessionRef.current = fresh;
+        runTurn('', nxt, depth + 1, 'phản ứng dây chuyền: ' + (info.next_why || 'chen vào sau lượt trước'));
+      }
+      return;
+    }
+    // failed or stopped: bring the old messages back and say why
+    setLive(null);
+    setPendingUser(null);
+    setHideFrom(null);
+    setBusy(false);
+    addNote(error || 'Lượt chưa hoàn tất.', true);
+  }, [options, camera]);
+
+  const send = async (text: string) => {
+    const s = sessionRef.current;
+    if (!s) return;
+    const head = text.split(/\s+/)[0].toLowerCase();
+    const arg = text.slice(head.length).trim();
+    if (!text.startsWith('/')) return runTurn(text, null, 0, null);
+    try {
+      if (SERVER_DIRECTOR.includes(head)) {
+        const r = await api.director(s, text);
+        setSession({ ...s, state: r.state });
+        addNote(r.summary || 'Đã áp dụng.');
+      } else if (head === '/say') {
+        const m = arg.match(/^@?(\S+)\s*([\s\S]*)$/);
+        const id = m ? resolveChar(m[1]) : null;
+        if (!id) return addNote('Cú pháp: /say @Vy <hướng nói>', true);
+        return runTurn('', id, 0, 'đạo diễn chỉ định người nói', null, m?.[2]?.trim() || undefined);
+      } else if (head === '/goto') {
+        if (!arg) { setCamera(null); return addNote('Camera theo bạn.'); }
+        const fold = (x: string) => x.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').toLowerCase();
+        const locs = locations(s.pack, s.state);
+        const hit = Object.entries(locs).find(([id, n]) => fold(id) === fold(arg).replace(/\s+/g, '_') || fold(n.name || '').includes(fold(arg)));
+        if (!hit) return addNote(`Không tìm thấy địa điểm "${arg}".`, true);
+        setCamera(hit[0]);
+        addNote(`Camera: ${hit[1].name || hit[0]}. Lượt tới diễn ở đó.`);
+      } else if (head === '/event') {
+        if (!arg) return addNote('Cú pháp: /event <biến cố>', true);
+        await api.event(s, camera || s.state.entities?.user?.location_id || null, arg);
+        setSession(await api.session(s.id));
+      } else {
+        addNote(await api.command(s, text, options) || 'Không có kết quả.');
+      }
+    } catch (e) {
+      addNote((e as Error).message, true);
+    }
+  };
+
+  const history = session?.history || [];
+  const visible = useMemo(() => history.map((m, i) => ({ m, i })).filter(({ m, i }) => m.speaker !== 'command' && (hideFrom == null || i < hideFrom)), [history, hideFrom]);
+  const lastUser = [...history].reverse().find(m => m.speaker === 'user');
+  const op = (session?.pack as any)?.opening;
+  const opening: string = (typeof op === 'object' && op ? op.narration : op) || '';
+  const mentionNames = useMemo(() => castIds(session?.pack || null).map(id => (nameOf(session?.pack || null, id).split(/\s+/).pop() || id)), [session?.pack]);
+
+  if (!vault) return <div className="boot" />;
+  if (!vault.open) return <VaultGate onOpen={setVault} />;
+
+  const tabs: { id: Tab; label: string; icon: React.ReactNode }[] = [
+    { id: 'sessions', label: 'Phiên', icon: <IconList /> },
+    { id: 'chat', label: 'Chat', icon: <IconChat /> },
+    { id: 'map', label: 'Bản đồ', icon: <IconMap /> },
+    { id: 'editor', label: 'Soạn', icon: <IconPen /> },
+    { id: 'world', label: 'Thế giới', icon: <IconGlobe /> },
+  ];
+  const slide = reduce ? { initial: { opacity: 0 }, animate: { opacity: 1 }, exit: { opacity: 0 } }
+    : { initial: { opacity: 0, x: 16 }, animate: { opacity: 1, x: 0 }, exit: { opacity: 0, x: -16 } };
+
+  return (
+    <div className="shell">
+      <nav className="tabbar" aria-label="Điều hướng">
+        {tabs.map(t => (
+          <button key={t.id} type="button" className={tab === t.id ? 'on' : ''} onClick={() => setTab(t.id)} aria-current={tab === t.id}>
+            {t.icon}<span>{t.label}</span>
+            {tab === t.id && <motion.span layoutId="tab-pill" className="pill" transition={{ type: 'spring', stiffness: 500, damping: 38 }} />}
+          </button>
+        ))}
+      </nav>
+      <main className="stage">
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.section key={tab} className={`view view-${tab}`} {...slide} transition={{ duration: reduce ? 0.12 : 0.2 }}>
+            {tab === 'sessions' && <SessionList sessions={sessions} current={session?.id} onPick={id => openSession(id)} onNew={() => setNewOpen(true)} />}
+            {tab === 'editor' && <WorldEditor options={options} onPlay={async (pack, title) => { const r = await api.createSimulation(pack, title); await created(r.session_id); }} />}
+            {tab === 'map' && <MapTree pack={session?.pack || null} state={session?.state || null} />}
+            {tab === 'world' && <WorldPanel vault={vault} pack={session?.pack || null} onVault={setVault} onLocked={() => { setVault({ open: false }); setSession(null); }} />}
+            {tab === 'chat' && (
+              <div className="chat">
+                {session ? <SceneStrip pack={session.pack} state={session.state} lastUser={lastUser} /> : null}
+                {camera && <div className="camera-tag">Camera: {locations(session?.pack || null, session?.state || null)[camera]?.name || camera} <button type="button" onClick={() => setCamera(null)}>về chỗ bạn</button></div>}
+                <div className="messages" ref={scrollRef}>
+                  {!session && <p className="muted center">Chọn hoặc tạo một phiên ở tab Phiên.</p>}
+                  {opening && <div className="opening" dangerouslySetInnerHTML={{ __html: formatRp(opening) }} />}
+                  {visible.map(({ m, i }) => (
+                    <div key={`${i}-${m.turn_id}`} className="msg-block">
+                      <Bubble pack={session!.pack} msg={m}
+                        onRegen={!busy && m.speaker !== 'user' ? () => {
+                          const after = history.length - 1 - i;
+                          if (after > 0 && !confirm(`Tạo lại câu này sẽ thay ${after} tin phía sau. Tiếp tục?`)) return;
+                          runTurn('', m.speaker, 0, 'tạo lại (giữ người nói)', i);
+                        } : undefined}
+                        onXray={m.speaker !== 'user' && m.turn_id ? () => setXray(m.turn_id as number) : undefined} />
+                      {m.ambient?.text && <AmbientLine text={m.ambient.text} />}
+                      {notes.filter(n => n.afterIndex === i).map(n => <SystemNote key={n.id} text={n.text} error={n.error} />)}
+                    </div>
+                  ))}
+                  {notes.filter(n => n.afterIndex < 0).map(n => <SystemNote key={n.id} text={n.text} error={n.error} />)}
+                  {pendingUser && <Bubble pack={session?.pack || null} msg={{ speaker: 'user', content: pendingUser }} streaming />}
+                  <AnimatePresence>
+                    {live && !live.content && <Typing key="typing" pack={session?.pack || null} id={live.speaker === NARRATOR ? null : live.speaker} label={phase} />}
+                  </AnimatePresence>
+                  {live && live.content && <Bubble pack={session?.pack || null} msg={live} streaming />}
+                </div>
+                <Composer busy={busy} onSend={send} onStop={() => abortRef.current?.abort()} mentionNames={mentionNames} />
+              </div>
+            )}
+          </motion.section>
+        </AnimatePresence>
+      </main>
+      <NewSessionSheet open={newOpen} onClose={() => setNewOpen(false)} onCreated={created} onEdit={() => { setNewOpen(false); setTab('editor'); }} />
+      <XrayDrawer sessionId={session?.id || null} turnId={xray} pack={session?.pack || null} onClose={() => setXray(null)} />
+    </div>
+  );
+}

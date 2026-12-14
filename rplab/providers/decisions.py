@@ -104,6 +104,22 @@ def _decision_answers(questions, raw):
     return answers
 
 
+def wire_questions(questions: dict) -> dict:
+    """The Decision API wants ``score`` criteria as an ordered array (index = score).
+
+    Engine code may describe a scale as ``{"0": "...", "1": "..."}``; sending that dict made the API
+    reject the WHOLE call with HTTP 400, so every R2 call that carried an intensity question failed.
+    """
+    out = {}
+    for key, q in (questions or {}).items():
+        if isinstance(q, dict) and q.get("type") == "score" and isinstance(q.get("criteria"), dict):
+            crit = q["criteria"]
+            ordered = sorted(crit, key=lambda k: (0, int(k)) if str(k).isdigit() else (1, str(k)))
+            q = dict(q, criteria=[crit[k] for k in ordered])
+        out[key] = q
+    return out
+
+
 class DecisionProvider:
     """Lop truu tuong cho Decision API (noul / choice / score)."""
 
@@ -114,7 +130,7 @@ class DecisionProvider:
 
     def ask(self, state_dict, questions_dict):
         t = time.time()
-        d = _post(self.url, self.api_key, {"model": self.model, "state": state_dict, "questions": questions_dict})
+        d = _post(self.url, self.api_key, {"model": self.model, "state": state_dict, "questions": wire_questions(questions_dict)})
         return {
             "answers": _decision_answers(questions_dict, d.get("answers")),
             "cost": (d.get("usage") or {}).get("cost") or 0,
@@ -251,7 +267,10 @@ def extract_json(api_key, model, system_prompt, user_text, max_tokens=500, reaso
     eff_reasoning = str((reasoning if reasoning is not None else spec.get("reasoning")) or "off").strip().lower()
     if eff_reasoning not in ("off", "auto", "minimal", "low", "medium", "high", "xhigh", "max"):
         eff_reasoning = "off"
-    floors = {"off": 0, "auto": 2400, "minimal": 1600, "low": 2200, "medium": 3200, "high": 4800, "xhigh": 6400, "max": 6400}
+    # Total-token ceilings per reasoning level. Measured on DeepSeek V4.1 Flash with real Stage 1 payloads:
+    # effort barely bounds the reasoning length (low used up to 6.000, medium up to 6.400 tokens) and
+    # OpenRouter's reasoning.max_tokens is not honoured, so the ceiling must cover the natural length.
+    floors = {"off": 0, "auto": 6000, "minimal": 4000, "low": 6000, "medium": 8000, "high": 12000, "xhigh": 16000, "max": 16000}
     eff_max_tokens = max(int(max_tokens or 500), floors.get(eff_reasoning, 2400))
 
     if prov == "openrouter":
@@ -274,16 +293,30 @@ def extract_json(api_key, model, system_prompt, user_text, max_tokens=500, reaso
             "reasoning": or_reason,
             "usage": {"include": True},
         }
-        res = _post(OPENROUTER_CHAT_URL, or_key, body, timeout=60)
+        res = _post(OPENROUTER_CHAT_URL, or_key, body, timeout=90)
+        cost = float((res.get("usage") or {}).get("cost") or 0)
         choice0 = (res.get("choices") or [{}])[0]
+        retry = None
         if not ((choice0.get("message") or {}).get("content") or "").strip() and choice0.get("finish_reason") == "length":
-            # Reasoning used the whole token budget and no JSON came out: fail loudly so the
-            # turn records a logic_error instead of treating "{}" as an answer.
-            raise RuntimeError(f"Logic hết {eff_max_tokens} token cho phần suy luận ({eff_reasoning}) trước khi trả JSON")
+            if eff_reasoning == "off":
+                raise RuntimeError(f"Logic hết {eff_max_tokens} token trước khi trả JSON")
+            # Reasoning ran past the ceiling and no JSON came out. Ask once more without reasoning
+            # (2-3 s) so the turn still gets a Logic answer instead of the regex fallback.
+            retry = {"reason": "reasoning_truncated", "first_reasoning": eff_reasoning, "first_max_tokens": eff_max_tokens}
+            body = dict(body, reasoning={"enabled": False}, max_tokens=max(int(max_tokens or 500), 2500))
+            res = _post(OPENROUTER_CHAT_URL, or_key, body, timeout=60)
+            cost += float((res.get("usage") or {}).get("cost") or 0)
+            choice0 = (res.get("choices") or [{}])[0]
+            if not ((choice0.get("message") or {}).get("content") or "").strip():
+                raise RuntimeError(
+                    f"Logic hết {eff_max_tokens} token cho phần suy luận ({eff_reasoning}) và lần gọi lại không suy luận cũng rỗng"
+                )
         raw = ((choice0.get("message") or {}).get("content")) or "{}"
         raw = re.sub(r"<(?:thought|think)>[\s\S]*?</(?:thought|think)>", "", raw, flags=re.I)
         parsed = _parse_or_repair_json(raw)
-        return parsed, float((res.get("usage") or {}).get("cost") or 0)
+        if retry and isinstance(parsed, dict):
+            parsed["_logic_retry"] = retry
+        return parsed, cost
 
     if prov == "custom":
         base = (spec.get("base_url") or "").strip().rstrip("/")
