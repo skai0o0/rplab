@@ -1,6 +1,6 @@
 """Shared routing and prompt preparation for live turns, preview and replay."""
 
-from rplab.epistemic import lore, projection as v3_epistemic
+from rplab.epistemic import lore, lorebook as lore4, projection as v3_epistemic
 from rplab.providers.decisions import decision_models
 from rplab import schemas as rpformat
 from . import group, translator, v3_pipeline
@@ -124,6 +124,31 @@ def route_turn(key, director, extractor, pack, state, history, *, source, channe
     return decision, state, cost
 
 
+def lore4_scene(pack, state, decision, v3_sections, viewers):
+    """Ngu canh de do lorebook V4: ai co mat, dang o dau, kenh nao, nhip canh nao."""
+    speaker = decision.get("speaker")
+    ents = state.get("entities") or {}
+    ch = state.get("active_channel") or {}
+    present = set(ch.get("participants") or []) | set(rpformat.co_located_npcs(pack, state))
+    if speaker in (pack.get("characters") or {}):
+        present.add(speaker)
+    v3 = v3_sections if isinstance(v3_sections, dict) else {}
+    loc = (v3.get("speaker_location_id")
+           or (ents.get(speaker) or {}).get("location_id")
+           or (ents.get("user") or {}).get("location_id") or state.get("dia_diem"))
+    mode = v3.get("effective_mode_key")
+    if not mode:
+        ch_type = ch.get("channel_type", "in_person")
+        mode = "in_person" if ch_type == "in_person" or ch.get("medium") == "spoken" else "texting"
+    return {
+        "viewers": list(viewers or []),
+        "present": present,
+        "locations": lore4.location_chain(state.get("locations") or pack.get("locations") or {}, loc),
+        "channel": "texting" if mode == "texting" else "in_person",
+        "vibe": group.resolve_scene_vibe(state)[0],
+    }
+
+
 def compile_turn(pack, state, history, decision, lorebooks, options, *, session_id="", embedder=None):
     """Run Phase 2 with the same lore options in live, preview and replay."""
     sim = state.get("simulation_enabled") is True
@@ -137,6 +162,8 @@ def compile_turn(pack, state, history, decision, lorebooks, options, *, session_
     else:
         c_pack, c_state, c_history, c_lorebooks = pack, state, history, lorebooks
 
+    v4_books = [b for b in (lorebooks or []) if isinstance(b, dict) and b.get("format") == lore4.FORMAT]
+    c_lorebooks = [b for b in (c_lorebooks or []) if isinstance(b, dict) and b.get("format") != lore4.FORMAT]
     active_lore, entries, tokens = [], [], 0
     if c_lorebooks:
         active_lore, entries, tokens = lore.activate(
@@ -150,7 +177,7 @@ def compile_turn(pack, state, history, decision, lorebooks, options, *, session_
     if sim:
         window_tids = {
             m.get("turn_id")
-            for m in c_history[-10:]
+            for m in c_history[group.v3_window_start(len(c_history)):]
             if isinstance(m, dict) and m.get("turn_id") is not None
         }
         v3_sections = v3_pipeline.build_v3_context_sections(
@@ -160,8 +187,18 @@ def compile_turn(pack, state, history, decision, lorebooks, options, *, session_
             query_vec=decision.get("_v3_query_vec"),
             exclude_turn_ids=window_tids,
         )
+    lore4_entries = []
+    if v4_books:
+        lore4_entries, log4, tokens4 = lore4.activate(
+            v4_books, c_history, **lore4_scene(pack, state, decision, v3_sections, viewers if sim else ["user"]),
+            scan_depth=int(options.get("lore4_scan_depth", lore4.DEFAULT_SCAN_DEPTH)),
+            budget=int(options.get("lore4_budget", lore4.DEFAULT_BUDGET)),
+            max_entries=int(options.get("lore4_max_entries", lore4.DEFAULT_MAX_ENTRIES)),
+        )
+        entries, tokens = entries + log4, tokens + tokens4
     messages = group.compile_context_4zones(
         c_pack, c_state, c_history, decision, active_lore=active_lore, v3_pack=v3_sections,
+        lore4=lore4_entries,
     )
     use_translation = translator.is_enabled(options)
     if use_translation:

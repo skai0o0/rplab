@@ -19,6 +19,7 @@ from rplab.domains import living_world as v3_living, presence as v3_presence  # 
 from rplab.epistemic import (  # noqa: E402
     embeddings as v3_embeddings,
     lore,
+    lorebook as lore4,
     memory as v3_memory,
     projection as v3_epistemic,
     scenes as v3_scenes,
@@ -166,6 +167,51 @@ def parse_card_bytes(data, filename=""):
 
 def fill(text, char, user):
     return (text or "").replace("{{user}}", user).replace("{{char}}", char).replace("<USER>", user).replace("<BOT>", char)
+
+
+LORE4_SCOPE = "lore4"
+
+
+def turn_lorebooks(req):
+    """Lorebook cho mot luot: sach client gui (giao dien cu) + lorebook V4 luu trong vault khi req['lore4']."""
+    books = [b for b in (req.get("lorebooks") or []) if isinstance(b, dict) and b.get("enabled", True)]
+    if req.get("lore4"):
+        books += [b for b in db.get_lorebooks(LORE4_SCOPE) if b.get("enabled", True)]
+    return books
+
+
+def lore4_list():
+    return {"books": db.get_lorebooks(LORE4_SCOPE)}
+
+
+def lore4_import(obj):
+    """Nhap 1 file rplab-lore-1. Trung ten -> thay the sach cu (giu trang thai bat/tat)."""
+    book, errors, warnings = lore4.parse_book(obj)
+    if errors:
+        return {"ok": False, "errors": errors, "warnings": warnings}
+    books = db.get_lorebooks(LORE4_SCOPE)
+    old = next((b for b in books if b.get("id") == book["id"]), None)
+    if old is not None:
+        book["enabled"] = old.get("enabled", True)
+        books = [book if b.get("id") == book["id"] else b for b in books]
+    else:
+        books.append(book)
+    db.save_lorebooks(LORE4_SCOPE, books)
+    return {"ok": True, "replaced": old is not None, "book": book, "warnings": warnings, **lore4_list()}
+
+
+def lore4_update(req):
+    """Bat/tat hoac xoa 1 lorebook V4."""
+    books = db.get_lorebooks(LORE4_SCOPE)
+    bid = req.get("id")
+    if req.get("delete"):
+        books = [b for b in books if b.get("id") != bid]
+    else:
+        for b in books:
+            if b.get("id") == bid and "enabled" in req:
+                b["enabled"] = bool(req["enabled"])
+    db.save_lorebooks(LORE4_SCOPE, books)
+    return {"ok": True, **lore4_list()}
 
 
 def collect_books(card, lorebooks, opts):
@@ -429,7 +475,7 @@ class Handler(BaseHTTPRequestHandler):
                 **o, "gate": False, "translate_enabled": False, "fallback_enabled": False,
                 "or_fallbacks": False,
             }
-        lorebooks = [b for b in req.get("lorebooks", []) if b.get("enabled", True)]
+        lorebooks = turn_lorebooks(req)
         history = group.rp_history(req.get("history", []))
         if sim:
             v3_epistemic.sanitize_legacy_history_witnesses(pack, state, history)
@@ -993,7 +1039,7 @@ class Handler(BaseHTTPRequestHandler):
             history.append({"speaker": "user", "content": user_input, "turn_id": len(history) + 1})
 
         o = req.get("options", {})
-        lorebooks = [b for b in req.get("lorebooks", []) if b.get("enabled", True)]
+        lorebooks = turn_lorebooks(req)
         key = env("OPENROUTER_API_KEY")
         dmodel, extract_model = turn_pipeline.decision_models(o)
         extract_model = _attach_extract_env(extract_model, o)
@@ -1306,7 +1352,7 @@ class Handler(BaseHTTPRequestHandler):
                 if user_input:
                     history.append({"speaker": "user", "content": user_input, "turn_id": len(history) + 1})
                 o = req.get("options", {})
-                lorebooks = [b for b in req.get("lorebooks", []) if b.get("enabled", True)]
+                lorebooks = turn_lorebooks(req)
                 channel_type = req.get("channel_override")
                 if channel_type not in group.CHANNEL_TYPES:
                     channel_type = (state.get("active_channel") or {}).get("channel_type", "in_person")
@@ -1702,6 +1748,15 @@ class Handler(BaseHTTPRequestHandler):
             elif path_only == "/api/db/settings":
                 scope = (qs.get("scope") or ["single"])[0]
                 self._json({"data": db.get_settings(scope)})
+            elif path_only == "/api/db/lore4":
+                self._json(lore4_list())
+            elif path_only == "/api/db/lore4/export":
+                bid = (qs.get("id") or [""])[0]
+                book = next((b for b in db.get_lorebooks(LORE4_SCOPE) if b.get("id") == bid), None)
+                if book is None:
+                    self.send_error(404)
+                else:
+                    self._json(lore4.export_book(book))
             elif path_only == "/api/db/lorebooks":
                 scope = (qs.get("scope") or ["single"])[0]
                 self._json({"books": db.get_lorebooks(scope)})
@@ -1738,6 +1793,11 @@ class Handler(BaseHTTPRequestHandler):
                 self._json({"ok": db.delete_session(sid), "id": sid})
             elif path_only == "/api/db/settings":
                 self._json(db.save_settings(req.get("scope") or "single", req.get("data") or {}))
+            elif path_only == "/api/db/lore4/import":
+                res = lore4_import(req.get("book"))
+                self._json(res, 200 if res["ok"] else 400)
+            elif path_only == "/api/db/lore4/update":
+                self._json(lore4_update(req))
             elif path_only == "/api/db/lorebooks":
                 self._json(db.save_lorebooks(req.get("scope") or "single", req.get("books") or []))
             elif path_only == "/api/db/editor":

@@ -4,8 +4,9 @@ import { api } from '../api';
 import type { Pack, SessionMeta, SimState, VaultInfo } from '../types';
 import { castIds, locations, nameOf, userLocation } from '../world';
 import { Avatar } from './Bubbles';
+import { Lorebooks } from './Lorebooks';
 import { ModelSettings } from './ModelSettings';
-import { IconBug, IconChevron, IconChip, IconClose, IconKey, IconLock, IconPen, IconPlus, IconUpload } from './Icons';
+import { IconBook, IconBug, IconChevron, IconChip, IconClose, IconKey, IconLock, IconPen, IconPlus, IconUpload } from './Icons';
 
 export function VaultGate({ onOpen }: { onOpen: (v: VaultInfo) => void }) {
   const [key, setKey] = useState('');
@@ -262,6 +263,10 @@ export function WorldPanel({ vault, pack, sessionId, onPack, onVault, onLocked, 
       <h2><IconChip size={18} /> Model</h2>
       <p className="muted">Áp dụng cho mọi phiên trong vault này, từ lượt kế tiếp.</p>
       <ModelSettings onSaved={onSettings} />
+
+      <h2><IconBook size={18} /> Lorebook</h2>
+      <p className="muted">Định dạng rplab-lore-1, dùng cho mọi phiên trong vault này. Chỉ mục khớp với cảnh mới được gửi cho model.</p>
+      <Lorebooks />
 
       <h2><IconBug size={18} /> Debug</h2>
       <label className="ed-check">

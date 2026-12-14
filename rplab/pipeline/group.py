@@ -79,6 +79,7 @@ from .compiler import (
     resolve_scene_vibe,
     state_text,
     transcript,
+    v3_window_start,
     writer_messages,
 )
 from .stage2_director import direct

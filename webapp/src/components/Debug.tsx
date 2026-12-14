@@ -49,6 +49,7 @@ export function DebugPanel({ pack, msg, steps, live }: { pack: Pack | null; msg:
   const u = m.usage || {};
   const wr = m.writer_route || d.writer_route || {};
   const cb = u.cost_breakdown || {};
+  const lore: { entry: string; book: string; status: string; tokens?: number; position?: string }[] = m.lore?.entries || [];
   const vcost = vm.costs || {};
   const models: Record<string, string> = {
     logic: vm.models?.logic || '',
@@ -117,6 +118,20 @@ export function DebugPanel({ pack, msg, steps, live }: { pack: Pack | null; msg:
               ))}
             </ul>
           )}
+        </details>
+      )}
+
+      {lore.length > 0 && (
+        <details className="dbg-sec">
+          <summary>Lorebook · {lore.filter(r => r.position).length}/{lore.length} mục · {m.lore?.tokens || 0} token</summary>
+          <ul className="dbg-list">
+            {lore.map((r, i) => (
+              <li key={i} className={r.position ? 'on' : ''}>
+                <strong>{r.entry}</strong> <span className="tag">{r.position === 'core' ? 'luôn bật' : r.position ? 'trong cảnh' : 'bỏ qua'}</span>
+                <span className="muted"> {r.book} · {r.status}{r.tokens ? ` · ${r.tokens} token` : ''}</span>
+              </li>
+            ))}
+          </ul>
         </details>
       )}
 

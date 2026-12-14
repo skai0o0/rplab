@@ -31,7 +31,7 @@ from rplab.domains.pronouns import (
     speaker_pronoun_context,
     user_name_of,
 )
-from rplab.epistemic import lore as lore_engine
+from rplab.epistemic import lore as lore_engine, lorebook as lore4_engine
 from rplab.storage import prompts
 from rplab import schemas as rpformat
 
@@ -399,7 +399,23 @@ def _build_char_profile(cid, pack, state, history, dec, chars, user, mode_key, s
     return cname, prof_lines
 
 
-def compile_context_4zones(pack, state, history, dec, active_lore=None, v3_pack=None):
+V3_WINDOW_MIN = 6
+V3_WINDOW_MAX = 14
+
+
+def v3_window_start(n: int) -> int:
+    """Dau cua so hoi thoai nguyen van (V3/V4), kieu rang cua: giu 6..13 tin gan nhat.
+
+    Cua so truot [-10:] lam dau Zone 3 doi o MOI luot, nen nha cung cap khong cache duoc gi sau Zone 1.
+    Rang cua chi day diem dau moi 8 tin; giua hai lan day, prompt chi noi them o cuoi -> prefix cu duoc cache.
+    """
+    step = V3_WINDOW_MAX - V3_WINDOW_MIN
+    if n <= V3_WINDOW_MAX:
+        return 0
+    return ((n - V3_WINDOW_MIN) // step) * step
+
+
+def compile_context_4zones(pack, state, history, dec, active_lore=None, v3_pack=None, lore4=None):
     """Pha 2 (0ms, $0): Bien dich Context Window 4 Zone toi uu KV Cache & Recency Bias."""
     history = rp_history(history)
     state = ensure_v2_state(pack, state)
@@ -446,14 +462,22 @@ def compile_context_4zones(pack, state, history, dec, active_lore=None, v3_pack=
     ]
     if const_lore:
         z1_parts.append("[LORE THẾ GIỚI CỐ ĐỊNH]\n" + "\n".join(const_lore))
+    # Lorebook V4: muc luon bat + khong dieu kien o Zone 1 (tinh, giu prefix cache); con lai o Zone 4
+    lore4 = list(lore4 or [])
+    core4 = [
+        f"- {e['title']}: {rpformat.fill_placeholders(e['content'], user, '')}"
+        for e in lore4 if lore4_engine.is_core(e)
+    ]
+    if core4:
+        z1_parts.append("[LOREBOOK — LUÔN ÁP DỤNG]\n" + "\n".join(core4))
     zone1 = "\n\n".join(p for p in z1_parts if p.strip())
 
     # ---------------- ZONE 2 — BAN TINH + ZONE 3 — SAWTOOTH WORKING MEMORY (8 -> 16 luot)
     upto = int(state.get("summarized_upto", 0))
     # V3 history is already witness-filtered, so a global scene cursor cannot index it.
     if isinstance(v3_pack, dict):
-        working = history[-10:]
-        win_start = len(history) - len(working)
+        win_start = v3_window_start(len(history))
+        working = history[win_start:]
     else:
         working = history[upto:]
         win_start = upto
@@ -670,6 +694,10 @@ def compile_context_4zones(pack, state, history, dec, active_lore=None, v3_pack=
         if is_clothing:
             clothing_count += 1
 
+    scene4 = [e for e in lore4 if not lore4_engine.is_core(e)]
+    if scene4:
+        lines4 = [f"- {e['title']}: {rpformat.fill_placeholders(e['content'], user, sp_name)}" for e in scene4]
+        dyn_lore_lines = lines4 + [l for l in dyn_lore_lines if l not in lines4]
     z4_lore = ""
     if dyn_lore_lines:
         z4_lore = (

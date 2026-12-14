@@ -149,7 +149,7 @@ export default function App() {
           setLive({ ...msg });
         }
         else if (ev.type === 'reasoning') { msg.reasoning = String(msg.reasoning || '') + (ev.text || ''); setLive({ ...msg }); }
-        else if (['usage', 'writer_route', 'xray', 'judge', 'translation'].includes(ev.type)) {
+        else if (['usage', 'writer_route', 'xray', 'judge', 'translation', 'lore'].includes(ev.type)) {
           (msg as Record<string, unknown>)[ev.type] = ev;
           setLive({ ...msg });
         }

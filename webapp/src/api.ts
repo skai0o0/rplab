@@ -20,6 +20,11 @@ async function json<T>(res: Response): Promise<T> {
 const post = (url: string, data: unknown) =>
   fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
 
+export type LoreBook = {
+  id: string; name: string; description?: string; enabled: boolean; format: string;
+  entries: { id: string; title: string; kind: string; on: string; keys: string[] }[];
+};
+
 export const api = {
   vaultStatus: () => fetch('/v4/vault/status').then(r => json<VaultInfo>(r)),
   unlock: (key: string) => post('/v4/vault/unlock', { key }).then(r => json<VaultInfo>(r)),
@@ -33,6 +38,17 @@ export const api = {
   models: (provider: string) => fetch(`/api/models?provider=${encodeURIComponent(provider)}`)
     .then(r => json<{ models?: string[]; items?: { id: string; label?: string }[] }>(r))
     .then(b => (b.items && b.items.length ? b.items : (b.models || []).map(id => ({ id, label: id })))),
+  lore4: () => fetch('/api/db/lore4').then(r => json<{ books: LoreBook[] }>(r)).then(b => b.books || []),
+  /** Import one rplab-lore-1 file. A refused file answers 400 with the reasons, not an exception. */
+  lore4Import: async (book: unknown) => {
+    const res = await post('/api/db/lore4/import', { book });
+    const body = await res.json().catch(() => null);
+    if (!body || (!res.ok && !body.errors)) throw new ApiError(`HTTP ${res.status}`, res.status);
+    return body as { ok: boolean; replaced?: boolean; book?: LoreBook; books?: LoreBook[]; errors?: string[]; warnings?: string[] };
+  },
+  lore4Update: (change: { id: string; enabled?: boolean; delete?: boolean }) =>
+    post('/api/db/lore4/update', change).then(r => json<{ books: LoreBook[] }>(r)).then(b => b.books || []),
+  lore4Export: (id: string) => fetch(`/api/db/lore4/export?id=${encodeURIComponent(id)}`).then(r => json<unknown>(r)),
   settings: () => fetch('/api/db/settings?scope=group').then(r => json<{ data?: Record<string, unknown> } & Record<string, unknown>>(r)),
 
   event: (session: Session, locationId: string | null, text: string) =>
@@ -128,6 +144,7 @@ export async function streamTurn(req: TurnRequest, onEvent: (ev: StreamEvent) =>
     force_reason: req.forceReason || null,
     options: req.options,
     lorebooks: [],
+    lore4: true,
     ...(depth === 0 ? req.director || {} : {}),
   };
   const res = await fetch('/api/group/turn', {
