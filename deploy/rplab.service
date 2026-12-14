@@ -1,18 +1,18 @@
+# Same unit as on vietrp-server: /etc/systemd/system/rplab.service
 [Unit]
-Description=RP Lab V4 (FastAPI on 127.0.0.1:8800)
-After=network-online.target
+Description=RP Lab V4 Web UI
+After=network-online.target tailscaled.service
 Wants=network-online.target
 
 [Service]
 Type=simple
-User=rplab
-Group=rplab
+User=root
 WorkingDirectory=/opt/rplab
+EnvironmentFile=/opt/rplab/.env
 Environment=PYTHONIOENCODING=utf-8
-Environment=PYTHONUNBUFFERED=1
-ExecStart=/opt/rplab/.venv/bin/python web/v4_app.py --host 127.0.0.1 --port 8800
-Restart=on-failure
-RestartSec=3
+ExecStart=/opt/rplab/.venv-v4/bin/python -u /opt/rplab/web/v4_app.py --host 127.0.0.1 --port 7861
+Restart=always
+RestartSec=3s
 
 [Install]
 WantedBy=multi-user.target

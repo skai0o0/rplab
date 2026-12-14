@@ -1,14 +1,20 @@
 #!/usr/bin/env bash
-# Pull the latest main, rebuild the web app and restart the service. Run as root on the VPS.
+# Update RP Lab on the VPS: back up the DB, pull main, rebuild the web app, restart, health-check.
+# Run as root: bash /opt/rplab/deploy/update.sh
 set -euo pipefail
 APP_DIR=${APP_DIR:-/opt/rplab}
+VENV=${VENV:-$APP_DIR/.venv-v4}
+PORT=${PORT:-7861}
+BACKUP_DIR=${BACKUP_DIR:-/root/backups}
+
 cd "$APP_DIR"
-sudo -u rplab git pull --ff-only
-sudo -u rplab .venv/bin/pip install -q -r requirements.txt
-cd webapp
-sudo -u rplab npm ci --no-audit --no-fund
-sudo -u rplab npm run build
+mkdir -p "$BACKUP_DIR"
+cp data/rplab.db "$BACKUP_DIR/rplab-$(git rev-parse --short HEAD)-$(date +%Y%m%d-%H%M).db"
+git pull --ff-only
+"$VENV/bin/pip" install -q -r requirements.txt
+(cd webapp && npm ci --no-audit --no-fund && npm run build)
 systemctl restart rplab
-sleep 2
-systemctl --no-pager --lines=5 status rplab
-curl -fsS -o /dev/null -w "http %{http_code}\n" http://127.0.0.1:8800/v4/vault/status
+sleep 3
+systemctl is-active rplab
+curl -fsS -o /dev/null -w "vault/status http %{http_code}\n" "http://127.0.0.1:$PORT/v4/vault/status"
+curl -fsS -o /dev/null -w "app/ http %{http_code}\n" "http://127.0.0.1:$PORT/app/"
