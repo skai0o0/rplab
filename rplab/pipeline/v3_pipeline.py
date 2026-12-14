@@ -947,6 +947,7 @@ def route_v3_turn(
         force=force,
         chain_max=chain_max,
         source=source,
+        momentum=[cid for cid, a in appraisals.items() if a.get("momentum")],
     )
     if queued_reason:
         reaction["reason"] = queued_reason

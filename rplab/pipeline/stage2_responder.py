@@ -361,6 +361,7 @@ def select_responders(
     force: str | None = None,
     chain_max: int = 2,
     source: str = "user",
+    momentum: list[str] | None = None,
 ) -> dict[str, Any]:
     """Select Beat 1 responder and build a validated Beat 2+ handoff queue / deferred audience."""
     st = presence.ensure_v3_state(pack, state)
@@ -543,6 +544,15 @@ def select_responders(
         action = suggested_actions[winner]
     if is_public_question and action == "silent":
         action = "ask"
+    # Silence must not freeze an NPC who is mid-action: when the player only watches, the NPC
+    # whose own beat came right before keeps going (walks on, does what it agreed to).
+    if action == "silent" and momentum:
+        carry = next((row for row in scored if row[2] in momentum), None)
+        if carry is not None:
+            best_score, _, winner, _, winner_role = carry
+            reason = "momentum"
+            carry_act = (suggested_actions or {}).get(winner)
+            action = carry_act if carry_act in ("reply", "ask") else "reply"
 
     # Build Beat 2+ follow-up queue & deferred audience list (respecting chain_max)
     queue: list[dict] = []
@@ -562,7 +572,9 @@ def select_responders(
             max_total = max(int(trigger_spec.get("max_responders", 1)), primary_roles_count)
             cap = min(max_followups, max(0, max_total - 1))
 
-        for sc, _, cid, _, role in scored[1:]:
+        for sc, _, cid, _, role in scored:
+            if cid == winner:
+                continue
             if len(queue) >= cap:
                 break
             rspec = pools.RESPONDER_ROLE_POOL.get(role) or pools.RESPONDER_ROLE_POOL["bystander_witness"]

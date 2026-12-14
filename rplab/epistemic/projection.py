@@ -276,6 +276,7 @@ def select_responder(
     force: str | None = None,
     chain_max: int = 2,
     source: str = "user",
+    momentum: list[str] | None = None,
 ) -> dict:
     """Select Stage 2 responder and follow-up handoff queue strictly among valid role candidates."""
     return responder.select_responders(
@@ -289,4 +290,5 @@ def select_responder(
         force=force,
         chain_max=chain_max,
         source=source,
+        momentum=momentum,
     )

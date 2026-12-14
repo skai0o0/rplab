@@ -153,6 +153,50 @@ class PipelineIntegrationTests(unittest.TestCase):
         self.assertEqual((ap["source"], ap["stance"], ap["drive"]), ("decision", "irritated", "rel"))
         self.assertEqual(dec["_v3_appraisal"]["id"], BINH)
 
+    def test_npc_mid_action_keeps_going_when_the_player_only_watches(self):
+        # Ngân agreed to walk to the window of room 302; the player just watches her. Decision
+        # rates everyone's urge to *react* low, but Ngân's own action is unfinished: the turn
+        # must continue it instead of ending with "no one speaks".
+        pack, state = _setup()
+        history = [
+            {"turn_id": 1, "speaker": "user", "content": "\"Cậu ra sát cửa kính chỗ Bình đi.\"",
+             "witnesses": ["user", *ROOM]},
+            {"turn_id": 2, "speaker": NGAN, "content": "Tôi khẽ cúi đầu rồi chậm rãi bước từng bước về phía ô cửa kính.",
+             "witnesses": ["user", *ROOM]},
+            {"turn_id": 3, "speaker": "user", "content": "Tôi nhìn theo phía cô ấy"},
+        ]
+        seen = []
+
+        def mock_direct(s2_pack, s2_state, s2_hist):
+            seen.append(s2_state.get("_appraisal_request"))
+            return {
+                "speaker": ANH,
+                "speaker_probs": {f"Dương Ngọc Ánh [{ANH}]": 0.6},
+                "appraisal_answers": {f"react__{c}": {"noul": 0.1} for c in ROOM},
+                "cost": 0.0,
+            }
+
+        dec, _, _ = route_v3_turn(
+            "k", "d", "e", pack, state, history,
+            new_user_turn=True, options={"use_logic_llm": False}, direct_fn=mock_direct,
+        )
+        self.assertIn("[momentum]", seen[0]["text"])
+        self.assertEqual(dec["speaker"], NGAN)
+        self.assertNotEqual(dec["reaction_action"], "silent")
+        self.assertEqual(dec["v3_meta"]["responder"]["reason"], "momentum")
+        self.assertTrue(dec["_v3_appraisal"]["momentum"])
+        self.assertTrue(any("đang dở hành động" in ln for ln in appraisal.writer_lines(dec["_v3_appraisal"], "Nem")))
+
+    def test_momentum_ends_once_the_player_had_a_turn_in_between(self):
+        history = [
+            {"turn_id": 1, "speaker": NGAN, "content": "Tôi bước về phía cửa kính."},
+            {"turn_id": 2, "speaker": "user", "content": "Tôi đứng yên."},
+            {"turn_id": 3, "speaker": "user", "content": "Tôi nhìn ra ngoài."},
+        ]
+        self.assertEqual(appraisal.pending_beat(history, NGAN), "")
+        self.assertEqual(appraisal.pending_beat(history[:2], NGAN), "Tôi bước về phía cửa kính.")
+        self.assertEqual(appraisal.pending_beat(history[:2], BINH), "")
+
     def test_appraisal_can_be_disabled(self):
         pack, state = _setup()
         history = [{"turn_id": 1, "speaker": "user", "content": "Chào cả phòng."}]

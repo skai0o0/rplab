@@ -10,6 +10,11 @@ memories, beliefs, agenda and values. Each profile exposes a short list of *hook
 - ``drive__{cid}``     (choice) which hook drives that reaction
 - ``intensity__{cid}`` (score)  0..3 how strongly it shows
 
+An NPC whose own beat came right before the player's turn carries *momentum*: what it
+started (walking somewhere, doing what it agreed to) keeps going while the player only
+watches. That NPC gets a ``momentum`` hook and is never muted to silence, so a passive
+player turn moves the scene forward instead of freezing it.
+
 No extra LLM request is spent: the questions ride along with the existing director
 call. Without a Decision answer the engine falls back to a deterministic baseline, so
 the writer always receives a concrete inner state for the chosen speaker.
@@ -50,6 +55,7 @@ ROLE_LABELS = {
 }
 
 _ROLE_WEIGHT = {"addressed": 0.5, "witness": 0.2, "observer": 0.05}
+_MOMENTUM_WEIGHT = 0.3
 _MIN_CHOICE_CONF = 0.35
 DEFAULT_MAX_NPCS = 4
 DEFAULT_MEMORY_HOOKS = 2
@@ -67,6 +73,28 @@ def _name(pack: dict, cid: str | None) -> str:
 def _clip(text: object, limit: int) -> str:
     s = " ".join(str(text or "").split())
     return s if len(s) <= limit else s[: limit - 1].rstrip() + "…"
+
+
+def _tail(text: object, limit: int) -> str:
+    """End of a beat: where the NPC's action was heading when the turn stopped."""
+    s = " ".join(str(text or "").split())
+    return s if len(s) <= limit else "…" + s[-(limit - 1):].lstrip()
+
+
+def pending_beat(history: list[dict], cid: str) -> str:
+    """``cid``'s own beat between the previous player turn and the current trigger, if any.
+
+    ``history[-1]`` is the triggering turn. Only a beat that directly preceded it counts:
+    once the player has had a turn in between and the NPC let it pass, the momentum is gone.
+    """
+    for m in reversed((history or [])[:-1]):
+        if not isinstance(m, dict):
+            continue
+        if m.get("speaker") == "user":
+            return ""
+        if m.get("speaker") == cid and str(m.get("content") or "").strip():
+            return str(m["content"])
+    return ""
 
 
 def _roles_from_events(stage1: dict, chars: dict, frame: dict) -> dict[str, str]:
@@ -158,12 +186,16 @@ def _finalize_profile(profile: dict, selected: list[dict]) -> None:
     salience = _ROLE_WEIGHT.get(role, 0.2)
     salience += abs(level - 50) / 100 * 0.3 + friction / 100 * 0.3
     salience += 0.1 * len(mem_hooks[:2])
+    if profile.get("momentum"):
+        salience += _MOMENTUM_WEIGHT
     if goal == "engage":
         salience += 0.1
     elif goal in ("avoid", "observe"):
         salience -= 0.1
     salience = round(max(0.0, min(1.0, salience)), 3)
-    if mem_hooks and role != "observer":
+    if profile.get("momentum") and role != "addressed":
+        base_drive = "momentum"
+    elif mem_hooks and role != "observer":
         base_drive = "mem0"
     elif profile["_strong_rel"] and (friction >= 30 or abs(level - 50) >= 25):
         base_drive = "rel"
@@ -284,6 +316,13 @@ def build_reaction_profiles(
             agenda = []
         if agenda:
             other_hooks.append({"id": "agenda", "kind": "agenda", "text": f"Đang bận tâm/lịch hẹn: {_clip(agenda[0].get('text'), 110)}"})
+        beat = pending_beat(history, cid) if actor == "user" else ""
+        if beat:
+            other_hooks.insert(0, {
+                "id": "momentum",
+                "kind": "momentum",
+                "text": f"Đang dở việc của chính mình từ lượt trước: {_tail(beat, 160)}",
+            })
         if goal not in ("auto", ""):
             other_hooks.append({"id": "goal", "kind": "goal", "text": f"Mục tiêu hiện tại: {goal}"})
         core = (chars.get(cid) or {}).get("core") or {}
@@ -305,6 +344,7 @@ def build_reaction_profiles(
             "_situation": situation,
             "_other_hooks": other_hooks,
             "_strong_rel": strong_rel,
+            "momentum": bool(beat),
         }
         _finalize_profile(profile, candidates[:DEFAULT_MEMORY_HOOKS])
         profiles.append(profile)
@@ -339,7 +379,8 @@ def build_appraisal_questions(profiles: list[dict]) -> dict[str, dict]:
             "type": "noul",
             "instructions": (
                 f"Dựa vào hồ sơ nội tâm của {name}, xác suất {name} muốn phản ứng ra mặt (nói hoặc hành động) "
-                f"ngay lúc này với điều {who} vừa làm/nói. Người chỉ nghe loáng thoáng hoặc không liên quan thì thấp."
+                f"ngay lúc này với điều {who} vừa làm/nói, hoặc tiếp tục việc mình đang làm dở. "
+                f"Người chỉ nghe loáng thoáng hoặc không liên quan thì thấp."
             ),
         }
         q[f"stance__{cid}"] = {
@@ -400,6 +441,7 @@ def resolve_appraisals(profiles: list[dict], answers: dict | None) -> dict[str, 
         out[cid] = {
             "id": cid,
             "role": p["role"],
+            "momentum": bool(p.get("momentum")),
             "toward": p["toward"],
             "react": round(max(0.0, min(1.0, react)), 3),
             "stance": stance,
@@ -419,7 +461,8 @@ def reaction_suggestions(appraisals: dict[str, dict], *, silent_below: float = 0
     """Map appraisals to responder actions (reply / ask / silent)."""
     out: dict[str, str] = {}
     for cid, a in appraisals.items():
-        if a["react"] < silent_below and a["role"] != "addressed":
+        # An NPC mid-action keeps acting while the player only watches: silence would freeze the scene.
+        if a["react"] < silent_below and a["role"] != "addressed" and not a.get("momentum"):
             out[cid] = "silent"
         elif a["stance"] == "curious":
             out[cid] = "ask"
@@ -451,6 +494,11 @@ def writer_lines(appraisal: dict | None, toward_name: str) -> list[str]:
     ]
     if appraisal.get("drive_kind") != "situation" and appraisal.get("drive_text"):
         lines.append(f"- Điều đang chi phối phản ứng: {appraisal['drive_text']}")
+    if appraisal.get("momentum"):
+        lines.append(
+            "- Nhân vật đang dở hành động từ lượt trước: nếu người chơi không cắt ngang thì viết tiếp diễn biến "
+            "của chính hành động đó (lời thoại là tuỳ chọn), không đứng yên chờ và không lặp lại đoạn đã viết."
+        )
     return lines
 
 
