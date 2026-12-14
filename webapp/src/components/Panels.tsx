@@ -1,13 +1,13 @@
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useRef, useState } from 'react';
-import { api } from '../api';
-import type { Pack, SessionMeta, SimState, VaultInfo } from '../types';
+import { api, type RelocateMove } from '../api';
+import type { Pack, Session, SessionMeta, SimState, VaultInfo } from '../types';
 import { castIds, locations, nameOf, userLocation } from '../world';
 import { Avatar } from './Bubbles';
 import { Lorebooks } from './Lorebooks';
 import { ModelSettings } from './ModelSettings';
 import type { Layout } from './Sidebars';
-import { IconBook, IconBug, IconLayout, IconChevron, IconChip, IconClose, IconKey, IconLock, IconPen, IconPlus, IconUpload } from './Icons';
+import { IconBook, IconBug, IconLayout, IconChevron, IconChip, IconClose, IconKey, IconLock, IconPen, IconPlus, IconRegen, IconUpload } from './Icons';
 
 export function VaultGate({ onOpen }: { onOpen: (v: VaultInfo) => void }) {
   const [key, setKey] = useState('');
@@ -155,7 +155,30 @@ export function NewSessionSheet({ open, onClose, onCreated, onEdit }: { open: bo
   );
 }
 
-export function MapTree({ pack, state }: { pack: Pack | null; state: SimState | null }) {
+export function MapTree({ pack, state, session, busy, onState }: {
+  pack: Pack | null; state: SimState | null;
+  /** With these the map offers a refresh: a cheap LLM re-reads the chat and fixes everyone's place. */
+  session?: Session | null; busy?: boolean; onState?: (state: SimState) => void;
+}) {
+  const [fixing, setFixing] = useState(false);
+  const [fix, setFix] = useState<{ moves: RelocateMove[]; cost: number } | null>(null);
+  const [fixError, setFixError] = useState('');
+  useEffect(() => { setFix(null); setFixError(''); }, [session?.id]);
+  const refresh = async () => {
+    if (!session || !onState) return;
+    setFixing(true);
+    setFixError('');
+    setFix(null);
+    try {
+      const r = await api.relocate(session);
+      onState(r.state);
+      setFix({ moves: r.moves, cost: r.cost });
+    } catch (e) {
+      setFixError((e as Error).message || 'Không làm mới được vị trí.');
+    } finally {
+      setFixing(false);
+    }
+  };
   const locs = locations(pack, state);
   const kids: Record<string, string[]> = {};
   const roots: string[] = [];
@@ -183,7 +206,29 @@ export function MapTree({ pack, state }: { pack: Pack | null; state: SimState | 
   );
   return (
     <div className="panel">
-      <h2>Bản đồ</h2>
+      <div className="map-head">
+        <h2>Bản đồ</h2>
+        {session && onState && (
+          <button type="button" className={`map-refresh ${fixing ? 'spin' : ''}`} onClick={refresh} disabled={fixing || busy}
+            title="Đọc lại đoạn chat gần nhất để sửa vị trí mọi người (DeepSeek)" aria-label="Làm mới vị trí nhân vật">
+            <IconRegen size={18} />
+          </button>
+        )}
+      </div>
+      {fixing && <p className="muted map-note">Đang đọc lại đoạn chat…</p>}
+      {fixError && <p className="map-note map-error" role="alert">{fixError}</p>}
+      {fix && (
+        <div className="map-note">
+          {fix.moves.length ? (
+            <ul className="map-moves">
+              {fix.moves.map(m => (
+                <li key={m.id}><strong>{m.name}</strong>: {m.from_name} → {m.to_name}</li>
+              ))}
+            </ul>
+          ) : <p className="muted">Vị trí đã khớp với đoạn chat, không cần sửa.</p>}
+          <p className="muted">Chi phí ${fix.cost.toFixed(5)}</p>
+        </div>
+      )}
       <ul className="tree">{roots.map(r => <Node key={r} id={r} depth={0} />)}</ul>
     </div>
   );

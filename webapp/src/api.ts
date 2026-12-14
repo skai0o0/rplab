@@ -20,6 +20,8 @@ async function json<T>(res: Response): Promise<T> {
 const post = (url: string, data: unknown) =>
   fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
 
+export type RelocateMove = { id: string; name: string; from: string | null; from_name: string; to: string; to_name: string; evidence: string };
+
 export type LoreBook = {
   id: string; name: string; description?: string; enabled: boolean; format: string;
   entries: { id: string; title: string; kind: string; on: string; keys: string[] }[];
@@ -77,6 +79,11 @@ export const api = {
     post('/api/group/simulation/edit', { session_id: session.id, simulation_revision: session.state.simulation_revision || 0, index, content })
       .then(r => json<{ ok: boolean; state: SimState; history: Message[] }>(r)),
 
+  /** Map refresh: DeepSeek reads the recent chat and puts everyone where it says they are. */
+  relocate: (session: Session) =>
+    post('/api/group/simulation/relocate', { session_id: session.id, simulation_revision: session.state.simulation_revision || 0 })
+      .then(r => json<{ ok: boolean; state: SimState; moves: RelocateMove[]; cost: number }>(r)),
+
   deleteMessage: (session: Session, index: number) =>
     post('/api/group/simulation/delete', { session_id: session.id, simulation_revision: session.state.simulation_revision || 0, index })
       .then(r => json<{ ok: boolean; state: SimState; history: Message[] }>(r)),
@@ -129,6 +136,8 @@ export type TurnRequest = {
   regenerateIndex?: number | null;
   director?: { camera_location?: string; director_note?: string };
   signal?: AbortSignal;
+  /** Called for every chunk the server sends, heartbeats included. */
+  onActivity?: () => void;
 };
 
 /** Stream one turn; calls ``onEvent`` for every SSE frame. */
@@ -156,17 +165,26 @@ export async function streamTurn(req: TurnRequest, onEvent: (ev: StreamEvent) =>
   });
   if (!res.ok || !res.body) throw new ApiError(`HTTP ${res.status}`, res.status);
   const reader = res.body.getReader();
+  // Aborting must end a read that is stuck on a dead connection, not only a pending fetch.
+  const stop = () => { reader.cancel().catch(() => undefined); };
+  req.signal?.addEventListener('abort', stop, { once: true });
   const dec = new TextDecoder();
   let buf = '';
-  for (;;) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    buf += dec.decode(value, { stream: true });
-    let k: number;
-    while ((k = buf.indexOf('\n\n')) >= 0) {
-      const line = buf.slice(0, k).trim();
-      buf = buf.slice(k + 2);
-      if (line.startsWith('data:')) onEvent(JSON.parse(line.slice(5)));
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      req.onActivity?.();
+      buf += dec.decode(value, { stream: true });
+      let k: number;
+      while ((k = buf.indexOf('\n\n')) >= 0) {
+        const line = buf.slice(0, k).trim();
+        buf = buf.slice(k + 2);
+        if (line.startsWith('data:')) onEvent(JSON.parse(line.slice(5)));
+      }
     }
+  } finally {
+    req.signal?.removeEventListener('abort', stop);
   }
+  if (req.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
 }

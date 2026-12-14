@@ -56,7 +56,8 @@ a { color: var(--accent); }
 .view-chat { overflow: hidden; }
 .tabbar {
   display: flex; justify-content: space-around; background: var(--surface); border-top: 1px solid var(--line);
-  padding: 6px 6px calc(6px + env(safe-area-inset-bottom));
+  /* The home indicator only needs part of the 34pt inset: the full inset plus padding left a band under the labels */
+  padding: 6px 6px max(6px, calc(env(safe-area-inset-bottom) - 14px));
 }
 .tabbar button {
   position: relative; flex: 1; min-width: 0; max-width: 120px; display: flex; flex-direction: column; align-items: center; gap: 2px;
@@ -503,3 +504,16 @@ button.ed-issue:hover { transform: translateX(2px); }
 /* Delete message */
 .actions button.danger:hover { color: var(--danger); }
 .del-error { font-size: 12.5px; color: var(--danger); margin-top: 4px; }
+
+/* Map refresh (LLM location repair) */
+.map-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.map-head h2 { margin-bottom: 0; }
+.map-refresh { border: 1px solid var(--line); background: var(--surface); color: var(--muted); width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; }
+.map-refresh:hover:not(:disabled) { color: var(--text); background: var(--surface-2); }
+.map-refresh:disabled { opacity: 0.55; }
+.map-refresh.spin svg { animation: map-spin 0.9s linear infinite; }
+@keyframes map-spin { to { transform: rotate(360deg); } }
+.map-note { font-size: 13px; margin: 8px 0 4px; }
+.map-note p { margin: 2px 0; }
+.map-error { color: var(--danger); }
+.map-moves { margin: 0; padding-left: 18px; display: grid; gap: 2px; }

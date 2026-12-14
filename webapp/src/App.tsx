@@ -1,6 +1,6 @@
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api, streamTurn } from './api';
+import { api, ApiError, streamTurn } from './api';
 import { AmbientLine, Bubble, SystemNote, Typing } from './components/Bubbles';
 import { Composer } from './components/Composer';
 import { IconBug, IconChat, IconGlobe, IconList, IconMap, IconPen, IconUsers } from './components/Icons';
@@ -39,6 +39,22 @@ function optionsFrom(S: Record<string, any>): Record<string, unknown> {
     atomize_memory: S.atomize_memory !== false,
     top_p: 0.95,
   };
+}
+
+/** No byte for this long, heartbeats included, means the stream is dead. */
+const STREAM_DEAD_MS = 35_000;
+/** After the app comes back to the foreground, a live stream delivers a heartbeat within this time. */
+const RESUME_GRACE_MS = 12_000;
+
+/** Poll the saved session until the turn that lost its stream shows up (about 4 minutes at most). */
+async function waitForSavedTurn(start: Session, regen: boolean): Promise<Session | null> {
+  const rev = start.state.simulation_revision || 0;
+  for (let i = 0; i < 80; i++) {
+    const fresh = await api.session(start.id).catch(() => null);
+    if (fresh && (fresh.state.simulation_revision || 0) > rev && (regen || fresh.history.length > start.history.length)) return fresh;
+    await new Promise(r => setTimeout(r, 3000));
+  }
+  return null;
 }
 
 export default function App() {
@@ -139,9 +155,23 @@ export default function App() {
     abortRef.current = ctrl;
     let committed: StreamEvent | null = null;
     let error = '';
+    // The server keeps running a turn after the connection drops (iOS suspends a backgrounded web
+    // app and its stream never resumes). Detect a dead stream, then wait for the saved turn instead.
+    let lastByte = Date.now();
+    let shownAt = document.visibilityState === 'visible' ? Date.now() : 0;
+    let lost = false;
+    const onVisible = () => { if (document.visibilityState === 'visible') shownAt = Date.now(); };
+    document.addEventListener('visibilitychange', onVisible);
+    const watchdog = window.setInterval(() => {
+      const now = Date.now();
+      const silent = now - lastByte > STREAM_DEAD_MS;
+      const notResumed = shownAt > 0 && lastByte < shownAt && now - shownAt > RESUME_GRACE_MS;
+      if (document.visibilityState === 'visible' && (silent || notResumed)) { lost = true; ctrl.abort(); }
+    }, 1000);
     try {
       await streamTurn({
         session: s, options, userMsg, forceSpeaker, forceReason: reason, depth, regenerateIndex: regenIndex, signal: ctrl.signal,
+        onActivity: () => { lastByte = Date.now(); },
         director: { ...(camera ? { camera_location: camera } : {}), ...(note ? { director_note: note } : {}) },
       }, ev => {
         if (ev.type === 'phase') {
@@ -154,7 +184,11 @@ export default function App() {
           setSteps(st => [...st, { label: `Đạo diễn chọn ${nameOf(s.pack, ev.speaker)}`, at: performance.now() }]);
           setLive({ ...msg });
         }
-        else if (ev.type === 'reasoning') { msg.reasoning = String(msg.reasoning || '') + (ev.text || ''); setLive({ ...msg }); }
+        else if (ev.type === 'reasoning') {
+          if (!msg.reasoning) setPhase('Đang viết…');
+          msg.reasoning = String(msg.reasoning || '') + (ev.text || '');
+          setLive({ ...msg });
+        }
         else if (['usage', 'writer_route', 'xray', 'judge', 'translation', 'lore'].includes(ev.type)) {
           (msg as Record<string, unknown>)[ev.type] = ev;
           setLive({ ...msg });
@@ -166,7 +200,24 @@ export default function App() {
         else if (ev.type === 'notice' && ev.text) setPhase(ev.text);
       });
     } catch (e) {
-      error = ctrl.signal.aborted ? 'Đã dừng.' : (e as Error).message;
+      const dropped = lost || (!ctrl.signal.aborted && !(e instanceof ApiError));
+      error = dropped ? '' : ctrl.signal.aborted ? 'Đã dừng.' : (e as Error).message;
+      lost = dropped;
+    }
+    window.clearInterval(watchdog);
+    document.removeEventListener('visibilitychange', onVisible);
+    if (!committed && !error && lost) {
+      abortRef.current = null;
+      setPhase('Mất kết nối, đang lấy lượt đã lưu…');
+      const saved = await waitForSavedTurn(s, regenIndex != null);
+      setPhase('');
+      setLive(null);
+      setPendingUser(null);
+      setHideFrom(null);
+      setBusy(false);
+      if (saved) setSession(saved);
+      else addNote('Mất kết nối với máy chủ và chưa thấy lượt được lưu. Lượt có thể vẫn đang chạy: tải lại phiên sau ít phút.', true);
+      return;
     }
     abortRef.current = null;
     setPhase('');
@@ -255,7 +306,10 @@ export default function App() {
       onPack={p => setSession(s => (s ? { ...s, pack: p } : s))} vault={vault} pack={session?.pack || null} onVault={setVault}
       onLocked={() => { setVault({ open: false }); setSession(null); }} layout={layout} onLayout={setLayout} />
   );
-  const mapPanel = <MapTree pack={session?.pack || null} state={session?.state || null} />;
+  const mapPanel = (
+    <MapTree pack={session?.pack || null} state={session?.state || null} session={session} busy={busy}
+      onState={st => setSession(cur => (cur ? { ...cur, state: st } : cur))} />
+  );
   const rightPane = (
     <RightPane mode={layout.rightMode} onMode={m => setLayout({ rightMode: m })} world={worldPanel}
       cast={<CastDashboard pack={session?.pack || null} state={session?.state || null} />} />

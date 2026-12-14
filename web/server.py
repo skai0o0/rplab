@@ -15,7 +15,7 @@ if ROOT_DIR not in sys.path:
     sys.path.insert(0, ROOT_DIR)
 
 from rplab import schemas as rpformat  # noqa: E402
-from rplab.domains import living_world as v3_living, presence as v3_presence  # noqa: E402
+from rplab.domains import living_world as v3_living, presence as v3_presence, relocate as v3_relocate  # noqa: E402
 from rplab.epistemic import (  # noqa: E402
     embeddings as v3_embeddings,
     lore,
@@ -170,6 +170,25 @@ def fill(text, char, user):
 
 
 LORE4_SCOPE = "lore4"
+
+
+def relocate_session(session_id, revision):
+    """Map refresh: a cheap LLM puts everyone back where the recent chat says they are."""
+    row = db.get_session(session_id) if isinstance(session_id, str) else None
+    state = (row or {}).get("state") or {}
+    if not row or state.get("simulation_enabled") is not True:
+        raise db.DeleteSessionNotFound("Không tìm thấy phiên mô phỏng nhóm.")
+    if type(revision) is not int or state.get("simulation_revision") != revision:
+        raise db.DeleteRevisionConflict("Phiên đã thay đổi. Hãy tải lại.")
+    key = env("OPENROUTER_API_KEY")
+    if not key:
+        raise ValueError("Chưa có khóa OpenRouter để gọi DeepSeek.")
+    spec = {"provider": "openrouter", "model": v3_relocate.MODEL, "api_key": key}
+    ask = lambda system, user: group.extract_json(key, spec, system, user, max_tokens=1200, reasoning="off")
+    new_state, changed, cost = v3_relocate.relocate(row.get("pack") or {}, state, row.get("history") or [], ask)
+    if changed:
+        new_state = db.update_background_state(session_id, revision, new_state)
+    return {"ok": True, "state": new_state if changed else state, "moves": changed, "cost": round(cost, 7)}
 
 
 def turn_lorebooks(req):
@@ -1430,6 +1449,17 @@ class Handler(BaseHTTPRequestHandler):
                     req.get("trace_session_id") or req.get("session_id"),
                 )
                 self._json({"ok": True, "state": res["state"], "history": res["history"]})
+            except db.DeleteRevisionConflict as e:
+                self._json({"error": str(e)}, 409)
+            except db.DeleteSessionNotFound as e:
+                self._json({"error": str(e)}, 404)
+            except Exception as e:
+                self._json({"error": str(e)}, 400)
+            return
+        if self.path == "/api/group/simulation/relocate":
+            try:
+                req = json.loads(self._body().decode("utf-8-sig"))
+                self._json(relocate_session(req.get("session_id"), req.get("simulation_revision")))
             except db.DeleteRevisionConflict as e:
                 self._json({"error": str(e)}, 409)
             except db.DeleteSessionNotFound as e:
