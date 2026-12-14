@@ -110,6 +110,10 @@ def _norm_location_node(loc_id, val):
             "tags": tags,
             "travel_min": int(val.get("travel_min") or 0),
             "lore_ids": list(val.get("lore_ids") or []),
+            # Phong sat vach / tuyen duong xa: spatial.normalize_locations kiem tra chi tiet
+            **({"adjacent": list(val["adjacent"])} if isinstance(val.get("adjacent"), list) else {}),
+            **({"routes": list(val["routes"])} if isinstance(val.get("routes"), list) else {}),
+            **({"scale": val["scale"]} if isinstance(val.get("scale"), str) else {}),
         }
     s = str(val or "").strip()
     if ":" in s:

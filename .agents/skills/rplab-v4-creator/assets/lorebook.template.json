@@ -1,0 +1,85 @@
+{
+  "format": "rplab-lore-1",
+  "name": "Hoa Sữa: đời sống chung cư",
+  "description": "Lorebook mẫu đi kèm world.template.json.",
+  "entries": [
+    {
+      "id": "van_phong",
+      "title": "Văn phong đời thường",
+      "kind": "style",
+      "content": "Ưu tiên chi tiết nhỏ của đời sống chung cư: tiếng thang máy, mùi đồ ăn hành lang, đèn cảm ứng. Không tả cảnh quá hai câu liền.",
+      "activate": {
+        "on": "always"
+      }
+    },
+    {
+      "id": "vach_mong",
+      "title": "Vách giữa 1203 và 1204",
+      "kind": "place",
+      "content": "Vách giữa hai căn mỏng, nói to là bên kia nghe được; Khoa hay gõ tường ba cái để hỏi Lan còn thức không.",
+      "about": [
+        "loc:hanh_lang_12"
+      ],
+      "activate": {
+        "on": "mention",
+        "keys": [
+          "vách",
+          "gõ tường",
+          "sát vách"
+        ]
+      },
+      "sticky": 2
+    },
+    {
+      "id": "lan_nhan_tin",
+      "title": "Lan khi nhắn tin đêm khuya",
+      "kind": "style",
+      "content": "Sau nửa đêm Lan nhắn ngắn hơn nữa, thường chỉ một chữ, và hay gửi ảnh bản vẽ dang dở thay cho lời.",
+      "about": [
+        "char:tran_ngoc_lan"
+      ],
+      "activate": {
+        "on": "scene",
+        "require": {
+          "channel": "texting"
+        }
+      }
+    },
+    {
+      "id": "lan_tien_nha",
+      "title": "Lan và tiền nhà",
+      "kind": "fact",
+      "content": "Lan đang nợ hai tháng tiền nhà, chủ nhà hẹn cuối tuần này tới lấy.",
+      "activate": {
+        "on": "mention",
+        "keys": [
+          "tiền nhà",
+          "chủ nhà"
+        ]
+      },
+      "known_by": [
+        "tran_ngoc_lan"
+      ],
+      "priority": 80
+    },
+    {
+      "id": "meo_khoa",
+      "title": "Con mèo của Khoa",
+      "kind": "fact",
+      "content": "Khoa nuôi một con mèo mướp tên Bánh Bao, hay lẻn sang ban công các căn bên cạnh.",
+      "about": [
+        "char:le_minh_khoa"
+      ],
+      "activate": {
+        "on": "mention",
+        "keys": [
+          "mèo",
+          "Bánh Bao"
+        ]
+      },
+      "links": [
+        "vach_mong"
+      ]
+    }
+  ]
+}
