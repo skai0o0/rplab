@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from contextlib import closing, contextmanager
 import copy
+import hashlib
 import json
 import os
 import sqlite3
@@ -174,6 +175,15 @@ def init_db(db_path: str | None = None) -> str:
                     );
                     CREATE INDEX IF NOT EXISTS idx_memory_atoms_session
                         ON memory_atoms(session_id, turn_id);
+
+                    CREATE TABLE IF NOT EXISTS message_reactions (
+                        session_id TEXT NOT NULL,
+                        turn_id INTEGER NOT NULL,
+                        content_sig TEXT NOT NULL,
+                        level INTEGER NOT NULL,
+                        updated_at REAL NOT NULL,
+                        PRIMARY KEY (session_id, turn_id)
+                    );
                     """
                 )
                 # V4 Phase 4: sessions belong to a vault (NULL = the owner's pre-vault data).
@@ -182,6 +192,53 @@ def init_db(db_path: str | None = None) -> str:
                     conn.execute("ALTER TABLE sessions ADD COLUMN vault_id TEXT")
         _INITIALIZED_PATHS.add(path)
     return path
+
+
+REACTION_LEVELS = (1, 2, 3, 4, 5)
+
+
+def content_sig(content: str) -> str:
+    """Short fingerprint of a message's text: a reaction counts only while the text it rated is unchanged."""
+    return hashlib.sha1(str(content or "").strip().encode("utf-8")).hexdigest()[:16]
+
+
+def set_reaction(session_id: str, turn_id: int, content: str, level: int, *, db_path: str | None = None) -> None:
+    """Rate a character message 1 (rất không hài lòng) .. 5 (rất hài lòng); level 0 removes the rating.
+
+    Kept outside the session row on purpose: rating never bumps simulation_revision, so it can be
+    dropped while a turn is still running without making that turn's commit conflict.
+    """
+    with _LOCK, _db(db_path) as conn, conn:
+        if int(level) == 0:
+            conn.execute("DELETE FROM message_reactions WHERE session_id = ? AND turn_id = ?", (session_id, int(turn_id)))
+            return
+        if int(level) not in REACTION_LEVELS:
+            raise ValueError("Mức cảm xúc phải từ 1 đến 5.")
+        conn.execute(
+            "INSERT INTO message_reactions (session_id, turn_id, content_sig, level, updated_at) VALUES (?, ?, ?, ?, ?)"
+            " ON CONFLICT(session_id, turn_id) DO UPDATE SET content_sig = excluded.content_sig,"
+            " level = excluded.level, updated_at = excluded.updated_at",
+            (session_id, int(turn_id), content_sig(content), int(level), time.time()),
+        )
+
+
+def reactions_for(session_id: str, history: list[dict], *, db_path: str | None = None) -> dict[int, int]:
+    """{turn_id: level} for the messages of ``history`` whose text is still the one that was rated."""
+    if not session_id:
+        return {}
+    with _LOCK, _db(db_path) as conn:
+        rows = conn.execute(
+            "SELECT turn_id, content_sig, level FROM message_reactions WHERE session_id = ?", (session_id,)
+        ).fetchall()
+    stored = {int(r["turn_id"]): (r["content_sig"], int(r["level"])) for r in rows}
+    out: dict[int, int] = {}
+    for m in history or []:
+        tid = m.get("turn_id")
+        if isinstance(tid, int) and tid in stored and m.get("speaker") != "user":
+            sig, level = stored[tid]
+            if sig == content_sig(m.get("content") or ""):
+                out[tid] = level
+    return out
 
 
 def list_sessions(mode: str | None = None, *, limit: int = 200, db_path: str | None = None) -> list[dict]:
@@ -857,6 +914,7 @@ def commit_simulation_turn(session_id: str, request_id: str, revision: int,
                 **({"delivery_state": u_ds} if u_ds else {}),
                 "witnesses": copy.deepcopy(turn.get("user_witnesses") or []),
                 "events": copy.deepcopy(turn.get("user_events") or []),
+                **({"reply_to": copy.deepcopy(turn["user_reply_to"])} if turn.get("user_reply_to") else {}),
                 "stateBefore": copy.deepcopy(original_state),
             })
         _user_meta_keys = (
@@ -865,6 +923,7 @@ def commit_simulation_turn(session_id: str, request_id: str, revision: int,
             "user_channel_type",
             "user_channel_types",
             "user_delivery_state",
+            "user_reply_to",
         )
         assistant_turn = {k: copy.deepcopy(v) for k, v in turn.items() if k not in _user_meta_keys}
         assistant_turn["stateBefore"] = copy.deepcopy(original_state)

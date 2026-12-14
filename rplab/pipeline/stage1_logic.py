@@ -22,6 +22,7 @@ STAGE1_SYSTEM_PROMPT = (
     "# INPUT\n"
     "- message_segments: tin nhắn mới đã được engine chia đoạn [{id:'s1',text}, …]. Trỏ tới id đoạn, KHÔNG chép lại chữ.\n"
     "- user_message, recent_user_history (vài tin gần nhất), clock, user_location, user_sub_zone.\n"
+    "- user_reply_to (nếu có): tin của nhân vật mà người chơi đang trích dẫn để trả lời. player_feedback: cảm xúc người chơi thả lên các tin gần đây.\n"
     "- active_frame: trạng thái tương tác đang diễn ra (state_id, participants, channel_type).\n"
     "- present_npcs (cùng chỗ với người chơi), absent_npcs (ở nơi khác, kèm location_id), known_locations {id:{name,parent,travel_min}}.\n"
     "- candidate_states / candidate_durations / candidate_triggers: danh sách id DUY NHẤT được phép chọn cho các trường tương ứng.\n\n"
@@ -85,14 +86,20 @@ STAGE1_SYSTEM_PROMPT = (
     "condition_change (about='scene', 2-4 options là hệ quả của điều kiện vừa đổi: ai đến/đi, giờ giấc, đồ vật, bí mật bị lộ), "
     "hidden_motive (about=<char_id> có mặt, 2-4 options là động cơ ngầm khả dĩ). Options ngắn, khác nhau rõ, không bịa nhân vật vắng mặt. "
     "Tin nhắn bình thường không có gì đáng hỏi → [].\n"
-    "R9 mọi id (state, duration, trigger, nhân vật, địa điểm) phải lấy đúng từ payload; không có id phù hợp thì dùng null/[] thay vì bịa.\n\n"
+    "R9 mọi id (state, duration, trigger, nhân vật, địa điểm) phải lấy đúng từ payload; không có id phù hợp thì dùng null/[] thay vì bịa.\n"
+    "R10 user_reply_to (nếu có): người chơi đang TRẢ LỜI TRỰC TIẾP tin được trích dẫn của nhân vật đó → nhân vật đó là direct_addressee, "
+    "nằm trong target_ids với priority 1, responder_trigger='direct_address_single' (trừ khi tin cũng gọi thêm người khác).\n"
+    "R11 player_feedback: cảm xúc người chơi thả lên các tin gần đây (1 rất không hài lòng → 5 rất hài lòng). "
+    "Mức 1-2 là tín hiệu SỬA HƯỚNG: xem lại lựa chọn của bạn ở lượt đó; đừng đẩy cảnh tiếp theo hướng tin bị chê, "
+    "đừng để nhân vật vừa bị chê làm người phản ứng chính nếu người chơi không gọi thẳng họ, và đặt 1 câu what_next/hidden_motive "
+    "gợi một hướng khác. Mức 4-5: hướng đó đúng ý, được phép giữ nhịp. Mức 3 hoặc không có: bỏ qua.\n\n"
     "# CÁCH SUY NGHĨ\n"
     "Suy nghĩ ngắn gọn như đang trace code, mỗi bước 1-2 dòng, rồi xuất JSON:\n"
     "1. Duyệt s1..sN: đoạn nào là dẫn truyện, đoạn nào là lời nói; mỗi đoạn đi qua kênh nào, tới ai.\n"
     "2. Có >= 2 kênh khác nhau? → R3. Ngược lại so với active_frame để chọn continue / switch_state / exit_to_default.\n"
     "3. Ai thực sự di chuyển trong dẫn truyện? Tới id nào? (R5)\n"
     "4. Thời gian trôi bao lâu? Chọn nhóm trong candidate_durations và số phút. (R6)\n"
-    "5. Ai được nhắm tới, ai sẽ phản ứng? Chọn target_ids, participant_roles, responder_trigger. (R4)\n"
+    "5. Ai được nhắm tới, ai sẽ phản ứng? Chọn target_ids, participant_roles, responder_trigger. (R4, R10, R11)\n"
     "6. Claims, plans, next_questions nếu có. Kiểm tra lại R9 trước khi xuất."
 )
 
@@ -144,6 +151,32 @@ def _compact_history(msgs: list[dict]) -> list[dict]:
     return out
 
 
+REACTION_LABELS = {1: "rất không hài lòng", 2: "không hài lòng", 3: "bình thường", 4: "hài lòng", 5: "rất hài lòng"}
+
+
+def player_feedback(pack: dict, history: list[dict], *, window: int = 12) -> list[dict]:
+    """The player's 1-5 ratings on recent character messages (oldest first), for Logic and the writer."""
+    chars = pack.get("characters") or {}
+    out = []
+    for m in (history or [])[-window:]:
+        level = m.get("reaction")
+        if m.get("speaker") in chars and level in REACTION_LABELS:
+            text = " ".join(str(m.get("content") or "").split())
+            out.append({
+                "speaker": m["speaker"],
+                "level": level,
+                "label": REACTION_LABELS[level],
+                "excerpt": text[:160] + ("…" if len(text) > 160 else ""),
+            })
+    return out
+
+
+def _reply_to(pack: dict, rt: dict | None) -> dict | None:
+    if isinstance(rt, dict) and rt.get("speaker") in (pack.get("characters") or {}):
+        return {"speaker": rt["speaker"], "excerpt": rt.get("excerpt") or ""}
+    return None
+
+
 def build_stage1_payload(
     pack: dict,
     state: dict,
@@ -154,6 +187,7 @@ def build_stage1_payload(
     candidate_durations: list[dict],
     candidate_triggers: list[dict] | None = None,
     continuity_questions: dict[str, dict],
+    reply_to: dict | None = None,
 ) -> dict[str, Any]:
     """Build compact User-scoped payload (0% hidden NPC secrets)."""
     frame = continuity.get_active_frame(pack, state)
@@ -217,6 +251,8 @@ def build_stage1_payload(
         ],
         # continuity_questions are not sent: their options repeat candidate_* and present_npcs,
         # and the extra choices only made the reasoning model deliberate longer.
+        "player_feedback": player_feedback(pack, history),
+        **({"user_reply_to": reply} if (reply := _reply_to(pack, reply_to)) else {}),
         "recent_user_history": _compact_history(epistemic.project_history(history, ["user"], perspective="user")[-4:]),
         "user_message": user_text,
         "message_segments": msg_segments.for_payload(msg_segments.split(user_text)),
@@ -407,6 +443,7 @@ def run_stage1(
     query_vec: list[float] | None = None,
     camera_location: str | None = None,
     forced_state: str | None = None,
+    reply_to: dict | None = None,
 ) -> dict[str, Any]:
     """Run Stage 1 (User-scoped State Pool RAG + Logic/Decision + Physical Validator)."""
     st = presence.ensure_v3_state(pack, state)
@@ -431,6 +468,7 @@ def run_stage1(
             candidate_durations=cand_durations,
             candidate_triggers=cand_triggers,
             continuity_questions=questions,
+            reply_to=reply_to,
         )
         try:
             with rb.role("logic"):

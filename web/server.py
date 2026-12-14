@@ -306,6 +306,18 @@ def _writer_streams():
     }
 
 
+
+def _reply_target(pack, history, raw):
+    """The character message the player is quoting: {turn_id, speaker, excerpt}, or None when it is not in history."""
+    if not isinstance(raw, dict):
+        return None
+    tid = raw.get("turn_id")
+    msg = next((m for m in reversed(history or []) if m.get("turn_id") == tid and m.get("speaker") != "user"), None)
+    if msg is None or msg.get("speaker") not in (pack.get("characters") or {}):
+        return None
+    text = " ".join(str(msg.get("content") or "").split())
+    return {"turn_id": tid, "speaker": msg["speaker"], "excerpt": text[:180] + ("…" if len(text) > 180 else "")}
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         sys.stderr.write("[rp-lab] " + fmt % args + "\n")
@@ -581,7 +593,7 @@ class Handler(BaseHTTPRequestHandler):
                 history = [
                     {
                         k: copy.deepcopy(m[k])
-                        for k in ("speaker", "turn_id", "content", "channel_type", "delivery_state", "events", "witnesses", "observers")
+                        for k in ("speaker", "turn_id", "content", "channel_type", "delivery_state", "events", "witnesses", "observers", "reply_to")
                         if k in m
                     }
                     for m in group.rp_history(saved[:regen])
@@ -644,6 +656,19 @@ class Handler(BaseHTTPRequestHandler):
                 prev_loc = (state.get("entities") or {}).get("user", {}).get("location_id")
                 prev_day = (state.get("clock") or {}).get("day")
 
+                if user_input and regen is None:
+                    reply_to = _reply_target(pack, history[:-1], req.get("reply_to"))
+                    if reply_to:
+                        history[-1]["reply_to"] = reply_to
+                        if not req.get("force_speaker"):
+                            # Quoting a character's message names who answers next.
+                            req = {**req, "force_speaker": reply_to["speaker"],
+                                   "force_reason": f"người chơi trả lời trích dẫn tin của {reply_to['speaker']}"}
+                if sim and db_is_sim:
+                    levels = db.reactions_for(session_id, history)
+                    for m in history:
+                        if m.get("turn_id") in levels and m.get("speaker") != "user":
+                            m["reaction"] = levels[m["turn_id"]]
                 emit({"type": "phase", "phase": "1", "label": "Pha 1: Đang phân tích & định tuyến..."})
                 group_mode = "scene" if (not sim and o.get("group_mode") == "scene") else "single"
                 embedder = v3_pipeline.make_embedder(key, o, db_path=db.DB_PATH) if sim else None
@@ -687,6 +712,8 @@ class Handler(BaseHTTPRequestHandler):
                         turn_result["user_channel_type"] = history[-1].get("channel_type")
                         turn_result["user_channel_types"] = list(history[-1].get("channel_types") or [])
                         turn_result["user_delivery_state"] = history[-1].get("delivery_state")
+                        if history[-1].get("reply_to"):
+                            turn_result["user_reply_to"] = copy.deepcopy(history[-1]["reply_to"])
                         turn_result["user_witnesses"] = list(history[-1].get("witnesses") or [])
                         turn_result["user_events"] = list(history[-1].get("events") or [])
                     if budget:
@@ -700,6 +727,7 @@ class Handler(BaseHTTPRequestHandler):
                             "user_channel_type",
                             "user_channel_types",
                             "user_delivery_state",
+                            "user_reply_to",
                         )
                     })
                     emit({"type": "turn", **turn_result})
@@ -762,6 +790,8 @@ class Handler(BaseHTTPRequestHandler):
                         turn_result["user_channel_type"] = history[-1].get("channel_type")
                         turn_result["user_channel_types"] = list(history[-1].get("channel_types") or [])
                         turn_result["user_delivery_state"] = history[-1].get("delivery_state")
+                        if history[-1].get("reply_to"):
+                            turn_result["user_reply_to"] = copy.deepcopy(history[-1]["reply_to"])
                         turn_result["user_witnesses"] = list(history[-1].get("witnesses") or [])
                         turn_result["user_events"] = list(history[-1].get("events") or [])
                     if budget:
@@ -775,6 +805,7 @@ class Handler(BaseHTTPRequestHandler):
                             "user_channel_type",
                             "user_channel_types",
                             "user_delivery_state",
+                            "user_reply_to",
                         )
                     })
                     v3_scenes.expire_stale_memory(pack, final_state, current_turn=len(history), closed_scene=False)
@@ -1467,6 +1498,23 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:
                 self._json({"error": str(e)}, 400)
             return
+        if self.path == "/api/group/simulation/react":
+            try:
+                req = json.loads(self._body().decode("utf-8-sig"))
+                sess = db.get_session(req.get("session_id") or "")
+                if not sess:
+                    self._json({"error": "Không tìm thấy phiên lưu"}, 404)
+                    return
+                tid = req.get("turn_id")
+                msg = next((m for m in sess.get("history") or [] if m.get("turn_id") == tid and m.get("speaker") != "user"), None)
+                if msg is None or type(tid) is not int:
+                    self._json({"error": "Không tìm thấy tin cần thả cảm xúc."}, 404)
+                    return
+                db.set_reaction(sess["id"], tid, msg.get("content") or "", int(req.get("level") or 0))
+                self._json({"ok": True, "reactions": db.reactions_for(sess["id"], sess.get("history") or [])})
+            except Exception as e:
+                self._json({"error": str(e)}, 400)
+            return
         if self.path == "/api/group/simulation/delete":
             try:
                 req = json.loads(self._body().decode("utf-8-sig"))
@@ -1774,6 +1822,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not sess:
                     self._json({"error": "Không tìm thấy phiên lưu"}, 404)
                 else:
+                    sess["reactions"] = db.reactions_for(sess["id"], sess.get("history") or [])
                     self._json({"session": sess})
             elif path_only == "/api/db/settings":
                 scope = (qs.get("scope") or ["single"])[0]

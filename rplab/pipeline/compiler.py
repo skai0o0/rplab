@@ -415,6 +415,39 @@ def v3_window_start(n: int) -> int:
     return ((n - V3_WINDOW_MIN) // step) * step
 
 
+_REACTION_TEXT = {1: "rất không hài lòng", 2: "không hài lòng", 3: "bình thường", 4: "hài lòng", 5: "rất hài lòng"}
+
+
+def _player_signals(pack, history, speaker, user):
+    """Zone 4: the message the player is quoting, and how they rated recent messages (V4 chat only)."""
+    parts = []
+    last = history[-1] if history else {}
+    rt = last.get("reply_to") if last.get("speaker") == "user" else None
+    seen = {m.get("turn_id") for m in history if m.get("turn_id") is not None}
+    # Quote text only when this speaker wrote it or witnessed it (history here is already their view).
+    if isinstance(rt, dict) and rt.get("speaker") and (rt["speaker"] == speaker or rt.get("turn_id") in seen):
+        whose = "của bạn" if rt["speaker"] == speaker else f"của {name_of(pack, rt['speaker'])}"
+        parts.append(
+            f"[{user} ĐANG TRẢ LỜI TRÍCH DẪN]\nTin mới nhất của {user} là câu trả lời trực tiếp cho tin {whose}: "
+            f"\"{rt.get('excerpt') or ''}\". Đáp đúng vào chỗ đó."
+        )
+    rated = [
+        m for m in history[-12:]
+        if m.get("speaker") not in (None, "user") and m.get("reaction") in _REACTION_TEXT and m.get("reaction") != 3
+    ][-4:]
+    if rated:
+        lines = []
+        for m in rated:
+            text = " ".join(str(m.get("content") or "").split())
+            lines.append(f"- {name_of(pack, m['speaker'])}: \"{text[:120]}{'…' if len(text) > 120 else ''}\" → {_REACTION_TEXT[m['reaction']]}")
+        parts.append(
+            f"[PHẢN HỒI CỦA {user.upper()}]\n" + "\n".join(lines) + "\n"
+            "Tin bị chê: đổi hướng, đổi giọng hoặc đổi hành động, không lặp lại cái đã bị chê. "
+            "Tin được khen: giữ chất đó nhưng không lặp nguyên văn."
+        )
+    return "\n\n".join(parts)
+
+
 def compile_context_4zones(pack, state, history, dec, active_lore=None, v3_pack=None, lore4=None):
     """Pha 2 (0ms, $0): Bien dich Context Window 4 Zone toi uu KV Cache & Recency Bias."""
     history = rp_history(history)
@@ -460,6 +493,9 @@ def compile_context_4zones(pack, state, history, dec, active_lore=None, v3_pack=
         f"[NGƯỜI CHƠI]\n{user}: {(pack.get('user') or {}).get('persona', '')}",
         "[DÀN NHÂN VẬT (ROSTER 1 DÒNG — không lẫn tính cách)]\n" + ("\n".join(roster_lines) or "(chưa có)"),
     ]
+    if isinstance(v3_pack, dict):
+        # V4 chat UI: creative, character-driven, never servile. Static text, so it stays in the cached prefix.
+        z1_parts.insert(1, "[CÁCH VIẾT]\n" + prompts.get_text("writer.v4_voice"))
     if const_lore:
         z1_parts.append("[LORE THẾ GIỚI CỐ ĐỊNH]\n" + "\n".join(const_lore))
     # Lorebook V4: muc luon bat + khong dieu kien o Zone 1 (tinh, giu prefix cache); con lai o Zone 4
@@ -774,7 +810,8 @@ def compile_context_4zones(pack, state, history, dec, active_lore=None, v3_pack=
         elif eff_state_id == "speakerphone_call":
             dir_lines.append("Cuộc gọi đang BẬT LOA NGOÀI: mọi người có mặt cùng phòng đều nghe rõ cả hai đầu dây.")
     else:
-        dir_lines.append(prompts.get_text("writer.channel_in_person"))
+        # V4 has its own shape (action then dialogue, short, 2 messages for 2 people); legacy keeps its prompt.
+        dir_lines.append(prompts.get_text("writer.v4_shape_in_person" if isinstance(v3_pack, dict) else "writer.channel_in_person"))
         if isinstance(v3_pack, dict):
             dir_lines.append(
                 "Nếu nhân vật đồng thời rút điện thoại nhắn riêng cho ai đó ngay trong lúc đang ở chung phòng, hãy tách phần tin nhắn sau một dòng trống (nêu rõ ngắn gọn đang nhắn cho ai rồi đặt từng dòng tin nhắn dưới dạng `> nội dung tin nhắn`, không ghi nhãn kỹ thuật)."
@@ -936,7 +973,8 @@ def compile_context_4zones(pack, state, history, dec, active_lore=None, v3_pack=
                 f"Xuất vai {sp_name}: (1) Phản ứng trực diện cường độ hiện trường, bỏ việc vặt khi có biến cố; "
                 f"(2) Chỉ dùng dữ kiện đã chứng kiến & đúng vị trí/thời gian; "
                 f"(3) Tạo 1 bước ngoặt hành động/thoại, không lặp đạo cụ 2 lượt gần nhất; "
-                f"(4) Khóa đúng xưng hô ở trên; (5) Đúng định dạng & độ dài kênh, không kết bằng câu hỏi trợ lý."
+                f"(4) Khóa đúng xưng hô ở trên; (5) Đúng HÌNH DẠNG TIN của kênh (ngắn như tin nhắn: hành động rồi thoại), "
+                f"không kết bằng câu hỏi trợ lý."
             )
         else:
             tail_parts.append(prompts.render("writer.tail_character", speaker_name=sp_name))
@@ -953,7 +991,8 @@ def compile_context_4zones(pack, state, history, dec, active_lore=None, v3_pack=
     z4_psych = v3_pack.get("psychology_block", "") if isinstance(v3_pack, dict) else ""
     z4_director = v3_pack.get("director_block", "") if isinstance(v3_pack, dict) else ""
     z4_speaker_block = "\n\n".join(p for p in [z4_speaker, z4_psych] if p)
-    zone4 = "\n\n".join(p for p in [z4_state, z4_lore, z4_mem, z4_rag, z4_dir, z4_speaker_block, z4_pronouns, z4_director, z4_tail] if p)
+    z4_player = _player_signals(pack, history, sp, user) if isinstance(v3_pack, dict) else ""
+    zone4 = "\n\n".join(p for p in [z4_state, z4_lore, z4_mem, z4_rag, z4_dir, z4_speaker_block, z4_pronouns, z4_director, z4_player, z4_tail] if p)
 
     return [
         {"role": "system", "content": zone1},

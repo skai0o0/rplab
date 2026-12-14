@@ -58,6 +58,20 @@
       "placeholders": [],
       "text": "KÊNH TRỰC TIẾP: Đặt TOÀN BỘ phần dẫn truyện, hành động, biểu cảm và cảm quan trong cặp dấu sao `*...*`; đặt lời thoại nói ra miệng trong dấu ngoặc kép \"...\"; tách nhịp hành động/thoại bằng một dòng trống (`\\n\\n`). Viết súc tích tối đa **1–2 đoạn ngắn** (~80–160 từ), KHÔNG bắt chước độ dài nếu mở đầu hay tin trước đó dài; không ghi tên ở đầu."
     },
+    "writer.v4_voice": {
+      "group": "writer",
+      "title": "Cách viết V4 (Zone 1)",
+      "desc": "Giọng văn cho giao diện nhắn tin V4: sáng tạo theo cá tính, không chiều người chơi. Nằm ở Zone 1 (tĩnh, giữ cache).",
+      "placeholders": [],
+      "text": "CÁCH VIẾT (ứng dụng nhắn tin nhóm): mỗi lượt là một tin chat của đúng một nhân vật, đọc như một khung hình phim chứ không phải đoạn văn.\n- Sáng tạo từ cá tính: chọn chi tiết cụ thể, bất ngờ mà chỉ nhân vật này mới làm hoặc nói (thói quen, đồ vật mang theo, cách nói riêng trong hồ sơ). Một hình ảnh sắc nét hơn ba tính từ. Tránh sáo ngữ như 'tim đập thình thịch', 'khẽ mỉm cười', 'ánh mắt phức tạp', 'không khí như ngưng đọng'.\n- Văn phong được bơm vào ([VĂN PHONG & LUẬT THẾ GIỚI], giọng nói và câu mẫu trong hồ sơ nhân vật) là chuẩn: theo đúng nhịp câu, từ lóng, độ thô hay độ dịu của nó.\n- Nhân vật có ý chí riêng: không chiều người chơi chỉ vì họ là người chơi. Được trêu, cãi, từ chối, ra điều kiện, im lặng, dỗi đúng tính cách và mức quan hệ; cũng được chủ động gợi chuyện, đề nghị, khiêu khích.\n- Không kể cảm xúc bằng lời ('cô cảm thấy bối rối'): cho thấy qua hành động và câu thoại."
+    },
+    "writer.v4_shape_in_person": {
+      "group": "writer",
+      "title": "Hình dạng tin V4 (kênh trực tiếp)",
+      "desc": "Thay cho chỉ dẫn kênh trực tiếp khi chơi trên V4: hành động rồi thoại, ngắn như tin nhắn, tách 2 tin khi nói với 2 người.",
+      "placeholders": [],
+      "text": "HÌNH DẠNG TIN (kênh trực tiếp), ngắn gọn như tin nhắn:\n1) Một dòng `*hành động*`: một hành động hoặc một chuỗi hành động nối tiếp nhau theo thời gian (1–2 câu, động từ mạnh, không liệt kê cảm xúc).\n2) Dòng trống, rồi lời thoại \"...\" (1–3 câu ngắn, khẩu ngữ, đúng giọng nhân vật). Có thể bỏ thoại khi im lặng nặng ký hơn, hoặc bỏ hành động khi chỉ cần nói.\nKhông viết đoạn văn dài, không lặp ý, không kể lại điều người chơi vừa làm, không ghi tên ở đầu.\nNếu lượt này cần nói với HAI người khác nhau (vd đáp người chơi rồi quay sang người khác), viết 2 tin, mỗi tin hướng về đúng 1 người theo hình dạng trên, ngăn cách bằng một dòng chỉ có `---`. Tối đa 2 tin."
+    },
     "writer.stay_in_character": {
       "group": "writer",
       "title": "Nhắc đóng đúng vai",

@@ -84,6 +84,11 @@ export const api = {
     post('/api/group/simulation/relocate', { session_id: session.id, simulation_revision: session.state.simulation_revision || 0 })
       .then(r => json<{ ok: boolean; state: SimState; moves: RelocateMove[]; cost: number }>(r)),
 
+  /** Rate a character message 1-5 (0 clears). Never touches the session revision, so it is safe mid-turn. */
+  react: (session: Session, turnId: number, level: number) =>
+    post('/api/group/simulation/react', { session_id: session.id, turn_id: turnId, level })
+      .then(r => json<{ ok: boolean; reactions: Record<string, number> }>(r)).then(b => b.reactions || {}),
+
   deleteMessage: (session: Session, index: number) =>
     post('/api/group/simulation/delete', { session_id: session.id, simulation_revision: session.state.simulation_revision || 0, index })
       .then(r => json<{ ok: boolean; state: SimState; history: Message[] }>(r)),
@@ -138,6 +143,8 @@ export type TurnRequest = {
   signal?: AbortSignal;
   /** Called for every chunk the server sends, heartbeats included. */
   onActivity?: () => void;
+  /** The character message the player is answering; that character speaks next. */
+  replyTo?: { turn_id: number } | null;
 };
 
 /** Stream one turn; calls ``onEvent`` for every SSE frame. */
@@ -158,6 +165,7 @@ export async function streamTurn(req: TurnRequest, onEvent: (ev: StreamEvent) =>
     options: req.options,
     lorebooks: [],
     lore4: true,
+    ...(req.replyTo && req.userMsg ? { reply_to: { turn_id: req.replyTo.turn_id } } : {}),
     ...(depth === 0 ? req.director || {} : {}),
   };
   const res = await fetch('/api/group/turn', {

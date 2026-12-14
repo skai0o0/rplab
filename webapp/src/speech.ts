@@ -6,6 +6,7 @@
  *   ~"lời thì thầm"~      whisper
  *   `suy nghĩ`            inner thought
  *   !!"la hét"!!          shout
+ *   ---                   on its own line: start a second message (one per person addressed)
  * Text without markers renders as before. The message's delivery_state fills in when the model
  * leaves the markers out: a voice_call turn becomes a call card, a private_whisper turn whispers.
  */
@@ -18,6 +19,8 @@ export type Segment =
   | { kind: 'call'; status: CallStatus; body: string };
 
 const SMS_LINE = /^\s*>\s?(.*)$/;
+/** A line of only dashes: the writer split its turn into two messages (one per person addressed). */
+const SPLIT_LINE = /^\s*-{3,}\s*$/;
 const CALL_OPEN = /^\s*\[\s*cuộc\s+gọi\s*[:：\-–]\s*([^\]]*)\]\s*$/i;
 const CALL_CLOSE = /^\s*\[\s*(?:hết|kết\s+thúc)\s+cuộc\s+gọi[^\]]*\]\s*$/i;
 const CALL_STATES = new Set(['voice_call', 'video_call', 'speakerphone_call']);
@@ -58,6 +61,7 @@ export function parseSpeech(content: string, deliveryState?: string): Segment[] 
       else call.body.push(line);
       continue;
     }
+    if (SPLIT_LINE.test(line)) { flushSms(); flushText(); continue; }
     const open = line.match(CALL_OPEN);
     if (open) { flushSms(); flushText(); call = { status: callStatus(open[1]), body: [] }; continue; }
     const m = line.match(SMS_LINE);

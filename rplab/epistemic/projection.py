@@ -159,7 +159,7 @@ def project_history(
             else:
                 content = str(msg.get("content") or "").strip() if author == "user" or "user" in (msg.get("witnesses") or ["user"]) else ""
             if content:
-                projected.append({"speaker": author, "content": content, "turn_id": msg.get("turn_id")})
+                projected.append(_player_meta(msg, {"speaker": author, "content": content, "turn_id": msg.get("turn_id")}))
             continue
 
         # Witness perspective (Stage 2 & Writer)
@@ -204,9 +204,18 @@ def project_history(
                 entry["channel_type"] = msg["channel_type"]
             if msg.get("turn_id") is not None:
                 entry["turn_id"] = msg.get("turn_id")
-            projected.append(entry)
+            projected.append(_player_meta(msg, entry))
 
     return projected
+
+
+def _player_meta(msg: dict, entry: dict) -> dict:
+    """Carry the player's own signals on a visible message: the message they quoted, their 1-5 rating."""
+    if isinstance(msg.get("reply_to"), dict):
+        entry["reply_to"] = msg["reply_to"]
+    if msg.get("reaction") in (1, 2, 3, 4, 5):
+        entry["reaction"] = msg["reaction"]
+    return entry
 
 
 def build_npc_reply_events(

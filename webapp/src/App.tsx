@@ -81,6 +81,11 @@ export default function App() {
   const [steps, setSteps] = useState<PhaseStep[]>([]);
   const [seenUpTo, setSeenUpTo] = useState(0); // messages before this index were there when the chat opened
   const abortRef = useRef<AbortController | null>(null);
+  type Quote = { turn_id: number; speaker: string; excerpt: string };
+  const [replyTo, setReplyTo] = useState<Quote | null>(null);
+  const [pendingReply, setPendingReply] = useState<Quote | null>(null);
+  /** Set when the player rates a message 1-2 while a chain of replies is running: the chain stops there. */
+  const haltChain = useRef(false);
   const sessionRef = useRef<Session | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const noteId = useRef(0);
@@ -101,6 +106,7 @@ export default function App() {
     setNotes([]);
     setHideFrom(null);
     setCamera(null);
+    setReplyTo(null);
     localStorage.setItem('rplab.v4.session', id);
     setTab('chat');
   }, []);
@@ -142,10 +148,12 @@ export default function App() {
     return castIds(pack).find(id => fold(id) === q || fold(nameOf(pack, id)) === q || fold(nameOf(pack, id).split(/\s+/).pop() || '') === q) || null;
   };
 
-  const runTurn = useCallback(async (userMsg: string, forceSpeaker: string | null, depth: number, reason: string | null, regenIndex: number | null = null, note?: string) => {
+  const runTurn = useCallback(async (userMsg: string, forceSpeaker: string | null, depth: number, reason: string | null, regenIndex: number | null = null, note?: string, quote?: Quote | null) => {
     const s = sessionRef.current;
     if (!s) return;
+    if (depth === 0) haltChain.current = false;
     setBusy(true);
+    setPendingReply(userMsg && quote ? quote : null);
     if (regenIndex != null) setHideFrom(regenIndex); // hide the replaced messages at once
     if (userMsg) setPendingUser(userMsg);
     const msg: Message = { speaker: forceSpeaker || NARRATOR, content: '' };
@@ -171,6 +179,7 @@ export default function App() {
     try {
       await streamTurn({
         session: s, options, userMsg, forceSpeaker, forceReason: reason, depth, regenerateIndex: regenIndex, signal: ctrl.signal,
+        replyTo: quote || null,
         onActivity: () => { lastByte = Date.now(); },
         director: { ...(camera ? { camera_location: camera } : {}), ...(note ? { director_note: note } : {}) },
       }, ev => {
@@ -232,7 +241,9 @@ export default function App() {
       const chainMax = Number(options.chain_max) || 0;
       const nxt = info.next_speaker;
       const canChain = depth < chainMax || (!!info.collective_all && depth < 7);
-      if (regenIndex == null && nxt && chainMax > 0 && canChain && fresh) {
+      if (nxt && haltChain.current) {
+        addNote('Đã dừng chuỗi phản ứng vì bạn không hài lòng với tin vừa rồi. Lượt sau sẽ tính tới phản hồi đó.');
+      } else if (regenIndex == null && nxt && chainMax > 0 && canChain && fresh) {
         sessionRef.current = fresh;
         runTurn('', nxt, depth + 1, 'phản ứng dây chuyền: ' + (info.next_why || 'chen vào sau lượt trước'));
       }
@@ -251,7 +262,11 @@ export default function App() {
     if (!s) return;
     const head = text.split(/\s+/)[0].toLowerCase();
     const arg = text.slice(head.length).trim();
-    if (!text.startsWith('/')) return runTurn(text, null, 0, null);
+    if (!text.startsWith('/')) {
+      const q = replyTo;
+      setReplyTo(null);
+      return runTurn(text, null, 0, null, null, undefined, q);
+    }
     try {
       if (SERVER_DIRECTOR.includes(head)) {
         const r = await api.director(s, text);
@@ -376,6 +391,18 @@ export default function App() {
                           const r = await api.editMessage(s, i, content);
                           setSession(cur => (cur && cur.id === s.id ? { ...cur, state: r.state, history: r.history } : cur));
                         } : undefined}
+                        onReply={m.speaker !== 'user' && m.speaker !== NARRATOR && typeof m.turn_id === 'number' && m.in_context !== false ? () => {
+                          const text = String(m.content || '').replace(/\s+/g, ' ').trim();
+                          setReplyTo({ turn_id: m.turn_id as number, speaker: m.speaker, excerpt: text.length > 90 ? text.slice(0, 90) + '…' : text });
+                        } : undefined}
+                        reaction={typeof m.turn_id === 'number' ? session?.reactions?.[String(m.turn_id)] : undefined}
+                        onReact={m.speaker !== 'user' && typeof m.turn_id === 'number' ? async level => {
+                          const s = sessionRef.current;
+                          if (!s) return;
+                          const reactions = await api.react(s, m.turn_id as number, level);
+                          if (busy && level > 0 && level <= 2) haltChain.current = true;
+                          setSession(cur => (cur && cur.id === s.id ? { ...cur, reactions } : cur));
+                        } : undefined}
                         onDelete={!busy ? async () => {
                           const s = sessionRef.current;
                           if (!s) return;
@@ -388,7 +415,7 @@ export default function App() {
                     </div>
                   ))}
                   {notes.filter(n => n.afterIndex < 0).map(n => <SystemNote key={n.id} text={n.text} error={n.error} />)}
-                  {pendingUser && <Bubble pack={session?.pack || null} msg={{ speaker: 'user', content: pendingUser }} streaming />}
+                  {pendingUser && <Bubble pack={session?.pack || null} msg={{ speaker: 'user', content: pendingUser, ...(pendingReply ? { reply_to: pendingReply } : {}) }} streaming />}
                   <AnimatePresence>
                     {live && !live.content && <Typing key="typing" pack={session?.pack || null} id={live.speaker === NARRATOR ? null : live.speaker} label={phase} />}
                   </AnimatePresence>
@@ -401,6 +428,8 @@ export default function App() {
                   {live && live.content && <Bubble pack={session?.pack || null} msg={live} streaming debug={debug} steps={steps} />}
                 </div>
                 <Composer busy={busy} onSend={send} onStop={() => abortRef.current?.abort()}
+                  quote={replyTo ? { name: nameOf(session?.pack || null, replyTo.speaker), excerpt: replyTo.excerpt } : null}
+                  onClearQuote={() => setReplyTo(null)}
                   onContinue={() => { if (sessionRef.current) runTurn('', null, 0, null); }} mentionNames={mentionNames} />
               </div>
               {rightDock && <aside className="dock dock-right">{rightPane}</aside>}

@@ -13,6 +13,8 @@ export type Message = {
   ambient?: { text: string; ids?: string[]; source?: string } | null;
   in_context?: boolean;
   cmd?: string;
+  /** The character message the player quoted to answer (player messages only). */
+  reply_to?: { turn_id: number; speaker: string; excerpt: string };
   [key: string]: unknown;
 };
 
@@ -52,6 +54,8 @@ export type Session = {
   history: Message[];
   turn_count?: number;
   updated_at?: number;
+  /** Player's 1-5 rating per character message, keyed by turn_id. */
+  reactions?: Record<string, number>;
 };
 
 export type SessionMeta = { id: string; mode: string; title: string; turn_count: number; updated_at: number };

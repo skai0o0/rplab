@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from 'motion/react';
 import { useMemo, useRef, useState } from 'react';
-import { IconContinue, IconSend, IconStop } from './Icons';
+import { IconClose, IconContinue, IconReply, IconSend, IconStop } from './Icons';
 
 export const COMMANDS: { cmd: string; desc: string }[] = [
   { cmd: '/say @', desc: 'NPC nói tiếp, kèm hướng' },
@@ -28,9 +28,12 @@ type Props = {
   /** Send nothing and let the characters carry the scene on. */
   onContinue: () => void;
   mentionNames: string[];
+  /** The character message being answered (Trả lời): shown above the box until sent or cleared. */
+  quote?: { name: string; excerpt: string } | null;
+  onClearQuote?: () => void;
 };
 
-export function Composer({ busy, onSend, onStop, onContinue, mentionNames }: Props) {
+export function Composer({ busy, onSend, onStop, onContinue, mentionNames, quote, onClearQuote }: Props) {
   const [text, setText] = useState('');
   const [active, setActive] = useState(0);
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -64,7 +67,14 @@ export function Composer({ busy, onSend, onStop, onContinue, mentionNames }: Pro
   };
 
   return (
-    <div className="composer">
+    <div className={`composer ${quote ? 'quoting' : ''}`}>
+      {quote && (
+        <div className="quote-chip">
+          <IconReply size={14} />
+          <span>Trả lời <b>{quote.name}</b>: {quote.excerpt}</span>
+          <button type="button" onClick={onClearQuote} aria-label="Bỏ trích dẫn" title="Bỏ trích dẫn"><IconClose size={14} /></button>
+        </div>
+      )}
       <AnimatePresence>
         {suggestions.length > 0 && (
           <motion.ul className="suggest" role="listbox" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 6 }} transition={{ duration: 0.15 }}>
@@ -90,9 +100,11 @@ export function Composer({ busy, onSend, onStop, onContinue, mentionNames }: Pro
           } else if (suggestions.length && e.key === 'Tab') {
             e.preventDefault();
             pick(suggestions[active].cmd);
+          } else if (e.key === 'Escape' && quote) {
+            onClearQuote?.();
           } else if (e.key === 'Enter' && !e.shiftKey) {
             e.preventDefault();
-            if (!text.trim()) { if (!busy) onContinue(); return; }
+            if (!text.trim()) { if (!busy && !quote) onContinue(); return; }
             if (suggestions.length && text.trim() !== suggestions[active].cmd.trim() && !text.includes(' ')) pick(suggestions[active].cmd);
             else submit();
           }

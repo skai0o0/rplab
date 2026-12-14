@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Message, Pack } from '../types';
 import { formatRp, hueOf, initials, nameOf, NARRATOR } from '../world';
 import { parseSpeech, formatSpeech } from '../speech';
-import { IconCopy, IconEye, IconPen, IconRegen, IconTrash } from './Icons';
+import { IconCopy, IconEye, IconFace, IconPen, IconReact, IconRegen, IconReply, IconTrash } from './Icons';
 import { CallCard, PhoneTexts } from './Speech';
 import { DebugPanel, turnCost, type PhaseStep } from './Debug';
 
@@ -36,7 +36,21 @@ type BubbleProps = {
   onEdit?: (content: string) => Promise<void>;
   /** Remove this message from the session; rejects with a readable error. */
   onDelete?: () => Promise<void>;
+  /** Quote this character message in the composer: that character answers next. */
+  onReply?: () => void;
+  /** The player's 1-5 rating of this message, if any. */
+  reaction?: number;
+  /** Rate the message 1-5, or 0 to clear. */
+  onReact?: (level: number) => Promise<void>;
 };
+
+export const REACTIONS: { level: number; label: string }[] = [
+  { level: 1, label: 'Rất không hài lòng' },
+  { level: 2, label: 'Không hài lòng' },
+  { level: 3, label: 'Bình thường' },
+  { level: 4, label: 'Hài lòng' },
+  { level: 5, label: 'Rất hài lòng' },
+];
 
 export function Bubble(props: BubbleProps) {
   const { msg, pack, streaming } = props;
@@ -48,9 +62,21 @@ export function Bubble(props: BubbleProps) {
   return <SpokenBubble {...props} />;
 }
 
-function SpokenBubble({ pack, msg, streaming, fresh, debug, steps, onRegen, onXray, onEdit, onDelete }: BubbleProps) {
+function SpokenBubble({ pack, msg, streaming, fresh, debug, steps, onRegen, onXray, onEdit, onDelete, onReply, reaction, onReact }: BubbleProps) {
   const reduce = useReducedMotion();
   const [held, setHeld] = useState(false);
+  const [picking, setPicking] = useState(false);
+  const [reactError, setReactError] = useState('');
+  const react = async (level: number) => {
+    if (!onReact) return;
+    setPicking(false);
+    setReactError('');
+    try {
+      await onReact(level === reaction ? 0 : level);
+    } catch (e) {
+      setReactError((e as Error).message || 'Không thả được cảm xúc.');
+    }
+  };
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [delError, setDelError] = useState('');
@@ -91,10 +117,16 @@ function SpokenBubble({ pack, msg, streaming, fresh, debug, steps, onRegen, onXr
       {!mine && !narrator && <Avatar pack={pack} id={msg.speaker} />}
       <div className={`bubble-wrap ${held ? 'held' : ''}`}>
         {!mine && !narrator && <div className="who">{nameOf(pack, msg.speaker)}</div>}
+        {mine && msg.reply_to && (
+          <div className="reply-quote" title="Đang trả lời tin này">
+            <IconReply size={13} />
+            <span><b>{nameOf(pack, msg.reply_to.speaker)}</b> {msg.reply_to.excerpt}</span>
+          </div>
+        )}
         {editing && onEdit ? (
           <EditBox initial={msg.content || ''} onCancel={() => setEditing(false)}
             onSave={async text => { await onEdit(text); setEditing(false); }} />
-        ) : segments && segments.some(s => s.kind !== 'text') ? (
+        ) : segments && (segments.length > 1 || segments.some(s => s.kind !== 'text')) ? (
           <div className="sp-stack">
             {segments.map((seg, k) => seg.kind === 'sms' ? (
               <PhoneTexts key={k} sender={who} lines={seg.lines} fresh={fresh} streaming={streaming} />
@@ -113,10 +145,29 @@ function SpokenBubble({ pack, msg, streaming, fresh, debug, steps, onRegen, onXr
             ) : null}
           </div>
         )}
+        {!mine && reaction ? (
+          <button type="button" className={`reaction-badge lv${reaction}`} onClick={() => setPicking(p => !p)}
+            title={REACTIONS[reaction - 1]?.label} aria-label={`Cảm xúc của bạn: ${REACTIONS[reaction - 1]?.label}`}>
+            <IconFace level={reaction} size={16} />
+          </button>
+        ) : null}
+        {picking && onReact && (
+          <div className="react-pop" role="group" aria-label="Thả cảm xúc">
+            {REACTIONS.map(r => (
+              <button key={r.level} type="button" className={`lv${r.level} ${r.level === reaction ? 'on' : ''}`}
+                onClick={() => react(r.level)} title={r.label} aria-label={r.label} aria-pressed={r.level === reaction}>
+                <IconFace level={r.level} size={22} />
+              </button>
+            ))}
+          </div>
+        )}
+        {reactError && <div className="del-error" role="alert">{reactError}</div>}
         {!mine && debug && <DebugPanel pack={pack} msg={msg} steps={streaming ? steps : undefined} live={streaming} />}
         {!mine && !debug && !streaming && turnCost(msg) != null && <div className="msg-cost" title="Chi phí lượt này">${turnCost(msg)!.toFixed(5)}</div>}
         {!streaming && !editing && (
           <div className="actions" role="toolbar" aria-label="Thao tác tin nhắn">
+            {onReply && <button type="button" onClick={() => { setHeld(false); onReply(); }} title="Trả lời tin này" aria-label="Trả lời tin này"><IconReply size={16} /></button>}
+            {onReact && <button type="button" onClick={() => setPicking(p => !p)} title="Thả cảm xúc" aria-label="Thả cảm xúc" aria-expanded={picking}><IconReact size={16} /></button>}
             {onEdit && <button type="button" onClick={() => { setHeld(false); setEditing(true); }} title="Chỉnh sửa" aria-label="Chỉnh sửa"><IconPen size={16} /></button>}
             {onRegen && <button type="button" onClick={onRegen} title="Tạo lại" aria-label="Tạo lại"><IconRegen size={16} /></button>}
             <button type="button" onClick={copy} title="Sao chép" aria-label="Sao chép"><IconCopy size={16} /></button>

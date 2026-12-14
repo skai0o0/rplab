@@ -75,6 +75,7 @@ class InteractionStatesAndTextingTests(unittest.TestCase):
                 self.assertIn("KÊNH NHẮN TIN", z4)
                 self.assertNotIn("SPOKEN_VOICE_STYLE", z4)
                 self.assertNotIn("KÊNH TRỰC TIẾP", z4)
+                self.assertNotIn("HÌNH DẠNG TIN (kênh trực tiếp)", z4)
 
         # Group chat phrasings
         for gmsg in (
@@ -172,7 +173,7 @@ class InteractionStatesAndTextingTests(unittest.TestCase):
         self.assertEqual(state["active_channel"]["medium"], "spoken")
         self.assertEqual(d4["speaker"], "duong_ngoc_anh")
         msgs4, _, _, _, _ = turn_pipeline.compile_turn(pack, state, history, d4, [], {})
-        self.assertIn("KÊNH TRỰC TIẾP", msgs4[2]["content"])
+        self.assertIn("HÌNH DẠNG TIN (kênh trực tiếp)", msgs4[2]["content"])
         self.assertIn("SPOKEN_ANH_STYLE", msgs4[2]["content"])
 
     def test_voice_video_and_speakerphone_calls_use_spoken_voice_not_texting(self):

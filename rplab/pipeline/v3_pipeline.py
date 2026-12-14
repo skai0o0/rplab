@@ -816,6 +816,7 @@ def route_v3_turn(
             embedder=embedder,
             use_logic_llm=use_logic,
             camera_location=camera_location,
+            reply_to=history[-1].get("reply_to") if history else None,
             forced_state=(
                 channel_override if channel_override in continuity.CALL_STATES
                 else {"dm_text": "remote_dm", "group_text": "remote_group", "in_person": "public_room"}.get(channel_override)

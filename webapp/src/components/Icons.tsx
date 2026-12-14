@@ -101,3 +101,27 @@ export const IconUsers = ({ size }: P) => (
 export const IconLayout = ({ size }: P) => (
   <svg {...base(size)}><rect x="3" y="4" width="18" height="16" rx="2.5" /><path d="M8.5 4v16M15.5 4v16" /></svg>
 );
+export const IconReply = ({ size }: P) => (
+  <svg {...base(size)}><path d="M10 8 5 12.5 10 17" /><path d="M5.5 12.5H14a5 5 0 0 1 5 5V19" /></svg>
+);
+
+/** Five-step satisfaction faces, 1 = rất không hài lòng … 5 = rất hài lòng. */
+const MOUTHS: Record<number, string> = {
+  1: 'M8 17c1.2-2.2 6.8-2.2 8 0',
+  2: 'M8.5 16.2c1.4-1 5.6-1 7 0',
+  3: 'M8.5 15.5h7',
+  4: 'M8.5 14.6c1.4 1.3 5.6 1.3 7 0',
+  5: 'M7.8 13.8c.8 3.6 7.6 3.6 8.4 0Z',
+};
+export const IconFace = ({ size, level }: P & { level: number }) => (
+  <svg {...base(size)}>
+    <circle cx="12" cy="12" r="9" />
+    {level === 1 && <path d="M7.5 8.6 10 9.6M16.5 8.6 14 9.6" />}
+    <circle cx="9" cy="10.5" r=".9" fill="currentColor" stroke="none" />
+    <circle cx="15" cy="10.5" r=".9" fill="currentColor" stroke="none" />
+    <path d={MOUTHS[level] || MOUTHS[3]} />
+  </svg>
+);
+export const IconReact = ({ size }: P) => (
+  <svg {...base(size)}><path d="M20.5 11.5A8.5 8.5 0 1 1 12.5 3.5" /><path d="M9 14.5c1.6 1.6 4.4 1.6 6 0" /><circle cx="9" cy="10" r=".8" fill="currentColor" stroke="none" /><circle cx="15" cy="10" r=".8" fill="currentColor" stroke="none" /><path d="M19 2.5v5M16.5 5h5" /></svg>
+);
