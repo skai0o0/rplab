@@ -420,3 +420,13 @@ button.ed-issue:hover { transform: translateX(2px); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; scroll-behavior: auto !important; }
 }
+
+/* Model settings (World tab) */
+.ms h3 { font-size: 14.5px; margin: 16px 0 2px; color: var(--text); }
+.ms h3:first-child { margin-top: 4px; }
+.ms .field select { border: 1px solid var(--line); background: var(--surface-2); color: var(--text); border-radius: 12px; padding: 9px 12px; font: inherit; }
+.ms-row { display: flex; gap: 6px; align-items: center; }
+.ms-row input { flex: 1; min-width: 0; }
+.ms-two { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; }
+.ms-err { color: var(--danger); }
+.ms small { font-size: 12px; }

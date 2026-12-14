@@ -1,0 +1,186 @@
+import { useEffect, useId, useState } from 'react';
+import { api } from '../api';
+import { IconRegen } from './Icons';
+
+/** Model routing for the 3-role turn (Writer, Decision, Logic) plus embeddings, saved per vault. */
+type S = Record<string, any>;
+
+const PROVIDERS: [string, string][] = [
+  ['openrouter', 'OpenRouter'],
+  ['agy_byom', 'agy-byom (ChatGPT Sub / Local)'],
+  ['google', 'Google AI Studio'],
+  ['vertex', 'Vertex AI (express, API key)'],
+  ['custom', 'OpenAI-compatible (tuỳ chỉnh)'],
+];
+const WRITER_REASONING: [string, string][] = [
+  ['off', 'Tắt'], ['auto', 'Tự động'], ['low', 'low'], ['medium', 'medium'], ['high', 'high (khuyên dùng)'], ['xhigh', 'xhigh'], ['max', 'max'],
+];
+const LOGIC_REASONING: [string, string][] = [
+  ['off', 'Tắt'], ['auto', 'Tự động'], ['low', 'low'], ['medium', 'medium (khuyên dùng)'], ['high', 'high'], ['xhigh', 'xhigh'],
+];
+const DECISION_PRESETS = [
+  'microsoft/microsoft-decision-1.1', 'microsoft/microsoft-decision-1', 'typesafe/jev-1.14',
+  'openai/gpt-6-luna-decisions', 'google/gemini-decision-1',
+];
+const LOGIC_PRESETS: Record<string, string[]> = { openrouter: ['deepseek/deepseek-v4.1-flash-1017'], agy_byom: ['gpt-6-luna'] };
+
+/** Same defaults the engine falls back to, so the form shows what actually runs. */
+export function withDefaults(s: S): S {
+  const exProv = s.extract_provider || 'openrouter';
+  return {
+    ...s,
+    provider: s.provider || 'openrouter',
+    reasoning: s.reasoning || 'high',
+    director_model: s.director_model || 'microsoft/microsoft-decision-1',
+    extract_provider: exProv,
+    extract_model: s.extract_model || (exProv === 'openrouter' ? 'deepseek/deepseek-v4.1-flash-1017' : exProv === 'agy_byom' ? 'gpt-6-luna' : ''),
+    extract_reasoning: s.extract_reasoning || 'medium',
+    extract_max_tokens: s.extract_max_tokens || 3200,
+    use_logic_llm: s.use_logic_llm !== false,
+    embed_model: s.embed_model || 'qwen/qwen3-embedding-8b',
+  };
+}
+
+function ModelInput({ label, hint, value, onChange, provider, presets }: {
+  label: string; hint?: string; value: string; onChange: (v: string) => void; provider: string; presets?: string[];
+}) {
+  const listId = useId();
+  const [items, setItems] = useState<{ id: string; label?: string }[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [err, setErr] = useState('');
+  useEffect(() => { setItems([]); setErr(''); }, [provider]);
+  const load = async () => {
+    setLoading(true);
+    setErr('');
+    try {
+      setItems(await api.models(provider));
+    } catch (e) {
+      setErr('Không tải được danh sách: ' + (e as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  };
+  const options = items.length ? items : (presets || []).map(id => ({ id, label: id }));
+  return (
+    <label className="field">
+      <span>{label}</span>
+      <span className="ms-row">
+        <input value={value} list={listId} onChange={e => onChange(e.target.value)} spellCheck={false} autoComplete="off" />
+        {provider !== 'custom' && provider !== 'none' && (
+          <button type="button" className="icon-btn" onClick={load} disabled={loading} title="Tải danh sách model" aria-label="Tải danh sách model">
+            <IconRegen size={16} />
+          </button>
+        )}
+      </span>
+      <datalist id={listId}>{options.map(o => <option key={o.id} value={o.id} label={o.label || o.id} />)}</datalist>
+      {hint && <small className="muted">{hint}</small>}
+      {err && <small className="ms-err">{err}</small>}
+    </label>
+  );
+}
+
+function Select({ label, value, options, onChange }: { label: string; value: string; options: [string, string][]; onChange: (v: string) => void }) {
+  return (
+    <label className="field">
+      <span>{label}</span>
+      <select value={value} onChange={e => onChange(e.target.value)}>
+        {options.map(([v, t]) => <option key={v} value={v}>{t}</option>)}
+      </select>
+    </label>
+  );
+}
+
+function Text({ label, value, onChange, type = 'text', placeholder }: {
+  label: string; value: string; onChange: (v: string) => void; type?: string; placeholder?: string;
+}) {
+  return (
+    <label className="field">
+      <span>{label}</span>
+      <input type={type} value={value} placeholder={placeholder} autoComplete="off" spellCheck={false} onChange={e => onChange(e.target.value)} />
+    </label>
+  );
+}
+
+export function ModelSettings({ onSaved }: { onSaved: (settings: S) => void }) {
+  const [saved, setSaved] = useState<S | null>(null);
+  const [form, setForm] = useState<S>({});
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
+
+  useEffect(() => {
+    api.settings()
+      .then(r => { const d = (r.data as S) || {}; setSaved(d); setForm(withDefaults(d)); })
+      .catch(e => setMsg((e as Error).message));
+  }, []);
+
+  if (!saved) return <p className="muted">{msg || 'Đang tải cài đặt…'}</p>;
+
+  const set = (k: string) => (v: unknown) => { setForm(f => ({ ...f, [k]: v })); setMsg(''); };
+  const dirty = JSON.stringify(withDefaults(saved)) !== JSON.stringify(form);
+  const save = async () => {
+    setBusy(true);
+    setMsg('');
+    try {
+      // The legacy page stores every option in this one row: keep what this form does not show.
+      const next = { ...saved, ...form, extract_max_tokens: Math.max(900, Math.min(16000, Number(form.extract_max_tokens) || 3200)) };
+      await api.saveSettings(next);
+      setSaved(next);
+      setForm(withDefaults(next));
+      onSaved(next);
+      setMsg('Đã lưu. Lượt tiếp theo dùng model mới.');
+    } catch (e) {
+      setMsg((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const exProv = form.extract_provider;
+  return (
+    <div className="ms">
+      <h3>Writer (viết lời nhân vật)</h3>
+      <Select label="Nhà cung cấp" value={form.provider} options={PROVIDERS} onChange={set('provider')} />
+      <ModelInput label="Model" value={form.model || ''} onChange={set('model')} provider={form.provider} />
+      {form.provider === 'openrouter' && (
+        <Text label="Provider OpenRouter (tuỳ chọn)" value={form.or_providers || ''} onChange={set('or_providers')} placeholder="Tự động, ví dụ nextbit" />
+      )}
+      {form.provider === 'custom' && (
+        <Text label="Base URL" value={form.base_url || ''} onChange={set('base_url')} placeholder="https://api.example.com/v1" />
+      )}
+      <Select label="Reasoning" value={form.reasoning} options={WRITER_REASONING} onChange={set('reasoning')} />
+
+      <h3>Decision (đạo diễn: ai nói, phản ứng ra sao)</h3>
+      <ModelInput label="Model Decision" value={form.director_model} onChange={set('director_model')} provider="openrouter_decisions"
+        presets={DECISION_PRESETS} hint="Gọi qua OpenRouter." />
+
+      <h3>Logic (phân tích tin nhắn, thời gian, vị trí)</h3>
+      <label className="ed-check">
+        <input type="checkbox" checked={form.use_logic_llm} onChange={e => set('use_logic_llm')(e.target.checked)} />
+        Bật Logic LLM (tắt thì dùng luật dự phòng)
+      </label>
+      <Select label="Nhà cung cấp" value={exProv} options={PROVIDERS} onChange={v => { set('extract_provider')(v); set('extract_model')(LOGIC_PRESETS[v]?.[0] || ''); }} />
+      <ModelInput label="Model Logic" value={form.extract_model} onChange={set('extract_model')} provider={exProv} presets={LOGIC_PRESETS[exProv]}
+        hint={exProv === 'agy_byom' ? 'Đi qua gateway agy-byom nên không hiện trong log OpenRouter.' : undefined} />
+      {exProv === 'custom' && (
+        <>
+          <Text label="Base URL Logic" value={form.extract_base_url || ''} onChange={set('extract_base_url')} placeholder="https://api.example.com/v1" />
+          <Text label="API key Logic" type="password" value={form.extract_api_key || ''} onChange={set('extract_api_key')} />
+        </>
+      )}
+      <div className="ms-two">
+        <Select label="Reasoning Logic" value={form.extract_reasoning} options={LOGIC_REASONING} onChange={set('extract_reasoning')} />
+        <Text label="Max tokens Logic" type="number" value={String(form.extract_max_tokens)} onChange={set('extract_max_tokens')} />
+      </div>
+
+      <h3>Embedding (tìm ký ức)</h3>
+      <ModelInput label="Model embedding" value={form.embed_model} onChange={set('embed_model')} provider="none"
+        presets={['qwen/qwen3-embedding-8b']} hint="Gọi qua OpenRouter." />
+
+      <div className="row-actions">
+        <button type="button" className="primary" onClick={save} disabled={busy || !dirty}>{busy ? 'Đang lưu…' : 'Lưu model'}</button>
+        {dirty && <button type="button" onClick={() => { setForm(withDefaults(saved)); setMsg(''); }}>Hoàn tác</button>}
+      </div>
+      {msg && <p className="muted">{msg}</p>}
+    </div>
+  );
+}

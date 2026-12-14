@@ -4,7 +4,8 @@ import { api } from '../api';
 import type { Pack, SessionMeta, SimState, VaultInfo } from '../types';
 import { castIds, locations, nameOf, userLocation } from '../world';
 import { Avatar } from './Bubbles';
-import { IconBug, IconChevron, IconClose, IconKey, IconLock, IconPen, IconPlus, IconUpload } from './Icons';
+import { ModelSettings } from './ModelSettings';
+import { IconBug, IconChevron, IconChip, IconClose, IconKey, IconLock, IconPen, IconPlus, IconUpload } from './Icons';
 
 export function VaultGate({ onOpen }: { onOpen: (v: VaultInfo) => void }) {
   const [key, setKey] = useState('');
@@ -230,9 +231,10 @@ const KEY_LABELS: Record<string, string> = {
   VERTEX_API_KEY: 'Vertex AI',
 };
 
-export function WorldPanel({ vault, pack, sessionId, onPack, onVault, onLocked, debug, onDebug }: {
+export function WorldPanel({ vault, pack, sessionId, onPack, onVault, onLocked, debug, onDebug, onSettings }: {
   vault: VaultInfo; pack: Pack | null; sessionId?: string; onPack: (p: Pack) => void;
   onVault: (v: VaultInfo) => void; onLocked: () => void; debug: boolean; onDebug: (on: boolean) => void;
+  onSettings: (settings: Record<string, any>) => void;
 }) {
   const [vals, setVals] = useState<Record<string, string>>({});
   const [msg, setMsg] = useState('');
@@ -256,6 +258,10 @@ export function WorldPanel({ vault, pack, sessionId, onPack, onVault, onLocked, 
           {sessionId && <SyncAvatars pack={pack} sessionId={sessionId} onPack={onPack} />}
         </>
       ) : <p className="muted">Chọn một phiên để xem thế giới.</p>}
+
+      <h2><IconChip size={18} /> Model</h2>
+      <p className="muted">Áp dụng cho mọi phiên trong vault này, từ lượt kế tiếp.</p>
+      <ModelSettings onSaved={onSettings} />
 
       <h2><IconBug size={18} /> Debug</h2>
       <label className="ed-check">

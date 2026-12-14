@@ -28,6 +28,11 @@ export const api = {
 
   sessions: () => fetch('/api/db/sessions?mode=group').then(r => json<{ sessions: SessionMeta[] }>(r)).then(b => b.sessions),
   session: (id: string) => fetch(`/api/db/session?id=${encodeURIComponent(id)}`).then(r => json<{ session: Session } & Session>(r)).then(b => (b.session || b) as Session),
+  saveSettings: (data: Record<string, unknown>) => post('/api/db/settings', { scope: 'group', data }).then(r => json<{ ok: boolean }>(r)),
+  /** Model ids a provider offers (OpenRouter, Decision models on OpenRouter, agy-byom, Google…). */
+  models: (provider: string) => fetch(`/api/models?provider=${encodeURIComponent(provider)}`)
+    .then(r => json<{ models?: string[]; items?: { id: string; label?: string }[] }>(r))
+    .then(b => (b.items && b.items.length ? b.items : (b.models || []).map(id => ({ id, label: id })))),
   settings: () => fetch('/api/db/settings?scope=group').then(r => json<{ data?: Record<string, unknown> } & Record<string, unknown>>(r)),
 
   event: (session: Session, locationId: string | null, text: string) =>
