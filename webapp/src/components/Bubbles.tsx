@@ -1,17 +1,21 @@
 import { motion, useReducedMotion } from 'motion/react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { Message, Pack } from '../types';
 import { formatRp, hueOf, initials, nameOf, NARRATOR } from '../world';
+import { parseSpeech, formatSpeech } from '../speech';
 import { IconCopy, IconEye, IconRegen } from './Icons';
+import { CallCard, PhoneTexts } from './Speech';
+import { DebugPanel, turnCost, type PhaseStep } from './Debug';
 
 const spring = { type: 'spring' as const, stiffness: 520, damping: 38, mass: 0.7 };
 
 export function Avatar({ pack, id, size = 32 }: { pack: Pack | null; id: string; size?: number }) {
   const name = nameOf(pack, id);
   const url = pack?.characters?.[id]?.meta?.avatar;
+  const [broken, setBroken] = useState<string | null>(null);
   const style = { width: size, height: size, ['--hue' as string]: String(hueOf(id)) };
-  return url ? (
-    <img className="avatar" src={url} alt="" style={style} />
+  return url && broken !== url ? (
+    <img className="avatar" src={url} alt="" style={style} decoding="async" onError={() => setBroken(url)} />
   ) : (
     <span className="avatar avatar-text" style={style} aria-hidden>{initials(name)}</span>
   );
@@ -21,6 +25,11 @@ type BubbleProps = {
   pack: Pack | null;
   msg: Message;
   streaming?: boolean;
+  /** New since the chat was opened: text messages play in one by one. */
+  fresh?: boolean;
+  /** Debug mode: model, thinking, decisions and cost under each character's message. */
+  debug?: boolean;
+  steps?: PhaseStep[];
   onRegen?: () => void;
   onXray?: () => void;
 };
@@ -35,7 +44,7 @@ export function Bubble(props: BubbleProps) {
   return <SpokenBubble {...props} />;
 }
 
-function SpokenBubble({ pack, msg, streaming, onRegen, onXray }: BubbleProps) {
+function SpokenBubble({ pack, msg, streaming, fresh, debug, steps, onRegen, onXray }: BubbleProps) {
   const reduce = useReducedMotion();
   const [held, setHeld] = useState(false);
   const mine = msg.speaker === 'user';
@@ -44,6 +53,10 @@ function SpokenBubble({ pack, msg, streaming, onRegen, onXray }: BubbleProps) {
   const startPress = () => { pressTimer = window.setTimeout(() => setHeld(true), 420); };
   const endPress = () => window.clearTimeout(pressTimer);
   const copy = () => navigator.clipboard?.writeText(msg.content || '');
+  // Characters' text messages, calls, whispers, thoughts and shouts; the player's own lines stay plain.
+  const segments = useMemo(() => (mine ? null : parseSpeech(msg.content || '', msg.delivery_state)), [mine, msg.content, msg.delivery_state]);
+  const whisperAll = msg.delivery_state === 'private_whisper';
+  const who = narrator ? 'Tin nhắn' : nameOf(pack, msg.speaker);
 
   return (
     <motion.div
@@ -59,11 +72,27 @@ function SpokenBubble({ pack, msg, streaming, onRegen, onXray }: BubbleProps) {
       {!mine && !narrator && <Avatar pack={pack} id={msg.speaker} />}
       <div className={`bubble-wrap ${held ? 'held' : ''}`}>
         {!mine && !narrator && <div className="who">{nameOf(pack, msg.speaker)}</div>}
-        <div className={`bubble ${streaming ? 'streaming' : ''}`}>
-          {msg.content ? (
-            <div className="text" dangerouslySetInnerHTML={{ __html: formatRp(msg.content) }} />
-          ) : null}
-        </div>
+        {segments && segments.some(s => s.kind !== 'text') ? (
+          <div className="sp-stack">
+            {segments.map((seg, k) => seg.kind === 'sms' ? (
+              <PhoneTexts key={k} sender={who} lines={seg.lines} fresh={fresh} streaming={streaming} />
+            ) : seg.kind === 'call' ? (
+              <CallCard key={k} caller={who} status={seg.status} body={seg.body} whisperAll={whisperAll} />
+            ) : (
+              <div key={k} className={`bubble ${streaming ? 'streaming' : ''}`}>
+                <div className="text" dangerouslySetInnerHTML={{ __html: formatSpeech(seg.text, whisperAll) }} />
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className={`bubble ${streaming ? 'streaming' : ''}`}>
+            {msg.content ? (
+              <div className="text" dangerouslySetInnerHTML={{ __html: mine ? formatRp(msg.content) : formatSpeech(msg.content, whisperAll) }} />
+            ) : null}
+          </div>
+        )}
+        {!mine && debug && <DebugPanel pack={pack} msg={msg} steps={streaming ? steps : undefined} live={streaming} />}
+        {!mine && !debug && !streaming && turnCost(msg) != null && <div className="msg-cost" title="Chi phí lượt này">${turnCost(msg)!.toFixed(5)}</div>}
         {!streaming && (
           <div className="actions" role="toolbar" aria-label="Thao tác tin nhắn">
             {onRegen && <button type="button" onClick={onRegen} title="Tạo lại" aria-label="Tạo lại"><IconRegen size={16} /></button>}

@@ -2,6 +2,8 @@
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api';
+import { defaultCrop, loadImage, renderAvatar } from '../avatar';
+import { AvatarPicker } from './AvatarPicker';
 import { IconAlert, IconChevron, IconDownload, IconPlay, IconPlus, IconSpark, IconTrash, IconUpload } from '../components/Icons';
 import type { Pack } from '../types';
 import { hueOf, initials } from '../world';
@@ -212,7 +214,9 @@ function CharList({ w, edit, onOpen, onImport }: { w: World; edit: Edit; onOpen:
           return (
             <li key={c.char_id}>
               <button type="button" onClick={() => onOpen(i)}>
-                <span className="avatar avatar-text" style={{ width: 36, height: 36, ['--hue' as any]: hueOf(c.char_id) }}>{initials(n)}</span>
+                {ch?.meta?.avatar
+                  ? <img className="avatar" src={ch.meta.avatar} alt="" style={{ width: 36, height: 36 }} />
+                  : <span className="avatar avatar-text" style={{ width: 36, height: 36, ['--hue' as any]: hueOf(c.char_id) }}>{initials(n)}</span>}
                 <span className="ed-char-text"><strong>{n}</strong><span className="muted">{ch?.core?.one_liner || c.role_in_world || 'Chưa có mô tả'}</span></span>
                 {errs > 0 && <span className="ed-badge" title={`${errs} lỗi`}>{errs}</span>}
                 <IconChevron size={16} />
@@ -246,6 +250,7 @@ function CharDetail({ w, edit, i, onBack }: { w: World; edit: Edit; i: number; o
           <button type="button" className="danger" onClick={() => { if (confirm(`Xóa ${c.meta.name || id}?`)) { edit(x => deleteChar(x, i)); onBack(); } }}><IconTrash size={16} /> Xóa</button>
         </div>
       </div>
+      <AvatarPicker id={id} name={c.meta.name} url={c.meta.avatar} onChange={u => setC(ch => { if (u) ch.meta.avatar = u; else delete ch.meta.avatar; })} />
       <div className="ed-grid">
         <Text label="Tên đầy đủ" value={c.meta.name} onChange={v => setC(ch => { ch.meta.name = v; })} />
         <IdField label="id" value={id} onCommit={v => edit(x => renameChar(x, i, v))} />
@@ -487,6 +492,16 @@ export function WorldEditor({ options, onPlay }: { options: Record<string, unkno
         }
         const r = await api.importCard(buf, wRef.current.cast.map((c: any) => c.char_id));
         const v2 = r.char;
+        let avatarNote = '';
+        if (!obj && /^image\//.test(f.type || 'image/png')) {
+          try {
+            const img = await loadImage(f);
+            v2.meta = { ...(v2.meta || {}), avatar: await api.uploadAvatar(await renderAvatar(img, defaultCrop(img.naturalWidth, img.naturalHeight))) };
+            avatarNote = ' Ảnh của card đã thành ảnh đại diện, có thể căn lại trong thẻ nhân vật.';
+          } catch (ex) {
+            avatarNote = ` Chưa lấy được ảnh card: ${(ex as Error).message}`;
+          }
+        }
         edit(x => {
           x.characters[v2.id] = v2;
           x.cast.push(blankCast(v2.id));
@@ -494,7 +509,7 @@ export function WorldEditor({ options, onPlay }: { options: Record<string, unkno
           if (r.mo_dau?.boi_canh) x.lore.push({ id: uniq(slug(`boi canh ${v2.id}`), x.lore.map((o: any) => o.id)), title: `Bối cảnh ${v2.meta?.name || v2.id}`, activation: 'director', keys: [], when: '', content: r.mo_dau.boi_canh });
           Object.assign(x, normalize(x));
         });
-        setFlash(`Đã thêm ${v2.meta?.name || v2.id}.`);
+        setFlash(`Đã thêm ${v2.meta?.name || v2.id}.${avatarNote}`);
         go(`char:${wRef.current.cast.length - 1}`);
       } catch (e) {
         setFlash(`${f.name}: ${(e as Error).message}`);

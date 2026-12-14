@@ -17,10 +17,12 @@ from __future__ import annotations
 import argparse
 import collections
 import contextvars
+import hashlib
 import io
 import json
 import os
 import queue
+import re
 import secrets
 import sys
 import threading
@@ -147,6 +149,99 @@ async def save_keys(request: Request) -> Response:
         return JSONResponse({"error": str(e)}, 400)
     v["keys"] = vault.load_secrets(v)
     return JSONResponse(vault.public_info(_ctx(v)))
+
+
+# ---- character avatars -------------------------------------------------------------------
+# The browser crops and shrinks the picture; the server only checks it and stores it per vault,
+# named by its content hash. The pack keeps just the URL, so turns stay small.
+AVATAR_DIR = os.path.join(ROOT_DIR, "data", "avatars")
+AVATAR_MAX_BYTES = 2 * 1024 * 1024
+AVATAR_NAME = re.compile(r"^[0-9a-f]{24}\.(webp|png|jpg)$")
+AVATAR_MEDIA = {"webp": "image/webp", "png": "image/png", "jpg": "image/jpeg"}
+
+
+def _image_kind(data: bytes) -> str | None:
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "webp"
+    if data[:8] == b"\x89PNG\r\n\x1a\n":
+        return "png"
+    if data[:3] == b"\xff\xd8\xff":
+        return "jpg"
+    return None
+
+
+def _avatar_dir(v: dict) -> str:
+    return os.path.join(AVATAR_DIR, re.sub(r"[^A-Za-z0-9_-]", "_", str(v["id"])))
+
+
+@app.post("/v4/avatar")
+async def upload_avatar(request: Request) -> Response:
+    v = opened_vault(request)
+    if not v:
+        return JSONResponse({"error": "Vault đang khóa."}, 401)
+    data = await request.body()
+    if not data:
+        return JSONResponse({"error": "Chưa có ảnh."}, 400)
+    if len(data) > AVATAR_MAX_BYTES:
+        return JSONResponse({"error": "Ảnh quá lớn (tối đa 2 MB sau khi thu nhỏ)."}, 413)
+    kind = _image_kind(data)
+    if not kind:
+        return JSONResponse({"error": "Chỉ nhận ảnh WebP, PNG hoặc JPEG."}, 415)
+    name = f"{hashlib.sha256(data).hexdigest()[:24]}.{kind}"
+    folder = _avatar_dir(v)
+    os.makedirs(folder, exist_ok=True)
+    path = os.path.join(folder, name)
+    if not os.path.exists(path):
+        tmp = path + ".tmp"
+        with open(tmp, "wb") as f:
+            f.write(data)
+        os.replace(tmp, path)
+    return JSONResponse({"url": f"/v4/avatar/{name}"})
+
+
+@app.get("/v4/avatar/{name}")
+async def get_avatar(name: str, request: Request) -> Response:
+    v = opened_vault(request)
+    if not v:
+        return JSONResponse({"error": "Vault đang khóa."}, 401)
+    m = AVATAR_NAME.match(name)
+    path = os.path.join(_avatar_dir(v), name)
+    if not m or not os.path.isfile(path):
+        return JSONResponse({"error": "Không có ảnh này."}, 404)
+    # named by content hash, so it never changes; private because it belongs to one vault
+    return FileResponse(path, media_type=AVATAR_MEDIA[m.group(1)], headers={"Cache-Control": "private, max-age=31536000, immutable"})
+
+
+@app.post("/v4/session/avatars")
+async def session_avatars(request: Request) -> Response:
+    """Put avatars into a session that already exists (its world was copied when it was created)."""
+    v = opened_vault(request)
+    if not v:
+        return JSONResponse({"error": "Vault đang khóa."}, 401)
+    try:
+        body = await request.json()
+    except ValueError:
+        body = None
+    sid = str((body or {}).get("session_id") or "").strip()
+    avatars = (body or {}).get("avatars")
+    if not sid or not isinstance(avatars, dict):
+        return JSONResponse({"error": "Thiếu session_id hoặc avatars."}, 400)
+    clean: dict[str, str | None] = {}
+    for cid, url in avatars.items():
+        if url in (None, ""):
+            clean[str(cid)] = None
+        elif isinstance(url, str) and url.startswith("/v4/avatar/") and AVATAR_NAME.match(url[len("/v4/avatar/"):]):
+            clean[str(cid)] = url
+        else:
+            return JSONResponse({"error": f"Đường dẫn avatar không hợp lệ cho {cid}."}, 400)
+    with vault.use(_ctx(v)):
+        try:
+            pack = legacy.db.set_pack_avatars(sid, clean)
+        except KeyError:
+            return JSONResponse({"error": "Không tìm thấy phiên."}, 404)
+        except ValueError as e:
+            return JSONResponse({"error": str(e)}, 403)
+    return JSONResponse({"ok": True, "pack": pack})
 
 
 # ---- bridge to the existing engine server ------------------------------------------------

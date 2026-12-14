@@ -77,3 +77,15 @@ export const IconAlert = ({ size }: P) => (
 export const IconBook = ({ size }: P) => (
   <svg {...base(size)}><path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3V4Z" /><path d="M5 17a3 3 0 0 1 3-3h11" /></svg>
 );
+export const IconPhone = ({ size }: P) => (
+  <svg {...base(size)}><path d="M5 4h3.5l1.7 4.3-2.2 1.4a11 11 0 0 0 6.3 6.3l1.4-2.2L20 15.5V19a1.5 1.5 0 0 1-1.6 1.5A16.5 16.5 0 0 1 3.5 5.6 1.5 1.5 0 0 1 5 4Z" /></svg>
+);
+export const IconPhoneMissed = ({ size }: P) => (
+  <svg {...base(size)}><path d="M5 4h3.5l1.7 4.3-2.2 1.4a11 11 0 0 0 6.3 6.3l1.4-2.2L20 15.5V19a1.5 1.5 0 0 1-1.6 1.5A16.5 16.5 0 0 1 3.5 5.6 1.5 1.5 0 0 1 5 4Z" /><path d="m15 3 6 6M21 3l-6 6" /></svg>
+);
+export const IconSms = ({ size }: P) => (
+  <svg {...base(size)}><rect x="6" y="2.5" width="12" height="19" rx="2.5" /><path d="M10.5 18.5h3" /></svg>
+);
+export const IconBug = ({ size }: P) => (
+  <svg {...base(size)}><rect x="7" y="8" width="10" height="12" rx="5" /><path d="M9 8a3 3 0 0 1 6 0M12 12v8M3 13h4M17 13h4M4 19l3-2M20 19l-3-2M4 7l3 2M20 7l-3 2" /></svg>
+);

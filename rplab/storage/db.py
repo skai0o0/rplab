@@ -1235,3 +1235,33 @@ def load_memory_atoms(session_id: str, *, db_path: str | None = None) -> list[di
             atom["atom_id"] = row["id"]
             out.append(atom)
     return out
+
+
+def set_pack_avatars(session_id: str, avatars: dict[str, str | None], *, db_path: str | None = None) -> dict:
+    """Change only ``characters[id].meta.avatar`` in a session's pack (state and history are left alone).
+
+    ``avatars`` maps a character id to an avatar URL, or to ``None`` to remove it. Unknown ids are skipped.
+    Returns the updated pack.
+    """
+    with _LOCK, _db(db_path) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute("SELECT pack_json, vault_id FROM sessions WHERE id = ?", (session_id,)).fetchone()
+        if row is None:
+            raise KeyError(session_id)
+        if not vault_ctx.owns(row["vault_id"]):
+            raise ValueError("Phiên này thuộc vault khác.")
+        pack = _loads(row["pack_json"], {})
+        chars = pack.get("characters") if isinstance(pack, dict) else None
+        if not isinstance(chars, dict):
+            return pack
+        for cid, url in (avatars or {}).items():
+            ch = chars.get(cid)
+            if not isinstance(ch, dict):
+                continue
+            meta = ch.setdefault("meta", {})
+            if url:
+                meta["avatar"] = url
+            else:
+                meta.pop("avatar", None)
+        conn.execute("UPDATE sessions SET pack_json=? WHERE id=?", (_dumps(pack), session_id))
+        return pack
