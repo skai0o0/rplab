@@ -89,3 +89,6 @@ export const IconSms = ({ size }: P) => (
 export const IconBug = ({ size }: P) => (
   <svg {...base(size)}><rect x="7" y="8" width="10" height="12" rx="5" /><path d="M9 8a3 3 0 0 1 6 0M12 12v8M3 13h4M17 13h4M4 19l3-2M20 19l-3-2M4 7l3 2M20 7l-3 2" /></svg>
 );
+export const IconContinue = ({ size }: P) => (
+  <svg {...base(size)}><path d="M6 5v14l9-7-9-7Z" /><path d="M18 5v14" /></svg>
+);

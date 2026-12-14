@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from 'motion/react';
 import { useMemo, useRef, useState } from 'react';
-import { IconSend, IconStop } from './Icons';
+import { IconContinue, IconSend, IconStop } from './Icons';
 
 export const COMMANDS: { cmd: string; desc: string }[] = [
   { cmd: '/say @', desc: 'NPC nói tiếp, kèm hướng' },
@@ -25,10 +25,12 @@ type Props = {
   busy: boolean;
   onSend: (text: string) => void;
   onStop: () => void;
+  /** Send nothing and let the characters carry the scene on. */
+  onContinue: () => void;
   mentionNames: string[];
 };
 
-export function Composer({ busy, onSend, onStop, mentionNames }: Props) {
+export function Composer({ busy, onSend, onStop, onContinue, mentionNames }: Props) {
   const [text, setText] = useState('');
   const [active, setActive] = useState(0);
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -79,7 +81,7 @@ export function Composer({ busy, onSend, onStop, mentionNames }: Props) {
         ref={ref}
         rows={1}
         value={text}
-        placeholder="Nhắn tin, hoặc gõ / để ra lệnh"
+        placeholder="Nhắn tin, gõ / để ra lệnh, hoặc để trống rồi bấm Tiếp diễn"
         onChange={e => { setText(e.target.value); setActive(0); autosize(); }}
         onKeyDown={e => {
           if (suggestions.length && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
@@ -90,6 +92,7 @@ export function Composer({ busy, onSend, onStop, mentionNames }: Props) {
             pick(suggestions[active].cmd);
           } else if (e.key === 'Enter' && !e.shiftKey) {
             e.preventDefault();
+            if (!text.trim()) { if (!busy) onContinue(); return; }
             if (suggestions.length && text.trim() !== suggestions[active].cmd.trim() && !text.includes(' ')) pick(suggestions[active].cmd);
             else submit();
           }
@@ -97,8 +100,10 @@ export function Composer({ busy, onSend, onStop, mentionNames }: Props) {
       />
       {busy ? (
         <button type="button" className="send stop" onClick={onStop} aria-label="Dừng"><IconStop /></button>
+      ) : text.trim() ? (
+        <button type="button" className="send" onClick={submit} aria-label="Gửi"><IconSend /></button>
       ) : (
-        <button type="button" className="send" onClick={submit} disabled={!text.trim()} aria-label="Gửi"><IconSend /></button>
+        <button type="button" className="send cont" onClick={onContinue} title="Không nói gì, để các nhân vật tiếp diễn" aria-label="Tiếp diễn"><IconContinue /></button>
       )}
     </div>
   );

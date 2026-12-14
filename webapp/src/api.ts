@@ -51,6 +51,11 @@ export const api = {
     return out;
   },
 
+  /** Rewrite one saved message (player or character); later turns stay, their traces are invalidated. */
+  editMessage: (session: Session, index: number, content: string) =>
+    post('/api/group/simulation/edit', { session_id: session.id, simulation_revision: session.state.simulation_revision || 0, index, content })
+      .then(r => json<{ ok: boolean; state: SimState; history: Message[] }>(r)),
+
   director: (session: Session, command: string) =>
     post('/api/group/director', { session_id: session.id, simulation_revision: session.state.simulation_revision || 0, command })
       .then(r => json<{ ok: boolean; summary: string; state: SimState }>(r)),

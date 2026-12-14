@@ -286,7 +286,13 @@ export default function App() {
                           if (after > 0 && !confirm(`Tạo lại câu này sẽ thay ${after} tin phía sau. Tiếp tục?`)) return;
                           runTurn('', m.speaker, 0, 'tạo lại (giữ người nói)', i);
                         } : undefined}
-                        onXray={m.speaker !== 'user' && m.turn_id ? () => setXray(m.turn_id as number) : undefined} />
+                        onXray={m.speaker !== 'user' && m.turn_id ? () => setXray(m.turn_id as number) : undefined}
+                        onEdit={!busy && m.in_context !== false ? async content => {
+                          const s = sessionRef.current;
+                          if (!s) return;
+                          const r = await api.editMessage(s, i, content);
+                          setSession(cur => (cur && cur.id === s.id ? { ...cur, state: r.state, history: r.history } : cur));
+                        } : undefined} />
                       {m.ambient?.text && <AmbientLine text={m.ambient.text} />}
                       {notes.filter(n => n.afterIndex === i).map(n => <SystemNote key={n.id} text={n.text} error={n.error} />)}
                     </div>
@@ -304,7 +310,8 @@ export default function App() {
                   )}
                   {live && live.content && <Bubble pack={session?.pack || null} msg={live} streaming debug={debug} steps={steps} />}
                 </div>
-                <Composer busy={busy} onSend={send} onStop={() => abortRef.current?.abort()} mentionNames={mentionNames} />
+                <Composer busy={busy} onSend={send} onStop={() => abortRef.current?.abort()}
+                  onContinue={() => { if (sessionRef.current) runTurn('', null, 0, null); }} mentionNames={mentionNames} />
               </div>
             )}
           </motion.section>

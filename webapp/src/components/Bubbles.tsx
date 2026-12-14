@@ -1,9 +1,9 @@
 import { motion, useReducedMotion } from 'motion/react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Message, Pack } from '../types';
 import { formatRp, hueOf, initials, nameOf, NARRATOR } from '../world';
 import { parseSpeech, formatSpeech } from '../speech';
-import { IconCopy, IconEye, IconRegen } from './Icons';
+import { IconCopy, IconEye, IconPen, IconRegen } from './Icons';
 import { CallCard, PhoneTexts } from './Speech';
 import { DebugPanel, turnCost, type PhaseStep } from './Debug';
 
@@ -32,6 +32,8 @@ type BubbleProps = {
   steps?: PhaseStep[];
   onRegen?: () => void;
   onXray?: () => void;
+  /** Save new text for this message; rejects with a readable error. */
+  onEdit?: (content: string) => Promise<void>;
 };
 
 export function Bubble(props: BubbleProps) {
@@ -44,9 +46,10 @@ export function Bubble(props: BubbleProps) {
   return <SpokenBubble {...props} />;
 }
 
-function SpokenBubble({ pack, msg, streaming, fresh, debug, steps, onRegen, onXray }: BubbleProps) {
+function SpokenBubble({ pack, msg, streaming, fresh, debug, steps, onRegen, onXray, onEdit }: BubbleProps) {
   const reduce = useReducedMotion();
   const [held, setHeld] = useState(false);
+  const [editing, setEditing] = useState(false);
   const mine = msg.speaker === 'user';
   const narrator = msg.speaker === NARRATOR;
   let pressTimer = 0;
@@ -72,7 +75,10 @@ function SpokenBubble({ pack, msg, streaming, fresh, debug, steps, onRegen, onXr
       {!mine && !narrator && <Avatar pack={pack} id={msg.speaker} />}
       <div className={`bubble-wrap ${held ? 'held' : ''}`}>
         {!mine && !narrator && <div className="who">{nameOf(pack, msg.speaker)}</div>}
-        {segments && segments.some(s => s.kind !== 'text') ? (
+        {editing && onEdit ? (
+          <EditBox initial={msg.content || ''} onCancel={() => setEditing(false)}
+            onSave={async text => { await onEdit(text); setEditing(false); }} />
+        ) : segments && segments.some(s => s.kind !== 'text') ? (
           <div className="sp-stack">
             {segments.map((seg, k) => seg.kind === 'sms' ? (
               <PhoneTexts key={k} sender={who} lines={seg.lines} fresh={fresh} streaming={streaming} />
@@ -93,8 +99,9 @@ function SpokenBubble({ pack, msg, streaming, fresh, debug, steps, onRegen, onXr
         )}
         {!mine && debug && <DebugPanel pack={pack} msg={msg} steps={streaming ? steps : undefined} live={streaming} />}
         {!mine && !debug && !streaming && turnCost(msg) != null && <div className="msg-cost" title="Chi phí lượt này">${turnCost(msg)!.toFixed(5)}</div>}
-        {!streaming && (
+        {!streaming && !editing && (
           <div className="actions" role="toolbar" aria-label="Thao tác tin nhắn">
+            {onEdit && <button type="button" onClick={() => { setHeld(false); setEditing(true); }} title="Chỉnh sửa" aria-label="Chỉnh sửa"><IconPen size={16} /></button>}
             {onRegen && <button type="button" onClick={onRegen} title="Tạo lại" aria-label="Tạo lại"><IconRegen size={16} /></button>}
             <button type="button" onClick={copy} title="Sao chép" aria-label="Sao chép"><IconCopy size={16} /></button>
             {onXray && <button type="button" onClick={onXray} title="X-Ray lượt này" aria-label="X-Ray lượt này"><IconEye size={16} /></button>}
@@ -102,6 +109,46 @@ function SpokenBubble({ pack, msg, streaming, fresh, debug, steps, onRegen, onXr
         )}
       </div>
     </motion.div>
+  );
+}
+
+function EditBox({ initial, onSave, onCancel }: { initial: string; onSave: (text: string) => Promise<void>; onCancel: () => void }) {
+  const [text, setText] = useState(initial);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const ref = useRef<HTMLTextAreaElement>(null);
+  const fit = () => {
+    const el = ref.current;
+    if (el) { el.style.height = 'auto'; el.style.height = Math.min(el.scrollHeight, 420) + 'px'; }
+  };
+  useEffect(() => { fit(); ref.current?.focus(); }, []);
+  const save = async () => {
+    const t = text.trim();
+    if (!t || saving) return;
+    if (t === initial.trim()) return onCancel();
+    setSaving(true);
+    setError('');
+    try {
+      await onSave(t);
+    } catch (e) {
+      setError((e as Error).message || 'Không lưu được.');
+      setSaving(false);
+    }
+  };
+  return (
+    <div className="edit-box">
+      <textarea ref={ref} value={text} disabled={saving} aria-label="Nội dung tin nhắn"
+        onChange={e => { setText(e.target.value); fit(); }}
+        onKeyDown={e => {
+          if (e.key === 'Escape') { e.preventDefault(); onCancel(); }
+          else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); save(); }
+        }} />
+      {error && <p className="edit-error">{error}</p>}
+      <div className="edit-actions">
+        <button type="button" className="ghost-btn" onClick={onCancel} disabled={saving}>Huỷ</button>
+        <button type="button" className="primary-btn" onClick={save} disabled={saving || !text.trim()}>{saving ? 'Đang lưu…' : 'Lưu'}</button>
+      </div>
+    </div>
   );
 }
 

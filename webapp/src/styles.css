@@ -259,6 +259,21 @@ a { color: var(--accent); }
 .send:active:not(:disabled) { transform: scale(0.94); }
 .send:disabled { opacity: 0.4; cursor: default; }
 .send.stop { background: var(--danger); }
+.send.cont { background: var(--surface-2); color: var(--text); border: 1px solid var(--line); }
+
+/* Inline message editing */
+.edit-box { display: flex; flex-direction: column; gap: 6px; width: min(640px, 78vw); }
+.edit-box textarea {
+  width: 100%; resize: none; border: 1px solid var(--accent); border-radius: 14px; padding: 10px 12px;
+  background: var(--surface); color: var(--text); font: inherit; line-height: 1.55;
+}
+.edit-box textarea:focus { outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
+.edit-actions { display: flex; justify-content: flex-end; gap: 6px; }
+.edit-actions button { border-radius: 10px; padding: 6px 14px; font-size: 13.5px; border: 1px solid var(--line); }
+.edit-actions .ghost-btn { background: var(--surface); color: var(--text); }
+.edit-actions .primary-btn { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+.edit-actions button:disabled { opacity: 0.5; cursor: default; }
+.edit-error { margin: 0; font-size: 13px; color: var(--danger); }
 .suggest { position: absolute; left: 12px; right: 12px; bottom: calc(100% + 6px); list-style: none; margin: 0; padding: 6px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); max-height: 300px; overflow: auto; z-index: 10; }
 .suggest li { display: flex; gap: 10px; align-items: baseline; padding: 7px 10px; border-radius: 9px; cursor: pointer; }
 .suggest li.on, .suggest li:hover { background: var(--surface-2); }

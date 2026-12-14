@@ -404,6 +404,12 @@ def run_stage1(
             logic_error = f"{type(exc).__name__}: {str(exc)[:240]}"
             proposal = None
 
+    elif not use_logic_llm:
+        logic_error = "Logic đang tắt trong cài đặt (use_logic_llm = false)."
+    else:
+        # Not configured: say so instead of silently falling back, so Debug shows why Logic is missing.
+        logic_error = "Logic không chạy: chưa có khóa/URL cho model Logic (extractor)."
+
     if proposal is None and decision_fn is not None:
         dec_prop, dcost = run_decision_continuity(decision_fn, pack, st, history, user_text, questions)
         stage1_cost += dcost
