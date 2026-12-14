@@ -4,7 +4,7 @@ import { api } from '../api';
 import type { Pack, SessionMeta, SimState, VaultInfo } from '../types';
 import { castIds, locations, nameOf, userLocation } from '../world';
 import { Avatar } from './Bubbles';
-import { IconChevron, IconClose, IconKey, IconLock, IconPen, IconPlus, IconUpload } from './Icons';
+import { IconBug, IconChevron, IconClose, IconKey, IconLock, IconPen, IconPlus, IconUpload } from './Icons';
 
 export function VaultGate({ onOpen }: { onOpen: (v: VaultInfo) => void }) {
   const [key, setKey] = useState('');
@@ -192,7 +192,7 @@ const KEY_LABELS: Record<string, string> = {
   VERTEX_API_KEY: 'Vertex AI',
 };
 
-export function WorldPanel({ vault, pack, onVault, onLocked }: { vault: VaultInfo; pack: Pack | null; onVault: (v: VaultInfo) => void; onLocked: () => void }) {
+export function WorldPanel({ vault, pack, onVault, onLocked, debug, onDebug }: { vault: VaultInfo; pack: Pack | null; onVault: (v: VaultInfo) => void; onLocked: () => void; debug: boolean; onDebug: (on: boolean) => void }) {
   const [vals, setVals] = useState<Record<string, string>>({});
   const [msg, setMsg] = useState('');
   const save = async () => {
@@ -214,6 +214,12 @@ export function WorldPanel({ vault, pack, onVault, onLocked }: { vault: VaultInf
           <p className="muted">Thế giới của phiên này được chép lúc tạo phiên. Sửa thế giới ở tab Soạn rồi tạo phiên mới để dùng bản sửa.</p>
         </>
       ) : <p className="muted">Chọn một phiên để xem thế giới.</p>}
+
+      <h2><IconBug size={18} /> Debug</h2>
+      <label className="ed-check">
+        <input type="checkbox" checked={debug} onChange={e => onDebug(e.target.checked)} />
+        Hiện model, thinking, quyết định của đạo diễn và chi phí dưới mỗi tin nhân vật
+      </label>
 
       <h2><IconKey size={18} /> Vault “{vault.name}”</h2>
       <p className="muted">Key API chỉ dùng cho vault này. {vault.owner ? 'Vault chủ dự án: để trống thì dùng key trong .env của máy chủ.' : ''}</p>

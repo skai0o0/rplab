@@ -1002,6 +1002,14 @@ def route_v3_turn(
         "logic_retry": stage1.get("logic_retry"),
         "living_world_events": lw_events,
         "responder": {k: v for k, v in reaction.items() if k not in ("queue", "deferred_audience", "participant_roles", "candidates_debug")},
+        # Model names only (never keys): the extractor may be a dict that also carries credentials.
+        "models": {
+            "logic": (
+                f"{extract_model.get('provider') or ''}/{extract_model.get('model') or ''}".strip("/")
+                if isinstance(extract_model, dict) else str(extract_model or "")
+            ),
+            "decision": str(director_model or ""),
+        },
         "costs": {
             "logic": logic_cost,
             "decision": decision_cost,

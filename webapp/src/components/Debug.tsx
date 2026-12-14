@@ -1,0 +1,180 @@
+import { useEffect, useState } from 'react';
+import type { Message, Pack } from '../types';
+import { nameOf } from '../world';
+
+/** Debug mode, shared with the V3 page (same localStorage key). */
+const KEY = 'rplab.debug';
+export function useDebugMode(): [boolean, (on: boolean) => void] {
+  const [on, setOn] = useState(() => { try { return JSON.parse(localStorage.getItem(KEY) || 'false') === true; } catch { return false; } });
+  useEffect(() => {
+    const sync = () => { try { setOn(JSON.parse(localStorage.getItem(KEY) || 'false') === true); } catch { /* ignore */ } };
+    window.addEventListener('rplab-debug', sync);
+    window.addEventListener('storage', sync);
+    return () => { window.removeEventListener('rplab-debug', sync); window.removeEventListener('storage', sync); };
+  }, []);
+  const set = (v: boolean) => { localStorage.setItem(KEY, JSON.stringify(v)); window.dispatchEvent(new Event('rplab-debug')); };
+  return [on, set];
+}
+
+export type PhaseStep = { label: string; at: number };
+
+const usd = (v: unknown) => '$' + (Number(v) || 0).toFixed(5);
+const short = (m?: string) => String(m || '').split('/').pop() || '';
+const sec = (ms: number) => (ms / 1000).toFixed(1) + 's';
+
+/** Total cost of one turn: the writer's bill plus routing, decision, embedding, gate and translation. */
+export function turnCost(m: Message): number | null {
+  const u = m.usage as any;
+  if (!u) return null;
+  if (u.cost != null) return Number(u.cost) || 0;
+  return u.extra_cost ? Number(u.extra_cost) : null;
+}
+
+export function sessionCost(history: Message[]): number {
+  return history.reduce((a, m) => a + (turnCost(m) || 0), 0);
+}
+
+const STATUS: Record<string, string> = { selected: 'chọn', queued: 'xếp hàng', deferred_audience: 'chờ lộ công khai', blocked: 'chặn', skipped: 'bỏ qua' };
+const ROUND: Record<string, string> = { ok: 'chạy', skipped: 'bỏ qua', error: 'lỗi', blocked: 'hết lượt' };
+const PARTS: [string, string][] = [['logic', 'Logic'], ['decision', 'Decision'], ['embed', 'Embedding'], ['writer', 'Writer'], ['gate', 'Gate'], ['translate', 'Dịch']];
+
+/**
+ * Everything the engine decided for one turn, read from the message itself (the same fields the
+ * V3 page showed). Works on the live turn too: it fills in as the director, thinking and usage arrive.
+ */
+export function DebugPanel({ pack, msg, steps, live }: { pack: Pack | null; msg: Message; steps?: PhaseStep[]; live?: boolean }) {
+  const m = msg as any;
+  const d = m.director || {};
+  const vm = m.v3_meta || d.v3_meta || {};
+  const u = m.usage || {};
+  const wr = m.writer_route || d.writer_route || {};
+  const cb = u.cost_breakdown || {};
+  const vcost = vm.costs || {};
+  const models: Record<string, string> = {
+    logic: vm.models?.logic || '',
+    decision: vm.models?.decision || '',
+    embed: vm.embedding?.model || u.embedding?.model || '',
+    writer: wr.active_model ? `${wr.active_provider ? wr.active_provider + '/' : ''}${wr.active_model}` : '',
+    gate: m.judge?.model || '',
+    translate: m.translation?.model || '',
+  };
+  const partCost = (k: string) => cb[k] ?? vcost[k] ?? (k === 'translate' ? m.translation?.cost : undefined);
+  const total = turnCost(m);
+  const responder = vm.responder || {};
+  const cands: any[] = vm.candidates_debug || [];
+  const rounds: any[] = vm.decision_rounds || [];
+  const apprRaw = vm.appraisals || {};
+  const appraisals: any[] = Array.isArray(apprRaw) ? apprRaw : Object.values(apprRaw);
+  const handoff = vm.handoff || m.stateInfo;
+  const af = vm.active_frame || {};
+  const clk = (c: any) => (c && c.hour != null ? `${String(c.hour).padStart(2, '0')}:${String(c.minute ?? 0).padStart(2, '0')}` : '');
+  const moves: any[] = [...(vm.entity_moves || []), ...(m.post_reply_moves || [])];
+  const speakerId = responder.speaker || d.speaker || m.speaker;
+  const t0 = steps?.[0]?.at;
+
+  const head = [
+    models.writer && short(models.writer),
+    u.secs != null && `${u.secs}s`,
+    u.prompt_tokens != null && `vào ${u.prompt_tokens}`,
+    u.completion_tokens != null && `ra ${u.completion_tokens}`,
+    u.reasoning_tokens && `nghĩ ${u.reasoning_tokens}`,
+    total != null && usd(total),
+  ].filter(Boolean).join(' · ');
+
+  return (
+    <div className={`dbg ${live ? 'live' : ''}`}>
+      {head && <div className="dbg-head">{head}</div>}
+
+      {steps && steps.length > 0 && (
+        <details className="dbg-sec" open={live}>
+          <summary>Tiến trình{live ? ' (đang chạy)' : ''}</summary>
+          <ol className="dbg-steps">
+            {steps.map((s, i) => <li key={i}><span>{s.label}</span><em>{t0 != null ? sec(s.at - t0) : ''}</em></li>)}
+          </ol>
+        </details>
+      )}
+
+      {(speakerId || d.turn_type_label) && (
+        <details className="dbg-sec" open={live}>
+          <summary>Quyết định: {nameOf(pack, speakerId)}{responder.reason || d.speaker_why ? ` · ${responder.reason || d.speaker_why}` : ''}</summary>
+          <dl className="dbg-kv">
+            {d.turn_type_label && <><dt>Loại lượt</dt><dd>{d.turn_type_label}{d.scene_vibe ? ` · nhịp ${d.scene_vibe}` : ''}</dd></>}
+            {(vm.stage1_source || vm.continuity_action) && <><dt>Phân tích</dt><dd>{[vm.stage1_source, vm.continuity_action, af.state_id || m.delivery_state].filter(Boolean).join(' · ')}</dd></>}
+            {vm.responder_trigger && <><dt>Kích hoạt</dt><dd>{vm.responder_trigger}{responder.score != null ? ` · điểm ${responder.score}` : ''}</dd></>}
+            {(d.reaction_action || m.reaction_action) && <><dt>Phản ứng</dt><dd>{d.reaction_action || m.reaction_action}{d.reaction_toward ? ` → ${nameOf(pack, d.reaction_toward)}` : ''}</dd></>}
+            {vm.clock_before && <><dt>Thời gian</dt><dd>{clk(vm.clock_before)} → {clk(vm.clock_after)}{vm.duration_minutes ? ` (+${vm.duration_minutes} phút)` : ''}{vm.time_reason ? ` · ${vm.time_reason}` : ''}</dd></>}
+            {moves.length > 0 && <><dt>Di chuyển</dt><dd>{moves.map(mv => `${mv.actor_name || nameOf(pack, mv.actor_id)}: ${mv.from_name || mv.from || '?'} → ${mv.to_name || mv.to}`).join(' · ')}</dd></>}
+            {handoff && (handoff.next_speaker || handoff.stop_reason) && <><dt>Sau lượt</dt><dd>{handoff.next_speaker ? `gọi tiếp ${nameOf(pack, handoff.next_speaker)} (${handoff.next_why || ''})` : `dừng (${handoff.stop_reason})`}</dd></>}
+          </dl>
+          {vm.logic_error && <p className="dbg-warn">Logic LLM lỗi, đã dùng luật dự phòng: {String(vm.logic_error)}</p>}
+          {cands.length > 0 && (
+            <ul className="dbg-list">
+              {cands.map((c, i) => (
+                <li key={i} className={c.status === 'selected' ? 'on' : ''}>
+                  <strong>{c.name || nameOf(pack, c.id)}</strong> <span className="tag">{STATUS[c.status] || c.status}</span>
+                  <span className="muted"> {c.role} · {c.score}{c.reason ? ` · ${c.reason}` : ''}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </details>
+      )}
+
+      {(rounds.length > 0 || appraisals.length > 0) && (
+        <details className="dbg-sec">
+          <summary>Decision{models.decision ? ` · ${short(models.decision)}` : ''}{rounds.length ? ` · ${rounds.length} vòng` : ''}</summary>
+          {rounds.length > 0 && (
+            <ul className="dbg-list">
+              {rounds.map((r, i) => (
+                <li key={i} className={r.status === 'error' ? 'err' : ''}>
+                  <strong>{r.round}</strong> <span className="tag">{ROUND[r.status] || r.status}</span>
+                  <span className="muted">{r.ms != null ? ` ${Math.round(r.ms)} ms` : ''}{r.questions ? ` · ${r.questions} câu` : ''}{r.cost ? ` · ${usd(r.cost)}` : ''}{r.reason ? ` · ${r.reason}` : ''}</span>
+                  {r.error && <div className="dbg-warn">{r.error}</div>}
+                </li>
+              ))}
+            </ul>
+          )}
+          {appraisals.length > 0 && (
+            <ul className="dbg-list">
+              {appraisals.map((a, i) => (
+                <li key={i}>
+                  <strong>{nameOf(pack, a.id || '')}</strong>
+                  {a.stance_label && <span className="tag">{a.stance_label}</span>}
+                  {a.intensity != null && <span className="tag">mức {a.intensity}/3</span>}
+                  <div className="muted">{[a.toward && `hướng về ${nameOf(pack, a.toward)}`, a.drive_kind, a.source, a.escalated && `R3: ${a.escalated}`].filter(Boolean).join(' · ')}</div>
+                  {a.drive_text && <div className="muted">{String(a.drive_text).slice(0, 220)}</div>}
+                </li>
+              ))}
+            </ul>
+          )}
+        </details>
+      )}
+
+      {m.reasoning && (
+        <details className="dbg-sec" open={live}>
+          <summary>Thinking{u.reasoning_tokens ? ` · ${u.reasoning_tokens} token` : ''}{live ? ' (đang nghĩ)' : ''}</summary>
+          <pre className="dbg-pre">{m.reasoning}</pre>
+        </details>
+      )}
+
+      {(total != null || Object.values(models).some(Boolean)) && (
+        <details className="dbg-sec">
+          <summary>Model & chi phí{total != null ? ` · ${usd(total)}` : ''}</summary>
+          <table className="dbg-tbl">
+            <tbody>
+              {PARTS.filter(([k]) => models[k] || Number(partCost(k)) > 0).map(([k, label]) => (
+                <tr key={k}><th>{label}</th><td>{models[k] || '—'}</td><td>{partCost(k) != null ? usd(partCost(k)) : '—'}</td></tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="muted dbg-note">
+            {[u.provider && `Nhà cung cấp: ${u.provider}`, wr.used === 'fallback' && `Writer đã chuyển dự phòng (${wr.reason || (wr.auto ? 'tự động' : 'chuyển tay')}), model chính ${wr.primary_model}`,
+              u.request_budget && `LLM ${u.request_budget.llm_calls}/${u.request_budget.llm_limit} lượt gọi`,
+              vm.embedding && `Embedding ${vm.embedding.calls || 0} gọi · cache ${vm.embedding.cache_hits || 0}/${(vm.embedding.cache_hits || 0) + (vm.embedding.cache_misses || 0)}`,
+              m.xray?.cache_status && `Prefix cache: ${m.xray.cache_status} · ${m.xray.total_tokens} tok`].filter(Boolean).join(' · ')}
+          </p>
+        </details>
+      )}
+    </div>
+  );
+}

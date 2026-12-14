@@ -120,6 +120,44 @@ export function XrayDrawer({ sessionId, turnId, pack, onClose }: { sessionId: st
                     <p className="muted">{costLine(costs, total)}</p>
                   </section>
                 )}
+                {trace.zones_info && (
+                  <section>
+                    <h4>Prompt Writer theo 4 Zone</h4>
+                    <p className="muted">
+                      Prefix cache: {trace.zones_info.cache_status || '—'} · Zone 1–2: {trace.zones_info.prefix_tokens ?? 0} tok · Tổng: {trace.zones_info.total_tokens ?? 0} tok
+                    </p>
+                    {(['z1', 'z2', 'z3', 'z4'] as const).map(z => trace.zones_info[z] && (
+                      <details key={z} className="xr-zone">
+                        <summary>{trace.zones_info[z].label || z} <span className="muted">~{trace.zones_info[z].tokens ?? 0} tok</span></summary>
+                        <pre>{trace.zones_info[z].text || '(trống)'}</pre>
+                      </details>
+                    ))}
+                  </section>
+                )}
+                {Array.isArray(trace.state_diff) && trace.state_diff.length > 0 && (
+                  <section>
+                    <h4>Trạng thái thay đổi</h4>
+                    <ul className="xr-list">
+                      {trace.state_diff.map((d: any, i: number) => (
+                        <li key={i}>
+                          <strong>{d.label || d.key}</strong>
+                          <div className="muted">{JSON.stringify(d.before)} → {JSON.stringify(d.after)}</div>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                )}
+                {trace.requests && (
+                  <details>
+                    <summary>Request gửi model (JSON thô)</summary>
+                    {Object.entries(trace.requests).filter(([, v]) => v).map(([k, v]) => (
+                      <div key={k}>
+                        <h4>{k === 'pass1' ? 'Pass 1 (Writer)' : k === 'pass2' ? 'Pass 2 (sửa sau Gate)' : k}</h4>
+                        <pre>{JSON.stringify(v, null, 2).slice(0, 60000)}</pre>
+                      </div>
+                    ))}
+                  </details>
+                )}
                 <details>
                   <summary>Dữ liệu đầy đủ</summary>
                   <pre>{JSON.stringify(trace, null, 2).slice(0, 40000)}</pre>

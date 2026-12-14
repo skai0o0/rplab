@@ -739,6 +739,8 @@ def compile_context_4zones(pack, state, history, dec, active_lore=None, v3_pack=
             )
     elif eff_state_id in ("voice_call", "video_call", "speakerphone_call") or (ch_type in ("dm_text", "group_text") and comm_medium == "spoken"):
         dir_lines.append(prompts.render("writer.channel_voice_call", ch_type=ch_label))
+        if isinstance(v3_pack, dict):
+            dir_lines.append("Mở đầu phần cuộc gọi bằng một dòng riêng `[Cuộc gọi: đang gọi]`, `[Cuộc gọi: đã nghe]` hoặc `[Cuộc gọi: gọi nhỡ]` cho đúng tình huống; nếu cuộc gọi kết thúc giữa chừng thì thêm dòng `[Hết cuộc gọi]`.")
         if eff_state_id == "video_call":
             dir_lines.append("Đang gọi VIDEO bật camera: người bên kia thấy hình ảnh/ánh sáng xung quanh bạn; có thể tả ngắn biểu cảm hoặc khung hình trước camera.")
         elif eff_state_id == "speakerphone_call":
@@ -749,9 +751,10 @@ def compile_context_4zones(pack, state, history, dec, active_lore=None, v3_pack=
             dir_lines.append(
                 "Nếu nhân vật đồng thời rút điện thoại nhắn riêng cho ai đó ngay trong lúc đang ở chung phòng, hãy tách phần tin nhắn sau một dòng trống (nêu rõ ngắn gọn đang nhắn cho ai rồi đặt từng dòng tin nhắn dưới dạng `> nội dung tin nhắn`, không ghi nhãn kỹ thuật)."
             )
+            dir_lines.append("Ký hiệu hiển thị (chỉ dùng khi thật sự có): ý nghĩ thầm trong đầu bọc trong dấu `...` và không dùng ngoặc kép; câu la hét bọc trong !!\"...\"!!.")
         if isinstance(v3_pack, dict):
             if eff_state_id == "private_whisper":
-                dir_lines.append("CHẾ ĐỘ THÌ THẦM 1-1: Nói rất nhỏ sát tai/góc riêng chỉ để người đối diện nghe; người khác cùng phòng không nghe được nội dung.")
+                dir_lines.append("CHẾ ĐỘ THÌ THẦM 1-1: Nói rất nhỏ sát tai/góc riêng chỉ để người đối diện nghe; người khác cùng phòng không nghe được nội dung. Bọc lời thì thầm trong dấu ngã, ví dụ ~\"...\"~.")
             elif eff_state_id == "subgroup_aside":
                 dir_lines.append("CHẾ ĐỘ NHÓM NHỎ TÁCH GÓC: Chỉ trao đổi riêng trong nhóm nhỏ ở góc tách biệt, giữ kín với người ngoài góc.")
             elif eff_state_id == "written_note":

@@ -3,10 +3,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, streamTurn } from './api';
 import { AmbientLine, Bubble, SystemNote, Typing } from './components/Bubbles';
 import { Composer } from './components/Composer';
-import { IconChat, IconGlobe, IconList, IconMap, IconPen } from './components/Icons';
+import { IconBug, IconChat, IconGlobe, IconList, IconMap, IconPen } from './components/Icons';
 import { MapTree, NewSessionSheet, SessionList, VaultGate, WorldPanel } from './components/Panels';
 import { WorldEditor } from './editor/Editor';
 import { SceneStrip } from './components/SceneStrip';
+import { DebugPanel, sessionCost, useDebugMode, type PhaseStep } from './components/Debug';
 import { XrayDrawer } from './components/Xray';
 import type { Message, Session, SessionMeta, StreamEvent, VaultInfo } from './types';
 import { castIds, formatRp, locations, nameOf, NARRATOR } from './world';
@@ -54,6 +55,9 @@ export default function App() {
   const [camera, setCamera] = useState<string | null>(null);
   const [xray, setXray] = useState<number | null>(null);
   const [newOpen, setNewOpen] = useState(false);
+  const [debug, setDebug] = useDebugMode();
+  const [steps, setSteps] = useState<PhaseStep[]>([]);
+  const [seenUpTo, setSeenUpTo] = useState(0); // messages before this index were there when the chat opened
   const abortRef = useRef<AbortController | null>(null);
   const sessionRef = useRef<Session | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -71,6 +75,7 @@ export default function App() {
   const openSession = useCallback(async (id: string) => {
     const s = await api.session(id);
     setSession(s);
+    setSeenUpTo(s.history.length);
     setNotes([]);
     setHideFrom(null);
     setCamera(null);
@@ -123,6 +128,7 @@ export default function App() {
     if (userMsg) setPendingUser(userMsg);
     const msg: Message = { speaker: forceSpeaker || NARRATOR, content: '' };
     setLive({ ...msg });
+    setSteps([{ label: 'Gửi lượt', at: performance.now() }]);
     const ctrl = new AbortController();
     abortRef.current = ctrl;
     let committed: StreamEvent | null = null;
@@ -132,8 +138,21 @@ export default function App() {
         session: s, options, userMsg, forceSpeaker, forceReason: reason, depth, regenerateIndex: regenIndex, signal: ctrl.signal,
         director: { ...(camera ? { camera_location: camera } : {}), ...(note ? { director_note: note } : {}) },
       }, ev => {
-        if (ev.type === 'phase') setPhase(ev.label || '');
-        else if (ev.type === 'director') { msg.speaker = ev.speaker || msg.speaker; setLive({ ...msg }); }
+        if (ev.type === 'phase') {
+          setPhase(ev.label || '');
+          if (ev.label) setSteps(st => [...st, { label: ev.label, at: performance.now() }]);
+        }
+        else if (ev.type === 'director') {
+          msg.speaker = ev.speaker || msg.speaker;
+          msg.director = ev;
+          setSteps(st => [...st, { label: `Đạo diễn chọn ${nameOf(s.pack, ev.speaker)}`, at: performance.now() }]);
+          setLive({ ...msg });
+        }
+        else if (ev.type === 'reasoning') { msg.reasoning = String(msg.reasoning || '') + (ev.text || ''); setLive({ ...msg }); }
+        else if (['usage', 'writer_route', 'xray', 'judge', 'translation'].includes(ev.type)) {
+          (msg as Record<string, unknown>)[ev.type] = ev;
+          setLive({ ...msg });
+        }
         else if (ev.type === 'content') { msg.content += ev.text || ''; setLive({ ...msg }); }
         else if (ev.type === 'reset_content') { msg.content = ''; setLive({ ...msg }); }
         else if (ev.type === 'commit') committed = ev;
@@ -242,17 +261,26 @@ export default function App() {
             {tab === 'sessions' && <SessionList sessions={sessions} current={session?.id} onPick={id => openSession(id)} onNew={() => setNewOpen(true)} />}
             {tab === 'editor' && <WorldEditor options={options} onPlay={async (pack, title) => { const r = await api.createSimulation(pack, title); await created(r.session_id); }} />}
             {tab === 'map' && <MapTree pack={session?.pack || null} state={session?.state || null} />}
-            {tab === 'world' && <WorldPanel vault={vault} pack={session?.pack || null} onVault={setVault} onLocked={() => { setVault({ open: false }); setSession(null); }} />}
+            {tab === 'world' && <WorldPanel debug={debug} onDebug={setDebug} vault={vault} pack={session?.pack || null} onVault={setVault} onLocked={() => { setVault({ open: false }); setSession(null); }} />}
             {tab === 'chat' && (
               <div className="chat">
-                {session ? <SceneStrip pack={session.pack} state={session.state} lastUser={lastUser} /> : null}
+                {session ? (
+                  <div className="chat-head">
+                    <SceneStrip pack={session.pack} state={session.state} lastUser={lastUser} />
+                    {debug && <span className="session-cost" title="Tổng chi phí phiên">${sessionCost(history).toFixed(4)}</span>}
+                    <button type="button" className={`icon-btn dbg-toggle ${debug ? 'on' : ''}`} onClick={() => setDebug(!debug)}
+                      aria-pressed={debug} title={debug ? 'Tắt Debug' : 'Bật Debug: model, thinking, quyết định, chi phí'} aria-label="Chế độ Debug">
+                      <IconBug size={18} />
+                    </button>
+                  </div>
+                ) : null}
                 {camera && <div className="camera-tag">Camera: {locations(session?.pack || null, session?.state || null)[camera]?.name || camera} <button type="button" onClick={() => setCamera(null)}>về chỗ bạn</button></div>}
                 <div className="messages" ref={scrollRef}>
                   {!session && <p className="muted center">Chọn hoặc tạo một phiên ở tab Phiên.</p>}
                   {opening && <div className="opening" dangerouslySetInnerHTML={{ __html: formatRp(opening) }} />}
                   {visible.map(({ m, i }) => (
                     <div key={`${i}-${m.turn_id}`} className="msg-block">
-                      <Bubble pack={session!.pack} msg={m}
+                      <Bubble pack={session!.pack} msg={m} fresh={i >= seenUpTo} debug={debug}
                         onRegen={!busy && m.speaker !== 'user' ? () => {
                           const after = history.length - 1 - i;
                           if (after > 0 && !confirm(`Tạo lại câu này sẽ thay ${after} tin phía sau. Tiếp tục?`)) return;
@@ -268,7 +296,13 @@ export default function App() {
                   <AnimatePresence>
                     {live && !live.content && <Typing key="typing" pack={session?.pack || null} id={live.speaker === NARRATOR ? null : live.speaker} label={phase} />}
                   </AnimatePresence>
-                  {live && live.content && <Bubble pack={session?.pack || null} msg={live} streaming />}
+                  {debug && live && !live.content && (
+                    <div className="row dbg-live-row">
+                      <span className="avatar avatar-ghost" />
+                      <div className="bubble-wrap"><DebugPanel pack={session?.pack || null} msg={live} steps={steps} live /></div>
+                    </div>
+                  )}
+                  {live && live.content && <Bubble pack={session?.pack || null} msg={live} streaming debug={debug} steps={steps} />}
                 </div>
                 <Composer busy={busy} onSend={send} onStop={() => abortRef.current?.abort()} mentionNames={mentionNames} />
               </div>
