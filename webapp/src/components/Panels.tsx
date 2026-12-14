@@ -186,13 +186,54 @@ export function MapTree({ pack, state }: { pack: Pack | null; state: SimState | 
   );
 }
 
+/**
+ * Avatars set in the editor after a session was created: copy them into this session's world
+ * (only the pictures; state, memories and history stay as they are). Matches characters by id.
+ */
+function SyncAvatars({ pack, sessionId, onPack }: { pack: Pack; sessionId: string; onPack: (p: Pack) => void }) {
+  const [draft, setDraft] = useState<Record<string, any> | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
+  useEffect(() => { api.editorDraft().then(setDraft).catch(() => setDraft(null)); }, [sessionId]);
+  const changes: Record<string, string | null> = {};
+  for (const id of castIds(pack)) {
+    const want = draft?.characters?.[id]?.meta?.avatar || null;
+    const have = pack.characters?.[id]?.meta?.avatar || null;
+    if (draft?.characters?.[id] && want !== have) changes[id] = want;
+  }
+  const n = Object.keys(changes).length;
+  if (!n && !msg) return null;
+  const run = async () => {
+    setBusy(true);
+    setMsg('');
+    try {
+      const r = await api.setSessionAvatars(sessionId, changes);
+      onPack(r.pack);
+      setMsg(`Đã cập nhật ảnh đại diện cho ${n} nhân vật.`);
+    } catch (e) {
+      setMsg((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="row-actions">
+      {n > 0 && <button type="button" onClick={run} disabled={busy}>{busy ? 'Đang cập nhật…' : `Cập nhật ảnh đại diện từ bản đang soạn (${n})`}</button>}
+      {msg && <p className="muted">{msg}</p>}
+    </div>
+  );
+}
+
 const KEY_LABELS: Record<string, string> = {
   OPENROUTER_API_KEY: 'OpenRouter (Logic, Decision, người viết)',
   GEMINI_API_KEY: 'Google AI Studio',
   VERTEX_API_KEY: 'Vertex AI',
 };
 
-export function WorldPanel({ vault, pack, onVault, onLocked, debug, onDebug }: { vault: VaultInfo; pack: Pack | null; onVault: (v: VaultInfo) => void; onLocked: () => void; debug: boolean; onDebug: (on: boolean) => void }) {
+export function WorldPanel({ vault, pack, sessionId, onPack, onVault, onLocked, debug, onDebug }: {
+  vault: VaultInfo; pack: Pack | null; sessionId?: string; onPack: (p: Pack) => void;
+  onVault: (v: VaultInfo) => void; onLocked: () => void; debug: boolean; onDebug: (on: boolean) => void;
+}) {
   const [vals, setVals] = useState<Record<string, string>>({});
   const [msg, setMsg] = useState('');
   const save = async () => {
@@ -212,6 +253,7 @@ export function WorldPanel({ vault, pack, onVault, onLocked, debug, onDebug }: {
           <p><strong>{pack.meta?.name || pack.world?.name || 'Thế giới hiện tại'}</strong></p>
           <ul className="people">{castIds(pack).map(id => <li key={id}><Avatar pack={pack} id={id} size={26} /> {nameOf(pack, id)}</li>)}</ul>
           <p className="muted">Thế giới của phiên này được chép lúc tạo phiên. Sửa thế giới ở tab Soạn rồi tạo phiên mới để dùng bản sửa.</p>
+          {sessionId && <SyncAvatars pack={pack} sessionId={sessionId} onPack={onPack} />}
         </>
       ) : <p className="muted">Chọn một phiên để xem thế giới.</p>}
 

@@ -12,9 +12,10 @@ const spring = { type: 'spring' as const, stiffness: 520, damping: 38, mass: 0.7
 export function Avatar({ pack, id, size = 32 }: { pack: Pack | null; id: string; size?: number }) {
   const name = nameOf(pack, id);
   const url = pack?.characters?.[id]?.meta?.avatar;
+  const [broken, setBroken] = useState<string | null>(null);
   const style = { width: size, height: size, ['--hue' as string]: String(hueOf(id)) };
-  return url ? (
-    <img className="avatar" src={url} alt="" style={style} />
+  return url && broken !== url ? (
+    <img className="avatar" src={url} alt="" style={style} decoding="async" onError={() => setBroken(url)} />
   ) : (
     <span className="avatar avatar-text" style={style} aria-hidden>{initials(name)}</span>
   );

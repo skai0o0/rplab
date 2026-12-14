@@ -300,6 +300,22 @@ button:disabled { opacity: 0.5; cursor: default; }
 .gate-icon { margin: 0 auto; width: 56px; height: 56px; border-radius: 16px; display: grid; place-items: center; background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent); }
 
 
+/* Avatar picker (editor) */
+.av-pick { display: flex; align-items: center; gap: 14px; margin: 10px 0 4px; min-width: 0; }
+.av-pick-face { flex: none; width: 72px; height: 72px; padding: 0; border: 2px solid var(--line); border-radius: 50%; overflow: hidden; background: var(--surface-2); display: grid; place-items: center; transition: border-color 0.15s; }
+.av-pick-face:hover { border-color: var(--accent); }
+.av-pick-face img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.av-pick-face .avatar-text { width: 100%; height: 100%; font-size: 20px; }
+.av-pick-side { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.av-pick-side .row-actions { margin-top: 4px; }
+.av-crop { display: flex; flex-direction: column; align-items: stretch; }
+.av-crop-box { position: relative; align-self: center; overflow: hidden; border-radius: 16px; background: var(--surface-2); touch-action: none; cursor: grab; user-select: none; }
+.av-crop-box:active { cursor: grabbing; }
+.av-crop-box img { position: absolute; left: 0; top: 0; max-width: none; transform-origin: 0 0; pointer-events: none; }
+.av-crop-ring { position: absolute; inset: 0; border-radius: 50%; box-shadow: 0 0 0 999px color-mix(in srgb, #000 45%, transparent); outline: 2px solid #fff; outline-offset: -2px; pointer-events: none; }
+.av-zoom { display: flex; align-items: center; gap: 10px; margin: 12px 0 4px; font-size: 13.5px; color: var(--muted); }
+.av-zoom input { flex: 1; min-width: 0; accent-color: var(--accent); }
+
 /* Opening narration at the top of a session */
 .opening { align-self: center; max-width: 92%; overflow-wrap: anywhere; color: var(--muted); font-style: italic; text-align: center; white-space: pre-wrap; padding: 10px 14px 14px; border-bottom: 1px dashed var(--line); margin-bottom: 6px; }
 

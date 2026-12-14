@@ -66,6 +66,12 @@ export const api = {
   importCard: (buf: ArrayBuffer, existingIds: string[]) =>
     fetch('/api/group/card', { method: 'POST', body: buf, headers: { 'X-Existing-Ids': encodeURIComponent(JSON.stringify(existingIds)) } })
       .then(r => json<{ char: Record<string, any>; mo_dau?: { loi_dan?: string; boi_canh?: string } | null }>(r)),
+  /** Upload an avatar the browser already cropped; returns its URL. */
+  uploadAvatar: (img: Blob) => fetch('/v4/avatar', { method: 'POST', body: img, headers: { 'Content-Type': img.type || 'application/octet-stream' } })
+    .then(r => json<{ url: string }>(r)).then(b => b.url),
+  /** Change only the avatars inside an existing session's world. */
+  setSessionAvatars: (sessionId: string, avatars: Record<string, string | null>) =>
+    post('/v4/session/avatars', { session_id: sessionId, avatars }).then(r => json<{ ok: boolean; pack: Pack }>(r)),
   bootstrapRelations: (pack: unknown, options: Record<string, unknown>) =>
     post('/api/group/bootstrap', { pack, force_refresh: true, use_llm: true, options }).then(r => json<{ state?: SimState; cost?: number }>(r)),
 };

@@ -261,7 +261,7 @@ export default function App() {
             {tab === 'sessions' && <SessionList sessions={sessions} current={session?.id} onPick={id => openSession(id)} onNew={() => setNewOpen(true)} />}
             {tab === 'editor' && <WorldEditor options={options} onPlay={async (pack, title) => { const r = await api.createSimulation(pack, title); await created(r.session_id); }} />}
             {tab === 'map' && <MapTree pack={session?.pack || null} state={session?.state || null} />}
-            {tab === 'world' && <WorldPanel debug={debug} onDebug={setDebug} vault={vault} pack={session?.pack || null} onVault={setVault} onLocked={() => { setVault({ open: false }); setSession(null); }} />}
+            {tab === 'world' && <WorldPanel debug={debug} onDebug={setDebug} sessionId={busy ? undefined : session?.id} onPack={p => setSession(s => (s ? { ...s, pack: p } : s))} vault={vault} pack={session?.pack || null} onVault={setVault} onLocked={() => { setVault({ open: false }); setSession(null); }} />}
             {tab === 'chat' && (
               <div className="chat">
                 {session ? (
