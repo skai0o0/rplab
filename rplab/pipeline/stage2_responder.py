@@ -142,8 +142,45 @@ def infer_participant_roles(
     *,
     proposed_trigger: str | None = None,
     proposed_roles: list[dict] | None = None,
+    arrived: list[str] | None = None,
 ) -> tuple[str, list[dict]]:
-    """Classify participants into RESPONDER_ROLE_POOL roles and pick RESPONDER_TRIGGER_POOL trigger."""
+    """Classify participants into RESPONDER_ROLE_POOL roles and pick RESPONDER_TRIGGER_POOL trigger.
+
+    ``arrived``: NPCs who came to the player's place during this turn. A sentence like
+    "Ánh cũng tới" names Ánh in the third person, but she is now in the scene and must be
+    able to answer, so a witness who arrived is never left as a passive role.
+    """
+    trigger, roles = _infer_participant_roles(
+        pack, state, user_text, events, active_frame, vocatives,
+        proposed_trigger=proposed_trigger, proposed_roles=proposed_roles,
+    )
+    witnesses = {
+        cid for ev in (events or []) if ev.get("delivery_state") != "inner_thought"
+        for cid in (ev.get("witnesses") or [])
+    }
+    for cid in dict.fromkeys(arrived or []):
+        if cid not in witnesses or cid not in (pack.get("characters") or {}):
+            continue
+        row = next((r for r in roles if r["id"] == cid), None)
+        if row is None:
+            roles.append({"id": cid, "role": "scene_co_actor", "priority": len(roles) + 1, "reason": "vừa tới nơi trong lượt này"})
+        elif row["role"] in ("mentioned_only", "intended_audience", "bystander_witness"):
+            row["role"] = "scene_co_actor"
+            row["reason"] = "vừa tới nơi trong lượt này"
+    return trigger, roles
+
+
+def _infer_participant_roles(
+    pack: dict,
+    state: dict,
+    user_text: str,
+    events: list[dict],
+    active_frame: dict,
+    vocatives: list[str] | None = None,
+    *,
+    proposed_trigger: str | None = None,
+    proposed_roles: list[dict] | None = None,
+) -> tuple[str, list[dict]]:
     chars = pack.get("characters") or {}
     present = presence.co_located_npcs(pack, state)
     unquoted = _strip_quotes(user_text)
@@ -372,6 +409,7 @@ def select_responders(
         vocatives,
         proposed_trigger=stage1_result.get("responder_trigger"),
         proposed_roles=stage1_result.get("participant_roles"),
+        arrived=stage1_result.get("arrived"),
     )
     trigger_spec = pools.RESPONDER_TRIGGER_POOL.get(trigger_id) or pools.RESPONDER_TRIGGER_POOL["open_group_prompt"]
     role_by_cid = {row["id"]: row for row in participant_roles}

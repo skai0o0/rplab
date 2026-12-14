@@ -890,6 +890,17 @@ def extract_chat_movements(
                             _record(aid, "arrive_known", known_on, reason=m_ongoing.group(0).strip()[:80])
                     continue
 
+            # B3. Bare arrival in the player's narration (`Sau 15 phút thì Ánh cũng tới`): the NPC reaches the player.
+            if actor_id == "user" and user_loc and lex.ARRIVE_HERE_RE.search(clause):
+                arrivers = [
+                    a for a in clause_actors
+                    if a != "user" and a not in skip_det and (entities.get(a) or {}).get("location_id") != user_loc
+                ]
+                for aid in arrivers:
+                    _record(aid, "arrive_known", user_loc, reason="tới chỗ người chơi")
+                if arrivers:
+                    continue
+
             # C. Unspecified departure (`mở cửa bước ra ngoài`, `rời khỏi phòng`, `xách cặp ra về`, `cả đám ra về`)
             if lex.DEPART_ROOM_RE.search(clause) and not lex.ABSTRACT_OR_MENTAL_DEPART_RE.search(clause):
                 for aid in clause_actors:

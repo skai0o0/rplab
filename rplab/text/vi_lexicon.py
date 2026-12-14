@@ -56,6 +56,13 @@ MOVE_DEST_RE = re.compile(
     r"([^,.;!?\n*]{2,55})",
     re.I,
 )
+# Someone simply "arrives" with no destination named: in narration this means they reach the
+# narrator's place ("Sau 15 phút thì Ánh cũng tới", "Hiển đến rồi", "Vy có mặt", "Bình xuất hiện").
+ARRIVE_HERE_RE = re.compile(
+    r"(?:(?:cũng|đã|vừa|mới|liền|bèn)\s+)*(?:(?:tới|đến)(?:\s+(?:nơi|rồi|đây|kịp(?:\s+giờ)?))*|có\s+mặt|xuất\s+hiện|ló\s+mặt)"
+    r"(?:\s+(?:ở\s+đây|tại\s+đây|rồi|ngay|luôn))*[\s*\"”]*$",
+    re.I,
+)
 BARE_MOVE_RE = re.compile(
     r"^(?:(?:liền|bèn|vội(?:\s+vàng)?|lại|rồi|cũng|đã|vừa|mới|lập\s+tức|lặng\s+lẽ|từ\s+từ)\s+){0,2}"
     r"(về|lên|xuống|vào|ra|sang|qua|tới|đến)\s+([^,.;!?\n*]{2,55})",

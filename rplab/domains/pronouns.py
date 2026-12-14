@@ -323,8 +323,26 @@ def co_located_npcs(pack, state, location_id=None):
     return [c["char_id"] for c in (pack.get("cast") or []) if (entities.get(c["char_id"]) or {}).get("location_id") == target_loc]
 
 
+_PRIVATE_FRAMES = ("private_whisper", "intimate_secluded")
+
+
+def _earshot(pack, state, speaker_id, loc_id):
+    """Who hears the speaker right now: the private frame's members, or everyone present at the place."""
+    frame = state.get("interaction_frame") or {}
+    if frame.get("state_id") in _PRIVATE_FRAMES and speaker_id in (frame.get("participants") or []):
+        return set(frame.get("participants") or [])
+    from .presence import present_entities_at  # local import: presence imports this module's helpers
+    return set(present_entities_at(pack, state, loc_id)) | {speaker_id}
+
+
 def resolve_pronouns(pack, state, speaker_id, channel_participants, focus_id=None):
-    """Ap dung precedence: tense (khi chinh speaker tuc gian hoac tension>=4 & it than) > public_formal > private > default."""
+    """Chon cap xung ho cho tung nguoi nghe.
+
+    Thu tu: tense (speaker tuc gian hoac xung dot cang) > public_formal > private > default.
+    "Cong khai" nghia la co NGUOI THU BA nghe duoc khi noi truc tiep, khong phai vi noi do gan nhan
+    `public`: hai nguoi ban than dung giua rap van xung ho nhu cu; nhan tin thi khong ai khac nghe.
+    "Rieng tu" la khong co nguoi thu ba va (dang nhan rieng hoac noi do khong phai noi dong nguoi).
+    """
     if speaker_id not in (pack.get("characters") or {}):
         return {"tier": "default", "pairs": [], "ref_3rd": [], "lines": [], "summary_text": "", "strict_rule_text": "", "focus_rule_text": "", "focus_pair": None}
     entities = state.get("entities") or {}
@@ -332,11 +350,21 @@ def resolve_pronouns(pack, state, speaker_id, channel_participants, focus_id=Non
     loc_id = sp_ent.get("location_id") or (entities.get("user") or {}).get("location_id")
     tags = set(location_tags(state.get("locations") or pack.get("locations") or {}, loc_id))
     ch_type = (state.get("active_channel") or {}).get("channel_type", "in_person")
-    present_npcs = co_located_npcs(pack, state)
     tension = int(state.get("tension", 1))
     sp_angry = (sp_ent.get("mood") == "angry")
-    is_public = "public" in tags
-    is_private = (ch_type == "in_person" and len(present_npcs) == 1 and "private_possible" in tags)
+    in_person = ch_type == "in_person"
+    if in_person:
+        hearers = _earshot(pack, state, speaker_id, loc_id)
+    else:  # texting / calls: only the people in this channel read or hear it
+        hearers = set(channel_participants) | {speaker_id}
+    crowded_place = "public" in tags
+
+    def _third_parties(tid):
+        return hearers - {speaker_id, tid}
+
+    listeners = hearers - {speaker_id}
+    is_public = in_person and len(listeners) >= 2
+    is_private = len(listeners) <= 1 and (not in_person or not crowded_place)
 
     edges = ((state.get("relationships") or {}).get("edges") or {}).get(speaker_id) or {}
     user_name = pack["user"]["name"]
@@ -370,12 +398,14 @@ def resolve_pronouns(pack, state, speaker_id, channel_participants, focus_id=Non
         if use_tense:
             tier = "tense"
             pair = ov.get("tense") or dflt
-        elif is_public and ov.get("public_formal"):
-            tier = "public_formal"
-            pair = ov["public_formal"]
-        elif is_private and ov.get("private"):
-            tier = "private"
-            pair = ov["private"]
+        else:
+            others = _third_parties(tid)
+            if in_person and others and ov.get("public_formal"):
+                tier = "public_formal"
+                pair = ov["public_formal"]
+            elif not others and (not in_person or not crowded_place) and ov.get("private"):
+                tier = "private"
+                pair = ov["private"]
         tiers_used.append(tier)
         tname = target_name(tid)
         short_name = user_name if tid == "user" else (chars.get(tid, {}).get("meta", {}).get("name") or tid).split()[-1]
