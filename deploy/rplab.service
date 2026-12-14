@@ -1,0 +1,18 @@
+[Unit]
+Description=RP Lab V4 (FastAPI on 127.0.0.1:8800)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=rplab
+Group=rplab
+WorkingDirectory=/opt/rplab
+Environment=PYTHONIOENCODING=utf-8
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/opt/rplab/.venv/bin/python web/v4_app.py --host 127.0.0.1 --port 8800
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
