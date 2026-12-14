@@ -553,3 +553,27 @@ button.ed-issue:hover { transform: translateX(2px); }
   align-self: flex-start; margin: -6px 0 0 10px; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center;
   border: 1px solid var(--line); background: var(--surface); color: var(--react); box-shadow: var(--shadow); position: relative; z-index: 1;
 }
+
+/* Dashboard avatar: click or drop an image to change it */
+.cd-av { position: relative; flex: none; }
+.cd-av-btn { position: relative; padding: 0; border: 0; background: none; border-radius: 50%; display: block; cursor: pointer; }
+.cd-av-btn .avatar { outline: 2px solid transparent; outline-offset: 1px; transition: outline-color 0.15s, filter 0.15s; }
+.cd-av-btn:hover .avatar, .cd-av-btn:focus-visible .avatar, .cd-av-btn.over .avatar { outline-color: var(--accent); }
+.cd-av-btn.over .avatar { filter: brightness(0.85); }
+.cd-av-btn.busy { opacity: 0.6; cursor: progress; }
+.cd-av-badge {
+  position: absolute; right: -3px; bottom: -3px; width: 17px; height: 17px; border-radius: 50%;
+  display: grid; place-items: center; background: var(--accent); color: #fff; border: 2px solid var(--surface);
+  opacity: 0; transform: scale(0.7); transition: opacity 0.15s, transform 0.15s;
+}
+.cd-av-btn:hover .cd-av-badge, .cd-av-btn:focus-visible .cd-av-badge, .cd-av-btn.over .cd-av-badge { opacity: 1; transform: none; }
+@media (hover: none) { .cd-av-badge { opacity: 1; transform: none; } }
+.cd-av-menu {
+  position: absolute; z-index: 30; top: calc(100% + 6px); left: 0; min-width: 132px; padding: 4px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgb(0 0 0 / 0.14);
+  display: flex; flex-direction: column;
+}
+.cd-av-menu button { display: flex; align-items: center; gap: 8px; padding: 7px 9px; border: 0; background: none; border-radius: 7px; font: inherit; font-size: 13px; text-align: left; color: inherit; }
+.cd-av-menu button:hover { background: var(--surface-2); }
+.cd-av-menu button.danger { color: var(--danger, #c0392b); }
+.cd-av-err { position: absolute; top: calc(100% + 4px); left: 0; width: 200px; font-size: 12px; z-index: 5; }

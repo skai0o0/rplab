@@ -37,7 +37,7 @@ export function AvatarPicker({ id, name, url, onChange }: { id: string; name: st
   );
 }
 
-function CropSheet({ img, onClose, onDone }: { img: HTMLImageElement | null; onClose: () => void; onDone: (url: string) => void }) {
+export function CropSheet({ img, onClose, onDone }: { img: HTMLImageElement | null; onClose: () => void; onDone: (url: string) => void }) {
   const reduce = useReducedMotion();
   const [zoom, setZoom] = useState(1);
   const [off, setOff] = useState({ x: 0, y: 0 });

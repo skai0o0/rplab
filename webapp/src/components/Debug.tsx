@@ -22,6 +22,15 @@ const usd = (v: unknown) => '$' + (Number(v) || 0).toFixed(5);
 const short = (m?: string) => String(m || '').split('/').pop() || '';
 const sec = (ms: number) => (ms / 1000).toFixed(1) + 's';
 
+/** Prompt tokens the writer's provider really served from cache (not our own prefix comparison). */
+export function cacheLine(u: any): string {
+  const p = Number(u?.prompt_tokens) || 0;
+  if (!p || u?.cached_tokens == null) return '';
+  const c = Number(u.cached_tokens) || 0;
+  return `Cache nhà cung cấp: ${c}/${p} tok (${Math.round((c / p) * 100)}%) · `;
+}
+export const PREFIX_LABEL: Record<string, string> = { hit: 'giữ nguyên', miss: 'đã đổi', first: 'lượt đầu' };
+
 /** Total cost of one turn: the writer's bill plus routing, decision, embedding, gate and translation. */
 export function turnCost(m: Message): number | null {
   const u = m.usage as any;
@@ -186,7 +195,7 @@ export function DebugPanel({ pack, msg, steps, live }: { pack: Pack | null; msg:
             {[u.provider && `Nhà cung cấp: ${u.provider}`, wr.used === 'fallback' && `Writer đã chuyển dự phòng (${wr.reason || (wr.auto ? 'tự động' : 'chuyển tay')}), model chính ${wr.primary_model}`,
               u.request_budget && `LLM ${u.request_budget.llm_calls}/${u.request_budget.llm_limit} lượt gọi`,
               vm.embedding && `Embedding ${vm.embedding.calls || 0} gọi · cache ${vm.embedding.cache_hits || 0}/${(vm.embedding.cache_hits || 0) + (vm.embedding.cache_misses || 0)}`,
-              m.xray?.cache_status && `Prefix cache: ${m.xray.cache_status} · ${m.xray.total_tokens} tok`].filter(Boolean).join(' · ')}
+              cacheLine(u).replace(/ · $/, '')].filter(Boolean).join(' · ')}
           </p>
         </details>
       )}

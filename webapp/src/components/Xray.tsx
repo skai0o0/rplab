@@ -2,6 +2,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useEffect, useState } from 'react';
 import type { Pack } from '../types';
 import { nameOf } from '../world';
+import { cacheLine, PREFIX_LABEL } from './Debug';
 import { IconClose } from './Icons';
 
 type Trace = Record<string, any>;
@@ -124,7 +125,7 @@ export function XrayDrawer({ sessionId, turnId, pack, onClose }: { sessionId: st
                   <section>
                     <h4>Prompt Writer theo 4 Zone</h4>
                     <p className="muted">
-                      Prefix cache: {trace.zones_info.cache_status || '—'} · Zone 1–2: {trace.zones_info.prefix_tokens ?? 0} tok · Tổng: {trace.zones_info.total_tokens ?? 0} tok
+                      {cacheLine(trace.output?.usage)}Prefix so với lượt trước: {PREFIX_LABEL[trace.zones_info.cache_status] || '—'} · Zone 1–2: {trace.zones_info.prefix_tokens ?? 0} tok · Tổng: {trace.zones_info.total_tokens ?? 0} tok
                     </p>
                     {(['z1', 'z2', 'z3', 'z4'] as const).map(z => trace.zones_info[z] && (
                       <details key={z} className="xr-zone">
