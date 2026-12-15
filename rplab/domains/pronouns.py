@@ -98,12 +98,41 @@ def infer_reciprocal(pair, ug, cg):
     return copy.deepcopy(table.get(pair))
 
 
+# Nouns that contain a pronoun-looking syllable but never address anyone ("đàn bà", "tú bà", "anh trai").
 _COMPOUND_NON_SECOND = (
-    "đàn ông", "ông trời", "ông bà", "ông già", "bà già", "ông chủ", "bà chủ",
+    "đàn ông", "đàn bà", "ông trời", "ông bà", "ông già", "bà già", "ông chủ", "bà chủ",
     "ông nội", "bà nội", "ông ngoại", "bà ngoại", "ông thầy", "bà cô",
-    "ông chú", "ông bác", "ông bảo vệ", "bà bán", "ông bán", "cậu ấm",
-    "anh em", "chị em", "đàn anh", "đàn chị", "anh trai", "chị gái", "anh chàng",
+    "ông chú", "ông bác", "ông bảo vệ", "bà bán", "ông bán", "cậu ấm", "cậu chủ", "cô cậu",
+    "tú bà", "bà con", "bà xã", "ông xã", "bà cụ", "ông cụ", "bà mẹ", "ông bố", "bà hoàng", "ông hoàng",
+    "ông trùm", "ông tướng", "bà la sát", "ông kẹ", "bà đỡ", "bà mối", "cậu bé", "cậu bạn", "cậu nhóc",
+    "anh em", "chị em", "đàn anh", "đàn chị", "anh trai", "chị gái", "anh chàng", "anh hùng", "mặt mày",
 )
+KIN_TERMS = ("ông", "bà", "anh", "chị", "em", "cậu", "cô", "chú", "bác", "thầy", "dì", "mợ")
+_KIN_RE = "|".join(KIN_TERMS)
+# "bà ấy", "cậu ta", "cái ông này" — talking ABOUT someone, not to them.
+_THIRD_PERSON_RE = re.compile(rf"(?:\b(?:cái|thằng|con|lão|mụ)\s+)?\b(?:{_KIN_RE})\s+(?:ấy|ta|kia|nọ|này|đó)\b", re.I)
+# "hai bà ông", "mấy bà", "các anh chị" — a group address; one plural word cannot be checked per listener.
+_GROUP_ADDRESS_RE = re.compile(rf"\b(?:hai|ba|mấy|các|tụi|bọn|cả)\s+(?:{_KIN_RE})(?:\s+(?:{_KIN_RE}))*\b", re.I)
+_KIN_NAME_RE = re.compile(rf"\b({_KIN_RE})\s+([^\W\d_]+)", re.I)
+# Words quoted inside dialogue ('tú bà', 'vả') are cited, not spoken to anyone.
+_CITED_RE = re.compile(r"(?<!\w)['‘][^'’\n]{1,40}['’](?!\w)")
+
+
+def strip_non_address(text, names=()):
+    """Drop every pronoun-looking word in a line of dialogue that does not address the listener.
+
+    What is left can be checked for the speaker's own xưng/gọi words: compound nouns, cited words,
+    group address, talk about someone ("bà ấy", "cậu ta") and kin term + name ("bà Ngân") are removed.
+    """
+    s = _CITED_RE.sub(" ", str(text or ""))
+    for phrase in sorted(_COMPOUND_NON_SECOND, key=len, reverse=True):
+        s = re.sub(rf"\b{re.escape(phrase)}\b", " ", s, flags=re.I)
+    s = _THIRD_PERSON_RE.sub(" ", s)
+    s = _GROUP_ADDRESS_RE.sub(" ", s)
+    for nm in sorted({str(n).strip() for n in names if str(n or "").strip()}, key=len, reverse=True):
+        s = re.sub(rf"\b(?:{_KIN_RE})\s+{re.escape(nm)}(?!\w)", " ", s, flags=re.I)
+    # kin term + any other proper name ("bà Tư", "ông Hai"): a name, even of someone not in the cast.
+    return _KIN_NAME_RE.sub(lambda m: " " if m.group(2)[:1].isupper() else m.group(0), s)
 
 
 def detect_user_pronoun_pair(text, pack=None, target_cid=None):
@@ -114,11 +143,8 @@ def detect_user_pronoun_pair(text, pack=None, target_cid=None):
     quotes = re.findall(r'["“]([^"”]+)["”]', raw)
     cleaned = " ".join(quotes) if quotes else re.sub(r"\*[^*]+\*", " ", raw)
 
-    for phrase in sorted(_COMPOUND_NON_SECOND, key=len, reverse=True):
-        cleaned = re.sub(rf"\b{re.escape(phrase)}\b", " ", cleaned, flags=re.I)
-
+    other_names = set()
     if pack:
-        other_names = set()
         for cid, c in (pack.get("characters") or {}).items():
             if cid == target_cid:
                 continue
@@ -127,13 +153,7 @@ def detect_user_pronoun_pair(text, pack=None, target_cid=None):
                 other_names.add(meta["name"])
                 other_names.add(meta["name"].split()[-1])
             other_names.update(a for a in (meta.get("aliases") or []) if a)
-        for nm in sorted((n for n in other_names if str(n).strip()), key=len, reverse=True):
-            cleaned = re.sub(
-                rf"\b(?:ông|bà|anh|chị|em|thầy|cô|chú|bác|cậu)\s+{re.escape(str(nm).strip())}\b",
-                " ",
-                cleaned,
-                flags=re.I,
-            )
+    cleaned = strip_non_address(cleaned, other_names)
 
     s = cleaned.lower()
     if re.search(r"\b(tao|mày)\b", s):

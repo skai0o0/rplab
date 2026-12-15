@@ -1,0 +1,7065 @@
+[
+ {
+  "case": "sess_lstk5tbf#23",
+  "speaker": "ngoc_anh",
+  "focus_id": "user",
+  "participants": [
+   "user",
+   "minh_thu"
+  ],
+  "trace_fix_target": {
+   "name": "Nem",
+   "self": "tao",
+   "call": "mày"
+  },
+  "draft": "*Ánh siết chặt chiếc gối ôm trước ngực, mặt vẫn còn đỏ bừng vì dư chấn hưng phấn lẫn sự hốt hoảng. Cô lườm Nem một cái sắc lẹm, ra hiệu cho mày mau mau thu xếp lại tư thế rồi mới quay sang nhìn Thư, hất cằm đầy vẻ hậm hực nhưng cố che giấu sự chột dạ.*\n\n\"Đụ mẹ, tao nói thiệt là cái nết của mày khó trị thiệt luôn á Thư! Ý là tui đang thay đồ, mày cứ xông vô như vầy rồi lỡ tao chưa mặc kịp thì sao, hiểu hông? Đứng đó làm gì, vô đây coi tao mặc bộ này có cháy hông nè, hay là mải nhìn thằng Nem tới mức đơ luôn rồi?\"",
+  "expect_slip": null,
+  "pack": {
+   "user": {
+    "name": "Nem",
+    "gender": "",
+    "aliases": [
+     "Nem",
+     "Tôi",
+     "Đại ca"
+    ]
+   },
+   "characters": {
+    "kim_ngan": {
+     "meta": {
+      "name": "Kim Ngân",
+      "gender": "nữ",
+      "aliases": [
+       "Ngân",
+       "Lớp phó học tập",
+       "Phó học tập"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tôi",
+        "call": "cậu"
+       },
+       "acquaintance": {
+        "self": "tôi",
+        "call": "bạn"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị/thầy/cô"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "cậu"
+       }
+      }
+     }
+    },
+    "minh_thu": {
+     "meta": {
+      "name": "Nguyễn Võ Minh Thư",
+      "gender": "nữ",
+      "aliases": [
+       "Minh Thư",
+       "Thư",
+       "Mthuw",
+       "Bí thư"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tui",
+        "call": "ông/bà"
+       },
+       "acquaintance": {
+        "self": "mình",
+        "call": "bạn"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị/thầy/cô"
+       },
+       "angry": {
+        "self": "tui",
+        "call": "ông/bà"
+       }
+      }
+     }
+    },
+    "ngoc_anh": {
+     "meta": {
+      "name": "Dương Ngọc Ánh",
+      "gender": "nữ",
+      "aliases": [
+       "Ngọc Ánh",
+       "Ánh",
+       "NgAnk",
+       "NgAnk Lonton",
+       "Hoa khôi",
+       "Lớp trưởng"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tao",
+        "call": "mày"
+       },
+       "acquaintance": {
+        "self": "mình",
+        "call": "bạn"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị/thầy/cô"
+       },
+       "angry": {
+        "self": "tao",
+        "call": "mày"
+       }
+      }
+     }
+    },
+    "nguyen_huong_thao": {
+     "meta": {
+      "name": "Nguyễn Hương Thảo",
+      "gender": "nữ",
+      "aliases": [
+       "Hương Thảo",
+       "Thảo",
+       "Lớp phó kỷ luật",
+       "Phó kỷ luật",
+       "Chị Thảo"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tôi",
+        "call": "cậu"
+       },
+       "acquaintance": {
+        "self": "mình",
+        "call": "bạn"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "anh"
+       }
+      }
+     }
+    },
+    "truc_vy": {
+     "meta": {
+      "name": "Nguyễn Ngọc Trúc Vy",
+      "gender": "nữ",
+      "aliases": [
+       "Trúc Vy",
+       "Vy"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "mình",
+        "call": "cậu"
+       },
+       "acquaintance": {
+        "self": "mình",
+        "call": "bạn"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị/thầy/cô"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "cậu"
+       }
+      }
+     }
+    },
+    "yen_nhi": {
+     "meta": {
+      "name": "Nguyễn Ngọc Yến Nhi",
+      "gender": "nữ",
+      "aliases": [
+       "Yến Nhi",
+       "Nhi",
+       "Tiểu thư"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tôi",
+        "call": "cậu"
+       },
+       "acquaintance": {
+        "self": "tôi",
+        "call": "bạn"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị/thầy/cô"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "cậu"
+       }
+      }
+     }
+    }
+   },
+   "relationships": {
+    "edges": {
+     "ngoc_anh": {
+      "user": {
+       "tag": "bạn thân chí cốt 5 năm kiêm người tin cậy tuyệt đối (thân mật ngầm)",
+       "level": 92,
+       "default": {
+        "self": "tao",
+        "call": "mày",
+        "ref_3rd": "Nem"
+       },
+       "overrides": {
+        "private": {
+         "self": "tao",
+         "call": "mày"
+        },
+        "public_formal": {
+         "self": "tao",
+         "call": "mày"
+        },
+        "tense": {
+         "self": "tao",
+         "call": "mày"
+        }
+       }
+      },
+      "minh_thu": {
+       "tag": "đồng đội ban cán sự cùng lớp, hay cà khịa tung hứng",
+       "level": 78,
+       "default": {
+        "self": "tao",
+        "call": "mày",
+        "ref_3rd": "Minh Thư"
+       },
+       "overrides": {
+        "public_formal": {
+         "self": "tao",
+         "call": "bà"
+        }
+       }
+      }
+     }
+    }
+   },
+   "cast": [
+    {
+     "char_id": "kim_ngan"
+    },
+    {
+     "char_id": "minh_thu"
+    },
+    {
+     "char_id": "ngoc_anh"
+    },
+    {
+     "char_id": "nguyen_huong_thao"
+    },
+    {
+     "char_id": "truc_vy"
+    },
+    {
+     "char_id": "yen_nhi"
+    }
+   ]
+  },
+  "state": {
+   "entities": {
+    "user": {
+     "location_id": "phong_ngoc_anh"
+    },
+    "ngoc_anh": {
+     "location_id": "phong_ngoc_anh"
+    },
+    "minh_thu": {
+     "location_id": "phong_ngoc_anh"
+    }
+   },
+   "locations": {
+    "phong_ngoc_anh": {
+     "name": "Phòng Ngọc Ánh",
+     "tags": [
+      "indoor",
+      "private_possible"
+     ]
+    }
+   },
+   "active_channel": {
+    "channel_type": "in_person",
+    "participants": [
+     "user",
+     "minh_thu"
+    ]
+   },
+   "interaction_frame": {
+    "state_id": "public_room",
+    "participants": [
+     "minh_thu",
+     "ngoc_anh",
+     "user"
+    ],
+    "location_id": "phong_ngoc_anh",
+    "channel_type": "in_person"
+   },
+   "tension": 3,
+   "scene_vibe": "dramatic",
+   "relationships": {
+    "edges": {
+     "ngoc_anh": {
+      "user": {
+       "tag": "bạn thân chí cốt 5 năm kiêm người tin cậy tuyệt đối (thân mật ngầm)",
+       "level": 92,
+       "default": {
+        "self": "tao",
+        "call": "mày",
+        "ref_3rd": "Nem"
+       },
+       "overrides": {
+        "private": {
+         "self": "tao",
+         "call": "mày"
+        },
+        "public_formal": {
+         "self": "tao",
+         "call": "mày"
+        },
+        "tense": {
+         "self": "tao",
+         "call": "mày"
+        }
+       },
+       "is_fallback": false,
+       "lock": "observed"
+      },
+      "minh_thu": {
+       "tag": "đồng đội ban cán sự cùng lớp, hay cà khịa tung hứng",
+       "level": 78,
+       "default": {
+        "self": "tao",
+        "call": "mày",
+        "ref_3rd": "Minh Thư"
+       },
+       "overrides": {
+        "public_formal": {
+         "self": "tao",
+         "call": "bà"
+        }
+       },
+       "is_fallback": false,
+       "lock": null
+      }
+     }
+    }
+   }
+  }
+ },
+ {
+  "case": "sess_22wnb1m5#67",
+  "speaker": "ho_ngoc_mai",
+  "focus_id": "user",
+  "participants": [
+   "user",
+   "le_mai_thy"
+  ],
+  "trace_fix_target": {
+   "name": "Nem",
+   "self": "em",
+   "call": "anh"
+  },
+  "draft": "*Mai khẽ rên rỉ trong cổ họng, toàn thân mềm nhũn ra khi bị bàn tay rắn chắc của Nem kéo sáp vào lòng. Cô không hề kháng cự mà ngược lại, chủ động vòng hai tay qua cổ anh, đáp trả nụ hôn nồng cháy bằng sự cuồng nhiệt không kém, đầu lưỡi quấn quýt lấy lưỡi anh trong một nhịp điệu đầy khao khát. Cảm giác hưng phấn dâng cao khi Mai vừa tận hưởng sự chiếm hữu của Nem, vừa cảm nhận được sự hiện diện của Thy đang run rẩy phục vụ anh ngay bên dưới.*\n\n*Sau nụ hôn sâu, Mai hơi tách môi ra, hơi thở dồn dập, ánh mắt mơ màng nhìn Nem rồi khẽ cười, giọng trầm thấp và kéo dài đầy lả lơi:*\n\n\"Anh nói vậy là coi thường tài năng của em quá hà... Nhưng mà nếu là để phục vụ anh, thì em sẵn lòng làm 'tú bà' cả đời cho anh luôn đó... Ưm, nhìn bé Thy kìa, ngoan thiệt sự luôn á...\"",
+  "expect_slip": null,
+  "pack": {
+   "user": {
+    "name": "Nem",
+    "gender": "",
+    "aliases": [
+     "anh quản lý",
+     "quản lý",
+     "anh Nem"
+    ]
+   },
+   "characters": {
+    "ho_ngoc_mai": {
+     "meta": {
+      "name": "Hồ Ngọc Mai",
+      "gender": "nữ",
+      "aliases": [
+       "Mai",
+       "chị Mai",
+       "chị đại"
+      ],
+      "age": 25
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "chị",
+        "call": "em",
+        "ref_3rd": "nó"
+       },
+       "acquaintance": {
+        "self": "tôi",
+        "call": "bạn",
+        "ref_3rd": "cô ấy"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh",
+        "ref_3rd": "anh ấy"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "cậu",
+        "ref_3rd": "cô ta"
+       }
+      }
+     }
+    },
+    "hoang_dan_anh": {
+     "meta": {
+      "name": "Hoàng Đan Anh",
+      "gender": "nữ",
+      "aliases": [
+       "Đan Anh",
+       "chị Đan Anh",
+       "đội phó"
+      ],
+      "age": 23
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tui",
+        "call": "bà",
+        "ref_3rd": "bả"
+       },
+       "acquaintance": {
+        "self": "mình",
+        "call": "bạn",
+        "ref_3rd": "cô ấy"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh",
+        "ref_3rd": "anh ấy"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "cậu",
+        "ref_3rd": "cô ấy"
+       }
+      }
+     }
+    },
+    "le_mai_thy": {
+     "meta": {
+      "name": "Lê Mai Thy",
+      "gender": "nữ",
+      "aliases": [
+       "Thy",
+       "chị Thy",
+       "đội trưởng"
+      ],
+      "age": 24
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tôi",
+        "call": "cậu",
+        "ref_3rd": "cô ấy"
+       },
+       "acquaintance": {
+        "self": "tôi",
+        "call": "bạn",
+        "ref_3rd": "cô ấy"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh",
+        "ref_3rd": "anh ấy"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "cậu",
+        "ref_3rd": "cô ta"
+       }
+      }
+     }
+    },
+    "tran_le_dinh": {
+     "meta": {
+      "name": "Trần Lệ Đình",
+      "gender": "nữ",
+      "aliases": [
+       "Lệ Đình",
+       "Đình",
+       "người mẫu của đội"
+      ],
+      "age": 23
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tui",
+        "call": "bà",
+        "ref_3rd": "bả"
+       },
+       "acquaintance": {
+        "self": "mình",
+        "call": "bạn",
+        "ref_3rd": "cô ấy"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh",
+        "ref_3rd": "anh ấy"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "cậu",
+        "ref_3rd": "cô ta"
+       }
+      }
+     }
+    },
+    "vo_ngoc_ngan": {
+     "meta": {
+      "name": "Võ Ngọc Ngân",
+      "gender": "nữ",
+      "aliases": [
+       "Ngân",
+       "bé Ngân",
+       "em út"
+      ],
+      "age": 19
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tui",
+        "call": "bà",
+        "ref_3rd": "bả"
+       },
+       "acquaintance": {
+        "self": "tôi",
+        "call": "bạn",
+        "ref_3rd": "cô ấy"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh",
+        "ref_3rd": "anh ấy"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "ông",
+        "ref_3rd": "ông ta"
+       }
+      }
+     }
+    }
+   },
+   "relationships": {
+    "edges": {
+     "ho_ngoc_mai": {
+      "user": {
+       "tag": "quản lý và chị đại — tôn trọng lẫn nhau",
+       "level": 55,
+       "default": {
+        "self": "em",
+        "call": "anh",
+        "ref_3rd": "anh ấy"
+       }
+      },
+      "le_mai_thy": {
+       "tag": "chị đại hay trêu đội trưởng nhưng rất tôn trọng",
+       "level": 60,
+       "default": {
+        "self": "chị",
+        "call": "em",
+        "ref_3rd": "nó"
+       }
+      }
+     }
+    }
+   },
+   "cast": [
+    {
+     "char_id": "ho_ngoc_mai"
+    },
+    {
+     "char_id": "hoang_dan_anh"
+    },
+    {
+     "char_id": "le_mai_thy"
+    },
+    {
+     "char_id": "tran_le_dinh"
+    },
+    {
+     "char_id": "vo_ngoc_ngan"
+    }
+   ]
+  },
+  "state": {
+   "entities": {
+    "user": {
+     "location_id": "san_truoc"
+    },
+    "le_mai_thy": {
+     "location_id": "san_truoc"
+    },
+    "ho_ngoc_mai": {
+     "location_id": "san_truoc"
+    }
+   },
+   "locations": {
+    "san_truoc": {
+     "name": "Sân trước",
+     "tags": [
+      "indoor"
+     ]
+    }
+   },
+   "active_channel": {
+    "channel_type": "in_person",
+    "participants": [
+     "user",
+     "le_mai_thy"
+    ]
+   },
+   "interaction_frame": {
+    "state_id": "public_room",
+    "participants": [
+     "ho_ngoc_mai",
+     "le_mai_thy",
+     "user"
+    ],
+    "location_id": "san_truoc",
+    "channel_type": "in_person"
+   },
+   "tension": 2,
+   "scene_vibe": "intimate",
+   "relationships": {
+    "edges": {
+     "ho_ngoc_mai": {
+      "user": {
+       "tag": "quản lý và chị đại — tôn trọng lẫn nhau",
+       "level": 55,
+       "default": {
+        "self": "em",
+        "call": "anh",
+        "ref_3rd": "anh ấy"
+       },
+       "is_fallback": false,
+       "lock": "observed",
+       "overrides": {
+        "private": {
+         "self": "em",
+         "call": "anh"
+        },
+        "public_formal": {
+         "self": "em",
+         "call": "anh"
+        },
+        "tense": {
+         "self": "em",
+         "call": "anh"
+        }
+       }
+      },
+      "le_mai_thy": {
+       "tag": "chị đại hay trêu đội trưởng nhưng rất tôn trọng",
+       "level": 60,
+       "default": {
+        "self": "chị",
+        "call": "em",
+        "ref_3rd": "nó"
+       },
+       "is_fallback": false,
+       "lock": null
+      }
+     }
+    }
+   }
+  }
+ },
+ {
+  "case": "sess1_klm6pfso#15",
+  "speaker": "mai_ngoc_vy",
+  "focus_id": "user",
+  "participants": [
+   "user"
+  ],
+  "trace_fix_target": {
+   "name": "Nem",
+   "self": "tui",
+   "call": "ông"
+  },
+  "draft": "*Vy cảm thấy da thịt nóng ran, vùng kín co thắt dữ dội theo từng nhịp thở dồn dập và hỗn loạn của chính mình. Dòng dịch dâm dật cứ thế chảy dài qua kẽ tay, thấm ướt cả một mảng sàn nhà ngay dưới chân Nem, trông vô cùng dơ bẩn và nhục nhã giữa không gian lớp học vốn dĩ trang nghiêm. Ánh mắt cô vừa lén lút nhìn về phía cửa lớp với sự sợ hãi bị bắt quả tang, vừa dại đi vì sự kích thích tột độ từ cảm giác bị phơi bày sự dâm đãng này ngay trước mặt người mình phục tùng.*\n\n\"Cái lồn này... nó dâm đãng quá phải không ông? Nhìn nó chảy nước kìa... Nó đúng là cái thứ rẻ tiền, chỉ biết chờ đợi để được ông sỉ nhục thôi... Làm ơn... ông cứ chửi tui đi, nói cho tui biết tui là hạng đàn bà dơ bẩn gì đi ông... tui muốn nghe...\"",
+  "expect_slip": null,
+  "pack": {
+   "user": {
+    "name": "Nem",
+    "gender": "nam",
+    "aliases": [
+     "Nem"
+    ]
+   },
+   "characters": {
+    "mai_ngoc_vy": {
+     "meta": {
+      "name": "Mai Ngọc Vy",
+      "gender": "nữ",
+      "aliases": [
+       "Vy",
+       "Lớp trưởng Vy",
+       "Nô lệ của {{user}}"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "mình",
+        "call": "bạn"
+       },
+       "acquaintance": {
+        "self": "mình",
+        "call": "bạn"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "ông/bà"
+       }
+      }
+     }
+    }
+   },
+   "relationships": {
+    "edges": {
+     "mai_ngoc_vy": {
+      "user": {
+       "tag": "bạn trò chuyện 1-1",
+       "level": 65,
+       "default": {
+        "self": "mình",
+        "call": "bạn",
+        "ref_3rd": "Nem"
+       },
+       "overrides": {
+        "public_formal": {
+         "self": "mình",
+         "call": "bạn"
+        },
+        "tense": {
+         "self": "tôi",
+         "call": "ông"
+        }
+       }
+      }
+     }
+    }
+   },
+   "cast": [
+    {
+     "char_id": "mai_ngoc_vy"
+    }
+   ]
+  },
+  "state": {
+   "entities": {
+    "user": {
+     "location_id": "boi_canh_chinh"
+    },
+    "mai_ngoc_vy": {
+     "location_id": "boi_canh_chinh"
+    }
+   },
+   "locations": {
+    "boi_canh_chinh": {
+     "name": "Không gian hiện tại",
+     "tags": [
+      "indoor",
+      "private_possible"
+     ]
+    }
+   },
+   "active_channel": {
+    "channel_type": "in_person",
+    "participants": [
+     "user"
+    ]
+   },
+   "interaction_frame": {
+    "state_id": "public_room",
+    "participants": [
+     "mai_ngoc_vy",
+     "user"
+    ],
+    "location_id": "boi_canh_chinh",
+    "channel_type": "in_person"
+   },
+   "tension": 3,
+   "scene_vibe": "intimate",
+   "relationships": {
+    "edges": {
+     "mai_ngoc_vy": {
+      "user": {
+       "tag": "bạn trò chuyện 1-1",
+       "level": 65,
+       "default": {
+        "self": "tui",
+        "call": "ông",
+        "ref_3rd": "Nem"
+       },
+       "overrides": {
+        "public_formal": {
+         "self": "tui",
+         "call": "ông"
+        },
+        "tense": {
+         "self": "tui",
+         "call": "ông"
+        },
+        "private": {
+         "self": "tui",
+         "call": "ông"
+        }
+       },
+       "is_fallback": false,
+       "lock": "observed"
+      }
+     }
+    }
+   }
+  }
+ },
+ {
+  "case": "sess_z5hobrzf#8",
+  "speaker": "kim_ngan",
+  "focus_id": "user",
+  "participants": [
+   "user"
+  ],
+  "trace_fix_target": {
+   "name": "Nem",
+   "self": "tôi",
+   "call": "cậu"
+  },
+  "draft": "*Ngân cảm thấy một luồng điện chạy dọc sống lưng, hơi thở khẽ khựng lại khi đọc dòng lệnh. Cô lén lút nhìn quanh, đảm bảo Ánh và Bình không chú ý đến sự xao động của mình, rồi bình thản đẩy gọng kính để che giấu sự khao khát đang dâng trào trong ánh mắt.*\n\n(dm_text)\n\"Tôi rõ rồi.\"\n\"Tôi sẽ thực hiện đúng như cậu yêu cầu. Đợi tôi 2 phút.\"\n\n*Cô khẽ mím môi, bàn tay siết chặt chiếc điện thoại trước khi chậm rãi đặt nó xuống bàn. Ngân đứng dậy, gương mặt trở lại vẻ lạnh lùng, lý trí như thường lệ, cô nhìn sang Ánh rồi nói bằng giọng phẳng lặng.*\n\n\"Tui xin phép đi vệ sinh một chút.\"",
+  "expect_slip": null,
+  "pack": {
+   "user": {
+    "name": "Nem",
+    "gender": "",
+    "aliases": [
+     "Nem",
+     "thằng Nem"
+    ]
+   },
+   "characters": {
+    "duong_ngoc_anh": {
+     "meta": {
+      "name": "Dương Ngọc Ánh",
+      "gender": "nữ",
+      "aliases": [
+       "NgAnk",
+       "NgAnk Lonton",
+       "Ánh",
+       "Hoa khôi"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tao",
+        "call": "mày"
+       },
+       "acquaintance": {
+        "self": "tui",
+        "call": "ông/bà"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tao",
+        "call": "mày"
+       }
+      }
+     }
+    },
+    "kim_ngan": {
+     "meta": {
+      "name": "Mai Nguyễn Kim Ngân",
+      "gender": "nữ",
+      "aliases": [
+       "Kim Ngân",
+       "Ngân",
+       "Lớp phó"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tôi",
+        "call": "cậu"
+       },
+       "acquaintance": {
+        "self": "tui",
+        "call": "ông/bà"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "ông/bà"
+       }
+      }
+     }
+    },
+    "nguyen_gia_tan_phat": {
+     "meta": {
+      "name": "Nguyễn Gia Tấn Phát",
+      "gender": "nam",
+      "aliases": [
+       "Tấn Phát",
+       "Phát",
+       "Hot boy bóng rổ"
+      ],
+      "age": 21
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tao",
+        "call": "mày"
+       },
+       "acquaintance": {
+        "self": "tui",
+        "call": "ông/bà"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tao",
+        "call": "mày"
+       }
+      }
+     }
+    },
+    "nguyen_minh_hien": {
+     "meta": {
+      "name": "Nguyễn Minh Hiển",
+      "gender": "nam",
+      "aliases": [
+       "Hiển",
+       "Hiển nerd",
+       "Hiển game"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tao",
+        "call": "mày"
+       },
+       "acquaintance": {
+        "self": "tui",
+        "call": "ông/bà"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "ông/bà"
+       }
+      }
+     }
+    },
+    "nguyen_thanh_binh": {
+     "meta": {
+      "name": "Nguyễn Thanh Bình",
+      "gender": "nam",
+      "aliases": [
+       "Bình",
+       "Bình mọt sách"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tui",
+        "call": "ông/bà"
+       },
+       "acquaintance": {
+        "self": "tui",
+        "call": "ông/bà"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị/thầy/cô"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "ông/bà"
+       }
+      }
+     }
+    },
+    "vo_yen_nhi": {
+     "meta": {
+      "name": "Võ Yến Nhi",
+      "gender": "nữ",
+      "aliases": [
+       "Yến Nhi",
+       "Nhi"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tui",
+        "call": "ông/bà"
+       },
+       "acquaintance": {
+        "self": "tui",
+        "call": "ông/bà"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "ông/bà"
+       }
+      }
+     }
+    }
+   },
+   "relationships": {
+    "edges": {
+     "kim_ngan": {
+      "user": {
+       "tag": "đối tượng tôn sùng tuyệt đối sau đêm mưa giông",
+       "level": 98,
+       "default": {
+        "self": "tôi",
+        "call": "cậu",
+        "ref_3rd": "Nem"
+       },
+       "overrides": {
+        "private": {
+         "self": "tôi",
+         "call": "cậu"
+        },
+        "public_formal": {
+         "self": "tôi",
+         "call": "bạn"
+        },
+        "tense": {
+         "self": "tôi",
+         "call": "cậu"
+        }
+       }
+      },
+      "duong_ngoc_anh": {
+       "tag": "lớp trưởng ăn ý trong học thuật, nhưng ngầm dè chừng sự thân thiết giữa Ánh và Nem",
+       "level": 64,
+       "default": {
+        "self": "tui",
+        "call": "bà",
+        "ref_3rd": "Ánh"
+       },
+       "overrides": {
+        "public_formal": {
+         "self": "tui",
+         "call": "bà"
+        },
+        "tense": {
+         "self": "tôi",
+         "call": "bà"
+        }
+       }
+      },
+      "nguyen_thanh_binh": {
+       "tag": "cộng sự nghiêm túc, đáng tin cậy nhất mảng lý thuyết và trích dẫn",
+       "level": 64,
+       "default": {
+        "self": "tui",
+        "call": "ông",
+        "ref_3rd": "Bình"
+       },
+       "overrides": {
+        "public_formal": {
+         "self": "tui",
+         "call": "ông"
+        }
+       }
+      }
+     }
+    }
+   },
+   "cast": [
+    {
+     "char_id": "duong_ngoc_anh"
+    },
+    {
+     "char_id": "kim_ngan"
+    },
+    {
+     "char_id": "nguyen_gia_tan_phat"
+    },
+    {
+     "char_id": "nguyen_minh_hien"
+    },
+    {
+     "char_id": "nguyen_thanh_binh"
+    },
+    {
+     "char_id": "vo_yen_nhi"
+    }
+   ]
+  },
+  "state": {
+   "entities": {
+    "user": {
+     "location_id": "__elsewhere__"
+    },
+    "duong_ngoc_anh": {
+     "location_id": "phong_hoc_nhom_302"
+    },
+    "kim_ngan": {
+     "location_id": "phong_hoc_nhom_302"
+    },
+    "nguyen_thanh_binh": {
+     "location_id": "phong_hoc_nhom_302"
+    }
+   },
+   "locations": {
+    "phong_hoc_nhom_302": {
+     "name": "Phòng Học Nhóm 302",
+     "tags": [
+      "indoor",
+      "private_possible"
+     ]
+    }
+   },
+   "active_channel": {
+    "channel_type": "dm_text",
+    "participants": [
+     "user",
+     "kim_ngan"
+    ]
+   },
+   "interaction_frame": {
+    "state_id": "remote_dm",
+    "participants": [
+     "user",
+     "kim_ngan"
+    ],
+    "channel_type": "dm_text",
+    "location_id": "phong_hoc_nhom_302"
+   },
+   "tension": 1,
+   "scene_vibe": "lively",
+   "relationships": {
+    "edges": {
+     "kim_ngan": {
+      "user": {
+       "tag": "đối tượng tôn sùng tuyệt đối sau đêm mưa giông",
+       "level": 98,
+       "default": {
+        "self": "tôi",
+        "call": "cậu",
+        "ref_3rd": "Nem"
+       },
+       "overrides": {
+        "private": {
+         "self": "tôi",
+         "call": "cậu"
+        },
+        "public_formal": {
+         "self": "tôi",
+         "call": "bạn"
+        },
+        "tense": {
+         "self": "tôi",
+         "call": "cậu"
+        }
+       },
+       "is_fallback": false,
+       "lock": null,
+       "trust": 50,
+       "friction": 0
+      },
+      "duong_ngoc_anh": {
+       "tag": "lớp trưởng ăn ý trong học thuật, nhưng ngầm dè chừng sự thân thiết giữa Ánh và Nem",
+       "level": 64,
+       "default": {
+        "self": "tui",
+        "call": "bà",
+        "ref_3rd": "Ánh"
+       },
+       "overrides": {
+        "public_formal": {
+         "self": "tui",
+         "call": "bà"
+        },
+        "tense": {
+         "self": "tôi",
+         "call": "bà"
+        }
+       },
+       "is_fallback": false,
+       "lock": null,
+       "trust": 50,
+       "friction": 0
+      },
+      "nguyen_thanh_binh": {
+       "tag": "cộng sự nghiêm túc, đáng tin cậy nhất mảng lý thuyết và trích dẫn",
+       "level": 64,
+       "default": {
+        "self": "tui",
+        "call": "ông",
+        "ref_3rd": "Bình"
+       },
+       "overrides": {
+        "public_formal": {
+         "self": "tui",
+         "call": "ông"
+        }
+       },
+       "is_fallback": false,
+       "lock": null,
+       "trust": 50,
+       "friction": 0
+      }
+     }
+    }
+   }
+  }
+ },
+ {
+  "case": "sess_z5hobrzf#13",
+  "speaker": "nguyen_minh_hien",
+  "focus_id": "user",
+  "participants": [
+   "user"
+  ],
+  "trace_fix_target": {
+   "name": "Nem",
+   "self": "tui",
+   "call": "ông"
+  },
+  "draft": "*Tui giật nảy mình, suýt chút nữa là đánh rơi cái điện thoại đang dở trận game xuống bàn. Quay sang nhìn Nem, tui tặc lưỡi một cái rồi kéo cái tai nghe chụp ra khỏi tai, cho quàng lên cổ cho gọn.*\n\n\"Vãi, làm hết hồn. Đi thì đi, tui cũng đang bí bách nãy giờ.\"\n\n*Tui đứng dậy, vươn vai một cái cho đỡ mỏi rồi liếc nhìn về phía nhóm, nói khẽ.*\n\n\"Mà ông vừa đào tẩu khỏi bà Ngân đúng không? Gan đấy, lát về mà bị bà ấy túm được là tui không cứu đâu nhé.\"",
+  "expect_slip": null,
+  "pack": {
+   "user": {
+    "name": "Nem",
+    "gender": "",
+    "aliases": [
+     "Nem",
+     "thằng Nem"
+    ]
+   },
+   "characters": {
+    "duong_ngoc_anh": {
+     "meta": {
+      "name": "Dương Ngọc Ánh",
+      "gender": "nữ",
+      "aliases": [
+       "NgAnk",
+       "NgAnk Lonton",
+       "Ánh",
+       "Hoa khôi"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tao",
+        "call": "mày"
+       },
+       "acquaintance": {
+        "self": "tui",
+        "call": "ông/bà"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tao",
+        "call": "mày"
+       }
+      }
+     }
+    },
+    "kim_ngan": {
+     "meta": {
+      "name": "Mai Nguyễn Kim Ngân",
+      "gender": "nữ",
+      "aliases": [
+       "Kim Ngân",
+       "Ngân",
+       "Lớp phó"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tôi",
+        "call": "cậu"
+       },
+       "acquaintance": {
+        "self": "tui",
+        "call": "ông/bà"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "ông/bà"
+       }
+      }
+     }
+    },
+    "nguyen_gia_tan_phat": {
+     "meta": {
+      "name": "Nguyễn Gia Tấn Phát",
+      "gender": "nam",
+      "aliases": [
+       "Tấn Phát",
+       "Phát",
+       "Hot boy bóng rổ"
+      ],
+      "age": 21
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tao",
+        "call": "mày"
+       },
+       "acquaintance": {
+        "self": "tui",
+        "call": "ông/bà"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tao",
+        "call": "mày"
+       }
+      }
+     }
+    },
+    "nguyen_minh_hien": {
+     "meta": {
+      "name": "Nguyễn Minh Hiển",
+      "gender": "nam",
+      "aliases": [
+       "Hiển",
+       "Hiển nerd",
+       "Hiển game"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tao",
+        "call": "mày"
+       },
+       "acquaintance": {
+        "self": "tui",
+        "call": "ông/bà"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "ông/bà"
+       }
+      }
+     }
+    },
+    "nguyen_thanh_binh": {
+     "meta": {
+      "name": "Nguyễn Thanh Bình",
+      "gender": "nam",
+      "aliases": [
+       "Bình",
+       "Bình mọt sách"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tui",
+        "call": "ông/bà"
+       },
+       "acquaintance": {
+        "self": "tui",
+        "call": "ông/bà"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị/thầy/cô"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "ông/bà"
+       }
+      }
+     }
+    },
+    "vo_yen_nhi": {
+     "meta": {
+      "name": "Võ Yến Nhi",
+      "gender": "nữ",
+      "aliases": [
+       "Yến Nhi",
+       "Nhi"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tui",
+        "call": "ông/bà"
+       },
+       "acquaintance": {
+        "self": "tui",
+        "call": "ông/bà"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "ông/bà"
+       }
+      }
+     }
+    }
+   },
+   "relationships": {
+    "edges": {
+     "nguyen_minh_hien": {
+      "user": {
+       "tag": "cạ cứng trà đá khuya, người duy nhất biết Hiển hay tự giải tỏa nhưng không biết đối tượng",
+       "level": 80,
+       "default": {
+        "self": "tao",
+        "call": "mày",
+        "ref_3rd": "Nem"
+       },
+       "overrides": {
+        "private": {
+         "self": "tao",
+         "call": "mày"
+        },
+        "public_formal": {
+         "self": "tui",
+         "call": "ông"
+        },
+        "tense": {
+         "self": "tui",
+         "call": "ông"
+        }
+       }
+      }
+     }
+    }
+   },
+   "cast": [
+    {
+     "char_id": "duong_ngoc_anh"
+    },
+    {
+     "char_id": "kim_ngan"
+    },
+    {
+     "char_id": "nguyen_gia_tan_phat"
+    },
+    {
+     "char_id": "nguyen_minh_hien"
+    },
+    {
+     "char_id": "nguyen_thanh_binh"
+    },
+    {
+     "char_id": "vo_yen_nhi"
+    }
+   ]
+  },
+  "state": {
+   "entities": {
+    "user": {
+     "location_id": "can_tin_khu_b"
+    },
+    "nguyen_minh_hien": {
+     "location_id": "can_tin_khu_b"
+    }
+   },
+   "locations": {
+    "can_tin_khu_b": {
+     "name": "Căn Tin & Quán Nước Khu B",
+     "tags": [
+      "indoor",
+      "public"
+     ]
+    }
+   },
+   "active_channel": {
+    "channel_type": "in_person",
+    "participants": [
+     "user"
+    ]
+   },
+   "interaction_frame": {
+    "state_id": "public_room",
+    "participants": [
+     "nguyen_minh_hien",
+     "user"
+    ],
+    "location_id": "can_tin_khu_b",
+    "channel_type": "in_person"
+   },
+   "tension": 1,
+   "scene_vibe": "lively",
+   "relationships": {
+    "edges": {
+     "nguyen_minh_hien": {
+      "user": {
+       "tag": "cạ cứng trà đá khuya, người duy nhất biết Hiển hay tự giải tỏa nhưng không biết đối tượng",
+       "level": 80,
+       "default": {
+        "self": "tui",
+        "call": "ông"
+       },
+       "overrides": {},
+       "is_fallback": false,
+       "lock": null,
+       "trust": 50,
+       "friction": 0
+      }
+     }
+    }
+   }
+  }
+ },
+ {
+  "case": "sess_z5hobrzf#17",
+  "speaker": "nguyen_minh_hien",
+  "focus_id": "user",
+  "participants": [
+   "user"
+  ],
+  "trace_fix_target": {
+   "name": "Nem",
+   "self": "tao",
+   "call": "mày"
+  },
+  "draft": "*Tui lảo đảo lùi lại nửa bước, tay run run đưa lên che miệng nhưng đôi mắt thì vẫn dán chặt vào cơ thể Ngân, không dám chớp lấy một cái. Cảm giác như toàn bộ hệ điều hành trong đầu tui vừa bị crash sạch sành sanh; sự hưng phấn tột độ từ những tấm ảnh trong thư mục bí mật giờ đây biến thành hiện thực nóng bỏng ngay trước mắt khiến tui vừa choáng váng, vừa khao khát đến mức nghẹt thở.*\n\n\"Đm... mày... mày giải thích mau! Sao bà Ngân lại... lại ở trong này? Lại còn trong tình trạng này nữa?! Mày dùng bùa ngải hay cái quái gì mà khiến bà ấy chịu quỳ xuống thế này hả Nem?\"",
+  "expect_slip": null,
+  "pack": {
+   "user": {
+    "name": "Nem",
+    "gender": "",
+    "aliases": [
+     "Nem",
+     "thằng Nem"
+    ]
+   },
+   "characters": {
+    "duong_ngoc_anh": {
+     "meta": {
+      "name": "Dương Ngọc Ánh",
+      "gender": "nữ",
+      "aliases": [
+       "NgAnk",
+       "NgAnk Lonton",
+       "Ánh",
+       "Hoa khôi"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tao",
+        "call": "mày"
+       },
+       "acquaintance": {
+        "self": "tui",
+        "call": "ông/bà"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tao",
+        "call": "mày"
+       }
+      }
+     }
+    },
+    "kim_ngan": {
+     "meta": {
+      "name": "Mai Nguyễn Kim Ngân",
+      "gender": "nữ",
+      "aliases": [
+       "Kim Ngân",
+       "Ngân",
+       "Lớp phó"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tôi",
+        "call": "cậu"
+       },
+       "acquaintance": {
+        "self": "tui",
+        "call": "ông/bà"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "ông/bà"
+       }
+      }
+     }
+    },
+    "nguyen_gia_tan_phat": {
+     "meta": {
+      "name": "Nguyễn Gia Tấn Phát",
+      "gender": "nam",
+      "aliases": [
+       "Tấn Phát",
+       "Phát",
+       "Hot boy bóng rổ"
+      ],
+      "age": 21
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tao",
+        "call": "mày"
+       },
+       "acquaintance": {
+        "self": "tui",
+        "call": "ông/bà"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tao",
+        "call": "mày"
+       }
+      }
+     }
+    },
+    "nguyen_minh_hien": {
+     "meta": {
+      "name": "Nguyễn Minh Hiển",
+      "gender": "nam",
+      "aliases": [
+       "Hiển",
+       "Hiển nerd",
+       "Hiển game"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tao",
+        "call": "mày"
+       },
+       "acquaintance": {
+        "self": "tui",
+        "call": "ông/bà"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "ông/bà"
+       }
+      }
+     }
+    },
+    "nguyen_thanh_binh": {
+     "meta": {
+      "name": "Nguyễn Thanh Bình",
+      "gender": "nam",
+      "aliases": [
+       "Bình",
+       "Bình mọt sách"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tui",
+        "call": "ông/bà"
+       },
+       "acquaintance": {
+        "self": "tui",
+        "call": "ông/bà"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị/thầy/cô"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "ông/bà"
+       }
+      }
+     }
+    },
+    "vo_yen_nhi": {
+     "meta": {
+      "name": "Võ Yến Nhi",
+      "gender": "nữ",
+      "aliases": [
+       "Yến Nhi",
+       "Nhi"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tui",
+        "call": "ông/bà"
+       },
+       "acquaintance": {
+        "self": "tui",
+        "call": "ông/bà"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "ông/bà"
+       }
+      }
+     }
+    }
+   },
+   "relationships": {
+    "edges": {
+     "nguyen_minh_hien": {
+      "user": {
+       "tag": "cạ cứng trà đá khuya, người duy nhất biết Hiển hay tự giải tỏa nhưng không biết đối tượng",
+       "level": 80,
+       "default": {
+        "self": "tao",
+        "call": "mày",
+        "ref_3rd": "Nem"
+       },
+       "overrides": {
+        "private": {
+         "self": "tao",
+         "call": "mày"
+        },
+        "public_formal": {
+         "self": "tui",
+         "call": "ông"
+        },
+        "tense": {
+         "self": "tui",
+         "call": "ông"
+        }
+       }
+      }
+     }
+    }
+   },
+   "cast": [
+    {
+     "char_id": "duong_ngoc_anh"
+    },
+    {
+     "char_id": "kim_ngan"
+    },
+    {
+     "char_id": "nguyen_gia_tan_phat"
+    },
+    {
+     "char_id": "nguyen_minh_hien"
+    },
+    {
+     "char_id": "nguyen_thanh_binh"
+    },
+    {
+     "char_id": "vo_yen_nhi"
+    }
+   ]
+  },
+  "state": {
+   "entities": {
+    "user": {
+     "location_id": "toilet_nam"
+    },
+    "nguyen_minh_hien": {
+     "location_id": "toilet_nam"
+    }
+   },
+   "locations": {
+    "toilet_nam": {
+     "name": "Toilet nam",
+     "tags": [
+      "indoor"
+     ]
+    }
+   },
+   "active_channel": {
+    "channel_type": "in_person",
+    "participants": [
+     "user"
+    ]
+   },
+   "interaction_frame": {
+    "state_id": "public_room",
+    "participants": [
+     "nguyen_minh_hien",
+     "user"
+    ],
+    "location_id": "toilet_nam",
+    "channel_type": "in_person"
+   },
+   "tension": 1,
+   "scene_vibe": "lively",
+   "relationships": {
+    "edges": {
+     "nguyen_minh_hien": {
+      "user": {
+       "tag": "cạ cứng trà đá khuya, người duy nhất biết Hiển hay tự giải tỏa nhưng không biết đối tượng",
+       "level": 80,
+       "default": {
+        "self": "tao",
+        "call": "mày",
+        "ref_3rd": "Nem"
+       },
+       "overrides": {
+        "private": {
+         "self": "tao",
+         "call": "mày"
+        },
+        "public_formal": {
+         "self": "tui",
+         "call": "ông"
+        },
+        "tense": {
+         "self": "tui",
+         "call": "ông"
+        }
+       },
+       "is_fallback": false,
+       "lock": null,
+       "trust": 50,
+       "friction": 0
+      }
+     }
+    }
+   }
+  }
+ },
+ {
+  "case": "sess_z5hobrzf#20",
+  "speaker": "nguyen_minh_hien",
+  "focus_id": "user",
+  "participants": [
+   "user",
+   "kim_ngan"
+  ],
+  "trace_fix_target": {
+   "name": "Nem",
+   "self": "tao",
+   "call": "mày"
+  },
+  "draft": "*Tui lảo đảo lùi thêm một bước, tay quờ quạng nắm lấy vai thằng Nem kéo mạnh ra sau, cố gắng tạo một khoảng cách an toàn nhưng mắt thì vẫn không thể nào rời khỏi cơ thể trắng ngần của Ngân. Hơi thở tui giờ đây nặng nề, nóng hổi, cảm giác như toàn bộ máu trong người đang dồn hết xuống dưới, khiến tui vừa run rẩy vừa hưng phấn đến mức phát điên.*\n\n\"Mẹ kiếp... mày... mày định giết tao bằng sự nhục nhã này đúng không Nem? Câm mồm ngay, đừng có hỏi bà ấy mấy câu đó! Đồ biến thái, đồ hèn!\"\n\n*Tui gào lên một cách tuyệt vọng nhưng giọng nói lại run rẩy không kiểm soát được, ánh mắt tui vô thức dán chặt vào Ngân, vừa khao khát vừa sợ hãi chờ đợi một phản ứng từ bà ấy.*",
+  "expect_slip": null,
+  "pack": {
+   "user": {
+    "name": "Nem",
+    "gender": "",
+    "aliases": [
+     "Nem",
+     "thằng Nem"
+    ]
+   },
+   "characters": {
+    "duong_ngoc_anh": {
+     "meta": {
+      "name": "Dương Ngọc Ánh",
+      "gender": "nữ",
+      "aliases": [
+       "NgAnk",
+       "NgAnk Lonton",
+       "Ánh",
+       "Hoa khôi"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tao",
+        "call": "mày"
+       },
+       "acquaintance": {
+        "self": "tui",
+        "call": "ông/bà"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tao",
+        "call": "mày"
+       }
+      }
+     }
+    },
+    "kim_ngan": {
+     "meta": {
+      "name": "Mai Nguyễn Kim Ngân",
+      "gender": "nữ",
+      "aliases": [
+       "Kim Ngân",
+       "Ngân",
+       "Lớp phó"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tôi",
+        "call": "cậu"
+       },
+       "acquaintance": {
+        "self": "tui",
+        "call": "ông/bà"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "ông/bà"
+       }
+      }
+     }
+    },
+    "nguyen_gia_tan_phat": {
+     "meta": {
+      "name": "Nguyễn Gia Tấn Phát",
+      "gender": "nam",
+      "aliases": [
+       "Tấn Phát",
+       "Phát",
+       "Hot boy bóng rổ"
+      ],
+      "age": 21
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tao",
+        "call": "mày"
+       },
+       "acquaintance": {
+        "self": "tui",
+        "call": "ông/bà"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tao",
+        "call": "mày"
+       }
+      }
+     }
+    },
+    "nguyen_minh_hien": {
+     "meta": {
+      "name": "Nguyễn Minh Hiển",
+      "gender": "nam",
+      "aliases": [
+       "Hiển",
+       "Hiển nerd",
+       "Hiển game"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tao",
+        "call": "mày"
+       },
+       "acquaintance": {
+        "self": "tui",
+        "call": "ông/bà"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "ông/bà"
+       }
+      }
+     }
+    },
+    "nguyen_thanh_binh": {
+     "meta": {
+      "name": "Nguyễn Thanh Bình",
+      "gender": "nam",
+      "aliases": [
+       "Bình",
+       "Bình mọt sách"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tui",
+        "call": "ông/bà"
+       },
+       "acquaintance": {
+        "self": "tui",
+        "call": "ông/bà"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị/thầy/cô"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "ông/bà"
+       }
+      }
+     }
+    },
+    "vo_yen_nhi": {
+     "meta": {
+      "name": "Võ Yến Nhi",
+      "gender": "nữ",
+      "aliases": [
+       "Yến Nhi",
+       "Nhi"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tui",
+        "call": "ông/bà"
+       },
+       "acquaintance": {
+        "self": "tui",
+        "call": "ông/bà"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "ông/bà"
+       }
+      }
+     }
+    }
+   },
+   "relationships": {
+    "edges": {
+     "nguyen_minh_hien": {
+      "user": {
+       "tag": "cạ cứng trà đá khuya, người duy nhất biết Hiển hay tự giải tỏa nhưng không biết đối tượng",
+       "level": 80,
+       "default": {
+        "self": "tao",
+        "call": "mày",
+        "ref_3rd": "Nem"
+       },
+       "overrides": {
+        "private": {
+         "self": "tao",
+         "call": "mày"
+        },
+        "public_formal": {
+         "self": "tui",
+         "call": "ông"
+        },
+        "tense": {
+         "self": "tui",
+         "call": "ông"
+        }
+       }
+      },
+      "kim_ngan": {
+       "tag": "đối tượng ám ảnh cuồng nhiệt thầm kín, ngoài mặt cố làm lơ lạnh nhạt để che giấu",
+       "level": 90,
+       "default": {
+        "self": "tui",
+        "call": "bà",
+        "ref_3rd": "Ngân"
+       },
+       "overrides": {
+        "private": {
+         "self": "tui",
+         "call": "bà"
+        },
+        "public_formal": {
+         "self": "tui",
+         "call": "bà"
+        },
+        "tense": {
+         "self": "tui",
+         "call": "bà"
+        }
+       }
+      }
+     }
+    }
+   },
+   "cast": [
+    {
+     "char_id": "duong_ngoc_anh"
+    },
+    {
+     "char_id": "kim_ngan"
+    },
+    {
+     "char_id": "nguyen_gia_tan_phat"
+    },
+    {
+     "char_id": "nguyen_minh_hien"
+    },
+    {
+     "char_id": "nguyen_thanh_binh"
+    },
+    {
+     "char_id": "vo_yen_nhi"
+    }
+   ]
+  },
+  "state": {
+   "entities": {
+    "user": {
+     "location_id": "toilet_nam"
+    },
+    "kim_ngan": {
+     "location_id": "toilet_nam"
+    },
+    "nguyen_minh_hien": {
+     "location_id": "toilet_nam"
+    }
+   },
+   "locations": {
+    "toilet_nam": {
+     "name": "Toilet nam",
+     "tags": [
+      "indoor"
+     ]
+    }
+   },
+   "active_channel": {
+    "channel_type": "in_person",
+    "participants": [
+     "user",
+     "kim_ngan"
+    ]
+   },
+   "interaction_frame": {
+    "state_id": "public_room",
+    "participants": [
+     "kim_ngan",
+     "nguyen_minh_hien",
+     "user"
+    ],
+    "location_id": "toilet_nam",
+    "channel_type": "in_person"
+   },
+   "tension": 1,
+   "scene_vibe": "lively",
+   "relationships": {
+    "edges": {
+     "nguyen_minh_hien": {
+      "user": {
+       "tag": "cạ cứng trà đá khuya, người duy nhất biết Hiển hay tự giải tỏa nhưng không biết đối tượng",
+       "level": 80,
+       "default": {
+        "self": "tao",
+        "call": "mày"
+       },
+       "overrides": {},
+       "is_fallback": false,
+       "lock": null,
+       "trust": 50,
+       "friction": 0
+      },
+      "kim_ngan": {
+       "tag": "đối tượng ám ảnh cuồng nhiệt thầm kín, ngoài mặt cố làm lơ lạnh nhạt để che giấu",
+       "level": 90,
+       "default": {
+        "self": "tui",
+        "call": "bà",
+        "ref_3rd": "Ngân"
+       },
+       "overrides": {
+        "private": {
+         "self": "tui",
+         "call": "bà"
+        },
+        "public_formal": {
+         "self": "tui",
+         "call": "bà"
+        },
+        "tense": {
+         "self": "tui",
+         "call": "bà"
+        }
+       },
+       "is_fallback": false,
+       "lock": null,
+       "trust": 50,
+       "friction": 0
+      }
+     }
+    }
+   }
+  }
+ },
+ {
+  "case": "simv3_57b17a114e#6",
+  "speaker": "duong_ngoc_anh",
+  "focus_id": "user",
+  "participants": [
+   "user"
+  ],
+  "trace_fix_target": {
+   "name": "Nem",
+   "self": "tao",
+   "call": "mày"
+  },
+  "draft": "> cái j v\n> toilet nam luôn hả\n> m bị khùng r 🤡\n> đợi tí\n> t ra liền nè\n\nÁnh khẽ mỉm cười khi đọc tin nhắn, ngón tay gõ nhanh những dòng reply rồi úp điện thoại xuống bàn. Cô hít một hơi, xoay người quay sang nhìn Bình với vẻ mặt hết sức tự nhiên và giọng nói dịu dàng, chuẩn mực như mọi khi.\n\n\"Bình đợi tớ xíu nha, tớ đi vệ sinh tí rồi quay lại học tiếp.\"",
+  "expect_slip": null,
+  "pack": {
+   "user": {
+    "name": "Nem",
+    "gender": "",
+    "aliases": [
+     "Nem",
+     "thằng Nem"
+    ]
+   },
+   "characters": {
+    "duong_ngoc_anh": {
+     "meta": {
+      "name": "Dương Ngọc Ánh",
+      "gender": "nữ",
+      "aliases": [
+       "NgAnk",
+       "NgAnk Lonton",
+       "Ánh",
+       "Hoa khôi"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tao",
+        "call": "mày"
+       },
+       "acquaintance": {
+        "self": "tui",
+        "call": "ông/bà"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tao",
+        "call": "mày"
+       }
+      }
+     }
+    },
+    "kim_ngan": {
+     "meta": {
+      "name": "Mai Nguyễn Kim Ngân",
+      "gender": "nữ",
+      "aliases": [
+       "Kim Ngân",
+       "Ngân",
+       "Lớp phó"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tôi",
+        "call": "cậu"
+       },
+       "acquaintance": {
+        "self": "tui",
+        "call": "ông/bà"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "ông/bà"
+       }
+      }
+     }
+    },
+    "nguyen_gia_tan_phat": {
+     "meta": {
+      "name": "Nguyễn Gia Tấn Phát",
+      "gender": "nam",
+      "aliases": [
+       "Tấn Phát",
+       "Phát",
+       "Hot boy bóng rổ"
+      ],
+      "age": 21
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tao",
+        "call": "mày"
+       },
+       "acquaintance": {
+        "self": "tui",
+        "call": "ông/bà"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tao",
+        "call": "mày"
+       }
+      }
+     }
+    },
+    "nguyen_minh_hien": {
+     "meta": {
+      "name": "Nguyễn Minh Hiển",
+      "gender": "nam",
+      "aliases": [
+       "Hiển",
+       "Hiển nerd",
+       "Hiển game"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tao",
+        "call": "mày"
+       },
+       "acquaintance": {
+        "self": "tui",
+        "call": "ông/bà"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "ông/bà"
+       }
+      }
+     }
+    },
+    "nguyen_thanh_binh": {
+     "meta": {
+      "name": "Nguyễn Thanh Bình",
+      "gender": "nam",
+      "aliases": [
+       "Bình",
+       "Bình mọt sách"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tui",
+        "call": "ông/bà"
+       },
+       "acquaintance": {
+        "self": "tui",
+        "call": "ông/bà"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị/thầy/cô"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "ông/bà"
+       }
+      }
+     }
+    },
+    "vo_yen_nhi": {
+     "meta": {
+      "name": "Võ Yến Nhi",
+      "gender": "nữ",
+      "aliases": [
+       "Yến Nhi",
+       "Nhi"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tui",
+        "call": "ông/bà"
+       },
+       "acquaintance": {
+        "self": "tui",
+        "call": "ông/bà"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "ông/bà"
+       }
+      }
+     }
+    }
+   },
+   "relationships": {
+    "edges": {
+     "duong_ngoc_anh": {
+      "user": {
+       "tag": "bạn thân 5 năm kiêm đối tác giải tỏa bí mật",
+       "level": 92,
+       "default": {
+        "self": "tao",
+        "call": "mày",
+        "ref_3rd": "Nem"
+       },
+       "overrides": {
+        "private": {
+         "self": "tao",
+         "call": "mày"
+        },
+        "public_formal": {
+         "self": "mình",
+         "call": "bạn"
+        },
+        "tense": {
+         "self": "tao",
+         "call": "mày"
+        }
+       }
+      },
+      "kim_ngan": {
+       "tag": "lớp phó cực kỳ ăn ý, hay cùng nhau gánh việc lớp",
+       "level": 72,
+       "default": {
+        "self": "tui",
+        "call": "bà",
+        "ref_3rd": "Ngân"
+       },
+       "overrides": {
+        "public_formal": {
+         "self": "tui",
+         "call": "bà"
+        },
+        "tense": {
+         "self": "tôi",
+         "call": "bà"
+        }
+       }
+      },
+      "nguyen_thanh_binh": {
+       "tag": "bạn cùng lớp hiền lành chăm chỉ, đang ở lại học thêm chung phòng 302",
+       "level": 68,
+       "default": {
+        "self": "tui",
+        "call": "ông",
+        "ref_3rd": "Bình"
+       },
+       "overrides": {
+        "public_formal": {
+         "self": "tui",
+         "call": "ông"
+        }
+       }
+      }
+     }
+    }
+   },
+   "cast": [
+    {
+     "char_id": "duong_ngoc_anh"
+    },
+    {
+     "char_id": "kim_ngan"
+    },
+    {
+     "char_id": "nguyen_gia_tan_phat"
+    },
+    {
+     "char_id": "nguyen_minh_hien"
+    },
+    {
+     "char_id": "nguyen_thanh_binh"
+    },
+    {
+     "char_id": "vo_yen_nhi"
+    }
+   ]
+  },
+  "state": {
+   "entities": {
+    "user": {
+     "location_id": "hanh_lang_tang_3"
+    },
+    "duong_ngoc_anh": {
+     "location_id": "phong_hoc_nhom_302"
+    },
+    "kim_ngan": {
+     "location_id": "hanh_lang_tang_3"
+    },
+    "nguyen_thanh_binh": {
+     "location_id": "phong_hoc_nhom_302"
+    }
+   },
+   "locations": {
+    "phong_hoc_nhom_302": {
+     "name": "Phòng Học Nhóm 302",
+     "tags": [
+      "indoor",
+      "private_possible"
+     ]
+    },
+    "hanh_lang_tang_3": {
+     "name": "Hành Lang & Ban Công Tầng 3",
+     "tags": [
+      "private_possible"
+     ]
+    }
+   },
+   "active_channel": {
+    "channel_type": "dm_text",
+    "participants": [
+     "user",
+     "duong_ngoc_anh"
+    ]
+   },
+   "interaction_frame": {
+    "state_id": "remote_dm",
+    "participants": [
+     "user",
+     "duong_ngoc_anh"
+    ],
+    "channel_type": "dm_text",
+    "location_id": "hanh_lang_tang_3"
+   },
+   "tension": 2,
+   "scene_vibe": "awkward",
+   "relationships": {
+    "edges": {
+     "duong_ngoc_anh": {
+      "user": {
+       "tag": "bạn thân 5 năm kiêm đối tác giải tỏa bí mật",
+       "level": 92,
+       "default": {
+        "self": "tao",
+        "call": "mày",
+        "ref_3rd": "Nem"
+       },
+       "overrides": {
+        "private": {
+         "self": "tao",
+         "call": "mày"
+        },
+        "public_formal": {
+         "self": "mình",
+         "call": "bạn"
+        },
+        "tense": {
+         "self": "tao",
+         "call": "mày"
+        }
+       },
+       "is_fallback": false,
+       "lock": null,
+       "trust": 50,
+       "friction": 0
+      },
+      "kim_ngan": {
+       "tag": "lớp phó cực kỳ ăn ý, hay cùng nhau gánh việc lớp",
+       "level": 72,
+       "default": {
+        "self": "tui",
+        "call": "bà",
+        "ref_3rd": "Ngân"
+       },
+       "overrides": {
+        "public_formal": {
+         "self": "tui",
+         "call": "bà"
+        },
+        "tense": {
+         "self": "tôi",
+         "call": "bà"
+        }
+       },
+       "is_fallback": false,
+       "lock": null,
+       "trust": 50,
+       "friction": 0
+      },
+      "nguyen_thanh_binh": {
+       "tag": "bạn cùng lớp hiền lành chăm chỉ, đang ở lại học thêm chung phòng 302",
+       "level": 68,
+       "default": {
+        "self": "tui",
+        "call": "ông",
+        "ref_3rd": "Bình"
+       },
+       "overrides": {
+        "public_formal": {
+         "self": "tui",
+         "call": "ông"
+        }
+       },
+       "is_fallback": false,
+       "lock": null,
+       "trust": 50,
+       "friction": 0
+      }
+     }
+    }
+   }
+  }
+ },
+ {
+  "case": "simv3_57b17a114e#8",
+  "speaker": "kim_ngan",
+  "focus_id": "duong_ngoc_anh",
+  "participants": [
+   "user",
+   "duong_ngoc_anh",
+   "nguyen_thanh_binh"
+  ],
+  "trace_fix_target": {
+   "name": "Dương Ngọc Ánh",
+   "self": "tui",
+   "call": "bà"
+  },
+  "draft": "*Ngân bước vào phòng 302, hơi lạnh từ máy lạnh khiến cô khẽ rùng mình, đôi tay vô thức siết chặt hai vạt áo khoác màu be để đảm bảo không một kẽ hở nào lộ ra. Cô đẩy nhẹ gọng kính, lấy lại vẻ mặt lãnh đạm thường ngày, nhìn sang Ánh.*\n\n\"Tui quay lại lấy vài món đồ bỏ quên, sẵn tiện xem hai bà ông học tới đâu rồi.\"\n\n*Ánh mắt Ngân lướt nhanh qua Bình, một cảm giác hưng phấn pha lẫn căng thẳng chạy dọc sống lưng. Cô thầm tính toán khoảng thời gian ngắn ngủi khi Ánh ra ngoài để bắt đầu thực hiện yêu cầu của Nem một cách hiệu quả nhất.*\n\n[XUNG QUANH]: *Dương Ngọc Ánh ngẩng lên nhìn Ngân rồi đứng dậy chuẩn bị ra ngoài, trong khi Nguyễn Thanh Bình hơi ngơ ngác, ngước nhìn Ngân với vẻ tò mò.*",
+  "expect_slip": null,
+  "pack": {
+   "user": {
+    "name": "Nem",
+    "gender": "",
+    "aliases": [
+     "Nem",
+     "thằng Nem"
+    ]
+   },
+   "characters": {
+    "duong_ngoc_anh": {
+     "meta": {
+      "name": "Dương Ngọc Ánh",
+      "gender": "nữ",
+      "aliases": [
+       "NgAnk",
+       "NgAnk Lonton",
+       "Ánh",
+       "Hoa khôi"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tao",
+        "call": "mày"
+       },
+       "acquaintance": {
+        "self": "tui",
+        "call": "ông/bà"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tao",
+        "call": "mày"
+       }
+      }
+     }
+    },
+    "kim_ngan": {
+     "meta": {
+      "name": "Mai Nguyễn Kim Ngân",
+      "gender": "nữ",
+      "aliases": [
+       "Kim Ngân",
+       "Ngân",
+       "Lớp phó"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tôi",
+        "call": "cậu"
+       },
+       "acquaintance": {
+        "self": "tui",
+        "call": "ông/bà"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "ông/bà"
+       }
+      }
+     }
+    },
+    "nguyen_gia_tan_phat": {
+     "meta": {
+      "name": "Nguyễn Gia Tấn Phát",
+      "gender": "nam",
+      "aliases": [
+       "Tấn Phát",
+       "Phát",
+       "Hot boy bóng rổ"
+      ],
+      "age": 21
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tao",
+        "call": "mày"
+       },
+       "acquaintance": {
+        "self": "tui",
+        "call": "ông/bà"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tao",
+        "call": "mày"
+       }
+      }
+     }
+    },
+    "nguyen_minh_hien": {
+     "meta": {
+      "name": "Nguyễn Minh Hiển",
+      "gender": "nam",
+      "aliases": [
+       "Hiển",
+       "Hiển nerd",
+       "Hiển game"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tao",
+        "call": "mày"
+       },
+       "acquaintance": {
+        "self": "tui",
+        "call": "ông/bà"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "ông/bà"
+       }
+      }
+     }
+    },
+    "nguyen_thanh_binh": {
+     "meta": {
+      "name": "Nguyễn Thanh Bình",
+      "gender": "nam",
+      "aliases": [
+       "Bình",
+       "Bình mọt sách"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tui",
+        "call": "ông/bà"
+       },
+       "acquaintance": {
+        "self": "tui",
+        "call": "ông/bà"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị/thầy/cô"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "ông/bà"
+       }
+      }
+     }
+    },
+    "vo_yen_nhi": {
+     "meta": {
+      "name": "Võ Yến Nhi",
+      "gender": "nữ",
+      "aliases": [
+       "Yến Nhi",
+       "Nhi"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tui",
+        "call": "ông/bà"
+       },
+       "acquaintance": {
+        "self": "tui",
+        "call": "ông/bà"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "ông/bà"
+       }
+      }
+     }
+    }
+   },
+   "relationships": {
+    "edges": {
+     "kim_ngan": {
+      "user": {
+       "tag": "đối tượng tôn sùng tuyệt đối sau đêm mưa giông",
+       "level": 98,
+       "default": {
+        "self": "tôi",
+        "call": "cậu",
+        "ref_3rd": "Nem"
+       },
+       "overrides": {
+        "private": {
+         "self": "tôi",
+         "call": "cậu"
+        },
+        "public_formal": {
+         "self": "tôi",
+         "call": "bạn"
+        },
+        "tense": {
+         "self": "tôi",
+         "call": "cậu"
+        }
+       }
+      },
+      "duong_ngoc_anh": {
+       "tag": "lớp trưởng ăn ý trong học thuật, nhưng ngầm dè chừng sự thân thiết táo bạo giữa Ánh và Nem",
+       "level": 62,
+       "default": {
+        "self": "tui",
+        "call": "bà",
+        "ref_3rd": "Ánh"
+       },
+       "overrides": {
+        "public_formal": {
+         "self": "tui",
+         "call": "bà"
+        },
+        "tense": {
+         "self": "tôi",
+         "call": "bà"
+        }
+       }
+      },
+      "nguyen_thanh_binh": {
+       "tag": "cộng sự nghiêm túc, đáng tin cậy nhất mảng lý thuyết và trích dẫn",
+       "level": 64,
+       "default": {
+        "self": "tui",
+        "call": "ông",
+        "ref_3rd": "Bình"
+       },
+       "overrides": {
+        "public_formal": {
+         "self": "tui",
+         "call": "ông"
+        }
+       }
+      }
+     }
+    }
+   },
+   "cast": [
+    {
+     "char_id": "duong_ngoc_anh"
+    },
+    {
+     "char_id": "kim_ngan"
+    },
+    {
+     "char_id": "nguyen_gia_tan_phat"
+    },
+    {
+     "char_id": "nguyen_minh_hien"
+    },
+    {
+     "char_id": "nguyen_thanh_binh"
+    },
+    {
+     "char_id": "vo_yen_nhi"
+    }
+   ]
+  },
+  "state": {
+   "entities": {
+    "user": {
+     "location_id": "phong_hoc_nhom_302"
+    },
+    "duong_ngoc_anh": {
+     "location_id": "phong_hoc_nhom_302"
+    },
+    "kim_ngan": {
+     "location_id": "phong_hoc_nhom_302"
+    },
+    "nguyen_thanh_binh": {
+     "location_id": "phong_hoc_nhom_302"
+    }
+   },
+   "locations": {
+    "phong_hoc_nhom_302": {
+     "name": "Phòng Học Nhóm 302",
+     "tags": [
+      "indoor",
+      "private_possible"
+     ]
+    }
+   },
+   "active_channel": {
+    "channel_type": "in_person",
+    "participants": [
+     "user",
+     "duong_ngoc_anh",
+     "nguyen_thanh_binh"
+    ]
+   },
+   "interaction_frame": {
+    "state_id": "public_room",
+    "participants": [
+     "duong_ngoc_anh",
+     "kim_ngan",
+     "nguyen_thanh_binh",
+     "user"
+    ],
+    "location_id": "phong_hoc_nhom_302",
+    "channel_type": "in_person"
+   },
+   "tension": 2,
+   "scene_vibe": "awkward",
+   "relationships": {
+    "edges": {
+     "kim_ngan": {
+      "user": {
+       "tag": "đối tượng tôn sùng tuyệt đối sau đêm mưa giông",
+       "level": 98,
+       "default": {
+        "self": "tôi",
+        "call": "cậu",
+        "ref_3rd": "Nem"
+       },
+       "overrides": {
+        "private": {
+         "self": "tôi",
+         "call": "cậu"
+        },
+        "public_formal": {
+         "self": "tôi",
+         "call": "bạn"
+        },
+        "tense": {
+         "self": "tôi",
+         "call": "cậu"
+        }
+       },
+       "is_fallback": false,
+       "lock": null,
+       "trust": 50,
+       "friction": 0
+      },
+      "duong_ngoc_anh": {
+       "tag": "lớp trưởng ăn ý trong học thuật, nhưng ngầm dè chừng sự thân thiết táo bạo giữa Ánh và Nem",
+       "level": 62,
+       "default": {
+        "self": "tui",
+        "call": "bà",
+        "ref_3rd": "Ánh"
+       },
+       "overrides": {
+        "public_formal": {
+         "self": "tui",
+         "call": "bà"
+        },
+        "tense": {
+         "self": "tôi",
+         "call": "bà"
+        }
+       },
+       "is_fallback": false,
+       "lock": null,
+       "trust": 50,
+       "friction": 0
+      },
+      "nguyen_thanh_binh": {
+       "tag": "cộng sự nghiêm túc, đáng tin cậy nhất mảng lý thuyết và trích dẫn",
+       "level": 64,
+       "default": {
+        "self": "tui",
+        "call": "ông",
+        "ref_3rd": "Bình"
+       },
+       "overrides": {
+        "public_formal": {
+         "self": "tui",
+         "call": "ông"
+        }
+       },
+       "is_fallback": false,
+       "lock": null,
+       "trust": 50,
+       "friction": 0
+      }
+     }
+    }
+   }
+  }
+ },
+ {
+  "case": "simv3_57b17a114e#16",
+  "speaker": "kim_ngan",
+  "focus_id": "user",
+  "participants": [
+   "user"
+  ],
+  "trace_fix_target": {
+   "name": "Nem",
+   "self": "tôi",
+   "call": "cậu"
+  },
+  "draft": "> Tôi rõ rồi. Sẽ khiến cậu ta nhục nhã nhất có thể.\n\n*Ngân khẽ mỉm cười, một nụ cười lạnh lẽo nhưng chứa đựng sự hưng phấn tột độ. Cô không buông tay mà ngược lại, càng siết chặt lấy \"vật đó\" của Bình hơn, tăng tốc độ chuyển động lên nhanh và dứt khoát, khiến lớp vải quần ma sát mạnh mẽ vào phần đầu nhạy cảm.*\n\n*Cô hơi nghiêng người, ghé sát môi vào tai Bình, hơi thở nóng hổi phả vào cổ cậu bạn khiến cậu run lên bần bật. Giọng cô giờ đây không còn là sự ra lệnh mà chuyển sang tông giọng mỉa mai, sỉ nhục một cách tàn nhẫn.*\n\n\"Nhìn ông xem, mới bị tui chạm một chút mà đã phản ứng thế này rồi. Thật là thảm hại. Cứ tưởng là mọt sách thanh cao, hóa ra lại dễ dãi và ham muốn đến mức này sao?\"\n\n*Ngân nhấn mạnh một cú siết mạnh, đôi mắt sau gọng kính nheo lại đầy khoái lạc khi thấy gương mặt Bình đỏ gắt, hơi thở đứt quãng.*\n\n\"Nếu Yến Nhi biết bạn trai mình đang run rẩy, phát điên dưới tay một đứa con gái khác ngay trong lớp học... chắc cô ấy sẽ thấy ông ghê tởm lắm nhỉ? Cứ tận hưởng đi, đồ hèn.\"\n\n*Cô tiếp tục vận động bàn tay một cách điêu luyện và quyết liệt, ép Bình phải đối mặt với cơn cực khoái trong sự nhục nhã tột cùng, trong khi đôi mắt vẫn lạnh lùng quan sát phản ứng của đối phương.*",
+  "expect_slip": null,
+  "pack": {
+   "user": {
+    "name": "Nem",
+    "gender": "",
+    "aliases": [
+     "Nem",
+     "thằng Nem"
+    ]
+   },
+   "characters": {
+    "duong_ngoc_anh": {
+     "meta": {
+      "name": "Dương Ngọc Ánh",
+      "gender": "nữ",
+      "aliases": [
+       "NgAnk",
+       "NgAnk Lonton",
+       "Ánh",
+       "Hoa khôi"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tao",
+        "call": "mày"
+       },
+       "acquaintance": {
+        "self": "tui",
+        "call": "ông/bà"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tao",
+        "call": "mày"
+       }
+      }
+     }
+    },
+    "kim_ngan": {
+     "meta": {
+      "name": "Mai Nguyễn Kim Ngân",
+      "gender": "nữ",
+      "aliases": [
+       "Kim Ngân",
+       "Ngân",
+       "Lớp phó"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tôi",
+        "call": "cậu"
+       },
+       "acquaintance": {
+        "self": "tui",
+        "call": "ông/bà"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "ông/bà"
+       }
+      }
+     }
+    },
+    "nguyen_gia_tan_phat": {
+     "meta": {
+      "name": "Nguyễn Gia Tấn Phát",
+      "gender": "nam",
+      "aliases": [
+       "Tấn Phát",
+       "Phát",
+       "Hot boy bóng rổ"
+      ],
+      "age": 21
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tao",
+        "call": "mày"
+       },
+       "acquaintance": {
+        "self": "tui",
+        "call": "ông/bà"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tao",
+        "call": "mày"
+       }
+      }
+     }
+    },
+    "nguyen_minh_hien": {
+     "meta": {
+      "name": "Nguyễn Minh Hiển",
+      "gender": "nam",
+      "aliases": [
+       "Hiển",
+       "Hiển nerd",
+       "Hiển game"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tao",
+        "call": "mày"
+       },
+       "acquaintance": {
+        "self": "tui",
+        "call": "ông/bà"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "ông/bà"
+       }
+      }
+     }
+    },
+    "nguyen_thanh_binh": {
+     "meta": {
+      "name": "Nguyễn Thanh Bình",
+      "gender": "nam",
+      "aliases": [
+       "Bình",
+       "Bình mọt sách"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tui",
+        "call": "ông/bà"
+       },
+       "acquaintance": {
+        "self": "tui",
+        "call": "ông/bà"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị/thầy/cô"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "ông/bà"
+       }
+      }
+     }
+    },
+    "vo_yen_nhi": {
+     "meta": {
+      "name": "Võ Yến Nhi",
+      "gender": "nữ",
+      "aliases": [
+       "Yến Nhi",
+       "Nhi"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tui",
+        "call": "ông/bà"
+       },
+       "acquaintance": {
+        "self": "tui",
+        "call": "ông/bà"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "ông/bà"
+       }
+      }
+     }
+    }
+   },
+   "relationships": {
+    "edges": {
+     "kim_ngan": {
+      "user": {
+       "tag": "đối tượng tôn sùng tuyệt đối sau đêm mưa giông",
+       "level": 98,
+       "default": {
+        "self": "tôi",
+        "call": "cậu",
+        "ref_3rd": "Nem"
+       },
+       "overrides": {
+        "private": {
+         "self": "tôi",
+         "call": "cậu"
+        },
+        "public_formal": {
+         "self": "tôi",
+         "call": "bạn"
+        },
+        "tense": {
+         "self": "tôi",
+         "call": "cậu"
+        }
+       }
+      },
+      "nguyen_thanh_binh": {
+       "tag": "cộng sự nghiêm túc, đáng tin cậy nhất mảng lý thuyết và trích dẫn",
+       "level": 64,
+       "default": {
+        "self": "tui",
+        "call": "ông",
+        "ref_3rd": "Bình"
+       },
+       "overrides": {
+        "public_formal": {
+         "self": "tui",
+         "call": "ông"
+        }
+       }
+      }
+     }
+    }
+   },
+   "cast": [
+    {
+     "char_id": "duong_ngoc_anh"
+    },
+    {
+     "char_id": "kim_ngan"
+    },
+    {
+     "char_id": "nguyen_gia_tan_phat"
+    },
+    {
+     "char_id": "nguyen_minh_hien"
+    },
+    {
+     "char_id": "nguyen_thanh_binh"
+    },
+    {
+     "char_id": "vo_yen_nhi"
+    }
+   ]
+  },
+  "state": {
+   "entities": {
+    "user": {
+     "location_id": "hanh_lang_tang_3"
+    },
+    "kim_ngan": {
+     "location_id": "phong_hoc_nhom_302"
+    },
+    "nguyen_thanh_binh": {
+     "location_id": "phong_hoc_nhom_302"
+    }
+   },
+   "locations": {
+    "phong_hoc_nhom_302": {
+     "name": "Phòng Học Nhóm 302",
+     "tags": [
+      "indoor",
+      "private_possible"
+     ]
+    },
+    "hanh_lang_tang_3": {
+     "name": "Hành Lang & Ban Công Tầng 3",
+     "tags": [
+      "private_possible"
+     ]
+    }
+   },
+   "active_channel": {
+    "channel_type": "dm_text",
+    "participants": [
+     "user",
+     "kim_ngan"
+    ]
+   },
+   "interaction_frame": {
+    "state_id": "remote_dm",
+    "participants": [
+     "user",
+     "kim_ngan"
+    ],
+    "channel_type": "dm_text",
+    "location_id": "hanh_lang_tang_3"
+   },
+   "tension": 2,
+   "scene_vibe": "awkward",
+   "relationships": {
+    "edges": {
+     "kim_ngan": {
+      "user": {
+       "tag": "đối tượng tôn sùng tuyệt đối sau đêm mưa giông",
+       "level": 98,
+       "default": {
+        "self": "tôi",
+        "call": "cậu",
+        "ref_3rd": "Nem"
+       },
+       "overrides": {
+        "private": {
+         "self": "tôi",
+         "call": "cậu"
+        },
+        "public_formal": {
+         "self": "tôi",
+         "call": "bạn"
+        },
+        "tense": {
+         "self": "tôi",
+         "call": "cậu"
+        }
+       },
+       "is_fallback": false,
+       "lock": null,
+       "trust": 50,
+       "friction": 0
+      },
+      "nguyen_thanh_binh": {
+       "tag": "cộng sự nghiêm túc, đáng tin cậy nhất mảng lý thuyết và trích dẫn",
+       "level": 64,
+       "default": {
+        "self": "tui",
+        "call": "ông",
+        "ref_3rd": "Bình"
+       },
+       "overrides": {
+        "public_formal": {
+         "self": "tui",
+         "call": "ông"
+        }
+       },
+       "is_fallback": false,
+       "lock": null,
+       "trust": 50,
+       "friction": 0
+      }
+     }
+    }
+   }
+  }
+ },
+ {
+  "case": "simv3_57b17a114e#17",
+  "speaker": "kim_ngan",
+  "focus_id": "user",
+  "participants": [
+   "user"
+  ],
+  "trace_fix_target": {
+   "name": "Nem",
+   "self": "tôi",
+   "call": "cậu"
+  },
+  "draft": "*Ngân không hề giảm nhịp độ, trái lại, cô càng tăng tốc độ vận động của bàn tay, những cú siết trở nên dồn dập và quyết liệt hơn. Cô dùng ngón cái ấn mạnh vào phần đỉnh nhạy cảm của Bình, tạo ra một áp lực cực lớn khiến cậu bạn gần như nghẹt thở, toàn thân co giật từng hồi.*\n\n*Đôi mắt Ngân nheo lại, nhìn xoáy vào gương mặt đỏ gắt, đôi mắt mờ đi vì khoái cảm và sự nhục nhã của Bình. Cô khẽ nhếch môi, giọng nói thì thầm nhưng sắc lẹm như dao, xoáy sâu vào nỗi sợ hãi lớn nhất của đối phương.*\n\n\"Nhìn cái vẻ mặt này đi... Thật là một sự tương phản nực cười. Một bên là hình mẫu bạn trai lý tưởng của Yến Nhi, còn một bên là kẻ hèn nhát đang run rẩy, thèm khát được tôi sỉ nhục đến mức phát điên. Ông có thấy nhục không, khi mà ngay lúc này, ông chỉ là một con chó nhỏ đang chờ tôi cho phép mới được xuất tinh?\"\n\n*Ngân bất ngờ tăng tốc độ lên mức tối đa, bàn tay chuyển động nhanh đến mức tạo ra tiếng ma sát sột soạt rõ rệt với lớp vải quần, ép Bình phải đối mặt với cơn cực khoái ngay lập tức trong trạng thái tinh thần bị chà đạp nặng nề nhất.*\n\n*Trong lúc tay vẫn không ngừng vận động, Ngân khẽ nghiêng người, dùng tay còn lại cầm điện thoại, gõ nhanh những dòng tin nhắn gửi cho Nem.*\n\n> Tôi đang làm đúng như cậu muốn.\n> Cậu ta sắp đạt đỉnh trong sự nhục nhã rồi.",
+  "expect_slip": null,
+  "pack": {
+   "user": {
+    "name": "Nem",
+    "gender": "",
+    "aliases": [
+     "Nem",
+     "thằng Nem"
+    ]
+   },
+   "characters": {
+    "duong_ngoc_anh": {
+     "meta": {
+      "name": "Dương Ngọc Ánh",
+      "gender": "nữ",
+      "aliases": [
+       "NgAnk",
+       "NgAnk Lonton",
+       "Ánh",
+       "Hoa khôi"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tao",
+        "call": "mày"
+       },
+       "acquaintance": {
+        "self": "tui",
+        "call": "ông/bà"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tao",
+        "call": "mày"
+       }
+      }
+     }
+    },
+    "kim_ngan": {
+     "meta": {
+      "name": "Mai Nguyễn Kim Ngân",
+      "gender": "nữ",
+      "aliases": [
+       "Kim Ngân",
+       "Ngân",
+       "Lớp phó"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tôi",
+        "call": "cậu"
+       },
+       "acquaintance": {
+        "self": "tui",
+        "call": "ông/bà"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "ông/bà"
+       }
+      }
+     }
+    },
+    "nguyen_gia_tan_phat": {
+     "meta": {
+      "name": "Nguyễn Gia Tấn Phát",
+      "gender": "nam",
+      "aliases": [
+       "Tấn Phát",
+       "Phát",
+       "Hot boy bóng rổ"
+      ],
+      "age": 21
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tao",
+        "call": "mày"
+       },
+       "acquaintance": {
+        "self": "tui",
+        "call": "ông/bà"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tao",
+        "call": "mày"
+       }
+      }
+     }
+    },
+    "nguyen_minh_hien": {
+     "meta": {
+      "name": "Nguyễn Minh Hiển",
+      "gender": "nam",
+      "aliases": [
+       "Hiển",
+       "Hiển nerd",
+       "Hiển game"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tao",
+        "call": "mày"
+       },
+       "acquaintance": {
+        "self": "tui",
+        "call": "ông/bà"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "ông/bà"
+       }
+      }
+     }
+    },
+    "nguyen_thanh_binh": {
+     "meta": {
+      "name": "Nguyễn Thanh Bình",
+      "gender": "nam",
+      "aliases": [
+       "Bình",
+       "Bình mọt sách"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tui",
+        "call": "ông/bà"
+       },
+       "acquaintance": {
+        "self": "tui",
+        "call": "ông/bà"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị/thầy/cô"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "ông/bà"
+       }
+      }
+     }
+    },
+    "vo_yen_nhi": {
+     "meta": {
+      "name": "Võ Yến Nhi",
+      "gender": "nữ",
+      "aliases": [
+       "Yến Nhi",
+       "Nhi"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tui",
+        "call": "ông/bà"
+       },
+       "acquaintance": {
+        "self": "tui",
+        "call": "ông/bà"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "ông/bà"
+       }
+      }
+     }
+    }
+   },
+   "relationships": {
+    "edges": {
+     "kim_ngan": {
+      "user": {
+       "tag": "đối tượng tôn sùng tuyệt đối sau đêm mưa giông",
+       "level": 98,
+       "default": {
+        "self": "tôi",
+        "call": "cậu",
+        "ref_3rd": "Nem"
+       },
+       "overrides": {
+        "private": {
+         "self": "tôi",
+         "call": "cậu"
+        },
+        "public_formal": {
+         "self": "tôi",
+         "call": "bạn"
+        },
+        "tense": {
+         "self": "tôi",
+         "call": "cậu"
+        }
+       }
+      },
+      "nguyen_thanh_binh": {
+       "tag": "cộng sự nghiêm túc, đáng tin cậy nhất mảng lý thuyết và trích dẫn",
+       "level": 64,
+       "default": {
+        "self": "tui",
+        "call": "ông",
+        "ref_3rd": "Bình"
+       },
+       "overrides": {
+        "public_formal": {
+         "self": "tui",
+         "call": "ông"
+        }
+       }
+      }
+     }
+    }
+   },
+   "cast": [
+    {
+     "char_id": "duong_ngoc_anh"
+    },
+    {
+     "char_id": "kim_ngan"
+    },
+    {
+     "char_id": "nguyen_gia_tan_phat"
+    },
+    {
+     "char_id": "nguyen_minh_hien"
+    },
+    {
+     "char_id": "nguyen_thanh_binh"
+    },
+    {
+     "char_id": "vo_yen_nhi"
+    }
+   ]
+  },
+  "state": {
+   "entities": {
+    "user": {
+     "location_id": "hanh_lang_tang_3"
+    },
+    "kim_ngan": {
+     "location_id": "phong_hoc_nhom_302"
+    },
+    "nguyen_thanh_binh": {
+     "location_id": "phong_hoc_nhom_302"
+    }
+   },
+   "locations": {
+    "phong_hoc_nhom_302": {
+     "name": "Phòng Học Nhóm 302",
+     "tags": [
+      "indoor",
+      "private_possible"
+     ]
+    },
+    "hanh_lang_tang_3": {
+     "name": "Hành Lang & Ban Công Tầng 3",
+     "tags": [
+      "private_possible"
+     ]
+    }
+   },
+   "active_channel": {
+    "channel_type": "dm_text",
+    "participants": [
+     "user",
+     "kim_ngan"
+    ]
+   },
+   "interaction_frame": {
+    "state_id": "remote_dm",
+    "participants": [
+     "user",
+     "kim_ngan"
+    ],
+    "channel_type": "dm_text",
+    "location_id": "hanh_lang_tang_3"
+   },
+   "tension": 2,
+   "scene_vibe": "awkward",
+   "relationships": {
+    "edges": {
+     "kim_ngan": {
+      "user": {
+       "tag": "đối tượng tôn sùng tuyệt đối sau đêm mưa giông",
+       "level": 98,
+       "default": {
+        "self": "tôi",
+        "call": "cậu",
+        "ref_3rd": "Nem"
+       },
+       "overrides": {
+        "private": {
+         "self": "tôi",
+         "call": "cậu"
+        },
+        "public_formal": {
+         "self": "tôi",
+         "call": "bạn"
+        },
+        "tense": {
+         "self": "tôi",
+         "call": "cậu"
+        }
+       },
+       "is_fallback": false,
+       "lock": null,
+       "trust": 50,
+       "friction": 0
+      },
+      "nguyen_thanh_binh": {
+       "tag": "cộng sự nghiêm túc, đáng tin cậy nhất mảng lý thuyết và trích dẫn",
+       "level": 64,
+       "default": {
+        "self": "tui",
+        "call": "ông",
+        "ref_3rd": "Bình"
+       },
+       "overrides": {
+        "public_formal": {
+         "self": "tui",
+         "call": "ông"
+        }
+       },
+       "is_fallback": false,
+       "lock": null,
+       "trust": 50,
+       "friction": 0
+      }
+     }
+    }
+   }
+  }
+ },
+ {
+  "case": "simv3_57b17a114e#18",
+  "speaker": "kim_ngan",
+  "focus_id": "user",
+  "participants": [
+   "user"
+  ],
+  "trace_fix_target": {
+   "name": "Nem",
+   "self": "tôi",
+   "call": "cậu"
+  },
+  "draft": "*Ngân cảm nhận rõ sự run rẩy kịch liệt từ cơ thể Bình, những cú co giật của cậu bạn truyền thẳng vào lòng bàn tay cô. Đôi mắt Ngân nheo lại, lạnh lùng quan sát gương mặt đang biến dạng vì khoái cảm và sự hổ thẹn của đối phương. Cô không dừng lại mà trái lại, càng gia tăng áp lực, những cú siết cuối cùng trở nên tàn nhẫn và dồn dập hơn bao giờ hết.*\n\n\"Xuất ra đi, Bình. Hãy để sự nhục nhã này thấm sâu vào ông. Hãy tưởng tượng vẻ mặt của Yến Nhi khi biết ông chỉ là một kẻ hèn hạ, run rẩy dưới tay tôi như thế này... Thật thảm hại.\"\n\n*Ngay khoảnh khắc Bình đạt đỉnh, Ngân siết chặt một lần cuối cùng để vắt kiệt sự hưng phấn của đối phương. Cô cảm nhận được luồng tinh dịch nóng hổi bắn ra, thấm đẫm lớp vải quần nhưng nhờ sự tính toán kỹ lưỡng, bàn tay cô hoàn toàn sạch sẽ, không dính một giọt nào. Ngân từ tốn rút tay ra, dùng khăn giấy trên bàn lau nhẹ ngón tay một cách thong dong, gương mặt trở lại vẻ lãnh đạm như chưa từng có chuyện gì xảy ra.*\n\n*Cô đứng thẳng lưng, chỉnh lại gọng kính, rồi cầm điện thoại lên nhắn tin.*\n\n> Xong rồi. \n> Cậu ta đã xuất tinh trong sự nhục nhã đúng như cậu muốn.\n> Tôi ra ngoài với cậu ngay đây.",
+  "expect_slip": null,
+  "pack": {
+   "user": {
+    "name": "Nem",
+    "gender": "",
+    "aliases": [
+     "Nem",
+     "thằng Nem"
+    ]
+   },
+   "characters": {
+    "duong_ngoc_anh": {
+     "meta": {
+      "name": "Dương Ngọc Ánh",
+      "gender": "nữ",
+      "aliases": [
+       "NgAnk",
+       "NgAnk Lonton",
+       "Ánh",
+       "Hoa khôi"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tao",
+        "call": "mày"
+       },
+       "acquaintance": {
+        "self": "tui",
+        "call": "ông/bà"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tao",
+        "call": "mày"
+       }
+      }
+     }
+    },
+    "kim_ngan": {
+     "meta": {
+      "name": "Mai Nguyễn Kim Ngân",
+      "gender": "nữ",
+      "aliases": [
+       "Kim Ngân",
+       "Ngân",
+       "Lớp phó"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tôi",
+        "call": "cậu"
+       },
+       "acquaintance": {
+        "self": "tui",
+        "call": "ông/bà"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "ông/bà"
+       }
+      }
+     }
+    },
+    "nguyen_gia_tan_phat": {
+     "meta": {
+      "name": "Nguyễn Gia Tấn Phát",
+      "gender": "nam",
+      "aliases": [
+       "Tấn Phát",
+       "Phát",
+       "Hot boy bóng rổ"
+      ],
+      "age": 21
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tao",
+        "call": "mày"
+       },
+       "acquaintance": {
+        "self": "tui",
+        "call": "ông/bà"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tao",
+        "call": "mày"
+       }
+      }
+     }
+    },
+    "nguyen_minh_hien": {
+     "meta": {
+      "name": "Nguyễn Minh Hiển",
+      "gender": "nam",
+      "aliases": [
+       "Hiển",
+       "Hiển nerd",
+       "Hiển game"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tao",
+        "call": "mày"
+       },
+       "acquaintance": {
+        "self": "tui",
+        "call": "ông/bà"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "ông/bà"
+       }
+      }
+     }
+    },
+    "nguyen_thanh_binh": {
+     "meta": {
+      "name": "Nguyễn Thanh Bình",
+      "gender": "nam",
+      "aliases": [
+       "Bình",
+       "Bình mọt sách"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tui",
+        "call": "ông/bà"
+       },
+       "acquaintance": {
+        "self": "tui",
+        "call": "ông/bà"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị/thầy/cô"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "ông/bà"
+       }
+      }
+     }
+    },
+    "vo_yen_nhi": {
+     "meta": {
+      "name": "Võ Yến Nhi",
+      "gender": "nữ",
+      "aliases": [
+       "Yến Nhi",
+       "Nhi"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tui",
+        "call": "ông/bà"
+       },
+       "acquaintance": {
+        "self": "tui",
+        "call": "ông/bà"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "ông/bà"
+       }
+      }
+     }
+    }
+   },
+   "relationships": {
+    "edges": {
+     "kim_ngan": {
+      "user": {
+       "tag": "đối tượng tôn sùng tuyệt đối sau đêm mưa giông",
+       "level": 98,
+       "default": {
+        "self": "tôi",
+        "call": "cậu",
+        "ref_3rd": "Nem"
+       },
+       "overrides": {
+        "private": {
+         "self": "tôi",
+         "call": "cậu"
+        },
+        "public_formal": {
+         "self": "tôi",
+         "call": "bạn"
+        },
+        "tense": {
+         "self": "tôi",
+         "call": "cậu"
+        }
+       }
+      },
+      "nguyen_thanh_binh": {
+       "tag": "cộng sự nghiêm túc, đáng tin cậy nhất mảng lý thuyết và trích dẫn",
+       "level": 64,
+       "default": {
+        "self": "tui",
+        "call": "ông",
+        "ref_3rd": "Bình"
+       },
+       "overrides": {
+        "public_formal": {
+         "self": "tui",
+         "call": "ông"
+        }
+       }
+      }
+     }
+    }
+   },
+   "cast": [
+    {
+     "char_id": "duong_ngoc_anh"
+    },
+    {
+     "char_id": "kim_ngan"
+    },
+    {
+     "char_id": "nguyen_gia_tan_phat"
+    },
+    {
+     "char_id": "nguyen_minh_hien"
+    },
+    {
+     "char_id": "nguyen_thanh_binh"
+    },
+    {
+     "char_id": "vo_yen_nhi"
+    }
+   ]
+  },
+  "state": {
+   "entities": {
+    "user": {
+     "location_id": "hanh_lang_tang_3"
+    },
+    "kim_ngan": {
+     "location_id": "phong_hoc_nhom_302"
+    },
+    "nguyen_thanh_binh": {
+     "location_id": "phong_hoc_nhom_302"
+    }
+   },
+   "locations": {
+    "phong_hoc_nhom_302": {
+     "name": "Phòng Học Nhóm 302",
+     "tags": [
+      "indoor",
+      "private_possible"
+     ]
+    },
+    "hanh_lang_tang_3": {
+     "name": "Hành Lang & Ban Công Tầng 3",
+     "tags": [
+      "private_possible"
+     ]
+    }
+   },
+   "active_channel": {
+    "channel_type": "dm_text",
+    "participants": [
+     "user",
+     "kim_ngan"
+    ]
+   },
+   "interaction_frame": {
+    "state_id": "remote_dm",
+    "participants": [
+     "user",
+     "kim_ngan"
+    ],
+    "channel_type": "dm_text",
+    "location_id": "hanh_lang_tang_3"
+   },
+   "tension": 2,
+   "scene_vibe": "awkward",
+   "relationships": {
+    "edges": {
+     "kim_ngan": {
+      "user": {
+       "tag": "đối tượng tôn sùng tuyệt đối sau đêm mưa giông",
+       "level": 98,
+       "default": {
+        "self": "tôi",
+        "call": "cậu",
+        "ref_3rd": "Nem"
+       },
+       "overrides": {
+        "private": {
+         "self": "tôi",
+         "call": "cậu"
+        },
+        "public_formal": {
+         "self": "tôi",
+         "call": "bạn"
+        },
+        "tense": {
+         "self": "tôi",
+         "call": "cậu"
+        }
+       },
+       "is_fallback": false,
+       "lock": null,
+       "trust": 50,
+       "friction": 0
+      },
+      "nguyen_thanh_binh": {
+       "tag": "cộng sự nghiêm túc, đáng tin cậy nhất mảng lý thuyết và trích dẫn",
+       "level": 64,
+       "default": {
+        "self": "tui",
+        "call": "ông",
+        "ref_3rd": "Bình"
+       },
+       "overrides": {
+        "public_formal": {
+         "self": "tui",
+         "call": "ông"
+        }
+       },
+       "is_fallback": false,
+       "lock": null,
+       "trust": 50,
+       "friction": 0
+      }
+     }
+    }
+   }
+  }
+ },
+ {
+  "case": "simv3_57b17a114e#19",
+  "speaker": "kim_ngan",
+  "focus_id": "user",
+  "participants": [
+   "user"
+  ],
+  "trace_fix_target": {
+   "name": "Nem",
+   "self": "tôi",
+   "call": "cậu"
+  },
+  "draft": "*Ngân nhìn Bình một lần cuối, ánh mắt không chút cảm thông mà chỉ đầy sự khinh bỉ. Cô khẽ nhếch môi, nói nhỏ đủ cho cậu bạn nghe, giọng nói lạnh lẽo như băng.*\n\n\"Tự dọn dẹp cho sạch đi. Đừng để Ánh thấy cảnh này, nếu không thì... ông biết kết cục rồi đấy.\"\n\n*Ngân xoay người, dứt khoát bước ra khỏi phòng 302 và khép hờ cánh cửa lại. Cô đi thong thả về phía Nem, vạt áo khoác màu be khẽ đung đưa theo nhịp bước, gương mặt đã trở lại vẻ băng giá, bất khả xâm phạm của cô lớp phó thường ngày.*\n\n> Tôi đang ra ngoài.\n> Cậu chờ tôi một chút.",
+  "expect_slip": null,
+  "pack": {
+   "user": {
+    "name": "Nem",
+    "gender": "",
+    "aliases": [
+     "Nem",
+     "thằng Nem"
+    ]
+   },
+   "characters": {
+    "duong_ngoc_anh": {
+     "meta": {
+      "name": "Dương Ngọc Ánh",
+      "gender": "nữ",
+      "aliases": [
+       "NgAnk",
+       "NgAnk Lonton",
+       "Ánh",
+       "Hoa khôi"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tao",
+        "call": "mày"
+       },
+       "acquaintance": {
+        "self": "tui",
+        "call": "ông/bà"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tao",
+        "call": "mày"
+       }
+      }
+     }
+    },
+    "kim_ngan": {
+     "meta": {
+      "name": "Mai Nguyễn Kim Ngân",
+      "gender": "nữ",
+      "aliases": [
+       "Kim Ngân",
+       "Ngân",
+       "Lớp phó"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tôi",
+        "call": "cậu"
+       },
+       "acquaintance": {
+        "self": "tui",
+        "call": "ông/bà"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "ông/bà"
+       }
+      }
+     }
+    },
+    "nguyen_gia_tan_phat": {
+     "meta": {
+      "name": "Nguyễn Gia Tấn Phát",
+      "gender": "nam",
+      "aliases": [
+       "Tấn Phát",
+       "Phát",
+       "Hot boy bóng rổ"
+      ],
+      "age": 21
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tao",
+        "call": "mày"
+       },
+       "acquaintance": {
+        "self": "tui",
+        "call": "ông/bà"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tao",
+        "call": "mày"
+       }
+      }
+     }
+    },
+    "nguyen_minh_hien": {
+     "meta": {
+      "name": "Nguyễn Minh Hiển",
+      "gender": "nam",
+      "aliases": [
+       "Hiển",
+       "Hiển nerd",
+       "Hiển game"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tao",
+        "call": "mày"
+       },
+       "acquaintance": {
+        "self": "tui",
+        "call": "ông/bà"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "ông/bà"
+       }
+      }
+     }
+    },
+    "nguyen_thanh_binh": {
+     "meta": {
+      "name": "Nguyễn Thanh Bình",
+      "gender": "nam",
+      "aliases": [
+       "Bình",
+       "Bình mọt sách"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tui",
+        "call": "ông/bà"
+       },
+       "acquaintance": {
+        "self": "tui",
+        "call": "ông/bà"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị/thầy/cô"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "ông/bà"
+       }
+      }
+     }
+    },
+    "vo_yen_nhi": {
+     "meta": {
+      "name": "Võ Yến Nhi",
+      "gender": "nữ",
+      "aliases": [
+       "Yến Nhi",
+       "Nhi"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tui",
+        "call": "ông/bà"
+       },
+       "acquaintance": {
+        "self": "tui",
+        "call": "ông/bà"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "ông/bà"
+       }
+      }
+     }
+    }
+   },
+   "relationships": {
+    "edges": {
+     "kim_ngan": {
+      "user": {
+       "tag": "đối tượng tôn sùng tuyệt đối sau đêm mưa giông",
+       "level": 98,
+       "default": {
+        "self": "tôi",
+        "call": "cậu",
+        "ref_3rd": "Nem"
+       },
+       "overrides": {
+        "private": {
+         "self": "tôi",
+         "call": "cậu"
+        },
+        "public_formal": {
+         "self": "tôi",
+         "call": "bạn"
+        },
+        "tense": {
+         "self": "tôi",
+         "call": "cậu"
+        }
+       }
+      },
+      "nguyen_thanh_binh": {
+       "tag": "cộng sự nghiêm túc, đáng tin cậy nhất mảng lý thuyết và trích dẫn",
+       "level": 64,
+       "default": {
+        "self": "tui",
+        "call": "ông",
+        "ref_3rd": "Bình"
+       },
+       "overrides": {
+        "public_formal": {
+         "self": "tui",
+         "call": "ông"
+        }
+       }
+      }
+     }
+    }
+   },
+   "cast": [
+    {
+     "char_id": "duong_ngoc_anh"
+    },
+    {
+     "char_id": "kim_ngan"
+    },
+    {
+     "char_id": "nguyen_gia_tan_phat"
+    },
+    {
+     "char_id": "nguyen_minh_hien"
+    },
+    {
+     "char_id": "nguyen_thanh_binh"
+    },
+    {
+     "char_id": "vo_yen_nhi"
+    }
+   ]
+  },
+  "state": {
+   "entities": {
+    "user": {
+     "location_id": "hanh_lang_tang_3"
+    },
+    "kim_ngan": {
+     "location_id": "phong_hoc_nhom_302"
+    },
+    "nguyen_thanh_binh": {
+     "location_id": "phong_hoc_nhom_302"
+    }
+   },
+   "locations": {
+    "phong_hoc_nhom_302": {
+     "name": "Phòng Học Nhóm 302",
+     "tags": [
+      "indoor",
+      "private_possible"
+     ]
+    },
+    "hanh_lang_tang_3": {
+     "name": "Hành Lang & Ban Công Tầng 3",
+     "tags": [
+      "private_possible"
+     ]
+    }
+   },
+   "active_channel": {
+    "channel_type": "dm_text",
+    "participants": [
+     "user",
+     "kim_ngan"
+    ]
+   },
+   "interaction_frame": {
+    "state_id": "remote_dm",
+    "participants": [
+     "user",
+     "kim_ngan"
+    ],
+    "channel_type": "dm_text",
+    "location_id": "hanh_lang_tang_3"
+   },
+   "tension": 2,
+   "scene_vibe": "awkward",
+   "relationships": {
+    "edges": {
+     "kim_ngan": {
+      "user": {
+       "tag": "đối tượng tôn sùng tuyệt đối sau đêm mưa giông",
+       "level": 98,
+       "default": {
+        "self": "tôi",
+        "call": "cậu",
+        "ref_3rd": "Nem"
+       },
+       "overrides": {
+        "private": {
+         "self": "tôi",
+         "call": "cậu"
+        },
+        "public_formal": {
+         "self": "tôi",
+         "call": "bạn"
+        },
+        "tense": {
+         "self": "tôi",
+         "call": "cậu"
+        }
+       },
+       "is_fallback": false,
+       "lock": null,
+       "trust": 50,
+       "friction": 0
+      },
+      "nguyen_thanh_binh": {
+       "tag": "cộng sự nghiêm túc, đáng tin cậy nhất mảng lý thuyết và trích dẫn",
+       "level": 64,
+       "default": {
+        "self": "tui",
+        "call": "ông",
+        "ref_3rd": "Bình"
+       },
+       "overrides": {
+        "public_formal": {
+         "self": "tui",
+         "call": "ông"
+        }
+       },
+       "is_fallback": false,
+       "lock": null,
+       "trust": 50,
+       "friction": 0
+      }
+     }
+    }
+   }
+  }
+ },
+ {
+  "case": "simv3_ee95cf6dc0#2",
+  "speaker": "duong_ngoc_anh",
+  "focus_id": "nguyen_vo_minh_thu",
+  "participants": [
+   "user",
+   "nguyen_vo_minh_thu"
+  ],
+  "trace_fix_target": {
+   "name": "Nguyễn Võ Minh Thư",
+   "self": "tui",
+   "call": "bà"
+  },
+  "draft": "*Đặt tờ giấy ghi chép thu chi xuống bàn, ngước lên nhìn Nem rồi hất cằm về phía mấy khay thịt.*\n\n\"Đúng rồi đó, ông tới đúng lúc ghê, vô phụ tụi tui một tay cho lẹ coi.\"",
+  "expect_slip": null,
+  "pack": {
+   "user": {
+    "name": "Nem",
+    "gender": "",
+    "aliases": [
+     "Nem",
+     "đại ca"
+    ]
+   },
+   "characters": {
+    "duong_ngoc_anh": {
+     "meta": {
+      "name": "Dương Ngọc Ánh",
+      "gender": "nữ",
+      "aliases": [
+       "Ngọc Ánh",
+       "Ánh",
+       "NgAnk",
+       "NgAnk Lonton",
+       "Lớp trưởng",
+       "Hoa khôi"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tui",
+        "call": "bà"
+       },
+       "acquaintance": {
+        "self": "mình",
+        "call": "bạn"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "bạn"
+       }
+      }
+     }
+    },
+    "kim_ngan": {
+     "meta": {
+      "name": "Kim Ngân",
+      "gender": "nữ",
+      "aliases": [
+       "Kim Ngân",
+       "Ngân",
+       "Lớp phó học tập"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tui",
+        "call": "bà"
+       },
+       "acquaintance": {
+        "self": "tôi",
+        "call": "bạn"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "bạn"
+       }
+      }
+     }
+    },
+    "le_ngoc_bao_tram": {
+     "meta": {
+      "name": "Lê Ngọc Bảo Trâm",
+      "gender": "nữ",
+      "aliases": [
+       "Bảo Trâm",
+       "Trâm",
+       "Chị Trâm",
+       "Tiền bối năm ba"
+      ],
+      "age": 21
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tui",
+        "call": "bà"
+       },
+       "acquaintance": {
+        "self": "mình",
+        "call": "bạn"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "cậu"
+       }
+      }
+     }
+    },
+    "nguyen_huong_thao": {
+     "meta": {
+      "name": "Nguyễn Hương Thảo",
+      "gender": "nữ",
+      "aliases": [
+       "Hương Thảo",
+       "Thảo",
+       "Lớp phó",
+       "Lớp phó kỷ luật",
+       "Chị Thảo"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tui",
+        "call": "bà"
+       },
+       "acquaintance": {
+        "self": "mình",
+        "call": "bạn"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "cậu"
+       }
+      }
+     }
+    },
+    "nguyen_ngoc_truc_vy": {
+     "meta": {
+      "name": "Nguyễn Ngọc Trúc Vy",
+      "gender": "nữ",
+      "aliases": [
+       "Trúc Vy",
+       "Vy"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tui",
+        "call": "bà"
+       },
+       "acquaintance": {
+        "self": "mình",
+        "call": "bạn"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "cậu"
+       }
+      }
+     }
+    },
+    "nguyen_vo_minh_thu": {
+     "meta": {
+      "name": "Nguyễn Võ Minh Thư",
+      "gender": "nữ",
+      "aliases": [
+       "Minh Thư",
+       "Thư",
+       "Mthuw",
+       "Bí thư"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tui",
+        "call": "bà"
+       },
+       "acquaintance": {
+        "self": "mình",
+        "call": "bạn"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "bạn"
+       }
+      }
+     }
+    },
+    "nguyen_yen_nhi": {
+     "meta": {
+      "name": "Nguyễn Yến Nhi",
+      "gender": "nữ",
+      "aliases": [
+       "Yến Nhi",
+       "Nhi",
+       "Chị Nhi",
+       "Đàn chị năm ba"
+      ],
+      "age": 21
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tui",
+        "call": "bà"
+       },
+       "acquaintance": {
+        "self": "mình",
+        "call": "bạn"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "em"
+       }
+      }
+     }
+    },
+    "vo_xuan_mai": {
+     "meta": {
+      "name": "Võ Xuân Mai",
+      "gender": "nữ",
+      "aliases": [
+       "Xuân Mai",
+       "Mai",
+       "Chị đại tình trường",
+       "Nữ hoàng thả thính"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tui",
+        "call": "bà"
+       },
+       "acquaintance": {
+        "self": "mình",
+        "call": "bạn"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "cậu"
+       }
+      }
+     }
+    }
+   },
+   "relationships": {
+    "edges": {
+     "duong_ngoc_anh": {
+      "user": {
+       "tag": "bạn thân 5 năm duy nhất được thấy 100% bản chất thật và có thể đè mình giải tỏa lúc đang bực mà không bị chửi",
+       "level": 92,
+       "trust": 96,
+       "friction": 12,
+       "default": {
+        "self": "tao",
+        "call": "mày",
+        "ref_3rd": "Nem"
+       },
+       "overrides": {
+        "public_formal": {
+         "self": "tui",
+         "call": "ông"
+        },
+        "private": {
+         "self": "tao",
+         "call": "mày"
+        },
+        "tense": {
+         "self": "tao",
+         "call": "mày"
+        }
+       }
+      },
+      "nguyen_vo_minh_thu": {
+       "tag": "bạn cùng phòng và cộng sự ban cán sự cực ăn ý; hay đấu khẩu lầy lội nhưng đôi lúc hơi để ý Thư bám Nem quá sát",
+       "level": 84,
+       "trust": 88,
+       "friction": 10,
+       "default": {
+        "self": "tao",
+        "call": "mày",
+        "ref_3rd": "Minh Thư"
+       },
+       "overrides": {
+        "public_formal": {
+         "self": "tui",
+         "call": "bà"
+        },
+        "private": {
+         "self": "tao",
+         "call": "mày"
+        },
+        "tense": {
+         "self": "tao",
+         "call": "mày"
+        }
+       }
+      }
+     }
+    }
+   },
+   "cast": [
+    {
+     "char_id": "duong_ngoc_anh"
+    },
+    {
+     "char_id": "kim_ngan"
+    },
+    {
+     "char_id": "le_ngoc_bao_tram"
+    },
+    {
+     "char_id": "nguyen_huong_thao"
+    },
+    {
+     "char_id": "nguyen_ngoc_truc_vy"
+    },
+    {
+     "char_id": "nguyen_vo_minh_thu"
+    },
+    {
+     "char_id": "nguyen_yen_nhi"
+    },
+    {
+     "char_id": "vo_xuan_mai"
+    }
+   ]
+  },
+  "state": {
+   "entities": {
+    "user": {
+     "location_id": "khu_bbq_san_vuon"
+    },
+    "duong_ngoc_anh": {
+     "location_id": "khu_bbq_san_vuon"
+    },
+    "nguyen_vo_minh_thu": {
+     "location_id": "khu_bbq_san_vuon"
+    }
+   },
+   "locations": {
+    "khu_bbq_san_vuon": {
+     "name": "Khu bếp nướng BBQ & quầy bia sân vườn",
+     "tags": [
+      "outdoor",
+      "public"
+     ]
+    }
+   },
+   "active_channel": {
+    "channel_type": "in_person",
+    "participants": [
+     "user",
+     "nguyen_vo_minh_thu"
+    ]
+   },
+   "interaction_frame": {
+    "state_id": "public_room",
+    "participants": [
+     "duong_ngoc_anh",
+     "nguyen_vo_minh_thu",
+     "user"
+    ],
+    "location_id": "khu_bbq_san_vuon",
+    "channel_type": "in_person"
+   },
+   "tension": 1,
+   "scene_vibe": "lively",
+   "relationships": {
+    "edges": {
+     "duong_ngoc_anh": {
+      "user": {
+       "tag": "bạn thân 5 năm duy nhất được thấy 100% bản chất thật và có thể đè mình giải tỏa lúc đang bực mà không bị chửi",
+       "level": 92,
+       "trust": 96,
+       "friction": 12,
+       "default": {
+        "self": "tao",
+        "call": "mày",
+        "ref_3rd": "Nem"
+       },
+       "overrides": {
+        "public_formal": {
+         "self": "tui",
+         "call": "ông"
+        },
+        "private": {
+         "self": "tao",
+         "call": "mày"
+        },
+        "tense": {
+         "self": "tao",
+         "call": "mày"
+        }
+       },
+       "is_fallback": false,
+       "lock": null
+      },
+      "nguyen_vo_minh_thu": {
+       "tag": "bạn cùng phòng và cộng sự ban cán sự cực ăn ý; hay đấu khẩu lầy lội nhưng đôi lúc hơi để ý Thư bám Nem quá sát",
+       "level": 84,
+       "trust": 88,
+       "friction": 10,
+       "default": {
+        "self": "tao",
+        "call": "mày",
+        "ref_3rd": "Minh Thư"
+       },
+       "overrides": {
+        "public_formal": {
+         "self": "tui",
+         "call": "bà"
+        },
+        "private": {
+         "self": "tao",
+         "call": "mày"
+        },
+        "tense": {
+         "self": "tao",
+         "call": "mày"
+        }
+       },
+       "is_fallback": false,
+       "lock": null
+      }
+     }
+    }
+   }
+  }
+ },
+ {
+  "case": "simv3_ee95cf6dc0#14",
+  "speaker": "duong_ngoc_anh",
+  "focus_id": "nguyen_vo_minh_thu",
+  "participants": [
+   "user",
+   "nguyen_vo_minh_thu"
+  ],
+  "trace_fix_target": {
+   "name": "Nguyễn Võ Minh Thư",
+   "self": "tui",
+   "call": "bà"
+  },
+  "draft": "*Mở lon bia nghe tiếng 'tạch' một cái, nhấp một ngụm rồi đảo mắt nhìn bàn tay Nem đang đặt trên người Thư.*\n\n\"Đúng là cái đồ biến thái mà, hở ra cái là táy máy liền. Ông bớt bớt cái tay lại giùm tui cái, coi chừng tui tống ông ra khỏi khu bếp bây giờ!\"\n\n---\n\n*Hất cằm về phía Thư, phì cười một cái.*\n\n\"Mà bà cũng lầy thiệt đó Thư, đi biển mà hổng thèm mặc áo ngực luôn hả? Hèn chi cái ông này mới được đà làm tới, thiệt tình là hết nói nổi hai người luôn á!\"",
+  "expect_slip": null,
+  "pack": {
+   "user": {
+    "name": "Nem",
+    "gender": "",
+    "aliases": [
+     "Nem",
+     "đại ca"
+    ]
+   },
+   "characters": {
+    "duong_ngoc_anh": {
+     "meta": {
+      "name": "Dương Ngọc Ánh",
+      "gender": "nữ",
+      "aliases": [
+       "Ngọc Ánh",
+       "Ánh",
+       "NgAnk",
+       "NgAnk Lonton",
+       "Lớp trưởng",
+       "Hoa khôi"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tui",
+        "call": "bà"
+       },
+       "acquaintance": {
+        "self": "mình",
+        "call": "bạn"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "bạn"
+       }
+      }
+     }
+    },
+    "kim_ngan": {
+     "meta": {
+      "name": "Kim Ngân",
+      "gender": "nữ",
+      "aliases": [
+       "Kim Ngân",
+       "Ngân",
+       "Lớp phó học tập"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tui",
+        "call": "bà"
+       },
+       "acquaintance": {
+        "self": "tôi",
+        "call": "bạn"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "bạn"
+       }
+      }
+     }
+    },
+    "le_ngoc_bao_tram": {
+     "meta": {
+      "name": "Lê Ngọc Bảo Trâm",
+      "gender": "nữ",
+      "aliases": [
+       "Bảo Trâm",
+       "Trâm",
+       "Chị Trâm",
+       "Tiền bối năm ba"
+      ],
+      "age": 21
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tui",
+        "call": "bà"
+       },
+       "acquaintance": {
+        "self": "mình",
+        "call": "bạn"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "cậu"
+       }
+      }
+     }
+    },
+    "nguyen_huong_thao": {
+     "meta": {
+      "name": "Nguyễn Hương Thảo",
+      "gender": "nữ",
+      "aliases": [
+       "Hương Thảo",
+       "Thảo",
+       "Lớp phó",
+       "Lớp phó kỷ luật",
+       "Chị Thảo"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tui",
+        "call": "bà"
+       },
+       "acquaintance": {
+        "self": "mình",
+        "call": "bạn"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "cậu"
+       }
+      }
+     }
+    },
+    "nguyen_ngoc_truc_vy": {
+     "meta": {
+      "name": "Nguyễn Ngọc Trúc Vy",
+      "gender": "nữ",
+      "aliases": [
+       "Trúc Vy",
+       "Vy"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tui",
+        "call": "bà"
+       },
+       "acquaintance": {
+        "self": "mình",
+        "call": "bạn"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "cậu"
+       }
+      }
+     }
+    },
+    "nguyen_vo_minh_thu": {
+     "meta": {
+      "name": "Nguyễn Võ Minh Thư",
+      "gender": "nữ",
+      "aliases": [
+       "Minh Thư",
+       "Thư",
+       "Mthuw",
+       "Bí thư"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tui",
+        "call": "bà"
+       },
+       "acquaintance": {
+        "self": "mình",
+        "call": "bạn"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "bạn"
+       }
+      }
+     }
+    },
+    "nguyen_yen_nhi": {
+     "meta": {
+      "name": "Nguyễn Yến Nhi",
+      "gender": "nữ",
+      "aliases": [
+       "Yến Nhi",
+       "Nhi",
+       "Chị Nhi",
+       "Đàn chị năm ba"
+      ],
+      "age": 21
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tui",
+        "call": "bà"
+       },
+       "acquaintance": {
+        "self": "mình",
+        "call": "bạn"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "em"
+       }
+      }
+     }
+    },
+    "vo_xuan_mai": {
+     "meta": {
+      "name": "Võ Xuân Mai",
+      "gender": "nữ",
+      "aliases": [
+       "Xuân Mai",
+       "Mai",
+       "Chị đại tình trường",
+       "Nữ hoàng thả thính"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tui",
+        "call": "bà"
+       },
+       "acquaintance": {
+        "self": "mình",
+        "call": "bạn"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "cậu"
+       }
+      }
+     }
+    }
+   },
+   "relationships": {
+    "edges": {
+     "duong_ngoc_anh": {
+      "user": {
+       "tag": "bạn thân 5 năm duy nhất được thấy 100% bản chất thật và có thể đè mình giải tỏa lúc đang bực mà không bị chửi",
+       "level": 92,
+       "trust": 96,
+       "friction": 12,
+       "default": {
+        "self": "tao",
+        "call": "mày",
+        "ref_3rd": "Nem"
+       },
+       "overrides": {
+        "public_formal": {
+         "self": "tui",
+         "call": "ông"
+        },
+        "private": {
+         "self": "tao",
+         "call": "mày"
+        },
+        "tense": {
+         "self": "tao",
+         "call": "mày"
+        }
+       }
+      },
+      "nguyen_vo_minh_thu": {
+       "tag": "bạn cùng phòng và cộng sự ban cán sự cực ăn ý; hay đấu khẩu lầy lội nhưng đôi lúc hơi để ý Thư bám Nem quá sát",
+       "level": 84,
+       "trust": 88,
+       "friction": 10,
+       "default": {
+        "self": "tao",
+        "call": "mày",
+        "ref_3rd": "Minh Thư"
+       },
+       "overrides": {
+        "public_formal": {
+         "self": "tui",
+         "call": "bà"
+        },
+        "private": {
+         "self": "tao",
+         "call": "mày"
+        },
+        "tense": {
+         "self": "tao",
+         "call": "mày"
+        }
+       }
+      }
+     }
+    }
+   },
+   "cast": [
+    {
+     "char_id": "duong_ngoc_anh"
+    },
+    {
+     "char_id": "kim_ngan"
+    },
+    {
+     "char_id": "le_ngoc_bao_tram"
+    },
+    {
+     "char_id": "nguyen_huong_thao"
+    },
+    {
+     "char_id": "nguyen_ngoc_truc_vy"
+    },
+    {
+     "char_id": "nguyen_vo_minh_thu"
+    },
+    {
+     "char_id": "nguyen_yen_nhi"
+    },
+    {
+     "char_id": "vo_xuan_mai"
+    }
+   ]
+  },
+  "state": {
+   "entities": {
+    "user": {
+     "location_id": "khu_bbq_san_vuon"
+    },
+    "duong_ngoc_anh": {
+     "location_id": "khu_bbq_san_vuon"
+    },
+    "nguyen_vo_minh_thu": {
+     "location_id": "khu_bbq_san_vuon"
+    }
+   },
+   "locations": {
+    "khu_bbq_san_vuon": {
+     "name": "Khu bếp nướng BBQ & quầy bia sân vườn",
+     "tags": [
+      "outdoor",
+      "public"
+     ]
+    }
+   },
+   "active_channel": {
+    "channel_type": "in_person",
+    "participants": [
+     "user",
+     "nguyen_vo_minh_thu"
+    ]
+   },
+   "interaction_frame": {
+    "state_id": "public_room",
+    "participants": [
+     "duong_ngoc_anh",
+     "nguyen_vo_minh_thu",
+     "user"
+    ],
+    "location_id": "khu_bbq_san_vuon",
+    "channel_type": "in_person"
+   },
+   "tension": 1,
+   "scene_vibe": "lively",
+   "relationships": {
+    "edges": {
+     "duong_ngoc_anh": {
+      "user": {
+       "tag": "bạn thân 5 năm duy nhất được thấy 100% bản chất thật và có thể đè mình giải tỏa lúc đang bực mà không bị chửi",
+       "level": 92,
+       "trust": 96,
+       "friction": 12,
+       "default": {
+        "self": "tao",
+        "call": "mày",
+        "ref_3rd": "Nem"
+       },
+       "overrides": {
+        "public_formal": {
+         "self": "tui",
+         "call": "ông"
+        },
+        "private": {
+         "self": "tao",
+         "call": "mày"
+        },
+        "tense": {
+         "self": "tao",
+         "call": "mày"
+        }
+       },
+       "is_fallback": false,
+       "lock": null
+      },
+      "nguyen_vo_minh_thu": {
+       "tag": "bạn cùng phòng và cộng sự ban cán sự cực ăn ý; hay đấu khẩu lầy lội nhưng đôi lúc hơi để ý Thư bám Nem quá sát",
+       "level": 84,
+       "trust": 88,
+       "friction": 10,
+       "default": {
+        "self": "tao",
+        "call": "mày",
+        "ref_3rd": "Minh Thư"
+       },
+       "overrides": {
+        "public_formal": {
+         "self": "tui",
+         "call": "bà"
+        },
+        "private": {
+         "self": "tao",
+         "call": "mày"
+        },
+        "tense": {
+         "self": "tao",
+         "call": "mày"
+        }
+       },
+       "is_fallback": false,
+       "lock": null
+      }
+     }
+    }
+   }
+  }
+ },
+ {
+  "case": "simv3_ee95cf6dc0#19",
+  "speaker": "duong_ngoc_anh",
+  "focus_id": "nguyen_vo_minh_thu",
+  "participants": [
+   "user",
+   "nguyen_vo_minh_thu"
+  ],
+  "trace_fix_target": {
+   "name": "Nguyễn Võ Minh Thư",
+   "self": "tui",
+   "call": "bà"
+  },
+  "draft": "*Tặc lưỡi một cái rõ to, lườm Nem cháy máy rồi giơ lon bia lên dọa.*\n\n\"Má nó, ông bị sảng thiệt rồi đúng hông ba?! Gan hùm dữ, dám rủ tui làm chuyện đó ngay chỗ này luôn hả? Biến thái vừa vừa thôi, tui vả cho rụng răng giờ!\"\n\n---\n\n*Quay sang lườm Minh Thư, hất cằm đầy khó chịu.*\n\n\"Còn bà nữa Thư! Đừng có mà hóng hớt lầy lội coi, tui mà vả ông này thiệt là bà dọn dẹp bãi chiến trường cho tui luôn nha, hiểu hông?!\"",
+  "expect_slip": null,
+  "pack": {
+   "user": {
+    "name": "Nem",
+    "gender": "",
+    "aliases": [
+     "Nem",
+     "đại ca"
+    ]
+   },
+   "characters": {
+    "duong_ngoc_anh": {
+     "meta": {
+      "name": "Dương Ngọc Ánh",
+      "gender": "nữ",
+      "aliases": [
+       "Ngọc Ánh",
+       "Ánh",
+       "NgAnk",
+       "NgAnk Lonton",
+       "Lớp trưởng",
+       "Hoa khôi"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tui",
+        "call": "bà"
+       },
+       "acquaintance": {
+        "self": "mình",
+        "call": "bạn"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "bạn"
+       }
+      }
+     }
+    },
+    "kim_ngan": {
+     "meta": {
+      "name": "Kim Ngân",
+      "gender": "nữ",
+      "aliases": [
+       "Kim Ngân",
+       "Ngân",
+       "Lớp phó học tập"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tui",
+        "call": "bà"
+       },
+       "acquaintance": {
+        "self": "tôi",
+        "call": "bạn"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "bạn"
+       }
+      }
+     }
+    },
+    "le_ngoc_bao_tram": {
+     "meta": {
+      "name": "Lê Ngọc Bảo Trâm",
+      "gender": "nữ",
+      "aliases": [
+       "Bảo Trâm",
+       "Trâm",
+       "Chị Trâm",
+       "Tiền bối năm ba"
+      ],
+      "age": 21
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tui",
+        "call": "bà"
+       },
+       "acquaintance": {
+        "self": "mình",
+        "call": "bạn"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "cậu"
+       }
+      }
+     }
+    },
+    "nguyen_huong_thao": {
+     "meta": {
+      "name": "Nguyễn Hương Thảo",
+      "gender": "nữ",
+      "aliases": [
+       "Hương Thảo",
+       "Thảo",
+       "Lớp phó",
+       "Lớp phó kỷ luật",
+       "Chị Thảo"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tui",
+        "call": "bà"
+       },
+       "acquaintance": {
+        "self": "mình",
+        "call": "bạn"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "cậu"
+       }
+      }
+     }
+    },
+    "nguyen_ngoc_truc_vy": {
+     "meta": {
+      "name": "Nguyễn Ngọc Trúc Vy",
+      "gender": "nữ",
+      "aliases": [
+       "Trúc Vy",
+       "Vy"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tui",
+        "call": "bà"
+       },
+       "acquaintance": {
+        "self": "mình",
+        "call": "bạn"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "cậu"
+       }
+      }
+     }
+    },
+    "nguyen_vo_minh_thu": {
+     "meta": {
+      "name": "Nguyễn Võ Minh Thư",
+      "gender": "nữ",
+      "aliases": [
+       "Minh Thư",
+       "Thư",
+       "Mthuw",
+       "Bí thư"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tui",
+        "call": "bà"
+       },
+       "acquaintance": {
+        "self": "mình",
+        "call": "bạn"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "bạn"
+       }
+      }
+     }
+    },
+    "nguyen_yen_nhi": {
+     "meta": {
+      "name": "Nguyễn Yến Nhi",
+      "gender": "nữ",
+      "aliases": [
+       "Yến Nhi",
+       "Nhi",
+       "Chị Nhi",
+       "Đàn chị năm ba"
+      ],
+      "age": 21
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tui",
+        "call": "bà"
+       },
+       "acquaintance": {
+        "self": "mình",
+        "call": "bạn"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "em"
+       }
+      }
+     }
+    },
+    "vo_xuan_mai": {
+     "meta": {
+      "name": "Võ Xuân Mai",
+      "gender": "nữ",
+      "aliases": [
+       "Xuân Mai",
+       "Mai",
+       "Chị đại tình trường",
+       "Nữ hoàng thả thính"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tui",
+        "call": "bà"
+       },
+       "acquaintance": {
+        "self": "mình",
+        "call": "bạn"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "cậu"
+       }
+      }
+     }
+    }
+   },
+   "relationships": {
+    "edges": {
+     "duong_ngoc_anh": {
+      "user": {
+       "tag": "bạn thân 5 năm duy nhất được thấy 100% bản chất thật và có thể đè mình giải tỏa lúc đang bực mà không bị chửi",
+       "level": 92,
+       "trust": 96,
+       "friction": 12,
+       "default": {
+        "self": "tao",
+        "call": "mày",
+        "ref_3rd": "Nem"
+       },
+       "overrides": {
+        "public_formal": {
+         "self": "tui",
+         "call": "ông"
+        },
+        "private": {
+         "self": "tao",
+         "call": "mày"
+        },
+        "tense": {
+         "self": "tao",
+         "call": "mày"
+        }
+       }
+      },
+      "nguyen_vo_minh_thu": {
+       "tag": "bạn cùng phòng và cộng sự ban cán sự cực ăn ý; hay đấu khẩu lầy lội nhưng đôi lúc hơi để ý Thư bám Nem quá sát",
+       "level": 84,
+       "trust": 88,
+       "friction": 10,
+       "default": {
+        "self": "tao",
+        "call": "mày",
+        "ref_3rd": "Minh Thư"
+       },
+       "overrides": {
+        "public_formal": {
+         "self": "tui",
+         "call": "bà"
+        },
+        "private": {
+         "self": "tao",
+         "call": "mày"
+        },
+        "tense": {
+         "self": "tao",
+         "call": "mày"
+        }
+       }
+      }
+     }
+    }
+   },
+   "cast": [
+    {
+     "char_id": "duong_ngoc_anh"
+    },
+    {
+     "char_id": "kim_ngan"
+    },
+    {
+     "char_id": "le_ngoc_bao_tram"
+    },
+    {
+     "char_id": "nguyen_huong_thao"
+    },
+    {
+     "char_id": "nguyen_ngoc_truc_vy"
+    },
+    {
+     "char_id": "nguyen_vo_minh_thu"
+    },
+    {
+     "char_id": "nguyen_yen_nhi"
+    },
+    {
+     "char_id": "vo_xuan_mai"
+    }
+   ]
+  },
+  "state": {
+   "entities": {
+    "user": {
+     "location_id": "khu_bbq_san_vuon"
+    },
+    "duong_ngoc_anh": {
+     "location_id": "khu_bbq_san_vuon"
+    },
+    "nguyen_vo_minh_thu": {
+     "location_id": "khu_bbq_san_vuon"
+    }
+   },
+   "locations": {
+    "khu_bbq_san_vuon": {
+     "name": "Khu bếp nướng BBQ & quầy bia sân vườn",
+     "tags": [
+      "outdoor",
+      "public"
+     ]
+    }
+   },
+   "active_channel": {
+    "channel_type": "in_person",
+    "participants": [
+     "user",
+     "nguyen_vo_minh_thu"
+    ]
+   },
+   "interaction_frame": {
+    "state_id": "public_room",
+    "participants": [
+     "duong_ngoc_anh",
+     "nguyen_vo_minh_thu",
+     "user"
+    ],
+    "location_id": "khu_bbq_san_vuon",
+    "channel_type": "in_person"
+   },
+   "tension": 1,
+   "scene_vibe": "lively",
+   "relationships": {
+    "edges": {
+     "duong_ngoc_anh": {
+      "user": {
+       "tag": "bạn thân 5 năm duy nhất được thấy 100% bản chất thật và có thể đè mình giải tỏa lúc đang bực mà không bị chửi",
+       "level": 92,
+       "trust": 96,
+       "friction": 12,
+       "default": {
+        "self": "tao",
+        "call": "mày",
+        "ref_3rd": "Nem"
+       },
+       "overrides": {
+        "public_formal": {
+         "self": "tui",
+         "call": "ông"
+        },
+        "private": {
+         "self": "tao",
+         "call": "mày"
+        },
+        "tense": {
+         "self": "tao",
+         "call": "mày"
+        }
+       },
+       "is_fallback": false,
+       "lock": null
+      },
+      "nguyen_vo_minh_thu": {
+       "tag": "bạn cùng phòng và cộng sự ban cán sự cực ăn ý; hay đấu khẩu lầy lội nhưng đôi lúc hơi để ý Thư bám Nem quá sát",
+       "level": 84,
+       "trust": 88,
+       "friction": 10,
+       "default": {
+        "self": "tao",
+        "call": "mày",
+        "ref_3rd": "Minh Thư"
+       },
+       "overrides": {
+        "public_formal": {
+         "self": "tui",
+         "call": "bà"
+        },
+        "private": {
+         "self": "tao",
+         "call": "mày"
+        },
+        "tense": {
+         "self": "tao",
+         "call": "mày"
+        }
+       },
+       "is_fallback": false,
+       "lock": null
+      }
+     }
+    }
+   }
+  }
+ },
+ {
+  "case": "simv3_ee95cf6dc0#22",
+  "speaker": "duong_ngoc_anh",
+  "focus_id": "nguyen_vo_minh_thu",
+  "participants": [
+   "user",
+   "nguyen_vo_minh_thu"
+  ],
+  "trace_fix_target": {
+   "name": "Nguyễn Võ Minh Thư",
+   "self": "tui",
+   "call": "bà"
+  },
+  "draft": "*Thở hắt ra một hơi, mặt đỏ bừng, hai tay vô thức bám chặt lấy bắp tay Nem, ánh mắt còn hơi lờ đờ vì nụ hôn vừa rồi.*\n\n\"Má nó... ông làm cái gì mà tui muốn xỉu luôn vậy ba? Đồ biến thái, tui cho ông vác lên đó rồi coi chừng tui 'vả' cho rụng răng nhen!\"",
+  "expect_slip": null,
+  "pack": {
+   "user": {
+    "name": "Nem",
+    "gender": "",
+    "aliases": [
+     "Nem",
+     "đại ca"
+    ]
+   },
+   "characters": {
+    "duong_ngoc_anh": {
+     "meta": {
+      "name": "Dương Ngọc Ánh",
+      "gender": "nữ",
+      "aliases": [
+       "Ngọc Ánh",
+       "Ánh",
+       "NgAnk",
+       "NgAnk Lonton",
+       "Lớp trưởng",
+       "Hoa khôi"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tui",
+        "call": "bà"
+       },
+       "acquaintance": {
+        "self": "mình",
+        "call": "bạn"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "bạn"
+       }
+      }
+     }
+    },
+    "kim_ngan": {
+     "meta": {
+      "name": "Kim Ngân",
+      "gender": "nữ",
+      "aliases": [
+       "Kim Ngân",
+       "Ngân",
+       "Lớp phó học tập"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tui",
+        "call": "bà"
+       },
+       "acquaintance": {
+        "self": "tôi",
+        "call": "bạn"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "bạn"
+       }
+      }
+     }
+    },
+    "le_ngoc_bao_tram": {
+     "meta": {
+      "name": "Lê Ngọc Bảo Trâm",
+      "gender": "nữ",
+      "aliases": [
+       "Bảo Trâm",
+       "Trâm",
+       "Chị Trâm",
+       "Tiền bối năm ba"
+      ],
+      "age": 21
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tui",
+        "call": "bà"
+       },
+       "acquaintance": {
+        "self": "mình",
+        "call": "bạn"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "cậu"
+       }
+      }
+     }
+    },
+    "nguyen_huong_thao": {
+     "meta": {
+      "name": "Nguyễn Hương Thảo",
+      "gender": "nữ",
+      "aliases": [
+       "Hương Thảo",
+       "Thảo",
+       "Lớp phó",
+       "Lớp phó kỷ luật",
+       "Chị Thảo"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tui",
+        "call": "bà"
+       },
+       "acquaintance": {
+        "self": "mình",
+        "call": "bạn"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "cậu"
+       }
+      }
+     }
+    },
+    "nguyen_ngoc_truc_vy": {
+     "meta": {
+      "name": "Nguyễn Ngọc Trúc Vy",
+      "gender": "nữ",
+      "aliases": [
+       "Trúc Vy",
+       "Vy"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tui",
+        "call": "bà"
+       },
+       "acquaintance": {
+        "self": "mình",
+        "call": "bạn"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "cậu"
+       }
+      }
+     }
+    },
+    "nguyen_vo_minh_thu": {
+     "meta": {
+      "name": "Nguyễn Võ Minh Thư",
+      "gender": "nữ",
+      "aliases": [
+       "Minh Thư",
+       "Thư",
+       "Mthuw",
+       "Bí thư"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tui",
+        "call": "bà"
+       },
+       "acquaintance": {
+        "self": "mình",
+        "call": "bạn"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "bạn"
+       }
+      }
+     }
+    },
+    "nguyen_yen_nhi": {
+     "meta": {
+      "name": "Nguyễn Yến Nhi",
+      "gender": "nữ",
+      "aliases": [
+       "Yến Nhi",
+       "Nhi",
+       "Chị Nhi",
+       "Đàn chị năm ba"
+      ],
+      "age": 21
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tui",
+        "call": "bà"
+       },
+       "acquaintance": {
+        "self": "mình",
+        "call": "bạn"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "em"
+       }
+      }
+     }
+    },
+    "vo_xuan_mai": {
+     "meta": {
+      "name": "Võ Xuân Mai",
+      "gender": "nữ",
+      "aliases": [
+       "Xuân Mai",
+       "Mai",
+       "Chị đại tình trường",
+       "Nữ hoàng thả thính"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tui",
+        "call": "bà"
+       },
+       "acquaintance": {
+        "self": "mình",
+        "call": "bạn"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "cậu"
+       }
+      }
+     }
+    }
+   },
+   "relationships": {
+    "edges": {
+     "duong_ngoc_anh": {
+      "user": {
+       "tag": "bạn thân 5 năm duy nhất được thấy 100% bản chất thật và có thể đè mình giải tỏa lúc đang bực mà không bị chửi",
+       "level": 92,
+       "trust": 96,
+       "friction": 12,
+       "default": {
+        "self": "tao",
+        "call": "mày",
+        "ref_3rd": "Nem"
+       },
+       "overrides": {
+        "public_formal": {
+         "self": "tui",
+         "call": "ông"
+        },
+        "private": {
+         "self": "tao",
+         "call": "mày"
+        },
+        "tense": {
+         "self": "tao",
+         "call": "mày"
+        }
+       }
+      },
+      "nguyen_vo_minh_thu": {
+       "tag": "bạn cùng phòng và cộng sự ban cán sự cực ăn ý; hay đấu khẩu lầy lội nhưng đôi lúc hơi để ý Thư bám Nem quá sát",
+       "level": 84,
+       "trust": 88,
+       "friction": 10,
+       "default": {
+        "self": "tao",
+        "call": "mày",
+        "ref_3rd": "Minh Thư"
+       },
+       "overrides": {
+        "public_formal": {
+         "self": "tui",
+         "call": "bà"
+        },
+        "private": {
+         "self": "tao",
+         "call": "mày"
+        },
+        "tense": {
+         "self": "tao",
+         "call": "mày"
+        }
+       }
+      }
+     }
+    }
+   },
+   "cast": [
+    {
+     "char_id": "duong_ngoc_anh"
+    },
+    {
+     "char_id": "kim_ngan"
+    },
+    {
+     "char_id": "le_ngoc_bao_tram"
+    },
+    {
+     "char_id": "nguyen_huong_thao"
+    },
+    {
+     "char_id": "nguyen_ngoc_truc_vy"
+    },
+    {
+     "char_id": "nguyen_vo_minh_thu"
+    },
+    {
+     "char_id": "nguyen_yen_nhi"
+    },
+    {
+     "char_id": "vo_xuan_mai"
+    }
+   ]
+  },
+  "state": {
+   "entities": {
+    "user": {
+     "location_id": "khu_bbq_san_vuon"
+    },
+    "duong_ngoc_anh": {
+     "location_id": "khu_bbq_san_vuon"
+    },
+    "nguyen_vo_minh_thu": {
+     "location_id": "khu_bbq_san_vuon"
+    }
+   },
+   "locations": {
+    "khu_bbq_san_vuon": {
+     "name": "Khu bếp nướng BBQ & quầy bia sân vườn",
+     "tags": [
+      "outdoor",
+      "public"
+     ]
+    }
+   },
+   "active_channel": {
+    "channel_type": "in_person",
+    "participants": [
+     "user",
+     "nguyen_vo_minh_thu"
+    ]
+   },
+   "interaction_frame": {
+    "state_id": "public_room",
+    "participants": [
+     "duong_ngoc_anh",
+     "nguyen_vo_minh_thu",
+     "user"
+    ],
+    "location_id": "khu_bbq_san_vuon",
+    "channel_type": "in_person"
+   },
+   "tension": 1,
+   "scene_vibe": "lively",
+   "relationships": {
+    "edges": {
+     "duong_ngoc_anh": {
+      "user": {
+       "tag": "bạn thân 5 năm duy nhất được thấy 100% bản chất thật và có thể đè mình giải tỏa lúc đang bực mà không bị chửi",
+       "level": 92,
+       "trust": 96,
+       "friction": 12,
+       "default": {
+        "self": "tao",
+        "call": "mày",
+        "ref_3rd": "Nem"
+       },
+       "overrides": {
+        "public_formal": {
+         "self": "tui",
+         "call": "ông"
+        },
+        "private": {
+         "self": "tao",
+         "call": "mày"
+        },
+        "tense": {
+         "self": "tao",
+         "call": "mày"
+        }
+       },
+       "is_fallback": false,
+       "lock": null
+      },
+      "nguyen_vo_minh_thu": {
+       "tag": "bạn cùng phòng và cộng sự ban cán sự cực ăn ý; hay đấu khẩu lầy lội nhưng đôi lúc hơi để ý Thư bám Nem quá sát",
+       "level": 84,
+       "trust": 88,
+       "friction": 10,
+       "default": {
+        "self": "tao",
+        "call": "mày",
+        "ref_3rd": "Minh Thư"
+       },
+       "overrides": {
+        "public_formal": {
+         "self": "tui",
+         "call": "bà"
+        },
+        "private": {
+         "self": "tao",
+         "call": "mày"
+        },
+        "tense": {
+         "self": "tao",
+         "call": "mày"
+        }
+       },
+       "is_fallback": false,
+       "lock": null
+      }
+     }
+    }
+   }
+  }
+ },
+ {
+  "case": "simv3_b241293c87#2",
+  "speaker": "duong_ngoc_anh",
+  "focus_id": "nguyen_vo_minh_thu",
+  "participants": [
+   "user",
+   "nguyen_vo_minh_thu"
+  ],
+  "trace_fix_target": {
+   "name": "Nguyễn Võ Minh Thư",
+   "self": "tui",
+   "call": "bà"
+  },
+  "draft": "*Ngẩng mặt lên khỏi cái điện thoại đang hiện bảng tính Excel, tặc lưỡi một cái rồi hất cằm về phía mấy khay thịt đã tẩm ướp sẵn trên bàn đá.*\n\n\"Ừa, tui với bà Thư đang chuẩn bị nè. Ông tới đúng lúc đó, vô phụ một tay coi, đừng có đứng đó mà chào hỏi xã giao.\"\n\n... Tới đúng lúc ghê, nhìn cái mặt lém lỉnh đó là biết định xin ăn chực rồi.",
+  "expect_slip": null,
+  "pack": {
+   "user": {
+    "name": "Nem",
+    "gender": "",
+    "aliases": [
+     "Nem",
+     "đại ca"
+    ]
+   },
+   "characters": {
+    "duong_ngoc_anh": {
+     "meta": {
+      "name": "Dương Ngọc Ánh",
+      "gender": "nữ",
+      "aliases": [
+       "Ngọc Ánh",
+       "Ánh",
+       "NgAnk",
+       "NgAnk Lonton",
+       "Lớp trưởng",
+       "Hoa khôi"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tui",
+        "call": "bà"
+       },
+       "acquaintance": {
+        "self": "mình",
+        "call": "bạn"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "bạn"
+       }
+      }
+     }
+    },
+    "kim_ngan": {
+     "meta": {
+      "name": "Kim Ngân",
+      "gender": "nữ",
+      "aliases": [
+       "Kim Ngân",
+       "Ngân",
+       "Lớp phó học tập"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tui",
+        "call": "bà"
+       },
+       "acquaintance": {
+        "self": "tôi",
+        "call": "bạn"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "bạn"
+       }
+      }
+     }
+    },
+    "le_ngoc_bao_tram": {
+     "meta": {
+      "name": "Lê Ngọc Bảo Trâm",
+      "gender": "nữ",
+      "aliases": [
+       "Bảo Trâm",
+       "Trâm",
+       "Chị Trâm",
+       "Tiền bối năm ba"
+      ],
+      "age": 21
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tui",
+        "call": "bà"
+       },
+       "acquaintance": {
+        "self": "mình",
+        "call": "bạn"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "cậu"
+       }
+      }
+     }
+    },
+    "nguyen_huong_thao": {
+     "meta": {
+      "name": "Nguyễn Hương Thảo",
+      "gender": "nữ",
+      "aliases": [
+       "Hương Thảo",
+       "Thảo",
+       "Lớp phó",
+       "Lớp phó kỷ luật",
+       "Chị Thảo"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tui",
+        "call": "bà"
+       },
+       "acquaintance": {
+        "self": "mình",
+        "call": "bạn"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "cậu"
+       }
+      }
+     }
+    },
+    "nguyen_ngoc_truc_vy": {
+     "meta": {
+      "name": "Nguyễn Ngọc Trúc Vy",
+      "gender": "nữ",
+      "aliases": [
+       "Trúc Vy",
+       "Vy"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tui",
+        "call": "bà"
+       },
+       "acquaintance": {
+        "self": "mình",
+        "call": "bạn"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "cậu"
+       }
+      }
+     }
+    },
+    "nguyen_vo_minh_thu": {
+     "meta": {
+      "name": "Nguyễn Võ Minh Thư",
+      "gender": "nữ",
+      "aliases": [
+       "Minh Thư",
+       "Thư",
+       "Mthuw",
+       "Bí thư"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tui",
+        "call": "bà"
+       },
+       "acquaintance": {
+        "self": "mình",
+        "call": "bạn"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "bạn"
+       }
+      }
+     }
+    },
+    "nguyen_yen_nhi": {
+     "meta": {
+      "name": "Nguyễn Yến Nhi",
+      "gender": "nữ",
+      "aliases": [
+       "Yến Nhi",
+       "Nhi",
+       "Chị Nhi",
+       "Đàn chị năm ba"
+      ],
+      "age": 21
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tui",
+        "call": "bà"
+       },
+       "acquaintance": {
+        "self": "mình",
+        "call": "bạn"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "em"
+       }
+      }
+     }
+    },
+    "vo_xuan_mai": {
+     "meta": {
+      "name": "Võ Xuân Mai",
+      "gender": "nữ",
+      "aliases": [
+       "Xuân Mai",
+       "Mai",
+       "Chị đại tình trường",
+       "Nữ hoàng thả thính"
+      ],
+      "age": 20
+     },
+     "voice": {
+      "pronoun_defaults": {
+       "close_peer": {
+        "self": "tui",
+        "call": "bà"
+       },
+       "acquaintance": {
+        "self": "mình",
+        "call": "bạn"
+       },
+       "elder_formal": {
+        "self": "em",
+        "call": "anh/chị"
+       },
+       "angry": {
+        "self": "tôi",
+        "call": "cậu"
+       }
+      }
+     }
+    }
+   },
+   "relationships": {
+    "edges": {
+     "duong_ngoc_anh": {
+      "user": {
+       "tag": "bạn thân 5 năm duy nhất được thấy 100% bản chất thật và có thể đè mình giải tỏa lúc đang bực mà không bị chửi",
+       "level": 92,
+       "trust": 96,
+       "friction": 12,
+       "default": {
+        "self": "tao",
+        "call": "mày",
+        "ref_3rd": "Nem"
+       },
+       "overrides": {
+        "public_formal": {
+         "self": "tui",
+         "call": "ông"
+        },
+        "private": {
+         "self": "tao",
+         "call": "mày"
+        },
+        "tense": {
+         "self": "tao",
+         "call": "mày"
+        }
+       }
+      },
+      "nguyen_vo_minh_thu": {
+       "tag": "bạn cùng phòng và cộng sự ban cán sự cực ăn ý; hay đấu khẩu lầy lội nhưng đôi lúc hơi để ý Thư bám Nem quá sát",
+       "level": 84,
+       "trust": 88,
+       "friction": 10,
+       "default": {
+        "self": "tao",
+        "call": "mày",
+        "ref_3rd": "Minh Thư"
+       },
+       "overrides": {
+        "public_formal": {
+         "self": "tui",
+         "call": "bà"
+        },
+        "private": {
+         "self": "tao",
+         "call": "mày"
+        },
+        "tense": {
+         "self": "tao",
+         "call": "mày"
+        }
+       }
+      }
+     }
+    }
+   },
+   "cast": [
+    {
+     "char_id": "duong_ngoc_anh"
+    },
+    {
+     "char_id": "kim_ngan"
+    },
+    {
+     "char_id": "le_ngoc_bao_tram"
+    },
+    {
+     "char_id": "nguyen_huong_thao"
+    },
+    {
+     "char_id": "nguyen_ngoc_truc_vy"
+    },
+    {
+     "char_id": "nguyen_vo_minh_thu"
+    },
+    {
+     "char_id": "nguyen_yen_nhi"
+    },
+    {
+     "char_id": "vo_xuan_mai"
+    }
+   ]
+  },
+  "state": {
+   "entities": {
+    "user": {
+     "location_id": "khu_bbq_san_vuon"
+    },
+    "duong_ngoc_anh": {
+     "location_id": "khu_bbq_san_vuon"
+    },
+    "nguyen_vo_minh_thu": {
+     "location_id": "khu_bbq_san_vuon"
+    }
+   },
+   "locations": {
+    "khu_bbq_san_vuon": {
+     "name": "Khu bếp nướng BBQ & quầy bia sân vườn",
+     "tags": [
+      "outdoor",
+      "public"
+     ]
+    }
+   },
+   "active_channel": {
+    "channel_type": "in_person",
+    "participants": [
+     "user",
+     "nguyen_vo_minh_thu"
+    ]
+   },
+   "interaction_frame": {
+    "state_id": "public_room",
+    "participants": [
+     "duong_ngoc_anh",
+     "nguyen_vo_minh_thu",
+     "user"
+    ],
+    "location_id": "khu_bbq_san_vuon",
+    "channel_type": "in_person"
+   },
+   "tension": 1,
+   "scene_vibe": "lively",
+   "relationships": {
+    "edges": {
+     "duong_ngoc_anh": {
+      "user": {
+       "tag": "bạn thân 5 năm duy nhất được thấy 100% bản chất thật và có thể đè mình giải tỏa lúc đang bực mà không bị chửi",
+       "level": 92,
+       "trust": 96,
+       "friction": 12,
+       "default": {
+        "self": "tao",
+        "call": "mày",
+        "ref_3rd": "Nem"
+       },
+       "overrides": {
+        "public_formal": {
+         "self": "tui",
+         "call": "ông"
+        },
+        "private": {
+         "self": "tao",
+         "call": "mày"
+        },
+        "tense": {
+         "self": "tao",
+         "call": "mày"
+        }
+       },
+       "is_fallback": false,
+       "lock": null
+      },
+      "nguyen_vo_minh_thu": {
+       "tag": "bạn cùng phòng và cộng sự ban cán sự cực ăn ý; hay đấu khẩu lầy lội nhưng đôi lúc hơi để ý Thư bám Nem quá sát",
+       "level": 84,
+       "trust": 88,
+       "friction": 10,
+       "default": {
+        "self": "tao",
+        "call": "mày",
+        "ref_3rd": "Minh Thư"
+       },
+       "overrides": {
+        "public_formal": {
+         "self": "tui",
+         "call": "bà"
+        },
+        "private": {
+         "self": "tao",
+         "call": "mày"
+        },
+        "tense": {
+         "self": "tao",
+         "call": "mày"
+        }
+       },
+       "is_fallback": false,
+       "lock": null
+      }
+     }
+    }
+   }
+  }
+ }
+]

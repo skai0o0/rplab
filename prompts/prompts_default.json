@@ -356,10 +356,10 @@
     },
     "judge.surgical_fix": {
       "group": "judge",
-      "title": "Lệnh sửa Phẫu thuật (chỉ lỗi xưng hô)",
-      "desc": "Dùng khi chỉ trượt duy nhất lỗi xưng hô — giữ nguyên 100% câu chữ và hồn văn.",
-      "placeholders": ["char", "draft", "target_name", "self", "call"],
-      "text": "[BƯỚC SỬA PHẪU THUẬT — không phải một phần của câu chuyện]\nBản nháp lượt tiếp theo của {char}:\n<<<\n{draft}\n>>>\n\nĐoạn văn trên đã rất hay, CHỈ sửa duy nhất lỗi xưng hô sai với {target_name} thành xưng \"{self}\", gọi \"{call}\". Giữ nguyên 100% câu chữ, hình ảnh, cử chỉ và độ dài gốc. CHỈ in bản cuối, không nhận xét, không nhắc tới bản nháp."
+      "title": "Lệnh sửa xưng hô (chỉ lỗi xưng hô)",
+      "desc": "Lượt sửa riêng, rẻ: chỉ gửi bản viết + quy tắc xưng hô (không kèm bối cảnh, không suy luận) để thay đúng các đại từ sai.",
+      "placeholders": ["char", "problem", "rules"],
+      "text": "[SỬA XƯNG HÔ — không phải một phần của câu chuyện]\nTin nhắn tiếp theo là một đoạn {char} vừa viết. {problem}\n\nQuy tắc xưng hô của {char} trong cảnh này:\n{rules}\n\nChỉ thay những đại từ xưng hô sai trong lời thoại cho đúng quy tắc trên. Giữ nguyên từng chữ còn lại, đoạn kể, dấu câu, định dạng (*...*, \"...\", dòng >) và độ dài. Không thêm, không bớt, không nhận xét. Chỉ in ra toàn bộ đoạn đã sửa."
     },
     "judge.general_fix": {
       "group": "judge",

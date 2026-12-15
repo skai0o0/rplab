@@ -11,7 +11,7 @@ import urllib.request
 
 from rplab.providers import spend
 from rplab.storage import prompts
-from rplab import schemas as rpformat
+from rplab.domains import pronoun_slip
 
 DECISIONS_URL = "https://openrouter.ai/api/alpha/decisions"
 JUDGE_MODELS = [
@@ -251,155 +251,44 @@ def judge(
     return {"passed": False, "failed": [], "probs": {}, "error": last_err, "secs": round(time.time() - t, 2)}
 
 
-_COMPOUND_NON_PRONOUNS = (
-    "đàn ông", "ông trời", "ông bà", "ông già", "bà già", "ông chủ", "bà chủ",
-    "ông nội", "bà nội", "ông ngoại", "bà ngoại", "ông thầy", "bà cô",
-    "ông chú", "ông bác", "ông bảo vệ", "bà bán", "ông bán", "cậu ấm",
-    "anh em", "chị em", "đàn anh", "đàn chị", "anh trai", "chị gái", "anh chàng",
-)
-
-
 def detect_pronoun_slip(draft, pack, state, speaker_id, ch_participants, focus_id):
-    """Hau kiem Regex 0ms tren phan loi thoai '...': bat dai tu cam nguoc chieu voi focus_id."""
-    if not draft or not pack or speaker_id not in (pack.get("characters") or {}):
+    """Hau kiem Regex 0ms: cau thoai nao sai cap xung ho voi chinh nguoi nghe cua no (xem domains.pronoun_slip)."""
+    if not draft or not pack:
         return None
-    pr = rpformat.resolve_pronouns(pack, state, speaker_id, ch_participants, focus_id=focus_id)
-    focus_pair = pr.get("focus_pair")
-    if not focus_pair:
-        return None
-    quotes = re.findall(r'["“]([^"”]+)["”]', draft)
-    if not quotes:
-        return None
+    return pronoun_slip.find_pronoun_slip(draft, pack, state, speaker_id, ch_participants, focus_id)
 
-    raw_quotes_text = " ".join(quotes)
-    cleaned = raw_quotes_text
-    # Loai tru cum tu ghep co dinh khong phai dai tu ngoi 2
-    for phrase in sorted(_COMPOUND_NON_PRONOUNS, key=len, reverse=True):
-        cleaned = re.sub(rf"\b{re.escape(phrase)}\b", " ", cleaned, flags=re.I)
 
-    # Loai tru cum <dai tu> <Ten/Alias> (vd "ong Tuan", "ong Nem", "ba Vy", "chi Khanh")
-    all_names = set()
-    user_obj = pack.get("user") or {}
-    if isinstance(user_obj, dict):
-        if user_obj.get("name"):
-            all_names.add(user_obj["name"])
-            all_names.add(user_obj["name"].split()[-1])
-        all_names.update(a for a in (user_obj.get("aliases") or []) if a)
-    for c in (pack.get("characters") or {}).values():
-        meta = c.get("meta") or {}
-        if meta.get("name"):
-            all_names.add(meta["name"])
-            all_names.add(meta["name"].split()[-1])
-        all_names.update(a for a in (meta.get("aliases") or []) if a)
+def pronoun_fix_messages(draft, char, slip=None, focus_pair=None, pronoun_rule_text=""):
+    """Small standalone request that only swaps wrong pronouns in a finished reply.
 
-    for nm in sorted((n for n in all_names if str(n).strip()), key=len, reverse=True):
-        cleaned = re.sub(
-            rf"\b(?:ông|bà|anh|chị|em|thầy|cô|chú|bác)\s+{re.escape(str(nm).strip())}\b",
-            " ",
-            cleaned,
-            flags=re.I,
+    A pronoun fix changes a few words, so it needs the reply and the pair rules, not the scene: no
+    world context, no history, no reasoning. Returns None when there is no rule to restore.
+    """
+    rules = [r for r in ((slip or {}).get("rules") or []) if r.get("target_name")]
+    if not rules and isinstance(focus_pair, dict) and focus_pair.get("target_name"):
+        rules = [focus_pair]
+    if rules:
+        rules_text = "\n".join(f"- Với {r['target_name']}: xưng \"{r['self']}\", gọi \"{r['call']}\"" for r in rules)
+    else:
+        found = re.findall(r"với\s+(.+?):\s+xưng\s+'(.+?)'\s*-\s*gọi\s+'(.+?)'", pronoun_rule_text or "")
+        if not found:
+            return None
+        rules_text = "\n".join(f"- Với {n}: xưng \"{s_}\", gọi \"{c}\"" for n, s_, c in found)
+    if slip and slip.get("utterance"):
+        problem = (
+            f"Trong câu thoại «{slip['utterance']}», {char} dùng sai đại từ \"{slip['slipped']}\". "
+            "Chỉ sửa trong câu thoại này; các câu thoại khác có thể đang nói với người khác, giữ nguyên."
         )
-
-    def _target_mentioned_in_quotes(tid):
-        if tid == "user":
-            tokens = [
-                str(user_obj.get("name") or "").strip(),
-                str(user_obj.get("name") or "").strip().split()[-1] if str(user_obj.get("name") or "").strip() else "",
-                *[str(a).strip() for a in (user_obj.get("aliases") or []) if str(a).strip()],
-            ]
-        else:
-            meta = ((pack.get("characters") or {}).get(tid) or {}).get("meta") or {}
-            nm = str(meta.get("name") or "").strip()
-            tokens = [
-                nm,
-                nm.split()[-1] if nm else "",
-                *[str(a).strip() for a in (meta.get("aliases") or []) if str(a).strip()],
-            ]
-        for tok in dict.fromkeys(t for t in tokens if len(t) >= 2):
-            if re.search(rf"(?<!\w){re.escape(tok)}(?!\w)", raw_quotes_text, re.I):
-                return True
-        return False
-
-    allowed_all = set()
-    if focus_pair.get("self"):
-        allowed_all.add(focus_pair["self"].lower())
-    if focus_pair.get("call"):
-        allowed_all.add(focus_pair["call"].lower())
-        allowed_all.add(focus_pair["call"].split()[0].lower())
-
-    edges_sp = ((state.get("relationships") or {}).get("edges") or {}).get(speaker_id) or {}
-    world_sp = ((pack.get("relationships") or {}).get("edges") or {}).get(speaker_id) or {}
-    chars = pack.get("characters") or {}
-
-    def _add_default_pair(tid):
-        edge = edges_sp.get(tid) or world_sp.get(tid) or {}
-        dflt = edge.get("default") or {}
-        g_tid = rpformat.gender_of(pack, tid)
-        t_short = (
-            (pack.get("user") or {}).get("name", "")
-            if tid == "user"
-            else (chars.get(tid, {}).get("meta", {}).get("name") or tid).split()[-1]
-        )
-        if dflt.get("self"):
-            allowed_all.add(str(dflt["self"]).strip().lower())
-        if dflt.get("call"):
-            adapted_dflt = rpformat.adapt_call(dflt["call"], g_tid, t_short)
-            if adapted_dflt:
-                allowed_all.add(adapted_dflt.lower())
-                allowed_all.add(adapted_dflt.split()[0].lower())
-
-    # Allow focus_id's configured default pair alongside active tier pair
-    _add_default_pair(focus_id)
-    # Only allow another present participant's pronouns if actually named/addressed in the quoted dialogue
-    for p in pr["pairs"]:
-        tid = p.get("target_id")
-        if not tid or tid == focus_id or tid == speaker_id:
-            continue
-        if _target_mentioned_in_quotes(tid):
-            if p.get("self"):
-                allowed_all.add(p["self"].lower())
-            if p.get("call"):
-                allowed_all.add(p["call"].lower())
-                allowed_all.add(p["call"].split()[0].lower())
-            _add_default_pair(tid)
-
-    check_words = {"ông", "bà", "cậu", "tớ", "tôi"}
-    forb_words = list(focus_pair.get("forbidden") or [])
-    if str(focus_pair.get("self") or "").strip().lower() == "tôi":
-        check_words.add("tui")
-        if "tui" not in allowed_all and "tui" not in forb_words:
-            forb_words.append("tui")
-    if len(pr["pairs"]) == 1:
-        check_words.update(("anh", "chị", "tao", "mày"))
-
-    for w in forb_words:
-        if w in check_words and w not in allowed_all and re.search(rf"\b{re.escape(w)}\b", cleaned, re.I):
-            return {
-                "slipped": w,
-                "target_name": focus_pair["target_name"],
-                "self": focus_pair["self"],
-                "call": focus_pair["call"],
-            }
-    return None
+    elif slip:
+        problem = f"Lời thoại của {char} có chỗ dùng sai đại từ \"{slip['slipped']}\"."
+    else:
+        problem = f"Lời thoại của {char} có chỗ dùng sai đại từ xưng hô."
+    instr = prompts.render("judge.surgical_fix", char=char, problem=problem, rules=rules_text)
+    return [{"role": "system", "content": instr}, {"role": "user", "content": draft.strip()}]
 
 
 def fix_instruction(draft, failed, probs, char, user, other_chars_text="", pronoun_rule_text="", focus_pair=None, blind_turns_text=""):
     """Huong dan viet lai CHI nham vao loi bi bat."""
-    if list(failed or ()) == ["sai_xung_ho"]:
-        t_name = s_p = c_p = ""
-        if isinstance(focus_pair, dict) and focus_pair.get("target_name"):
-            t_name = focus_pair["target_name"]
-            s_p = focus_pair.get("self", "")
-            c_p = focus_pair.get("call", "")
-        elif pronoun_rule_text:
-            m = re.search(r"với\s+(.+?):\s+xưng\s+'(.+?)'\s*-\s*gọi\s+'(.+?)'", pronoun_rule_text)
-            if m:
-                t_name, s_p, c_p = m.group(1), m.group(2), m.group(3)
-        if t_name and s_p and c_p:
-            return prompts.render(
-                "judge.surgical_fix", char=char, draft=draft.strip(), target_name=t_name, self=s_p, call=c_p
-            )
-
     criteria_cfg = prompts.get_criteria_config()
     fmt_args = {
         "char": char,

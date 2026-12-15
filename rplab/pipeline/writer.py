@@ -5,6 +5,7 @@ import re
 
 from rplab.storage import prompts
 from rplab import schemas as rpformat
+from rplab.domains import pronoun_slip
 from . import group, judge, request_budget as rb, translator
 
 
@@ -298,7 +299,12 @@ def render_turn(key, pack, state, history, dec, turn_source, o, gen,
                     emit(ev)
             return out_txt, out_reason, out_usage, out_req, out_notices, cut_flag
 
-        cur = {**active_opts, "max_tokens": call_opts.get("max_tokens", active_opts.get("max_tokens"))}
+        # Per-call overrides (a longer budget, reasoning off for a pronoun fix) apply on top of whichever
+        # route is active, so they survive a switch to the fallback model.
+        ovr = {k: call_opts[k] for k in ("max_tokens",) if k in call_opts}
+        if "reasoning" in call_opts and call_opts["reasoning"] != active_opts.get("reasoning"):
+            ovr["reasoning"] = call_opts["reasoning"]
+        cur = {**active_opts, **ovr}
         can_fb = auto_fb and fb_opts is not None and active_opts is o
         err_msg = ""
         out_txt, out_reason, out_usage, out_req, out_notices, cut_flag = "", "", {}, None, [], False
@@ -327,10 +333,37 @@ def render_turn(key, pack, state, history, dec, turn_source, o, gen,
                     "active_model": fb_opts["model"],
                 }
                 emit({"type": "writer_route", **route_meta})
-                fb_call = {**fb_opts, "max_tokens": call_opts.get("max_tokens", fb_opts.get("max_tokens"))}
+                fb_call = {**fb_opts, **ovr}
                 return _run_single(fb_call)
 
         return out_txt, out_reason, out_usage, out_req, out_notices, cut_flag
+
+    def _fix_pronouns(src_text, slip_info):
+        """Swap wrong pronouns in src_text with one small request: the reply + pair rules, no scene, no reasoning.
+
+        Returns (text, request body); src_text comes back unchanged when there is no rule to restore or
+        the answer does not look like the same reply with a few words swapped.
+        """
+        nonlocal usage
+        fix_msgs = judge.pronoun_fix_messages(
+            src_text, dec["speaker_name"], slip=slip_info, focus_pair=focus_pair, pronoun_rule_text=pronoun_rule_text,
+        )
+        if not fix_msgs:
+            return src_text, None
+        u1 = usage
+        fixed, _, ev2, req_fix, _, _ = _call_writer(
+            fix_msgs, {"reasoning": "off"}, stream_as="silent", emit_direct_non_content=False,
+        )
+        if ev2:
+            usage = {
+                **ev2,
+                **{k: (ev2.get(k) or 0) + (u1.get(k) or 0) for k in ("prompt_tokens", "completion_tokens", "reasoning_tokens", "cost")},
+            }
+        fixed = re.sub(r"^\s*<<<\s*|\s*>>>\s*$", "", fixed or "").strip()
+        if not pronoun_slip.only_pronouns_changed(src_text, fixed):
+            emit({"type": "notice", "text": "Bản sửa xưng hô đổi cả chữ khác ngoài đại từ → giữ bản gốc."})
+            return src_text, req_fix
+        return fixed, req_fix
 
     ch_parts = (state.get("active_channel") or {}).get("participants") or []
     is_narr = dec["speaker"] == group.NARRATOR
@@ -395,7 +428,7 @@ def render_turn(key, pack, state, history, dec, turn_source, o, gen,
                     "key": "regex_pronoun_slip", "type": "regex",
                     "question": "Hậu kiểm Regex 0ms trên lời thoại ngoặc kép",
                     "answer": f"Phát hiện từ cấm: {slip['slipped']}", "threshold": "0ms",
-                    "effect": "Ép sửa phẫu thuật (sai_xung_ho)",
+                    "effect": "Ép sửa xưng hô (sai_xung_ho)",
                 })
         if cut:
             jr["passed"] = False
@@ -417,6 +450,11 @@ def render_turn(key, pack, state, history, dec, turn_source, o, gen,
                     fix_note += f"\nTừ cấm vừa bị trượt: '{slip['slipped']}' — tuyệt đối không dùng."
                 text = _translate(raw_draft, stream_to_content=True, extra_fix_note=fix_note)
                 final_reasoning = draft_reasoning
+            elif failed == ["sai_xung_ho"] and not cut and not use_trans:
+                emit({"type": "phase", "phase": "4b", "label": "Pha 4: Đang sửa xưng hô..."})
+                text, req_pass2 = _fix_pronouns(draft, slip)
+                final_reasoning = draft_reasoning
+                emit({"type": "content", "text": text})
             else:
                 emit({"type": "phase", "phase": "4b", "label": "Pha 4: Đang viết lại sửa lỗi..."})
                 fix = judge.fix_instruction(
@@ -476,29 +514,15 @@ def render_turn(key, pack, state, history, dec, turn_source, o, gen,
             )
         slip = judge.detect_pronoun_slip(text, pack, state, dec["speaker"], eff_ch_parts, focus_id) if (not is_narr and not is_scene_all and text.strip()) else None
         if slip:
-            emit({"type": "notice", "text": f"Phát hiện trượt đại từ '{slip['slipped']}' → đang sửa phẫu thuật..."})
+            emit({"type": "notice", "text": f"Phát hiện trượt đại từ '{slip['slipped']}' → đang sửa xưng hô..."})
             emit({"type": "reset_content"})
             if use_trans and raw_draft.strip():
                 fix_note = (pronoun_rule_text or "") + f"\nTừ cấm vừa bị trượt: '{slip['slipped']}' — tuyệt đối không dùng."
                 text = _translate(raw_draft, stream_to_content=True, extra_fix_note=fix_note)
             else:
-                fix = judge.fix_instruction(
-                    text, ["sai_xung_ho"], {}, dec["speaker_name"], user_display,
-                    pronoun_rule_text=pronoun_rule_text, focus_pair=focus_pair,
-                )
-                u1 = usage
-                text, rw_reason2, ev2, req_pass2, _, _ = _call_writer(
-                    msgs + [{"role": "system", "content": fix}],
-                    {**active_opts, "max_tokens": int(active_opts.get("max_tokens", 1500)) * 2},
-                    stream_as="content",
-                    emit_direct_non_content=True,
-                )
-                final_reasoning += rw_reason2
-                if ev2:
-                    usage = {
-                        **ev2,
-                        **{k: (ev2.get(k) or 0) + (u1.get(k) or 0) for k in ("prompt_tokens", "completion_tokens", "reasoning_tokens", "cost")},
-                    }
+                fixed, req_pass2 = _fix_pronouns(text, slip)
+                emit({"type": "content", "text": fixed})
+                text = fixed
 
     # Chong lap
     prev_ai = next((m["content"] for m in reversed(history) if m["speaker"] != "user"), "")
