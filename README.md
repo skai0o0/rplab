@@ -196,6 +196,7 @@ Dùng skill **`.agents/skills/rplab-v4-creator/`**. Agent nào cũng đọc đư
 
 - Định dạng gồm `char-v2` (nhân vật), `world-v2` (thế giới) và `rplab-lore-1` (lorebook, xem `docs/LORE_SCHEMA.md`). Khung mẫu nằm trong `assets/`.
 - Kiểm tra file: chạy `py -3 .agents/skills/rplab-v4-creator/scripts/validate.py <file.json>` từ gốc repo. Hãy sửa mọi cảnh báo về giọng nói, không chỉ lỗi cú pháp.
+- Dùng trên một AI chat web (Venice…) không đọc được repo: dán `docs/RPLAB_CREATOR_SKILL.md` làm system prompt. File này gộp cả skill, mẫu và một danh sách tự kiểm thay cho validator. Sửa skill thì sửa luôn file này.
 - **Nguyên tắc quan trọng nhất:** Writer bắt chước *theo nghĩa đen* mọi chữ trong card.
   - Viết phương ngữ bằng chính từ ngữ của vùng đó, không mô tả kiểu "giọng Nam Bộ".
   - Không dùng "..." trong câu mẫu, nếu không nhân vật sẽ ngập ngừng ở mọi câu.
