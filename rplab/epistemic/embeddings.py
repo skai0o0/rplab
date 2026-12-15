@@ -11,6 +11,7 @@ import sqlite3
 import time
 import unicodedata
 import urllib.request
+from collections import OrderedDict
 from contextlib import closing
 from typing import Any, Callable
 
@@ -89,6 +90,10 @@ def cosine_similarity(vec_a: list[float] | None, vec_b: list[float] | None) -> f
 
 def _text_hash(text: str) -> str:
     return hashlib.sha256(str(text).encode("utf-8")).hexdigest()[:24]
+
+
+QUERY_MEMO_SIZE = 256
+_QUERY_MEMO: "OrderedDict[tuple[str, str], list[float]]" = OrderedDict()
 
 
 def _default_post(url: str, headers: dict[str, str], body: dict[str, Any], timeout: int) -> dict[str, Any]:
@@ -339,10 +344,26 @@ class HybridRetriever:
 
     @staticmethod
     def embed_query(query: str, embedder: OpenRouterEmbedder | None) -> list[float] | None:
+        """One embedding per (model, text) per process: a turn asks for the same query several times
+        (Logic, then the writer's memory recall; every scripted step re-asks the same fallback query),
+        and each round trip costs 1.5-2.5 s on the critical path."""
         if embedder is None or not isinstance(query, str) or not query.strip():
             return None
+        # Real network embedders only: a test double's vectors must not leak into the next test.
+        memo = getattr(embedder, "_post_fn", None) is _default_post
+        key = (str(getattr(embedder, "model", "")), query.strip())
+        hit = _QUERY_MEMO.get(key) if memo else None
+        if hit is not None:
+            _QUERY_MEMO.move_to_end(key)
+            return hit
         vecs = embedder.embed_texts([query.strip()])
-        return vecs[0] if vecs else None
+        if not vecs:
+            return None
+        if memo:
+            _QUERY_MEMO[key] = vecs[0]
+        while len(_QUERY_MEMO) > QUERY_MEMO_SIZE:
+            _QUERY_MEMO.popitem(last=False)
+        return vecs[0]
 
     @staticmethod
     def retrieve_states(

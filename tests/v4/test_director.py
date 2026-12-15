@@ -525,3 +525,18 @@ class PovBlock(unittest.TestCase):
         from rplab.pipeline import pov
         self.assertEqual(pov.bond_words({"level": 50, "trust": 50, "friction": 0}), "quen biết")
         self.assertEqual(pov.bond_words(None), "chưa có quan hệ rõ")
+
+
+class EmbedQueryMemo(unittest.TestCase):
+    """The same query is embedded once per process (each round trip is 1.5-2.5 s)."""
+
+    def test_network_embedder_asks_once(self):
+        from rplab.epistemic import embeddings as emb
+        calls = []
+        e = emb.OpenRouterEmbedder(api_key="k", model="memo-test-model")
+        e.embed_texts = lambda texts: calls.append(texts) or [[1.0, 0.0]]
+        emb._QUERY_MEMO.clear()
+        self.assertEqual(emb.HybridRetriever.embed_query("tình huống hiện tại", e), [1.0, 0.0])
+        self.assertEqual(emb.HybridRetriever.embed_query(" tình huống hiện tại ", e), [1.0, 0.0])
+        self.assertEqual(len(calls), 1)
+        emb._QUERY_MEMO.clear()

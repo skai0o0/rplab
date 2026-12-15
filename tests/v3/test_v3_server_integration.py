@@ -16,6 +16,8 @@ class V3ServerIntegrationTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
+        # Commit-time embeds run in the background: let them finish before the database goes.
+        self.addCleanup(server.v3_pipeline.join_background)
         self.db_path = str(Path(self.temp.name) / "v3_test.db")
         for p in (
             patch.object(db, "DB_PATH", self.db_path),
@@ -271,13 +273,13 @@ class V3ServerIntegrationTests(unittest.TestCase):
         self.assertGreaterEqual(captured_extract[0]["max_tokens"], 3200)
         u = usage_evs[0]
         cb = u["cost_breakdown"]
-        # Embedder runs twice before commit + once during commit_v3_npc_reply -> zero double counting!
+        # Embedder runs twice before commit (counted in the turn); the commit-time embed runs in the
+        # background after the reply (spend ledger only), so it never delays the next step.
         self.assertAlmostEqual(cb["logic"], 0.0002, places=7)
         self.assertAlmostEqual(cb["decision"], 0.0003, places=7)
-        self.assertAlmostEqual(cb["embed"], embedder.total_cost, places=7)
         self.assertGreater(cb["embed"], 0.0001)
         self.assertIsNone(cb["writer"])
-        expected_total = round(0.0002 + 0.0003 + embedder.total_cost, 7)
+        expected_total = round(0.0002 + 0.0003 + cb["embed"], 7)
         self.assertAlmostEqual(u["extra_cost"], expected_total, places=7)
         self.assertAlmostEqual(u["cost"], expected_total, places=7)
 

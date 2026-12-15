@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import contextvars
 import copy
+import threading
 from typing import Any, Callable
 
 from rplab.domains.constants import SCENE_VIBES, VIBE_TO_TENSION
@@ -170,6 +172,30 @@ def make_embedder(key: str, options: dict | None, *, db_path: str | None = None)
     embed_model = (opts.get("embed_model") or "").strip() or DEFAULT_EMBED_MODEL
     embed_key = (opts.get("embed_api_key") or "").strip() or (key or "").strip()
     return OpenRouterEmbedder(api_key=embed_key, model=embed_model, db_path=db_path)
+
+
+_BACKGROUND: list[threading.Thread] = []
+
+
+def _in_background(job: Callable[[], Any]) -> None:
+    """Run ``job`` on a daemon thread with this turn's context (spend ledger purpose, session)."""
+    ctx = contextvars.copy_context()
+
+    def run() -> None:
+        try:
+            ctx.run(job)
+        except Exception:
+            pass
+
+    t = threading.Thread(target=run, daemon=True)
+    _BACKGROUND[:] = [x for x in _BACKGROUND if x.is_alive()] + [t]
+    t.start()
+
+
+def join_background(timeout: float = 10.0) -> None:
+    """Wait for background jobs (tests: before deleting the database they write to)."""
+    for t in list(_BACKGROUND):
+        t.join(timeout)
 
 
 def _clean_witness_log_text(text: object) -> str:
@@ -1321,7 +1347,12 @@ def commit_v3_npc_reply(
             if isinstance(ev, dict) and ev.get("delivery_state") != "inner_thought" and ev.get("text"):
                 to_cache.append((f"turn:{turn_id}:{idx}", ev["text"]))
         if to_cache:
-            embedder.embed_cached(f"session:{session_id}", to_cache)
+            # Only future recall reads these vectors (a miss there embeds the item itself), so the
+            # 1.5-4.5 s round trip runs after the reply instead of in front of the next step.
+            # A copy keeps this turn's embed counters (shown as the turn's cost) final at this point;
+            # the background call still lands in the spend ledger.
+            bg = copy.copy(embedder)
+            _in_background(lambda: bg.embed_cached(f"session:{session_id}", to_cache))
 
     if embedder is not None and isinstance(decision.get("v3_meta"), dict):
         decision["v3_meta"]["embedding"] = embedder.usage_summary()
