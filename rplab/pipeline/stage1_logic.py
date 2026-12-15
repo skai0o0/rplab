@@ -64,6 +64,9 @@ STAGE1_SYSTEM_PROMPT = (
     "gọi thoại/video/bật loa ngoài → 'voice_call'/'video_call'/'speakerphone_call'; truyền giấy → 'written_note'; "
     "nháy mắt/ra hiệu → 'nonverbal_signal'; đưa màn hình cho xem → 'screen_share'; nghĩ thầm không nói ra → 'inner_thought'; "
     "cất điện thoại/nói ra tiếng cho cả phòng → 'public_room' với continuity_action='exit_to_default'. "
+    "Lời trong ngoặc kép đi ngay sau hành động nhắn/gọi/viết (vd '*nhắn vào group…*' rồi \"…\") là NỘI DUNG tin nhắn/cuộc gọi đó: "
+    "cùng event, cùng delivery_state, không phải nói ra tiếng cho cả phòng; gọi 'mấy ní/mọi người' trong đó là gọi người đọc tin. "
+    "Tag @Tên trong nhóm → 'remote_group', target_ids là những người được tag.\n"
     "Không có dấu hiệu đổi kênh rõ ràng → continuity_action='continue' và giữ active_frame.\n"
     "R3 nhiều kênh trong cùng 1 tin (vd vừa nói công khai vừa lén nhắn riêng/thì thầm) → continuity_action='split_events', "
     "mỗi phần là 1 event với delivery_state và target_ids riêng.\n"
@@ -515,6 +518,7 @@ def run_stage1(
     if proposal is not None or forced_state:
         result = continuity.validate_stage1_proposal(
             pack, st, user_text, proposal or {}, history=history, forced_state=forced_state,
+            from_logic=source == "logic_llm",
         )
     else:
         result = continuity.deterministic_stage1(pack, st, history, user_text, embedder=embedder, query_vec=query_vec)

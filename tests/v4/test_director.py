@@ -717,3 +717,32 @@ class ChainFollower(unittest.TestCase):
         self.assertEqual(v3_pipeline._chain_previous(pack, hist, NGAN, False), ANH)
         self.assertIsNone(v3_pipeline._chain_previous(pack, hist, NGAN, True))
         self.assertIsNone(v3_pipeline._chain_previous(pack, hist, ANH, False))
+
+
+class GroupTextFromLogic(unittest.TestCase):
+    """A text to the group with its content in quotes reaches the group, not the room (live bug #86)."""
+
+    MSG = '*Tôi chia bia, lạc rồi nhắn tin cho group chung, tag @Hiển và @Ánh.*\n"Đem thịt nướng vô đi mấy ní ơi! Bày xong hết rồi nè!"'
+
+    def _validate(self, proposal, from_logic):
+        pack = make_k25_pack()
+        st = presence.ensure_v3_state(pack, {"simulation_enabled": True})
+        return continuity.validate_stage1_proposal(pack, st, self.MSG, proposal, from_logic=from_logic)
+
+    def test_logic_reading_stands(self):
+        prop = {"continuity_action": "switch_state",
+                "events": [{"text": self.MSG, "delivery_state": "remote_group", "target_ids": [HIEN, ANH]}]}
+        res = self._validate(prop, True)
+        self.assertEqual([e["delivery_state"] for e in res["events"]], ["remote_group"])
+        self.assertIn(HIEN, res["events"][0]["witnesses"])  # Hiển is at the canteen and reads it
+
+    def test_keyword_fallback_reads_a_group_text_too(self):
+        res = self._validate({}, False)
+        self.assertTrue(res["events"])
+        self.assertTrue(all(e["delivery_state"] == "remote_group" for e in res["events"]))
+        self.assertTrue(all(HIEN in e["witnesses"] for e in res["events"]))
+
+    def test_cues(self):
+        pack = make_k25_pack()
+        self.assertEqual(continuity.detect_explicit_state_cues(pack, "*nhắn tin cho cả nhóm*")[0], ["remote_group"])
+        self.assertEqual(continuity.detect_explicit_state_cues(pack, "*nhắn tin cho Ánh*")[0], ["remote_dm"])

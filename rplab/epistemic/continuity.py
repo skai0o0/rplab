@@ -62,11 +62,12 @@ def room_exit(text: str, active_id: str) -> bool:
     )
     return bool(_PUBLIC_EXIT_RE.search(text) or _ROOM_SPEECH_RE.search(text) or spoken_beat)
 _GROUP_TEXT_RE = re.compile(
-    r"\b(?:nhắn(?:\s+tin)?\s+(?:vào|lên|trong|trên)\s+(?:nhóm|group)|nhắn\s+(?:nhóm|group)|"
-    r"gửi(?:\s+tin(?:\s+nhắn)?)?\s+(?:vào|lên|trong)\s+(?:nhóm|group)|"
-    r"chat\s+nhóm|(?:trong|vào|trên)\s+(?:nhóm|group)\s+chat)\b",
+    r"\b(?:nhắn(?:\s+tin)?\s+(?:vào|lên|trong|trên|cho|với|tới)\s+(?:cả\s+)?(?:nhóm|group)|nhắn\s+(?:nhóm|group)|"
+    r"gửi(?:\s+tin(?:\s+nhắn)?)?\s+(?:vào|lên|trong|cho|tới)\s+(?:cả\s+)?(?:nhóm|group)|"
+    r"chat\s+nhóm|(?:trong|vào|trên)\s+(?:nhóm|group)\s+chat|(?:nhóm|group)\s+chung)\b",
     re.I,
 )
+_PRIVATE_DM_RE = re.compile(r"\b(?:nhắn\s+(?:tin\s+)?riêng|chat\s+riêng|inbox|gửi\s+(?:ib|mess))\b", re.I)
 _DM_RE = re.compile(
     r"\b(?:nhắn\s+riêng|nhắn\s+(?:trả\s+lời|lại|rep(?:ly)?|tiếp)|"
     r"nhắn\s+tin(?:\s+(?:riêng|trả\s+lời|lại|cho|với|bảo|hỏi|nói|lại|qua|sang))?|"
@@ -363,7 +364,9 @@ def detect_explicit_state_cues(
     if _GROUP_TEXT_RE.search(unquoted):
         cues.append("remote_group")
     if _DM_RE.search(unquoted) or dm_recipient is not None:
-        cues.append("remote_dm")
+        # "nhắn tin cho group" is a group text; only an explicit private message beside it is a DM too.
+        if "remote_group" not in cues or dm_recipient is not None or _PRIVATE_DM_RE.search(unquoted):
+            cues.append("remote_dm")
     if _NOTE_RE.search(unquoted):
         cues.append("written_note")
     if _SIGNAL_RE.search(unquoted):
@@ -899,6 +902,10 @@ def _exit_follows_remote_cue(narration: str) -> bool:
     return dm_end >= 0 and ex.start() >= dm_end and not _DM_RE.search(narration[ex.end():])
 
 
+def _medium(state_id: str | None) -> str:
+    return str((pools.INTERACTION_STATE_POOL.get(state_id or "") or {}).get("medium") or "")
+
+
 def validate_stage1_proposal(
     pack: dict,
     state: dict,
@@ -907,8 +914,16 @@ def validate_stage1_proposal(
     *,
     history: list[dict] | None = None,
     forced_state: str | None = None,
+    from_logic: bool = False,
 ) -> dict[str, Any]:
-    """Engine Physical Boundary Validator for Stage 1 output (both LLM and deterministic)."""
+    """Engine Physical Boundary Validator for Stage 1 output (both LLM and deterministic).
+
+    ``from_logic``: the proposal is the Logic model's own reading of the message. Its split into
+    events and its channel per event then stand; the engine's keyword cues only fill in what Logic
+    left as plain room speech. The cues used to overrule Logic: "*nhắn tin cho group chung, tag @Ánh
+    và @Thư* "Đem thịt vô đi mấy ní ơi!"" read as a DM to Ánh (cue "nhắn tin cho") followed by the
+    quote said aloud to the room ("mấy ní ơi"), although Logic had read a group text to both.
+    """
     st = presence.ensure_v3_state(pack, state)
     active_frame = get_active_frame(pack, st)
     ch_type = active_frame["channel_type"]
@@ -947,7 +962,7 @@ def validate_stage1_proposal(
             "delivery_state": forced_state,
             "target_ids": ch_npcs if forced_state in REMOTE_STATES else [],
         }]
-    elif len(raw_events) == 1 and len(auto_splits) >= 2:
+    elif len(raw_events) == 1 and len(auto_splits) >= 2 and not from_logic:
         raw_events = auto_splits
     elif not _covers_input(raw_events, user_text):
         raw_events = auto_splits if len(auto_splits) >= 2 else [{
@@ -979,7 +994,11 @@ def validate_stage1_proposal(
                 state_id = "public_room"
             elif ev_cues and _exit_follows_remote_cue(narration):
                 state_id = "public_room"
-            elif ev_cues and (ev_cues[0] in REMOTE_STATES or state_id == "public_room"):
+            elif ev_cues and (state_id == "public_room" or (ev_cues[0] in REMOTE_STATES and (
+                not from_logic or _medium(ev_cues[0]) != _medium(state_id)
+            ))):
+                # An explicit cue for another medium (a call where Logic read a text) still wins; between
+                # a DM and a group text, Logic's reading of who it goes to stands.
                 state_id = ev_cues[0]
             elif room_exit(narration, active_id) and state_id in REMOTE_STATES:
                 state_id = "public_room"
