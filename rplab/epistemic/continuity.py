@@ -670,6 +670,9 @@ def compute_reception(
         if actor_id != "user" and "user" in present_all and "user" not in chosen:
             chosen = ["user"] + chosen
         witnesses = list(dict.fromkeys([actor_id] + chosen))
+        if spec.get("watchable"):
+            # Someone hidden right there watching these two sees and hears it all (they don't know).
+            witnesses += [c for c in presence.watchers_of(state, loc_id, witnesses) if c in present_all and c not in witnesses]
         observers = [cid for cid in present_all if cid not in witnesses]
         return witnesses, observers, (cue if observers else None)
 

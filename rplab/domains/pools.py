@@ -621,8 +621,10 @@ INTERACTION_STATE_POOL: dict[str, dict] = {
         "medium": "spoken",
         "reception_scope": "targeted_multi",
         "legacy_kind": "whisper",
-        "observer_cue": "Cửa phòng đóng kín kéo rèm, không thấy rõ bên trong.",
+        "observer_cue": "Hai người đã khuất vào chỗ riêng, từ đây không thấy rõ, không nghe rõ.",
         "exposes_room_visual": False,
+        # Someone hidden right there (a scripted observe/react step) sees and hears all of it.
+        "watchable": True,
         "tags": ["intimate", "secluded", "than_mat", "khoa_cua", "keo_rem", "nsfw"],
         "entry_cues": ["chốt cửa", "kéo rèm", "kéo vào góc khuất", "đè xuống"],
         "exit_cues": ["chỉnh lại áo", "mở cửa ra", "rời khỏi góc"],
@@ -984,6 +986,8 @@ STEP_ACTIONS: dict[str, dict[str, str]] = {
     "observe": {"label": "quan sát", "writer": "quan sát, chưa can thiệp"},
     "prepare": {"label": "chuẩn bị", "writer": "chuẩn bị cho việc vừa được giao"},
 }
+# Step actions that, by someone outside a watchable private frame at its place, mean secretly watching it.
+WATCH_ACTIONS = ("observe", "react")
 DIRECTOR_MAX_WORLD_CHANGES = 4
 
 

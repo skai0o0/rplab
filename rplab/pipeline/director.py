@@ -43,7 +43,7 @@ import uuid
 from typing import Any
 
 from rplab.domains import location_tracker, pools, presence, spatial
-from rplab.epistemic import memory
+from rplab.epistemic import continuity, memory
 
 NARRATOR = "nguoi_dan_truyen"
 _WS_RE = re.compile(r"\s+")
@@ -634,6 +634,26 @@ def enter_step(pack: dict, state: dict, step: dict | None) -> list[dict]:
     return applied
 
 
+def watch_step(pack: dict, state: dict, step: dict | None) -> bool:
+    """Someone outside a watchable private frame (two people alone on the rocks) observing or reacting
+    to it from the same place is secretly watching: from now on they see and hear the frame, its two
+    people don't know they are there, and the frame stays as it is. Marks the step ``watch``."""
+    if not step or step.get("via") != "in_person" or step.get("mode") == "speak":
+        return False
+    if step.get("action_type") not in pools.WATCH_ACTIONS:
+        return False
+    frame = continuity.get_active_frame(pack, state)
+    spec = pools.INTERACTION_STATE_POOL.get(frame.get("state_id") or "") or {}
+    watched = [c for c in frame.get("participants") or [] if c != step["actor"]]
+    if not spec.get("watchable") or step["actor"] in (frame.get("participants") or []):
+        return False
+    if frame.get("location_id") != step["location"] or not watched:
+        return False
+    presence.start_watching(state, step["actor"], step["location"], watched)
+    step["watch"] = True
+    return True
+
+
 def exit_step(pack: dict, state: dict, step: dict | None, *, already_moved: list[dict] | None = None) -> list[dict]:
     """At commit: the step's ``then_go`` (with companions), unless the reply already moved the actor."""
     if not step or not step.get("then_go"):
@@ -661,6 +681,15 @@ def step_events(pack: dict, state: dict, speaker: str, text: str, step: dict | N
     """A call or a text step is delivered by the engine, not guessed from the prose: the other end
     gets it; people beside the actor hear their side of a call, or only see them typing a text.
     ``None`` for face-to-face steps."""
+    if step and step.get("watch") and step.get("actor") == speaker:
+        # Secretly watching a private frame: only the watcher (and the player, who reads it) knows.
+        return [{
+            "actor_id": speaker, "kind": "action", "delivery_state": "public_room",
+            "text": str(text or "").strip(), "location_id": _loc_of(state, speaker),
+            "sub_zone": ((state.get("entities") or {}).get(speaker) or {}).get("sub_zone", "main_area"),
+            "clock": copy.deepcopy(clock or state.get("clock") or {}),
+            "witnesses": [speaker, "user"], "observers": [], "source": "director",
+        }]
     if not step or step.get("via") not in VIA_STATE or step.get("actor") != speaker:
         return None
     state_id = VIA_STATE[step["via"]]

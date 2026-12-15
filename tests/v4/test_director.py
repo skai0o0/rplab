@@ -5,6 +5,7 @@ import json
 import unittest
 
 from rplab.domains import presence
+from rplab.epistemic import continuity
 from rplab.pipeline import director, v3_pipeline
 from tests.v3.test_continuity_and_k25 import make_k25_pack
 
@@ -540,3 +541,41 @@ class EmbedQueryMemo(unittest.TestCase):
         self.assertEqual(emb.HybridRetriever.embed_query(" tình huống hiện tại ", e), [1.0, 0.0])
         self.assertEqual(len(calls), 1)
         emb._QUERY_MEMO.clear()
+
+
+class SecretWatcher(unittest.TestCase):
+    """The player and Ánh are alone in a secluded spot; Ngân, there too, has an observe step. She is
+    secretly watching: from then on she sees and hears them, and they do not know she is there.
+    (Live bug: Mai kept reacting to what she saw three turns earlier, everything after was a cue.)"""
+
+    def setUp(self):
+        self.run = Run(plan(step(ANH), step(NGAN, targets=("user", ANH), action="react", mode="act")),
+                       text_state="intimate_secluded")
+        self.user_ev = self.run.history[0]["events"][-1]
+        self.run.commit()
+        self.dec = self.run.chain()
+
+    def test_watcher_sees_and_the_watched_do_not_know(self):
+        run = self.run
+        self.assertNotIn(NGAN, self.user_ev["witnesses"])  # not watching yet
+        self.assertEqual(self.dec["speaker"], NGAN)
+        watch = run.commit('*Ngân nép sau tảng đá, nín thở.*')
+        self.assertEqual(watch["witnesses"], [NGAN, "user"])  # Ánh does not see her
+        # The private frame stays; what Ánh and the player do next reaches Ngân in full.
+        self.assertEqual(run.state["interaction_frame"]["state_id"], "intimate_secluded")
+        w, o, _ = continuity.compute_reception(run.pack, run.state, "intimate_secluded", "user", [ANH])
+        self.assertIn(NGAN, w)
+        self.assertNotIn(NGAN, o)
+        # Ánh's writer is not told Ngân is with her; Ngân's writer is told she is watching.
+        anh = v3_pipeline.build_v3_context_sections(run.pack, run.state, run.history, {**run.decision, "speaker": ANH})
+        self.assertNotIn("Ngân", anh["world_awareness"])
+        self.assertNotIn(NGAN, anh["local_others"])
+        ngan = v3_pipeline.build_v3_context_sections(run.pack, run.state, run.history, {**run.decision, "speaker": NGAN})
+        self.assertIn("đang lén nhìn", ngan["world_awareness"])
+
+    def test_watching_ends_with_the_frame(self):
+        run = self.run
+        run.commit('*Ngân nép sau tảng đá.*')
+        run.state["entities"][ANH]["location_id"] = "can_tin"
+        presence.prune_watchers(run.state, continuity.get_active_frame(run.pack, run.state))
+        self.assertNotIn("watchers", run.state)

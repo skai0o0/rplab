@@ -187,9 +187,13 @@ export function MapTree({ pack, state, session, busy, onState }: {
     if (p) (kids[p] ||= []).push(id);
     else roots.push(id);
   }
+  // Someone on the way is shown at where they are going, faded, not at the place they just left.
   const people: Record<string, string[]> = {};
+  const coming = new Set<string>();
   for (const id of ['user', ...castIds(pack)]) {
-    const l = state?.entities?.[id]?.location_id;
+    const e = state?.entities?.[id];
+    const l = e?.transit?.to || e?.location_id;
+    if (e?.transit?.to) coming.add(id);
     if (l) (people[l] ||= []).push(id);
   }
   const here = userLocation(state);
@@ -198,7 +202,12 @@ export function MapTree({ pack, state, session, busy, onState }: {
       <div className={`node ${id === here ? 'here' : ''}`} style={{ '--depth': depth } as React.CSSProperties}>
         <span className="node-name">{locs[id]?.name || id}</span>
         <span className="node-people">
-          {(people[id] || []).map(p => <span key={p} title={nameOf(pack, p)}><Avatar pack={pack} id={p} size={20} /></span>)}
+          {(people[id] || []).map(p => (
+            <span key={p} className={coming.has(p) ? 'coming' : undefined}
+              title={coming.has(p) ? `${nameOf(pack, p)} · đang tới` : nameOf(pack, p)}>
+              <Avatar pack={pack} id={p} size={20} />
+            </span>
+          ))}
         </span>
       </div>
       {kids[id] && <ul>{kids[id].map(k => <Node key={k} id={k} depth={depth + 1} />)}</ul>}

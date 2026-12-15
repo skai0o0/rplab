@@ -270,7 +270,9 @@ def build_v3_context_sections(
             if speaker in chars
             else frame.get("sub_zone", "main_area")
         ) or "main_area"
-        present = presence.co_located_npcs(pack, state, loc_id)
+        # Someone secretly watching the speaker is not "with" her: she does not know they are there.
+        unseen = presence.hidden_from(state, speaker, loc_id)
+        present = [c for c in presence.co_located_npcs(pack, state, loc_id) if c not in unseen]
         at_door = presence.at_door_npcs(pack, state, loc_id)
         here_ids = (["user"] if user_loc == loc_id and not user_ent.get("transit") else []) + list(present)
         here_names = [_name(pack, c) for c in here_ids]
@@ -278,6 +280,12 @@ def build_v3_context_sections(
         world_lines.append(f"- Địa điểm hiện tại của {_name(pack, speaker)}: {loc_bc} (khu vực: {sub_zone}). Đang có mặt cùng chỗ: {present_names}.")
         if speaker in chars and user_loc != loc_id:
             world_lines.append(f"- Lưu ý vị trí người chơi: {_name(pack, 'user')} KHÔNG có mặt tại đây.")
+        watched = next((w["watched"] for w in presence.live_watchers(state) if w["id"] == speaker and w["location_id"] == loc_id), [])
+        if watched:
+            world_lines.append(
+                f"- {_name(pack, speaker)} đang lén nhìn {', '.join(_name(pack, c) for c in watched)} từ chỗ khuất: "
+                f"thấy và nghe hết, còn họ không biết {_name(pack, speaker)} ở đây."
+            )
         if at_door:
             world_lines.append(f"- Đang đứng ngoài cửa: {', '.join(_name(pack, c) for c in at_door)}.")
         if loc_desc:
@@ -855,7 +863,11 @@ def route_v3_turn(
         step_moves = scene_director.enter_step(pack, st, script_beat)
         user_loc_now = ((st.get("entities") or {}).get("user") or {}).get("location_id")
         in_frame = script_beat["actor"] in (continuity.get_active_frame(pack, st).get("participants") or [])
-        if not camera_location and (script_beat["location"] != user_loc_now or (script_beat["via"] == "in_person" and not in_frame)):
+        # Someone watching two people alone in secret: the frame stays private and they are let in on it.
+        watching = scene_director.watch_step(pack, st, script_beat)
+        if not camera_location and not watching and (
+            script_beat["location"] != user_loc_now or (script_beat["via"] == "in_person" and not in_frame)
+        ):
             camera_location = script_beat["location"]
 
     # ----------------------------------------------------------------- STAGE 1
@@ -882,6 +894,7 @@ def route_v3_turn(
             ),
         )
         st = stage1["state"]
+        presence.prune_watchers(st, continuity.get_active_frame(pack, st))
         logic_cost = round(float(stage1.get("logic_cost") or 0.0), 7)
         events = stage1["events"]
         last_ev = events[-1]
@@ -1271,6 +1284,7 @@ def commit_v3_npc_reply(
             "medium": last_eff_pre["medium"],
             "participants": list(sticky_parts),
         }
+    presence.prune_watchers(st, continuity.get_active_frame(pack, st))
     entities = st.get("entities") or {}
     for cid in (pack.get("characters") or {}):
         ent = entities.get(cid)

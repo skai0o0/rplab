@@ -324,6 +324,7 @@ a { color: var(--accent); }
 .node.here .node-name { font-weight: 600; color: var(--accent); }
 .node-name { min-width: 0; overflow-wrap: anywhere; }
 .node-people { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px; flex: 0 1 auto; min-width: 0; max-width: 50%; }
+.node-people .coming { opacity: .45; filter: grayscale(.6); }
 .field { display: flex; flex-direction: column; gap: 4px; margin: 10px 0; font-size: 13.5px; min-width: 0; }
 /* Form controls carry a built-in width (an input's size, a select's longest option); never let it exceed the column. */
 input, select, textarea { max-width: 100%; min-width: 0; }

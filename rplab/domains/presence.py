@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 
+from . import pools
 from .pools import MOOD_POOL, PRESENCE_MODES, REACTION_GOALS
 from .pronouns import restore_authored_pronouns
 from .spatial import normalize_locations, normalize_subzone
@@ -151,6 +152,54 @@ def present_entities_at(pack: dict, state: dict, location_id: str | None) -> lis
         ):
             out.append(cid)
     return list(dict.fromkeys(out))
+
+
+def _here(state: dict, cid: str, location_id: str | None) -> bool:
+    ent = (state.get("entities") or {}).get(cid) or {}
+    return bool(location_id) and ent.get("location_id") == location_id and not ent.get("transit") and not ent.get("at_door")
+
+
+def live_watchers(state: dict) -> list[dict]:
+    """``state["watchers"]`` entries still true: the watcher and someone watched are both still there."""
+    return [
+        w for w in (state.get("watchers") or [])
+        if isinstance(w, dict) and _here(state, w.get("id"), w.get("location_id"))
+        and any(_here(state, c, w.get("location_id")) for c in w.get("watched") or [])
+    ]
+
+
+def watchers_of(state: dict, location_id: str | None, watched: list[str] | tuple[str, ...]) -> list[str]:
+    """Who is secretly watching any of ``watched`` at ``location_id``."""
+    return list(dict.fromkeys(
+        w["id"] for w in live_watchers(state)
+        if w["location_id"] == location_id and set(w.get("watched") or []) & set(watched)
+    ))
+
+
+def hidden_from(state: dict, viewer: str, location_id: str | None) -> set[str]:
+    """People at ``location_id`` that ``viewer`` does not know are there (they are watching ``viewer``)."""
+    return {w["id"] for w in live_watchers(state) if w["location_id"] == location_id and viewer in (w.get("watched") or [])}
+
+
+def start_watching(state: dict, watcher: str, location_id: str, watched: list[str]) -> None:
+    rest = [w for w in (state.get("watchers") or []) if isinstance(w, dict) and w.get("id") != watcher]
+    state["watchers"] = rest + [{"id": watcher, "location_id": location_id, "watched": [c for c in watched if c != watcher]}]
+
+
+def prune_watchers(state: dict, frame: dict | None) -> None:
+    """Watching ends when the watched frame does (the scene went public, someone left)."""
+    if not state.get("watchers"):
+        return
+    spec = pools.INTERACTION_STATE_POOL.get((frame or {}).get("state_id") or "") or {}
+    keep = [
+        w for w in live_watchers(state)
+        if spec.get("watchable") and w["location_id"] == (frame or {}).get("location_id")
+        and w["id"] not in ((frame or {}).get("participants") or [])
+    ]
+    if keep:
+        state["watchers"] = keep
+    else:
+        state.pop("watchers", None)
 
 
 def co_located_npcs(pack: dict, state: dict, location_id: str | None = None) -> list[str]:
