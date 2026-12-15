@@ -1,4 +1,4 @@
-"""Logic as director: world changes and a script of beats from one Logic call (rplab/pipeline/director.py)."""
+"""Logic as director: world events and a queue of steps from one Logic call (rplab/pipeline/director.py)."""
 
 import copy
 import json
@@ -24,6 +24,24 @@ def _proposal(direction, *, targets=(ANH,), text_state="public_room"):
     }
 
 
+def step(actor, location="phong_302", via="in_person", targets=("user",), action="reply", mode="speak", then_go=None, with_=()):
+    return {"actor": actor, "location": location, "via": via, "targets": list(targets), "mode": mode,
+            "action_type": action, "then_go": then_go, "with": list(with_)}
+
+
+def plan(*steps, world=()):
+    return {"world_events": list(world), "steps": [dict(s, step_id=i + 1) for i, s in enumerate(steps)]}
+
+
+def campus(st):
+    """K25 with a real map: the canteen is 10 minutes from room 302, its water counter one minute from it.
+    Bình waits at the counter."""
+    locs = st["locations"]
+    locs["can_tin"]["adjacent"] = [{"to": "phong_302", "travel_min": 10}]
+    locs["quay_nuoc"] = {"id": "quay_nuoc", "name": "Quầy Nước", "parent": "can_tin", "travel_min": 1}
+    st["entities"][BINH]["location_id"] = "quay_nuoc"
+
+
 class Run:
     """One player turn through route_v3_turn with a scripted Logic answer."""
 
@@ -33,6 +51,7 @@ class Run:
         if state_edit:
             state_edit(self.state)
         self.prompts = []
+        self.options = {"chain_max": 2, **(options or {})}
         proposal = _proposal(direction, **kw)
 
         def extract(system, user):
@@ -42,7 +61,7 @@ class Run:
         self.history = [{"turn_id": 1, "speaker": "user", "content": text}]
         self.decision, self.state, _ = v3_pipeline.route_v3_turn(
             "", "", "", self.pack, self.state, self.history, source="user", new_user_turn=True,
-            options={"chain_max": 2, **(options or {})}, extract_fn=extract, direct_fn=lambda p, s, h: {}, force=force,
+            options=self.options, extract_fn=extract, direct_fn=lambda p, s, h: {}, force=force,
         )
 
     @property
@@ -50,8 +69,14 @@ class Run:
         return self.decision["v3_meta"]
 
     @property
+    def script(self):
+        return [s["actor"] for s in (self.meta["direction"] or {}).get("steps") or []]
+
+    @property
     def queue(self):
-        return [q["id"] for q in self.state["v3_turn_queue"]["pending_responders"]]
+        """Actors of the steps still to play."""
+        q = self.state.get("script_queue") or {}
+        return [s["actor"] for s in (q.get("steps") or [])[int(q.get("cursor") or 0):]]
 
     def where(self, cid):
         return self.state["entities"][cid]["location_id"]
@@ -65,24 +90,9 @@ class Run:
         speaker = speaker or self.history[-1]["handoff"]["next_speaker"]
         self.decision, self.state, _ = v3_pipeline.route_v3_turn(
             "", "", "", self.pack, self.state, self.history, source="npc_chain", force=speaker,
-            options={"chain_max": 2}, direct_fn=lambda p, s, h: {},
+            options=self.options, direct_fn=lambda p, s, h: {},
         )
         return self.decision
-
-
-
-def beat(actor, at="phong_302", via="in_person", to=("user",), note="", mode="speak", then_go=None, with_=()):
-    return {"actor": actor, "at": at, "via": via, "to": list(to), "mode": mode, "note": note,
-            "then_go": then_go, "with": list(with_)}
-
-
-def campus(st):
-    """K25 with a real map: the canteen is 10 minutes from room 302, its water counter one minute from it.
-    Bình waits at the counter."""
-    locs = st["locations"]
-    locs["can_tin"]["adjacent"] = [{"to": "phong_302", "travel_min": 10}]
-    locs["quay_nuoc"] = {"id": "quay_nuoc", "name": "Quầy Nước", "parent": "can_tin", "travel_min": 1}
-    st["entities"][BINH]["location_id"] = "quay_nuoc"
 
 
 class PromptAndPayload(unittest.TestCase):
@@ -90,124 +100,199 @@ class PromptAndPayload(unittest.TestCase):
         run = Run(None)
         system, payload = run.prompts[0]
         self.assertIn("ĐẠO DIỄN", system)
-        self.assertIn("script: Beat[]", system)
-        self.assertEqual(payload["max_beats"], 6)
+        self.assertIn("steps: Step[]", system)
+        self.assertIn("action_type:", system)
+        self.assertNotIn("note:", system)
+        self.assertEqual(payload["max_steps"], 6)
         self.assertEqual(payload["cast_state"][HIEN]["location_id"], "can_tin")
-        self.assertEqual(payload["cast_state"][ANH]["rel_to_user"]["level"], 50)
         self.assertNotIn("secret", json.dumps(payload["cast_state"], ensure_ascii=False).lower())
 
     def test_director_off_keeps_plain_logic(self):
-        run = Run({"script": [beat(NGAN)]}, options={"use_director": False})
+        run = Run(plan(step(NGAN)), options={"use_director": False})
         system, payload = run.prompts[0]
         self.assertNotIn("ĐẠO DIỄN", system)
         self.assertNotIn("cast_state", payload)
         self.assertIsNone(run.meta["direction"])
         self.assertEqual(run.decision["speaker"], ANH)
 
-    def test_script_off_keeps_world_changes_only(self):
-        run = Run({"world": [{"kind": "mood", "actor": ANH, "mood": "angry", "why": "x"}],
-                   "script": [beat(NGAN), beat(ANH)]}, options={"director_script": False})
+    def test_script_off_keeps_world_events_only(self):
+        run = Run(plan(step(NGAN), step(ANH), world=[{"kind": "mood", "actor": ANH, "mood": "angry"}]),
+                  options={"director_script": False})
         system, payload = run.prompts[0]
         self.assertIn("ĐẠO DIỄN", system)
-        self.assertNotIn("script: Beat[]", system)
-        self.assertNotIn("max_beats", payload)
+        self.assertNotIn("steps: Step[]", system)
+        self.assertNotIn("max_steps", payload)
         self.assertEqual(run.state["entities"][ANH]["mood"], "angry")
-        self.assertEqual(run.meta["direction"]["script"], [])
+        self.assertEqual(run.script, [])
         self.assertEqual(run.decision["speaker"], ANH)
-        self.assertNotEqual(run.decision["speaker_why"], "director")
-        self.assertNotIn("scripted", run.state["v3_turn_queue"])
+        self.assertNotIn("script_queue", run.state)
 
     def test_no_direction_runs_as_before(self):
         run = Run(None)
         self.assertIsNone(run.meta["direction"])
         self.assertEqual(run.decision["speaker"], ANH)
-        self.assertNotIn("scripted", run.state["v3_turn_queue"])
+        self.assertNotIn("script_queue", run.state)
 
 
-class Script(unittest.TestCase):
-    def test_script_picks_speaker_queue_and_note(self):
-        run = Run({"world": [], "script": [
-            beat(ANH, note="trả lời thẳng nhưng hơi gắt vì bị hối"),
-            beat(NGAN, to=(ANH,), mode="act", note="lườm Ánh vì phần đó Ngân làm"),
-        ]})
+class WriterGetsNoAttitude(unittest.TestCase):
+    def test_writer_line_is_mechanical(self):
+        raw = plan(step(ANH))
+        raw["steps"][0]["note"] = "từ chối thẳng thừng, khinh bỉ"  # a field outside the contract
+        run = Run(raw)
+        note = run.decision["director_note"]
+        self.assertNotIn("Ý đồ", note)
+        self.assertNotIn("khinh bỉ", note)
+        self.assertIn("Việc của nhịp này", note)
+        self.assertIn("tự quyết theo tính cách", note)
+
+    def test_unknown_action_type_becomes_react(self):
+        run = Run(plan(dict(step(ANH), action_type="refuse_rudely")))
+        self.assertEqual(run.meta["direction"]["steps"][0]["action_type"], "react")
+        self.assertTrue(any("action_type lạ" in d for d in run.meta["direction"]["dropped"]))
+
+
+class Queue(unittest.TestCase):
+    def test_steps_pick_speaker_and_fill_the_queue(self):
+        run = Run(plan(step(ANH), step(NGAN, targets=(ANH,), action="react", mode="act")))
         self.assertEqual(run.decision["speaker"], ANH)
         self.assertEqual(run.decision["speaker_why"], "director")
-        self.assertIn("hơi gắt", run.decision["director_note"])
+        q = run.state["script_queue"]
+        self.assertEqual((q["cursor"], q["status"]), (1, "running"))
         self.assertEqual(run.queue, [NGAN])
+        self.assertTrue(all(s.get("label") for s in q["steps"]))
         self.assertNotIn(NGAN, [a["id"] for a in run.decision["_ambient"]])
-        self.assertEqual(run.commit()["handoff"]["next_speaker"], NGAN)
+        handoff = run.commit()["handoff"]
+        self.assertEqual((handoff["next_speaker"], handoff["scripted"], handoff["step_index"]), (NGAN, True, 1))
         dec = run.chain()
         self.assertIn("không nói thành lời", dec["director_note"])
-        self.assertIn("lườm Ánh", dec["director_note"])
         self.assertEqual(dec["reaction_toward"], ANH)
-        self.assertEqual(run.commit()["handoff"]["stop_reason"], "script_complete")
+        handoff = run.commit()["handoff"]
+        self.assertEqual(handoff["stop_reason"], "script_complete")
+        self.assertEqual(run.state["script_queue"]["status"], "done")
+
+    def test_queue_event_lists_what_is_left(self):
+        run = Run(plan(step(ANH), step(NGAN), step(ANH)))
+        ev = director.queue_event(run.state, active=0)
+        self.assertEqual([s["index"] for s in ev["steps"]], [0, 1, 2])
+        self.assertEqual(ev["active_step"], 0)
+        run.commit()
+        ev = director.queue_event(run.state)
+        self.assertEqual([s["index"] for s in ev["steps"]], [1, 2])
+        self.assertIn("Ngân · Phòng Học Nhóm 302", ev["steps"][0]["label"])
 
     def test_director_can_reorder_who_answers(self):
-        run = Run({"script": [beat(NGAN, note="chen ngang trêu"), beat(ANH, note="đáp")]})
+        run = Run(plan(step(NGAN), step(ANH)))
         self.assertEqual(run.decision["speaker"], NGAN)
         self.assertEqual(run.queue, [ANH])
 
-    def test_someone_who_did_not_hear_cannot_take_a_beat(self):
-        run = Run({"script": [beat(HIEN, at="can_tin", note="đáp")]})
-        self.assertEqual(run.decision["speaker"], ANH)  # Hiền is in the canteen: responder's choice stands
-        self.assertEqual([b["actor"] for b in run.meta["direction"]["script"]], [ANH])
+    def test_someone_who_did_not_hear_cannot_take_a_step(self):
+        run = Run(plan(step(HIEN, location="can_tin")))
+        self.assertEqual(run.decision["speaker"], ANH)
+        self.assertEqual(run.script, [ANH])  # the engine's own step for the addressee
         self.assertTrue(any("chưa nhận được tin" in d for d in run.meta["direction"]["dropped"]))
 
-    def test_muted_character_never_takes_a_beat(self):
-        run = Run({"script": [beat(NGAN)]}, state_edit=lambda st: st.__setitem__("director_muted", [NGAN]))
+    def test_muted_character_never_takes_a_step(self):
+        run = Run(plan(step(NGAN)), state_edit=lambda st: st.__setitem__("director_muted", [NGAN]))
         self.assertNotEqual(run.decision["speaker"], NGAN)
 
     def test_forced_speaker_stays_first(self):
-        run = Run({"script": [beat(NGAN, note="a"), beat(ANH, note="b")]}, force=ANH)
-        self.assertEqual(run.decision["speaker"], ANH)
-        self.assertIn("b", run.decision["director_note"])
-        self.assertEqual(run.queue, [NGAN])
-
-    def test_direct_addressee_left_out_gets_a_beat_first(self):
-        run = Run({"script": [beat(NGAN, note="xen vào")]})
+        run = Run(plan(step(NGAN), step(ANH, action="relay_order")), force=ANH)
         self.assertEqual(run.decision["speaker"], ANH)
         self.assertEqual(run.queue, [NGAN])
 
-    def test_one_character_takes_several_beats(self):
-        run = Run({"script": [beat(ANH, note="đáp"), beat(NGAN, to=(ANH,), note="cãi"), beat(ANH, to=(NGAN,), note="cãi lại")]})
+    def test_direct_addressee_left_out_gets_a_step_first(self):
+        run = Run(plan(step(NGAN)))
+        self.assertEqual(run.decision["speaker"], ANH)
+        self.assertEqual(run.queue, [NGAN])
+
+    def test_one_character_takes_several_steps(self):
+        run = Run(plan(step(ANH), step(NGAN, targets=(ANH,)), step(ANH, targets=(NGAN,))))
         self.assertEqual(run.queue, [NGAN, ANH])
         run.commit()
         run.chain()
         self.assertEqual(run.commit()["handoff"]["next_speaker"], ANH)
-        self.assertIn("cãi lại", run.chain(ANH)["director_note"])
+        self.assertEqual(run.chain(ANH)["reaction_toward"], NGAN)
 
     def test_script_runs_past_chain_max(self):
-        run = Run({"script": [beat(c) for c in (ANH, NGAN, ANH, NGAN)]}, options={"chain_max": 1})
+        run = Run(plan(*(step(c) for c in (ANH, NGAN, ANH, NGAN))), options={"chain_max": 1})
         self.assertEqual(run.queue, [NGAN, ANH, NGAN])
         for _ in range(3):
-            handoff = run.commit()["handoff"]
-            self.assertTrue(handoff["next_speaker"])
-            self.assertTrue(handoff["scripted"])
+            self.assertTrue(run.commit()["handoff"]["next_speaker"])
             run.chain()
         self.assertIsNone(run.commit()["handoff"]["next_speaker"])
 
     def test_chain_off_means_no_script(self):
-        run = Run({"script": [beat(NGAN), beat(ANH)]}, options={"chain_max": 0})
+        run = Run(plan(step(NGAN), step(ANH)), options={"chain_max": 0})
         self.assertNotEqual(run.decision["speaker_why"], "director")
 
     def test_script_capped(self):
-        run = Run({"script": [beat(c) for c in (ANH, NGAN) * 5]})
-        self.assertEqual(len(run.meta["direction"]["script"]), 6)
+        run = Run(plan(*(step(c) for c in (ANH, NGAN) * 5)))
+        self.assertEqual(len(run.script), 6)
+
+    def test_new_player_message_drops_the_old_queue(self):
+        run = Run(plan(step(ANH), step(NGAN)))
+        run.commit()
+        run.history.append({"turn_id": 9, "speaker": "user", "content": '"Thôi khỏi."'})
+        run.decision, run.state, _ = v3_pipeline.route_v3_turn(
+            "", "", "", run.pack, run.state, run.history, source="user", new_user_turn=True,
+            options={"chain_max": 2}, extract_fn=lambda s, u: (_proposal(None), 0.0), direct_fn=lambda p, s, h: {},
+        )
+        self.assertNotIn("script_queue", run.state)
 
 
-class WorldChanges(unittest.TestCase):
+class PauseContinueRetry(unittest.TestCase):
+    """Each message is saved with the state from just before it, so that state holds its step's cursor."""
+
+    def test_continue_after_a_stop_plays_the_waiting_step(self):
+        run = Run(plan(step(ANH), step(NGAN), step(ANH)))
+        run.commit()
+        before_step_1 = copy.deepcopy(run.state)
+        run.chain()  # step 1 starts ... and is stopped: its state is thrown away
+        run.state = before_step_1
+        run.state["script_queue"]["status"] = "paused"
+        run.history = run.history[:2]
+        dec = run.chain(NGAN)
+        self.assertEqual(dec["v3_meta"]["director_beat"]["index"], 1)
+        self.assertEqual(run.state["script_queue"]["status"], "running")
+        self.assertEqual(run.commit()["handoff"]["next_speaker"], ANH)
+
+    def test_redo_from_a_step_replays_it_and_keeps_going(self):
+        run = Run(plan(step(ANH), step(NGAN), step(ANH)))
+        run.commit()
+        snapshot = copy.deepcopy(run.state)  # what the server saves with step 1's message
+        history_before = copy.deepcopy(run.history)
+        run.chain()
+        run.commit('"Lần một."')
+        run.chain()
+        run.commit()
+        self.assertEqual(run.state["script_queue"]["status"], "done")
+        # Redo step 1: back to its snapshot, same speaker, then the rest follows.
+        run.state, run.history = snapshot, history_before
+        dec = run.chain(NGAN)
+        self.assertEqual(dec["v3_meta"]["director_beat"]["index"], 1)
+        self.assertEqual(run.commit('"Lần hai."')["handoff"]["next_speaker"], ANH)
+
+    def test_a_forced_speaker_does_not_eat_a_step(self):
+        run = Run(plan(step(ANH), step(NGAN)))
+        run.commit()
+        dec = run.chain(ANH)  # someone else was forced in (/say)
+        self.assertNotIn("director_beat", dec["v3_meta"])
+        self.assertEqual(run.commit()["handoff"]["next_speaker"], NGAN)
+
+
+class WorldEvents(unittest.TestCase):
     def test_mood_and_bond_go_through_the_bank(self):
-        run = Run({"world": [
-            {"kind": "mood", "actor": ANH, "mood": "angry", "why": "bị hối"},
-            {"kind": "mood", "actor": NGAN, "mood": "furious", "why": "x"},
-            {"kind": "bond", "actor": ANH, "toward": "user", "axis": "friction", "dir": "up", "why": "bị hối"},
-        ]})
+        run = Run(plan(world=[
+            {"kind": "mood", "actor": ANH, "mood": "angry"},
+            {"kind": "mood", "actor": NGAN, "mood": "furious"},
+            {"kind": "bond", "actor": ANH, "toward": "user", "axis": "friction", "dir": "up"},
+        ]))
         self.assertEqual(run.state["entities"][ANH]["mood"], "angry")
         self.assertEqual(run.state["relationships"]["edges"][ANH]["user"]["friction"], 4)
         self.assertTrue(any("furious" in d for d in run.meta["direction"]["dropped"]))
 
     def test_happening_is_witnessed_where_the_player_is(self):
-        run = Run({"world": [{"kind": "happening", "text": "Đèn phòng chập chờn rồi tắt phụt"}]})
+        run = Run(plan(world=[{"kind": "happening", "text": "Đèn phòng chập chờn rồi tắt phụt"}]))
         evs = [e for e in run.history[0]["events"] if e.get("kind") == "director_event"]
         self.assertEqual(len(evs), 1)
         self.assertIn(ANH, evs[0]["witnesses"])
@@ -215,28 +300,30 @@ class WorldChanges(unittest.TestCase):
         self.assertIn("Đèn phòng chập chờn", run.decision["director_note"])
 
     def test_far_arrival_sets_off_in_transit(self):
-        run = Run({"world": [{"kind": "arrive", "actor": HIEN, "why": "được gọi lên"}]}, state_edit=campus)
+        run = Run(plan(world=[{"kind": "arrive", "actor": HIEN}]), state_edit=campus)
         ent = run.state["entities"][HIEN]
-        self.assertEqual(ent["presence_mode"], "in_transit")
-        self.assertEqual(ent["transit"]["to"], "phong_302")
+        self.assertEqual((ent["presence_mode"], ent["transit"]["to"]), ("in_transit", "phong_302"))
 
     def test_near_arrival_is_there_at_once(self):
         def edit(st):
             campus(st)
             st["locations"]["can_tin"]["adjacent"] = [{"to": "phong_302", "travel_min": 2}]
-        run = Run({"world": [{"kind": "arrive", "actor": HIEN, "why": "x"}],
-                   "script": [beat(ANH), beat(HIEN, note="vừa vào đã hỏi")]}, state_edit=edit)
+        run = Run(plan(step(ANH), step(HIEN), world=[{"kind": "arrive", "actor": HIEN}]), state_edit=edit)
         self.assertEqual(run.where(HIEN), "phong_302")
         self.assertEqual(run.queue, [HIEN])
 
+    def test_move_elsewhere(self):
+        run = Run(plan(world=[{"kind": "move", "actor": BINH, "to": "can_tin"}]), state_edit=campus)
+        self.assertEqual(run.where(BINH), "can_tin")
+
     def test_arrive_for_someone_present_is_dropped(self):
-        run = Run({"world": [{"kind": "arrive", "actor": ANH, "why": "x"}]})
+        run = Run(plan(world=[{"kind": "arrive", "actor": ANH}]))
         self.assertEqual(run.meta["direction"]["world"], [])
         self.assertTrue(run.meta["direction"]["dropped"])
 
-    def test_leave_of_someone_with_a_beat_waits_for_the_beat(self):
-        run = Run({"world": [{"kind": "leave", "actor": NGAN, "to": "can_tin", "why": "dỗi"}],
-                   "script": [beat(ANH), beat(NGAN, note="buông một câu rồi đi")]}, state_edit=campus)
+    def test_leave_of_someone_with_a_step_waits_for_the_step(self):
+        run = Run(plan(step(ANH), step(NGAN, action="react"), world=[{"kind": "leave", "actor": NGAN, "to": "can_tin"}]),
+                  state_edit=campus)
         self.assertEqual(run.where(NGAN), "phong_302")
         run.commit()
         dec = run.chain()
@@ -246,27 +333,30 @@ class WorldChanges(unittest.TestCase):
 
 
 class ChainOfOrders(unittest.TestCase):
-    """The player tells Ánh to have Hiền (canteen) bring Bình (water counter) up: one script plays it all."""
+    """The player tells Ánh to have Hiền (canteen) bring Bình (water counter) up: one queue plays it all."""
 
     TEXT = '"Ánh gọi Hiền dưới căn tin, bảo nó dắt Bình lên đây cho tôi."'
-    SCRIPT = [
-        beat(ANH, note="nhận lời, rút điện thoại"),
-        beat(ANH, via="call", to=(HIEN,), note="truyền lệnh"),
-        beat(HIEN, at="can_tin", via="call", to=(ANH,), note="nghe máy, nhận lệnh, cúp máy"),
-        beat(HIEN, at="quay_nuoc", to=(BINH,), note="gọi Bình đi theo"),
-        beat(BINH, at="quay_nuoc", to=(HIEN,), note="càu nhàu rồi đi theo", then_go="phong_302", with_=(HIEN,)),
+    STEPS = [
+        step(ANH),
+        step(ANH, via="call", targets=(HIEN,), action="relay_order"),
+        step(HIEN, location="can_tin", via="call", targets=(ANH,)),
+        step(HIEN, location="quay_nuoc", targets=(BINH,), action="summon"),
+        step(BINH, location="quay_nuoc", targets=(HIEN,), action="react", then_go="phong_302", with_=(HIEN,)),
     ]
 
-    def _run(self, script=None):
-        return Run({"script": copy.deepcopy(script or self.SCRIPT)}, text=self.TEXT, state_edit=campus)
+    def _run(self, steps=None):
+        return Run(plan(*copy.deepcopy(steps or self.STEPS)), text=self.TEXT, state_edit=campus)
 
     def test_whole_chain_passes(self):
         run = self._run()
-        self.assertEqual(len(run.meta["direction"]["script"]), 5, run.meta["direction"]["dropped"])
+        self.assertEqual(len(run.script), 5, run.meta["direction"]["dropped"])
         self.assertEqual(run.decision["speaker"], ANH)
         self.assertEqual(run.queue, [ANH, HIEN, HIEN, BINH])
+        labels = [s["label"] for s in run.state["script_queue"]["steps"]]
+        self.assertEqual(labels[1], "Ngọc Ánh · gọi điện → truyền lệnh cho Minh Hiển")
+        self.assertEqual(labels[3], "Minh Hiển · Quầy Nước → gọi Thanh Bình ra")
 
-    def test_it_plays_beat_by_beat(self):
+    def test_it_plays_step_by_step(self):
         run = self._run()
         run.commit('"Dạ, em gọi liền."')
         dec = run.chain()
@@ -302,27 +392,24 @@ class ChainOfOrders(unittest.TestCase):
         self.assertIsNone(handoff["next_speaker"])
 
     def test_face_to_face_with_someone_a_few_steps_away_walks_there(self):
-        script = self.SCRIPT[:3] + [beat(HIEN, at="can_tin", to=(BINH,), note="gọi Bình")]
-        run = self._run(script)
-        self.assertEqual(run.meta["direction"]["script"][3]["at"], "quay_nuoc")
-        self.assertEqual(run.meta["direction"]["script"][3]["to"], [BINH])
+        steps = self.STEPS[:3] + [step(HIEN, location="can_tin", targets=(BINH,), action="summon")]
+        run = self._run(steps)
+        self.assertEqual(run.meta["direction"]["steps"][3]["location"], "quay_nuoc")
+        self.assertEqual(run.meta["direction"]["steps"][3]["targets"], [BINH])
 
     def test_news_cannot_jump_the_queue(self):
-        script = [self.SCRIPT[0], self.SCRIPT[4], self.SCRIPT[1]]  # Bình acts before anyone told him
-        run = self._run(script)
-        self.assertEqual([b["actor"] for b in run.meta["direction"]["script"]], [ANH, ANH])
+        run = self._run([self.STEPS[0], self.STEPS[4], self.STEPS[1]])  # Bình acts before anyone told him
+        self.assertEqual(run.script, [ANH, ANH])
         self.assertTrue(any("chưa nhận được tin" in d for d in run.meta["direction"]["dropped"]))
 
     def test_nobody_is_in_two_places(self):
-        script = self.SCRIPT + [beat(HIEN, at="phong_302", note="vào phòng chào")]
-        run = self._run(script)
-        self.assertEqual(len(run.meta["direction"]["script"]), 5)
+        run = self._run(self.STEPS + [step(HIEN, location="phong_302")])
+        self.assertEqual(len(run.script), 5)
         self.assertTrue(any("đang trên đường" in d for d in run.meta["direction"]["dropped"]))
 
-    def test_far_walk_inside_a_beat_is_dropped(self):
-        script = self.SCRIPT[:3] + [beat(HIEN, at="phong_302", note="chạy lên")]
-        run = self._run(script)
-        self.assertEqual(len(run.meta["direction"]["script"]), 3)
+    def test_far_walk_inside_a_step_is_dropped(self):
+        run = self._run(self.STEPS[:3] + [step(HIEN, location="phong_302")])
+        self.assertEqual(len(run.script), 3)
         self.assertTrue(any("chưa tới kịp" in d for d in run.meta["direction"]["dropped"]))
 
     def test_chain_cut_short_leaves_no_trace(self):
@@ -335,7 +422,6 @@ class ChainOfOrders(unittest.TestCase):
         )
         self.assertEqual(run.where(HIEN), "can_tin")
         self.assertEqual(run.where(BINH), "quay_nuoc")
-        self.assertNotIn("director", run.state["v3_turn_queue"])
 
 
 class Unit(unittest.TestCase):
@@ -343,21 +429,53 @@ class Unit(unittest.TestCase):
         pack = make_k25_pack()
         st = presence.ensure_v3_state(pack, {"simulation_enabled": True})
         self.assertIsNone(director.parse("nope", pack, st, {}))
-        plan = director.parse({"world": [{"kind": "explode"}], "script": [{"actor": "ghost"}]}, pack, st, {})
-        self.assertEqual((plan["world"], plan["script"]), ([], []))
-        self.assertEqual(len(plan["dropped"]), 2)
+        got = director.parse({"world_events": [{"kind": "explode"}], "steps": [{"actor": "ghost"}]}, pack, st, {})
+        self.assertEqual((got["world"], got["steps"]), ([], []))
+        self.assertEqual(len(got["dropped"]), 2)
 
-    def test_parse_fills_defaults(self):
+    def test_parse_fills_defaults_and_orders_by_step_id(self):
         pack = make_k25_pack()
         st = presence.ensure_v3_state(pack, {"simulation_enabled": True})
-        plan = director.parse({"script": [{"actor": ANH, "to": "user", "via": "fax", "then_go": "mars"}]}, pack, st, {})
-        b = plan["script"][0]
-        self.assertEqual((b["at"], b["via"], b["to"], b["then_go"]), ("phong_302", "in_person", ["user"], None))
+        got = director.parse({"steps": [
+            {"step_id": 2, "actor": NGAN, "action_type": "observe"},
+            {"step_id": 1, "actor": ANH, "targets": "user", "via": "fax", "then_go": "mars", "action_type": "reply"},
+        ]}, pack, st, {})
+        first = got["steps"][0]
+        self.assertEqual((first["actor"], first["location"], first["via"], first["targets"], first["then_go"]),
+                         (ANH, "phong_302", "in_person", ["user"], None))
 
-    def test_call_beat_with_no_one_on_the_line_is_dropped(self):
-        run = Run({"script": [beat(ANH), beat(NGAN, via="call", to=())]})
+    def test_call_step_with_no_one_on_the_line_is_dropped(self):
+        run = Run(plan(step(ANH), step(NGAN, via="call", targets=())))
         self.assertEqual(run.queue, [])
 
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class QueueStore(unittest.TestCase):
+    """Stop pauses the saved queue at its cursor; cancel drops it; both move the revision on."""
+
+    def setUp(self):
+        import os
+        import tempfile
+        from rplab.storage import db
+        self.db = db
+        self.path = os.path.join(tempfile.mkdtemp(), "q.db")
+        db.init_db(self.path)
+        state = {"simulation_enabled": True, "simulation_revision": 0,
+                 "script_queue": {"id": "q1", "steps": [{"actor": ANH}, {"actor": NGAN}], "cursor": 1, "status": "running"}}
+        db.upsert_session("s1", "group", "t", {}, state, [], db_path=self.path)
+
+    def test_stop_then_cancel(self):
+        st = self.db.set_script_queue_status("s1", "paused", db_path=self.path)
+        self.assertEqual((st["script_queue"]["status"], st["script_queue"]["cursor"], st["simulation_revision"]), ("paused", 1, 1))
+        st = self.db.set_script_queue_status("s1", "cancelled", db_path=self.path)
+        self.assertEqual(st["script_queue"]["status"], "cancelled")
+        self.assertIsNone(self.db.set_script_queue_status("s1", "paused", db_path=self.path))
+
+    def test_cancel_registry(self):
+        from web import server
+        server.cancel_turn("r-1")
+        self.assertTrue(server.turn_cancelled("r-1"))
+        self.assertFalse(server.turn_cancelled("r-2"))

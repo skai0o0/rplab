@@ -1,8 +1,9 @@
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api, ApiError, streamTurn } from './api';
+import { api, ApiError, newRequestId, streamTurn } from './api';
 import { AmbientLine, Bubble, SystemNote, Typing } from './components/Bubbles';
 import { Composer } from './components/Composer';
+import { QueueBar } from './components/QueueBar';
 import { IconBug, IconChat, IconGlobe, IconList, IconMap, IconPen, IconUsers } from './components/Icons';
 import { MapTree, NewSessionSheet, SessionList, VaultGate, WorldPanel } from './components/Panels';
 import { WorldEditor } from './editor/Editor';
@@ -11,7 +12,7 @@ import { DOCK_QUERY, RightPane, SideDrawer, useLayout, useMedia } from './compon
 import { SceneStrip } from './components/SceneStrip';
 import { DebugPanel, sessionCost, useDebugMode, type PhaseStep } from './components/Debug';
 import { XrayDrawer } from './components/Xray';
-import type { Message, Session, SessionMeta, StreamEvent, VaultInfo } from './types';
+import type { Message, QueueView, ScriptQueue, Session, SessionMeta, StreamEvent, VaultInfo } from './types';
 import { castIds, formatRp, locations, nameOf, NARRATOR } from './world';
 
 type Tab = 'sessions' | 'chat' | 'map' | 'editor' | 'world';
@@ -81,6 +82,11 @@ export default function App() {
   const [steps, setSteps] = useState<PhaseStep[]>([]);
   const [seenUpTo, setSeenUpTo] = useState(0); // messages before this index were there when the chat opened
   const abortRef = useRef<AbortController | null>(null);
+  /** The running turn's request id, and the stop request sent for it (the stream waits for it). */
+  const requestRef = useRef<string | null>(null);
+  const stopRef = useRef<Promise<unknown> | null>(null);
+  /** The director's queue as the running turn reports it (``queue_state``); else the saved one is shown. */
+  const [liveQueue, setLiveQueue] = useState<QueueView | null>(null);
   type Quote = { turn_id: number; speaker: string; excerpt: string };
   const [replyTo, setReplyTo] = useState<Quote | null>(null);
   const [pendingReply, setPendingReply] = useState<Quote | null>(null);
@@ -161,6 +167,9 @@ export default function App() {
     setSteps([{ label: 'Gửi lượt', at: performance.now() }]);
     const ctrl = new AbortController();
     abortRef.current = ctrl;
+    const requestId = newRequestId();
+    requestRef.current = requestId;
+    stopRef.current = null;
     let committed: StreamEvent | null = null;
     let error = '';
     // The server keeps running a turn after the connection drops (iOS suspends a backgrounded web
@@ -178,7 +187,7 @@ export default function App() {
     }, 1000);
     try {
       await streamTurn({
-        session: s, options, userMsg, forceSpeaker, forceReason: reason, depth, regenerateIndex: regenIndex, signal: ctrl.signal,
+        session: s, options, userMsg, forceSpeaker, forceReason: reason, depth, regenerateIndex: regenIndex, signal: ctrl.signal, requestId,
         replyTo: quote || null,
         onActivity: () => { lastByte = Date.now(); },
         director: { ...(camera ? { camera_location: camera } : {}), ...(note ? { director_note: note } : {}) },
@@ -205,6 +214,7 @@ export default function App() {
         else if (ev.type === 'content') { msg.content += ev.text || ''; setLive({ ...msg }); }
         else if (ev.type === 'reset_content') { msg.content = ''; setLive({ ...msg }); }
         else if (ev.type === 'commit') committed = ev;
+        else if (ev.type === 'queue_state') setLiveQueue(ev as unknown as QueueView);
         else if (ev.type === 'error') error = ev.text || 'Lượt chưa hoàn tất.';
         else if (ev.type === 'notice' && ev.text) setPhase(ev.text);
       });
@@ -215,6 +225,8 @@ export default function App() {
     }
     window.clearInterval(watchdog);
     document.removeEventListener('visibilitychange', onVisible);
+    requestRef.current = null;
+    setLiveQueue(null);
     if (!committed && !error && lost) {
       abortRef.current = null;
       setPhase('Mất kết nối, đang lấy lượt đã lưu…');
@@ -240,17 +252,25 @@ export default function App() {
       const info = (committed as StreamEvent).info || {};
       const chainMax = Number(options.chain_max) || 0;
       const nxt = info.next_speaker;
-      // A director script and a "mọi người" call set their own length (the server caps both at 7).
-      const canChain = depth < chainMax || ((!!info.collective_all || !!info.scripted) && depth < 7);
+      // A "mọi người" call sets its own length (the server caps it at 7); a director script runs to its
+      // end, also after one of its steps was redone.
+      const canChain = depth < chainMax || (!!info.collective_all && depth < 7) || (!!info.scripted && depth < 12);
       if (nxt && haltChain.current) {
+        if (info.scripted) api.scriptQueue(fresh || s, 'stop').then(r => { if (r.state) setSession(cur => (cur && cur.id === s.id ? { ...cur, state: r.state! } : cur)); }).catch(() => undefined);
         addNote('Đã dừng chuỗi phản ứng vì bạn không hài lòng với tin vừa rồi. Lượt sau sẽ tính tới phản hồi đó.');
-      } else if (regenIndex == null && nxt && chainMax > 0 && canChain && fresh) {
+      } else if ((regenIndex == null || info.scripted) && nxt && chainMax > 0 && canChain && fresh) {
         sessionRef.current = fresh;
         runTurn('', nxt, depth + 1, 'phản ứng dây chuyền: ' + (info.next_why || 'chen vào sau lượt trước'));
       }
       return;
     }
     // failed or stopped: bring the old messages back and say why
+    if (stopRef.current) {
+      // Stopped by the player: nothing of this step was saved; the script now waits at this step.
+      await stopRef.current;
+      const fresh = await api.session(s.id).catch(() => null);
+      if (fresh) setSession(fresh);
+    }
     setLive(null);
     setPendingUser(null);
     setHideFrom(null);
@@ -298,7 +318,21 @@ export default function App() {
     }
   };
 
+  const stopTurn = () => {
+    const s = sessionRef.current;
+    const rid = requestRef.current;
+    if (s && rid && !stopRef.current) stopRef.current = api.scriptQueue(s, 'stop', rid).catch(() => null);
+    abortRef.current?.abort();
+  };
+
   const history = session?.history || [];
+  const savedQueue = session?.state?.script_queue as ScriptQueue | undefined;
+  const queueView = useMemo<QueueView | null>(() => {
+    if (liveQueue) return liveQueue.steps.length ? liveQueue : null;
+    if (!savedQueue || !['running', 'paused'].includes(savedQueue.status)) return null;
+    const steps = savedQueue.steps.map((st, index) => ({ index, actor: st.actor, label: st.label || st.actor })).filter(x => x.index >= savedQueue.cursor);
+    return steps.length ? { id: savedQueue.id, status: savedQueue.status, active_step: busy ? steps[0].index : null, steps } : null;
+  }, [liveQueue, savedQueue, busy]);
   const visible = useMemo(() => history.map((m, i) => ({ m, i })).filter(({ m, i }) => m.speaker !== 'command' && (hideFrom == null || i < hideFrom)), [history, hideFrom]);
   const lastUser = [...history].reverse().find(m => m.speaker === 'user');
   const op = (session?.pack as any)?.opening;
@@ -436,7 +470,24 @@ export default function App() {
                   )}
                   {live && live.content && <Bubble pack={session?.pack || null} msg={live} streaming debug={debug} steps={steps} />}
                 </div>
-                <Composer busy={busy} onSend={send} onStop={() => abortRef.current?.abort()}
+                {queueView && (
+                  <QueueBar queue={queueView} running={busy}
+                    onContinue={() => {
+                      const first = queueView.steps[0];
+                      if (sessionRef.current && first) runTurn('', first.actor, 1, 'tiếp kịch bản: ' + first.label);
+                    }}
+                    onCancel={async () => {
+                      const s = sessionRef.current;
+                      if (!s) return;
+                      try {
+                        const r = await api.scriptQueue(s, 'cancel');
+                        setSession(cur => (cur && cur.id === s.id ? { ...cur, state: r.state || cur.state } : cur));
+                      } catch (e) {
+                        addNote((e as Error).message, true);
+                      }
+                    }} />
+                )}
+                <Composer busy={busy} onSend={send} onStop={stopTurn}
                   quote={replyTo ? { name: nameOf(session?.pack || null, replyTo.speaker), excerpt: replyTo.excerpt } : null}
                   onClearQuote={() => setReplyTo(null)}
                   onContinue={() => { if (sessionRef.current) runTurn('', null, 0, null); }} mentionNames={mentionNames} />

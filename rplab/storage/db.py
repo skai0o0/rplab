@@ -452,6 +452,32 @@ def update_background_state(session_id, revision, state, *, db_path=None):
         return updated
 
 
+def set_script_queue_status(session_id, status, *, db_path=None):
+    """Pause the director's script queue at its cursor, or cancel what is left of it.
+
+    Returns the new state, or ``None`` when there was no live queue (nothing changed). The revision
+    moves on, so a turn still running from the old revision cannot commit over the change.
+    """
+    if status not in ("paused", "cancelled"):
+        raise ValueError("Trạng thái hàng đợi không hợp lệ.")
+    with _LOCK, _db(db_path) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute("SELECT mode, state_json FROM sessions WHERE id = ?", (session_id,)).fetchone()
+        state = _loads(row["state_json"], {}) if row else {}
+        if not row or row["mode"] != "group" or state.get("simulation_enabled") is not True:
+            raise DeleteSessionNotFound("Không tìm thấy phiên mô phỏng nhóm.")
+        queue = state.get("script_queue")
+        if not isinstance(queue, dict) or queue.get("status") not in ("running", "paused"):
+            return None
+        if int(queue.get("cursor") or 0) >= len(queue.get("steps") or []):
+            return None
+        queue["status"] = status
+        state["simulation_revision"] = int(state.get("simulation_revision") or 0) + 1
+        conn.execute("UPDATE sessions SET state_json = ?, updated_at = ? WHERE id = ?",
+                     (_dumps(state), time.time(), session_id))
+        return state
+
+
 class DeleteSessionNotFound(ValueError):
     pass
 

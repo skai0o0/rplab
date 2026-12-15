@@ -45,21 +45,21 @@ export function sessionCost(history: Message[]): number {
 
 const STATUS: Record<string, string> = { selected: 'chọn', queued: 'xếp hàng', deferred_audience: 'chờ lộ công khai', blocked: 'chặn', skipped: 'bỏ qua' };
 const ROUND: Record<string, string> = { ok: 'chạy', skipped: 'bỏ qua', error: 'lỗi', blocked: 'hết lượt' };
-const WORLD_KIND: Record<string, string> = { arrive: 'tìm tới', leave: 'bỏ đi', mood: 'tâm trạng', bond: 'quan hệ', happening: 'biến cố' };
+const WORLD_KIND: Record<string, string> = { arrive: 'tìm tới', leave: 'bỏ đi', move: 'chuyển chỗ', mood: 'tâm trạng', bond: 'quan hệ', happening: 'biến cố' };
 
 function worldLine(pack: Pack | null, w: any): string {
   const who = w.actor ? nameOf(pack, w.actor) + ' ' : '';
   const tail = w.kind === 'mood' ? `→ ${w.mood}`
     : w.kind === 'bond' ? `${w.axis} ${w.dir === 'up' ? '↑' : '↓'} với ${nameOf(pack, w.toward)}${w.after != null ? ` (${w.before}→${w.after})` : ''}`
     : w.kind === 'arrive' ? (w.now === false ? `đang trên đường (${w.travel_min} phút)` : w.now ? 'tới ngay' : '')
-    : w.kind === 'leave' ? `${w.to ? '→ ' + w.to : ''}${w.after_beat ? ' sau khi nói' : ''}`
+    : w.kind === 'leave' || w.kind === 'move' ? `${w.to ? '→ ' + w.to : ''}${w.after_step ? ' sau bước của mình' : ''}`
     : w.text || '';
   return `${WORLD_KIND[w.kind] || w.kind}: ${who}${tail}${w.why ? ` · ${w.why}` : ''}`;
 }
 
 const VIA: Record<string, string> = { in_person: 'trực tiếp', call: 'gọi điện', text: 'nhắn tin' };
 
-/** The script Logic wrote as director: world changes, beats in order, and what the engine dropped. */
+/** The steps Logic planned as director, the world events applied, and what the engine dropped. */
 export function DirectionView({ pack, direction, locs }: { pack: Pack | null; direction: any; locs?: Record<string, { name?: string }> }) {
   if (!direction) return null;
   const applied: any[] = direction.applied || [];
@@ -67,12 +67,12 @@ export function DirectionView({ pack, direction, locs }: { pack: Pack | null; di
   const place = (id: string) => locs?.[id]?.name || id;
   return (
     <ul className="dbg-list">
-      {(direction.script || []).map((b: any, i: number) => (
+      {(direction.steps || []).map((b: any, i: number) => (
         <li key={'b' + i}>
-          <strong>{i + 1}. {nameOf(pack, b.actor)}</strong> <span className="tag">{VIA[b.via] || b.via}</span>
+          <strong>{i + 1}. {b.label || nameOf(pack, b.actor)}</strong> <span className="tag">{b.action_type}</span>
           {b.mode === 'act' && <span className="tag">hành động</span>}
           {b.engine && <span className="tag">engine thêm</span>}
-          <span className="muted"> @ {place(b.at)}{(b.to || []).length ? ` → ${(b.to || []).map((t: string) => nameOf(pack, t)).join(', ')}` : ''}{b.note ? ` · ${b.note}` : ''}{b.then_go ? ` · rồi đi ${place(b.then_go)}${(b.with || []).length ? ' cùng ' + b.with.map((c: string) => nameOf(pack, c)).join(', ') : ''}` : ''}</span>
+          <span className="muted"> {VIA[b.via] || b.via} @ {place(b.location)}{(b.targets || []).length ? ` → ${(b.targets || []).map((t: string) => nameOf(pack, t)).join(', ')}` : ''}{b.then_go ? ` · rồi đi ${place(b.then_go)}${(b.with || []).length ? ' cùng ' + b.with.map((c: string) => nameOf(pack, c)).join(', ') : ''}` : ''}</span>
         </li>
       ))}
       {world.map((w, i) => <li key={'w' + i}><span className="muted">{worldLine(pack, w)}</span></li>)}
@@ -168,14 +168,14 @@ export function DebugPanel({ pack, msg, steps, live }: { pack: Pack | null; msg:
 
       {vm.direction && (
         <details className="dbg-sec" open={live}>
-          <summary>Đạo diễn · kịch bản {(vm.direction.script || []).length} nhịp{(vm.direction.world || []).length ? ` · ${(vm.direction.world || []).length} thay đổi` : ''}</summary>
+          <summary>Đạo diễn · {(vm.direction.steps || []).length} bước{(vm.direction.world || []).length ? ` · ${(vm.direction.world || []).length} thay đổi` : ''}</summary>
           <DirectionView pack={pack} direction={vm.direction} />
         </details>
       )}
       {vm.director_beat && (
         <details className="dbg-sec">
-          <summary>Nhịp {Number(vm.director_beat.index) + 1} của kịch bản</summary>
-          <p className="muted">{VIA[vm.director_beat.via] || vm.director_beat.via} @ {vm.director_beat.at}{vm.director_beat.note ? ` · ${vm.director_beat.note}` : ''}</p>
+          <summary>Bước {Number(vm.director_beat.index) + 1} của kịch bản</summary>
+          <p className="muted">{vm.director_beat.label || vm.director_beat.actor} · {vm.director_beat.action_type}</p>
         </details>
       )}
 

@@ -825,19 +825,20 @@ def route_v3_turn(
     use_script = use_director and opts.get("director_script", True) is not False and chain_max > 0
     plan: dict | None = None
     world_result: dict = {}
-    beat_moves: list[dict] = []
+    step_moves: list[dict] = []
     # An NPC chain turn that plays the next beat of the director's script: the actor walks to the
     # beat's place first, and a beat away from the player puts the camera there (a cut).
-    script_beat = scene_director.take_beat(st, force) if not effective_user_turn else None
+    script_beat = scene_director.take_step(st, force) if not effective_user_turn else None
     if script_beat:
-        beat_moves = scene_director.enter_beat(pack, st, script_beat)
+        step_moves = scene_director.enter_step(pack, st, script_beat)
         user_loc_now = ((st.get("entities") or {}).get("user") or {}).get("location_id")
-        if script_beat["at"] != user_loc_now and not camera_location:
-            camera_location = script_beat["at"]
+        if script_beat["location"] != user_loc_now and not camera_location:
+            camera_location = script_beat["location"]
 
     # ----------------------------------------------------------------- STAGE 1
     if effective_user_turn and user_text:
         st["v3_turn_queue"] = {"pending_responders": [], "deferred_audience": [], "trigger_id": None}
+        st.pop("script_queue", None)  # a new player message ends whatever was left of the last script
         use_logic = opts.get("use_logic_llm", True) is not False
         stage1 = stage1_logic.run_stage1(
             pack,
@@ -885,7 +886,7 @@ def route_v3_turn(
         # Director: the world answers this turn on its own before anyone is picked to speak.
         plan = scene_director.parse(stage1.get("direction_raw"), pack, st, stage1)
         if plan and not use_script:
-            plan["script"] = []
+            plan["steps"] = []
         if plan:
             world_result = scene_director.apply_world(pack, st, plan, stage1)
             if world_result.get("happenings"):
@@ -1011,16 +1012,16 @@ def route_v3_turn(
             "collective_all": bool(reaction.get("collective_all")),
             "scene_location_id": stage1.get("scene_location_id"),
         }
-        if plan and plan.get("script") and reaction.get("speaker") == plan["script"][0]["actor"]:
+        if plan and plan.get("steps") and reaction.get("speaker") == plan["steps"][0]["actor"]:
             script_beat = scene_director.store(st, plan)
-            beat_moves = scene_director.enter_beat(pack, st, script_beat)
+            step_moves = scene_director.enter_step(pack, st, script_beat)
 
     speaker = reaction.get("speaker") or NARRATOR
     reaction_toward = _resolve_reaction_toward(pack, st, history, speaker, reaction, source, effective_user_turn)
     if script_beat and script_beat["actor"] != speaker:
         script_beat = None  # someone else was forced in; the script waits
-    if script_beat and script_beat.get("to"):
-        reaction_toward = script_beat["to"][0]
+    if script_beat and script_beat.get("targets"):
+        reaction_toward = script_beat["targets"][0]
     director_note = scene_director.merge_notes(
         director_note,
         scene_director.writer_note(pack, st, speaker, script_beat, world_result.get("happenings")),
@@ -1065,7 +1066,7 @@ def route_v3_turn(
         "next_questions": stage1.get("_next_questions") or [],
         "direction": scene_director.public_meta(plan, world_result),
         **({"director_beat": script_beat} if script_beat else {}),
-        **({"director_moves": beat_moves} if beat_moves else {}),
+        **({"director_moves": step_moves} if step_moves else {}),
         "logic_retry": stage1.get("logic_retry"),
         "living_world_events": lw_events,
         "responder": {k: v for k, v in reaction.items() if k not in ("queue", "deferred_audience", "participant_roles", "candidates_debug")},
@@ -1183,7 +1184,7 @@ def commit_v3_npc_reply(
 
     # A scripted call or text is delivered to its other end by the engine, not guessed from the prose.
     reply_events = (
-        scene_director.beat_events(pack, st, speaker, text, decision.get("_script_beat"), clock=st.get("clock"))
+        scene_director.step_events(pack, st, speaker, text, decision.get("_script_beat"), clock=st.get("clock"))
         or epistemic.build_npc_reply_events(pack, st, speaker, text, frame, clock=st.get("clock"))
     )
     non_thought_evs = [ev for ev in reply_events if ev.get("delivery_state") != "inner_thought"]
@@ -1300,7 +1301,7 @@ def commit_v3_npc_reply(
         )
     if speaker in chars_map:
         # The director's beat ends with somewhere to go: the actor (and who goes with them) moves now.
-        applied_post_moves = list(applied_post_moves) + scene_director.exit_beat(
+        applied_post_moves = list(applied_post_moves) + scene_director.exit_step(
             pack, st, decision.get("_script_beat"), already_moved=applied_post_moves,
         )
     if applied_post_moves:
@@ -1353,9 +1354,24 @@ def commit_v3_npc_reply(
         "v3_meta": decision.get("v3_meta"),
         **({"ambient": ambient_entry} if ambient_entry else {}),
     }
-    handoff = responder.evaluate_post_reply_handoff(
-        pack, st, list(history or []) + [turn_result], decision, reply_events, chain_max=chain_max,
-    )
+    if scene_director.queue_of(st) or (st.get("script_queue") or {}).get("status") in scene_director.QUEUE_LIVE:
+        # A director script sets the order itself: the next step plays, whatever chain_max says.
+        step = scene_director.next_step(st)
+        handoff = {
+            "next_speaker": step["actor"] if step else None,
+            "next_why": step.get("label") if step else None,
+            "next_requested": bool(step),
+            "stop_reason": None if step else "script_complete",
+            "pending_responders": [],
+            "collective_all": False,
+            "scripted": True,
+            **({"step_index": step["index"]} if step else {}),
+        }
+        st["v3_turn_queue"] = {**(st.get("v3_turn_queue") or {}), "pending_responders": [], "deferred_audience": []}
+    else:
+        handoff = responder.evaluate_post_reply_handoff(
+            pack, st, list(history or []) + [turn_result], decision, reply_events, chain_max=chain_max,
+        )
     turn_result["handoff"] = handoff
     if isinstance(decision.get("v3_meta"), dict):
         decision["v3_meta"]["handoff"] = copy.deepcopy(handoff)

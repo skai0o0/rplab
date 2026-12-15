@@ -100,6 +100,11 @@ export const api = {
     post('/api/group/simulation/delete', { session_id: session.id, simulation_revision: session.state.simulation_revision || 0, index })
       .then(r => json<{ ok: boolean; state: SimState; history: Message[]; state_restored?: boolean }>(r)),
 
+  /** Stop the running step (it is not saved; the script waits there) or drop the rest of the script. */
+  scriptQueue: (session: Session, action: 'stop' | 'cancel', requestId?: string) =>
+    post('/api/group/simulation/script', { session_id: session.id, action, ...(requestId ? { request_id: requestId } : {}) })
+      .then(r => json<{ ok: boolean; state?: SimState }>(r)),
+
   director: (session: Session, command: string) =>
     post('/api/group/director', { session_id: session.id, simulation_revision: session.state.simulation_revision || 0, command })
       .then(r => json<{ ok: boolean; summary: string; state: SimState }>(r)),
@@ -152,7 +157,11 @@ export type TurnRequest = {
   onActivity?: () => void;
   /** The character message the player is answering; that character speaks next. */
   replyTo?: { turn_id: number } | null;
+  /** Names this turn for the server, so a stop can reach it. */
+  requestId?: string;
 };
+
+export const newRequestId = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2));
 
 /** Stream one turn; calls ``onEvent`` for every SSE frame. */
 export async function streamTurn(req: TurnRequest, onEvent: (ev: StreamEvent) => void): Promise<void> {
@@ -160,7 +169,7 @@ export async function streamTurn(req: TurnRequest, onEvent: (ev: StreamEvent) =>
   const body = {
     session_id: session.id,
     ...(regenerateIndex != null ? { regenerate_index: regenerateIndex } : {}),
-    request_id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2),
+    request_id: req.requestId || newRequestId(),
     pack: session.pack as Pack,
     state: session.state,
     history: regenerateIndex != null ? [] : rpHistory(session.history),

@@ -63,3 +63,13 @@ export type SessionMeta = { id: string; mode: string; title: string; turn_count:
 export type VaultInfo = { open: boolean; id?: string; name?: string; owner?: boolean; keys?: Record<string, boolean> };
 
 export type StreamEvent = { type: string; [key: string]: any };
+
+/** One step of the director's script, as the engine saved it. */
+export type ScriptStep = {
+  step_id: number; actor: string; location: string; via: 'in_person' | 'call' | 'text'; targets: string[];
+  mode: 'speak' | 'act'; action_type: string; then_go: string | null; with: string[]; label?: string;
+};
+/** ``state.script_queue``: steps[cursor] plays next. */
+export type ScriptQueue = { id: string; steps: ScriptStep[]; cursor: number; status: 'running' | 'paused' | 'done' | 'cancelled' };
+/** What the queue bar shows: the steps not committed yet, the one being written first. */
+export type QueueView = { id: string; status: string; active_step: number | null; steps: { index: number; actor: string; label: string }[] };

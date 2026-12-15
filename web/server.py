@@ -30,6 +30,7 @@ from rplab.pipeline import (  # noqa: E402
     group,
     judge,
     decision_rounds as v3_decision_rounds,
+    director as v3_director,
     memory_atoms as v3_memory_atoms,
     orchestrator as turn_pipeline,
     request_budget as rb,
@@ -50,6 +51,30 @@ CONSOLIDATION_JOBS = {}  # session_key -> {running, done, end, scene_capsules, a
 ATOM_LOCK = threading.Lock()
 ATOM_JOBS = {}  # session_key -> {running, done, status, atoms, error}
 ERROR_LOG_LOCK = threading.Lock()
+# Turns the player stopped. The server keeps running a turn after its stream drops (a phone that
+# backgrounds the app), so a stop has to be said explicitly: the turn ends at its next event and
+# never commits.
+CANCEL_LOCK = threading.Lock()
+CANCELLED_TURNS: dict[str, float] = {}
+
+
+class TurnCancelled(ConnectionResetError):
+    """The player stopped this turn; handled like a dropped connection (nothing is saved)."""
+
+
+def cancel_turn(request_id: str) -> None:
+    with CANCEL_LOCK:
+        now = time.time()
+        for rid in [r for r, t in CANCELLED_TURNS.items() if now - t > 900]:
+            CANCELLED_TURNS.pop(rid, None)
+        CANCELLED_TURNS[request_id] = now
+
+
+def turn_cancelled(request_id: str | None) -> bool:
+    if not request_id:
+        return False
+    with CANCEL_LOCK:
+        return request_id in CANCELLED_TURNS
 
 _STATIC_MIME = {
     ".js": "application/javascript; charset=utf-8",
@@ -537,6 +562,8 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
 
         def emit(ev):
+            if turn_cancelled(request_id):
+                raise TurnCancelled(request_id)
             if emit_callback is not None:
                 emit_callback(ev)
                 return
@@ -611,6 +638,8 @@ class Handler(BaseHTTPRequestHandler):
                 history_before = copy.deepcopy(history[:-1] if user_input else history)
 
             def persist_turn(payload):
+                if turn_cancelled(request_id):
+                    raise TurnCancelled(request_id)
                 rev = int(state_before.get("simulation_revision") or 0)
                 payload["turn"]["channel_override"] = channel_override
                 if regen is None:
@@ -690,8 +719,13 @@ class Handler(BaseHTTPRequestHandler):
                 if turn_source == "user":
                     emit({"type": "state", "state": state, "info": {"pre_render": True}})
 
-                dec_public = {k: v for k, v in dec.items() if k not in ("decision_trace", "_v3_query_vec")}
+                dec_public = {k: v for k, v in dec.items() if k not in ("decision_trace", "_v3_query_vec", "_script_beat")}
                 emit({"type": "director", **dec_public})
+                if sim:
+                    step_now = dec.get("_script_beat")
+                    q_ev = v3_director.queue_event(state, active=step_now["index"] if step_now else None)
+                    if q_ev:
+                        emit(q_ev)
 
                 if sim and dec.get("reaction_action") == "silent":
                     turn_result, final_state = v3_pipeline.commit_v3_npc_reply(
@@ -823,6 +857,7 @@ class Handler(BaseHTTPRequestHandler):
                         "next_requested": bool(handoff.get("next_requested")),
                         "collective_all": bool(handoff.get("collective_all")),
                         "scripted": bool(handoff.get("scripted")),
+                        **({"step_index": handoff["step_index"]} if "step_index" in handoff else {}),
                         "stop_reason": handoff.get("stop_reason"),
                         "pending_responders": handoff.get("pending_responders") or [],
                         "moves": turn_moves,
@@ -835,6 +870,9 @@ class Handler(BaseHTTPRequestHandler):
                         final_state = commit_payload["state"]
                     emit({"type": "state", "state": final_state, "info": sinfo})
                     emit({**commit_payload, "type": "commit"})
+                    q_ev = v3_director.queue_event(final_state)
+                    if q_ev:
+                        emit(q_ev)
                     try:
                         due, cons_reason, end_idx = v3_scenes.scene_boundary_due(
                             pack, final_state, history, prev_state=state_before,
@@ -1497,6 +1535,24 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(relocate_session(req.get("session_id"), req.get("simulation_revision")))
             except db.DeleteRevisionConflict as e:
                 self._json({"error": str(e)}, 409)
+            except db.DeleteSessionNotFound as e:
+                self._json({"error": str(e)}, 404)
+            except Exception as e:
+                self._json({"error": str(e)}, 400)
+            return
+        if self.path == "/api/group/simulation/script":
+            # Stop the running step (it never commits; the script waits at that step) or drop the rest
+            # of the script. No revision check: a stop must win over the turn it stops.
+            try:
+                req = json.loads(self._body().decode("utf-8-sig"))
+                action = req.get("action")
+                if action not in ("stop", "cancel"):
+                    raise ValueError("action phải là stop hoặc cancel.")
+                rid = (req.get("request_id") or "").strip()
+                if rid:
+                    cancel_turn(rid)
+                state = db.set_script_queue_status(req.get("session_id") or "", "paused" if action == "stop" else "cancelled")
+                self._json({"ok": True, **({"state": state} if state is not None else {})})
             except db.DeleteSessionNotFound as e:
                 self._json({"error": str(e)}, 404)
             except Exception as e:

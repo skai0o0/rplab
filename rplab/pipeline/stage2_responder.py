@@ -937,8 +937,6 @@ def evaluate_post_reply_handoff(
     followups_done = max(0, len(chain_speakers) - 1)
     max_followups = max(0, int(chain_max))
     is_collective = bool(q_state.get("collective_all") or q_state.get("trigger_id") == "collective_all_present")
-    # A director script sets its own length (validated beat by beat): it plays to the end, then stops.
-    is_scripted = bool(q_state.get("scripted"))
     pending_raw = [p for p in (q_state.get("pending_responders") or []) if isinstance(p, dict) and p.get("id") in chars]
 
     if max_followups <= 0:
@@ -953,9 +951,7 @@ def evaluate_post_reply_handoff(
             "collective_all": False,
         }
 
-    effective_limit = (
-        min(7, max(max_followups, len(pending_raw) + followups_done)) if (is_collective or is_scripted) else max_followups
-    )
+    effective_limit = min(7, max(max_followups, len(pending_raw) + followups_done)) if is_collective else max_followups
     if followups_done >= effective_limit:
         q_state["pending_responders"] = []
         q_state["deferred_audience"] = []
@@ -1011,19 +1007,12 @@ def evaluate_post_reply_handoff(
     while pending:
         nxt = pending.pop(0)
         cid = nxt["id"]
-        scripted_beat = nxt.get("role") == "director_beat"
-        if scripted_beat:
-            # The script was checked beat by beat (who knows, who is where); a character may take
-            # several beats and play them away from the player. Only a /mute since then stops one.
-            if cid in (state.get("director_muted") or []):
-                continue
-        else:
-            if cid in already_spoken:
-                continue
-            # Ensure NPC can actually act on this turn (in room or in channel participants)
-            ch_parts = set((state.get("active_channel") or {}).get("participants") or [])
-            if cid not in present and cid not in ch_parts:
-                continue
+        if cid in already_spoken:
+            continue
+        # Ensure NPC can actually act on this turn (in room or in channel participants)
+        ch_parts = set((state.get("active_channel") or {}).get("participants") or [])
+        if cid not in present and cid not in ch_parts:
+            continue
         q_state["pending_responders"] = pending
         return {
             "next_speaker": cid,
@@ -1032,18 +1021,8 @@ def evaluate_post_reply_handoff(
             "stop_reason": None,
             "pending_responders": [p["id"] for p in pending],
             "collective_all": is_collective,
-            "scripted": is_scripted,
         }
     q_state["pending_responders"] = []
-    if is_scripted:
-        return {
-            "next_speaker": None,
-            "next_why": None,
-            "next_requested": False,
-            "stop_reason": "script_complete",
-            "pending_responders": [],
-            "collective_all": False,
-        }
 
     # 3. NPC passes the ball (`npc_passes_ball`) on public/group replies (even after exiting a sticky private frame)
     has_public_reply = any(

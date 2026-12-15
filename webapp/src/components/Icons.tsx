@@ -20,6 +20,9 @@ export const IconGlobe = ({ size }: P) => (
 export const IconSend = ({ size }: P) => (
   <svg {...base(size)}><path d="M4 12 20 4l-6 16-3-7-7-1Z" /></svg>
 );
+export const IconSpinner = ({ size }: P) => (
+  <svg {...base(size)} className="spin"><path d="M12 3a9 9 0 1 1-9 9" /></svg>
+);
 export const IconStop = ({ size }: P) => (
   <svg {...base(size)}><rect x="6" y="6" width="12" height="12" rx="2" /></svg>
 );

@@ -934,8 +934,15 @@ WORLD_CHANGE_POOL: dict[str, dict] = {
     "leave": {
         "id": "leave",
         "label": "Có người bỏ đi",
-        "description": "Một nhân vật đang có mặt rời đi; nếu họ có beat thì rời đi sau beat cuối của họ.",
+        "description": "Một nhân vật đang có mặt rời đi; nếu họ có bước trong kịch bản thì rời đi sau bước cuối của họ.",
         "actor": "present",
+        "effects": {},
+    },
+    "move": {
+        "id": "move",
+        "label": "Có người chuyển chỗ",
+        "description": "Một nhân vật ở bất cứ đâu đi sang một nơi khác (không phải chỗ người chơi) vì lượt này.",
+        "actor": "any",
         "effects": {},
     },
     "mood": {
@@ -963,6 +970,20 @@ WORLD_CHANGE_POOL: dict[str, dict] = {
 BEAT_MODES: tuple[str, ...] = ("speak", "act")
 BEAT_VIA: tuple[str, ...] = ("in_person", "call", "text")
 DIRECTOR_MAX_BEATS = 6
+# What a script step does, mechanically. No attitude: whether the actor agrees, and how, is the
+# Writer's call from the character card. ``label`` is the queue chip, ``writer`` the writer's task line.
+# {T} = targets, {W} = who goes along (else targets), {G} = then_go place.
+STEP_ACTIONS: dict[str, dict[str, str]] = {
+    "reply": {"label": "đáp {T}", "writer": "đáp lại {T}"},
+    "relay_order": {"label": "truyền lệnh cho {T}", "writer": "chuyển lại cho {T} lời/lệnh vừa được giao"},
+    "call_someone": {"label": "gọi {T}", "writer": "liên lạc với {T}"},
+    "summon": {"label": "gọi {T} ra", "writer": "gọi {T} ra/tới"},
+    "react": {"label": "phản ứng", "writer": "phản ứng trước điều vừa xảy ra"},
+    "escort": {"label": "dẫn {W} tới {G}", "writer": "đưa {W} đi tới {G}"},
+    "depart": {"label": "rời đi {G}", "writer": "rời đi tới {G}"},
+    "observe": {"label": "quan sát", "writer": "quan sát, chưa can thiệp"},
+    "prepare": {"label": "chuẩn bị", "writer": "chuẩn bị cho việc vừa được giao"},
+}
 DIRECTOR_MAX_WORLD_CHANGES = 4
 
 

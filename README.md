@@ -113,10 +113,18 @@ Giao diện gửi `POST /api/group/turn` và nhận lại một luồng SSE. Ser
 1. **Phase 1, định tuyến** (`orchestrator.route_turn` → `v3_pipeline.route_v3_turn`):
    - **Logic** (`stage1_logic.py`, mặc định `deepseek/deepseek-v4.1-flash-1214`, JSON mode) đọc tin người chơi. Nó trả về: người chơi đi đâu, mất bao lâu, nói với ai, các câu hỏi cho tình huống kế tiếp. Prompt của Logic viết như một spec TypeScript.
    - **Logic kiêm đạo diễn** (`director.py`, tùy chọn `use_director`, mặc định bật). Cùng lần gọi đó, Logic trả thêm `direction`:
-     - `world`: thế giới tự đổi gì vì lượt này (có người tìm tới, bỏ đi, đổi tâm trạng, quan hệ nhích, chuyện xảy ra quanh cảnh). Các loại thay đổi và con số nằm trong `pools.WORLD_CHANGE_POOL`.
-     - `script`: kịch bản các nhịp nối nhau sau lượt này, như phân cảnh. Mỗi nhịp: ai, ở đâu (`at`), qua kênh nào (`in_person` / `call` / `text`), hướng tới ai, một dòng ý đồ cho Writer, diễn xong đi đâu (`then_go`, kèm ai). Một nhân vật có thể có nhiều nhịp. Nhịp ở nơi người chơi không có mặt là cảnh cắt. Ví dụ: sếp bảo thư ký cho người dẫn phạm nhân lên → thư ký đáp, gọi cai ngục; cai ngục nghe máy, cúp máy; cai ngục vào buồng gọi phạm nhân; phạm nhân phản ứng rồi cả hai lên đường.
+     - `world_events`: thế giới tự đổi gì vì lượt này, chỉ trong các loại cố định của `pools.WORLD_CHANGE_POOL` (`arrive`, `leave`, `move`, `mood`, `bond`, `happening`).
+     - `steps`: các bước nối nhau sau lượt này, JSON chặt. Mỗi bước: `step_id`, `actor`, `location`, `via` (`in_person` / `call` / `text`), `targets`, `mode` (`speak` / `act`), `action_type` (enum `pools.STEP_ACTIONS`: `reply`, `relay_order`, `call_someone`, `summon`, `react`, `escort`, `depart`, `observe`, `prepare`), `then_go`, `with`. Không có trường ghi chú: đạo diễn chỉ điều phối ai làm gì, ở đâu, tới ai. Thái độ, lời lẽ, đồng ý hay từ chối do Writer quyết theo thẻ nhân vật và lorebook; Writer chỉ nhận một dòng việc cơ học dựng từ `action_type`. Một nhân vật có thể có nhiều bước. Bước ở nơi người chơi không có mặt là cảnh cắt. Ví dụ: sếp bảo thư ký cho người dẫn phạm nhân lên → thư ký đáp, gọi cai ngục; cai ngục đáp qua điện thoại; cai ngục vào buồng gọi phạm nhân ra; phạm nhân phản ứng rồi cả hai lên đường.
 
-     Engine diễn lại kịch bản trên thế giới trước khi ai nói, từng nhịp một, và bỏ nhịp không thể xảy ra: người chưa nhận được tin (tin chỉ lan qua nhịp trước: nói trực tiếp thì cả phòng nghe, gọi/nhắn thì người nhận nghe), người đang ở chỗ khác hoặc đang trên đường (đi quá 3 phút là chưa tới kịp), người bị `/mute`. Người chơi gọi thẳng ai thì người đó luôn có nhịp; người bị ép nói (trích dẫn trả lời, `/say`) đi trước. Kịch bản tối đa `pools.DIRECTOR_MAX_BEATS` (6) nhịp, chạy hết dù `chain_max` nhỏ hơn (`chain_max` = 0 thì tắt). Nhân vật chỉ đi tới `at` khi nhịp của họ được diễn, nên chuỗi bị ngắt giữa chừng không để lại dấu vết. Nhịp gọi/nhắn do engine giao tới đầu bên kia, không đoán từ văn. Nhịp bị bỏ ghi trong Debug/X-Ray ("Đạo diễn"). Không có `direction` hợp lệ thì lượt chạy y như trước.
+     Engine diễn lại kịch bản trên thế giới trước khi ai nói, từng bước một, và bỏ bước không thể xảy ra: người chưa nhận được tin (tin chỉ lan qua bước trước: nói trực tiếp thì cả phòng nghe, gọi/nhắn thì người nhận nghe), người đang ở chỗ khác hoặc đang trên đường (đi quá 3 phút là chưa tới kịp), người bị `/mute`. Người chơi gọi thẳng ai thì người đó luôn có bước; người bị ép nói (trích dẫn trả lời, `/say`) đi trước. Tối đa `pools.DIRECTOR_MAX_BEATS` (6) bước, chạy hết dù `chain_max` nhỏ hơn (`chain_max` = 0 thì tắt).
+
+     Các bước hợp lệ thành **hàng đợi** `state.script_queue = {id, steps, cursor, status}` (`running` / `paused` / `done` / `cancelled`); mỗi bước có `label` do engine dựng ("Thảo Vy · gọi điện → truyền lệnh cho Hoàng Nhi"). Server phát SSE `queue_state` (các bước chưa xong, bước đang viết, trạng thái) khi bắt đầu và sau mỗi commit; chat hiện danh sách đó phía trên ô nhập, bước xong thì biến mất. Mỗi tin được lưu kèm state ngay trước nó, nên state đó giữ đúng `cursor` của bước:
+       - **Dừng**: client gửi `POST /api/group/simulation/script {action: "stop", request_id}`; server không commit lượt đó (kể cả khi đã chạy gần xong) và để hàng đợi `paused` ở bước đang dở.
+       - **Chạy tiếp**: chạy `steps[cursor]` mà không gọi lại Logic, rồi tiếp tới hết.
+       - **Hủy hàng đợi** (`action: "cancel"`) hoặc gửi tin mới: bỏ phần còn lại.
+       - **Làm lại** một tin bất kỳ trong chuỗi (bước k): quay về state trước bước k, xóa tin k trở đi, viết lại bước k rồi chạy tiếp k+1…. Làm lại tin đầu tiên sau lượt người chơi thì Logic lập lại các bước.
+
+     Nhân vật chỉ đi tới `location` khi bước của họ được diễn, nên chuỗi bị ngắt giữa chừng không để lại dấu vết. Nhịp gọi/nhắn do engine giao tới đầu bên kia, không đoán từ văn. Nhịp bị bỏ ghi trong Debug/X-Ray ("Đạo diễn"). Không có `direction` hợp lệ thì lượt chạy y như trước.
    - **Các vòng Decision** (`decision_rounds.py`, với `stage2_director.direct` làm R2) hỏi Decision API các câu trắc nghiệm có xác suất:
      - ai nói tiếp;
      - nhịp cảnh (`scene_vibe`);
@@ -145,7 +153,7 @@ Tùy chọn được lưu trong settings của vault, scope `group`. Giao diện
 - `writer_style`: `concise`, `neutral` (mặc định) hoặc `detailed`. Chọn ở tab **Thế giới → Văn phong**.
 - `writer_layout`: `v2` (mặc định) hoặc `v4`. Bố cục V2 cho văn hay hơn; `v4` gọn hơn nhưng nhạt hơn.
 - `chain_max`: số NPC tối đa được nói nối nhau trong một lượt. Đạo diễn xếp tối đa `chain_max + 1` beat.
-- `director_script`: đạo diễn sinh kịch bản nhiều nhịp (mặc định bật). Tắt thì Logic chỉ quyết thế giới tự đổi gì, engine tự chọn ai đáp như trước, Logic nhanh và rẻ hơn.
+- `director_script`: đạo diễn sinh hàng đợi nhiều bước (mặc định bật). Tắt thì Logic chỉ quyết thế giới tự đổi gì, engine tự chọn ai đáp như trước, Logic nhanh và rẻ hơn.
 - `use_director`: Logic kiêm đạo diễn (mặc định bật). Đổi lại khoảng +4 giây và +$0.0006 mỗi lượt người chơi (lượt có kịch bản dài tới ~$0.003).
 - `lore4_*`: độ sâu quét, ngân sách token, số mục lore tối đa.
 
