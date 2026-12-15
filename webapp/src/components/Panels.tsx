@@ -274,6 +274,7 @@ function SyncAvatars({ pack, sessionId, onPack }: { pack: Pack; sessionId: strin
 
 const KEY_LABELS: Record<string, string> = {
   OPENROUTER_API_KEY: 'OpenRouter (Logic, Decision, người viết)',
+  VENICE_API_KEY: 'Venice AI',
   GEMINI_API_KEY: 'Google AI Studio',
   VERTEX_API_KEY: 'Vertex AI',
 };

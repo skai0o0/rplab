@@ -25,7 +25,7 @@ from rplab.storage.vault_ctx import current, env_override, scope_name, session_o
 
 MIN_KEY_LEN = 16
 SCRYPT = {"n": 2 ** 14, "r": 8, "p": 1, "dklen": 32}
-SECRET_NAMES = ("OPENROUTER_API_KEY", "GEMINI_API_KEY", "VERTEX_API_KEY")
+SECRET_NAMES = ("OPENROUTER_API_KEY", "GEMINI_API_KEY", "VERTEX_API_KEY", "VENICE_API_KEY")
 
 # ---- storage ---------------------------------------------------------------------------
 def init(db_path: str | None = None) -> None:

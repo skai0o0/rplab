@@ -321,6 +321,82 @@ class ProviderRoutingTests(unittest.TestCase):
         self.assertEqual(res_gate["text"], "Bản sửa tốt")
         self.assertEqual(res_gate["writer_route"]["used"], "fallback")
 
+    def test_venice_streaming_models_and_extract_json(self):
+        from rplab.providers import llm
+
+        sse_payload = (
+            'data: {"choices":[{"delta":{"reasoning_content":"nghĩ "},"index":0}]}\n\n'
+            'data: {"choices":[{"delta":{"content":"Chào bạn."},"finish_reason":"stop","index":0}],'
+            '"usage":{"prompt_tokens":15,"completion_tokens":4}}\n\n'
+            'data: [DONE]\n\n'
+        ).encode("utf-8")
+        calls = []
+
+        def fake_open_stream(url, body, headers):
+            calls.append((url, body, headers))
+            return _FakeHTTPResp(sse_payload)
+
+        with patch.dict("os.environ", {"VENICE_API_KEY": "vn-key-123"}), patch.object(server, "open_stream", side_effect=fake_open_stream):
+            ev_off = list(server.stream_openai(
+                [{"role": "user", "content": "Hi"}],
+                {"provider": "venice", "model": "zai-org-glm-5-1", "reasoning": "off"},
+            ))
+            ev_high = list(server.stream_openai(
+                [{"role": "user", "content": "Hi"}],
+                {"provider": "venice", "model": "zai-org-glm-5-1", "reasoning": "high"},
+            ))
+
+        self.assertEqual(calls[0][0], "https://api.venice.ai/api/v1/chat/completions")
+        self.assertEqual(calls[0][2]["Authorization"], "Bearer vn-key-123")
+        self.assertEqual(calls[0][2]["User-Agent"], "RP-Lab/4")
+        self.assertNotIn("thinking", calls[0][1])
+        self.assertEqual(calls[0][1]["stream_options"], {"include_usage": True})
+        self.assertEqual(calls[0][1]["venice_parameters"], {"include_venice_system_prompt": False, "disable_thinking": True})
+        self.assertNotIn("reasoning_effort", calls[0][1])
+
+        self.assertNotIn("thinking", calls[1][1])
+        self.assertEqual(calls[1][1]["venice_parameters"], {"include_venice_system_prompt": False})
+        self.assertEqual(calls[1][1]["reasoning_effort"], "high")
+
+        self.assertEqual("".join(e["text"] for e in ev_high if e["type"] == "reasoning"), "nghĩ ")
+        self.assertEqual("".join(e["text"] for e in ev_off if e["type"] == "content"), "Chào bạn.")
+        usage_ev = next(e for e in ev_off if e["type"] == "usage")
+        self.assertEqual(usage_ev["provider"], "venice")
+        self.assertEqual(usage_ev["prompt_tokens"], 15)
+        self.assertEqual(usage_ev["completion_tokens"], 4)
+
+        with patch.dict("os.environ", {"VENICE_API_KEY": ""}, clear=False):
+            with self.assertRaises(RuntimeError):
+                list(llm.stream_openai(
+                    [{"role": "user", "content": "Hi"}],
+                    {"provider": "venice", "model": "zai-org-glm-5-1"},
+                    env_fn=lambda k: "",
+                ))
+
+        models_payload = json.dumps({
+            "data": [
+                {"id": "zai-org-glm-5-1", "type": "text", "model_spec": {"name": "GLM 5.1"}},
+                {"id": "venice-uncensored", "type": "text", "model_spec": {"name": "Venice Uncensored"}},
+                {"id": "flux-2-max", "type": "image", "model_spec": {"name": "Flux 2 Max"}},
+            ]
+        }).encode("utf-8")
+        with patch("urllib.request.urlopen", return_value=_FakeHTTPResp(models_payload)):
+            res_models = llm.list_models_detailed("venice", env_fn=lambda k: "vn-key-123" if k == "VENICE_API_KEY" else "")
+        self.assertEqual(res_models["models"], ["venice-uncensored", "zai-org-glm-5-1"])
+        self.assertEqual(res_models["items"][1]["label"], "GLM 5.1")
+
+        self.assertFalse(decisions.has_extract_auth("", {"provider": "venice", "model": "zai-org-glm-5-1"}))
+        self.assertTrue(decisions.has_extract_auth("", {"provider": "venice", "model": "zai-org-glm-5-1", "venice_api_key": "vn-key-123"}))
+
+        ext_calls = []
+        with patch.object(decisions, "_post_headers", side_effect=lambda u, h, b, timeout=90: (ext_calls.append((u, h, b)) or {"choices": [{"message": {"content": '{"place":"Biển"}'}}]})):
+            parsed, ext_cost = group.extract_json("", {"provider": "venice", "model": "zai-org-glm-5-1", "venice_api_key": "vn-key-123"}, "sys", "usr", reasoning="medium")
+        self.assertEqual(parsed, {"place": "Biển"})
+        self.assertEqual(ext_cost, 0.0)
+        self.assertEqual(ext_calls[0][0], "https://api.venice.ai/api/v1/chat/completions")
+        self.assertEqual(ext_calls[0][2]["venice_parameters"], {"include_venice_system_prompt": False})
+        self.assertEqual(ext_calls[0][2]["reasoning_effort"], "medium")
+
 
 if __name__ == "__main__":
     unittest.main()

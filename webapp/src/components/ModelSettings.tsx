@@ -7,6 +7,7 @@ type S = Record<string, any>;
 
 const PROVIDERS: [string, string][] = [
   ['openrouter', 'OpenRouter'],
+  ['venice', 'Venice AI'],
   ['agy_byom', 'agy-byom (ChatGPT Sub / Local)'],
   ['google', 'Google AI Studio'],
   ['vertex', 'Vertex AI (express, API key)'],
@@ -178,7 +179,8 @@ export function ModelSettings({ onSaved }: { onSaved: (settings: S) => void }) {
       <SpendCard />
       <h3>Writer (viết lời nhân vật)</h3>
       <Select label="Nhà cung cấp" value={form.provider} options={PROVIDERS} onChange={set('provider')} />
-      <ModelInput label="Model" value={form.model || ''} onChange={set('model')} provider={form.provider} />
+      <ModelInput label="Model" value={form.model || ''} onChange={set('model')} provider={form.provider}
+        hint={form.provider === 'venice' ? 'Endpoint: https://api.venice.ai/api/v1 (lưu VENICE_API_KEY trong mục Vault bên dưới).' : undefined} />
       {form.provider === 'openrouter' && (
         <Text label="Provider OpenRouter (tuỳ chọn)" value={form.or_providers || ''} onChange={set('or_providers')} placeholder="Tự động, ví dụ inferact-vllm" />
       )}

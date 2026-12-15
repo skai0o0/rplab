@@ -18,6 +18,7 @@ ENV_PATHS = [
     os.path.join(ROOT_DIR, ".env"),
 ]
 DEFAULT_AGY_BYOM_URL = "http://127.0.0.1:24180"
+VENICE_BASE_URL = "https://api.venice.ai/api/v1"
 _DECISION_PINNED = [
     "openai/gpt-6-luna-decisions",
     "microsoft/microsoft-decision-1",
@@ -183,6 +184,14 @@ def build_openai_body(msgs, o):
                 **({"quantizations": quants} if quants else {}),
                 "allow_fallbacks": bool(o.get("or_fallbacks", True)),
             }
+    elif o.get("provider") == "venice":
+        body["stream_options"] = {"include_usage": True}
+        venice_params = {"include_venice_system_prompt": False}
+        if r == "off":
+            venice_params["disable_thinking"] = True
+        elif r != "auto":
+            body["reasoning_effort"] = r
+        body["venice_parameters"] = venice_params
     else:
         if r == "off":
             body["thinking"] = {"type": "disabled"}
@@ -203,6 +212,10 @@ def stream_openai(msgs, o, env_fn=None, open_stream_fn=None):
         url, key = "https://openrouter.ai/api/v1/chat/completions", _env("OPENROUTER_API_KEY")
         if not key:
             raise RuntimeError("Thiếu OPENROUTER_API_KEY trong .env")
+    elif prov == "venice":
+        url, key = VENICE_BASE_URL + "/chat/completions", _env("VENICE_API_KEY")
+        if not key:
+            raise RuntimeError("Thiếu VENICE_API_KEY trong Vault hoặc .env")
     else:
         base = (o.get("base_url") or "").strip().rstrip("/")
         if base.lower().endswith("/chat/completions"):  # nguoi dung dan nham ca endpoint -> tranh path bi lap
@@ -215,8 +228,10 @@ def stream_openai(msgs, o, env_fn=None, open_stream_fn=None):
     headers = {"Authorization": f"Bearer {key}"} if key else {}
     if prov == "openrouter":
         headers["X-Title"] = "RP Lab"
+    elif prov == "venice":
+        headers["User-Agent"] = "RP-Lab/4"
     resp = _open_stream(url, body, headers)
-    usage, provider_name, gen_id = {}, None, None
+    usage, provider_name, gen_id = {}, ("venice" if prov == "venice" else None), None
     try:
         for data in sse_lines(resp):
             if data == "[DONE]":
@@ -437,6 +452,26 @@ def list_models_detailed(provider, base_url="", env_fn=None, judge_models=()):
         except Exception:
             fallback = list(judge_models)
             return {"models": fallback, "items": [{"id": m, "label": m, "description": ""} for m in fallback]}
+    if prov == "venice":
+        headers = {"User-Agent": "RP-Lab/4"}
+        if vkey := _env("VENICE_API_KEY"):
+            headers["Authorization"] = f"Bearer {vkey}"
+        req = urllib.request.Request(f"{VENICE_BASE_URL}/models", headers=headers)
+        with urllib.request.urlopen(req, timeout=30) as r:
+            raw_models = json.loads(r.read()).get("data") or []
+        items = sorted(
+            [
+                {
+                    "id": m["id"],
+                    "label": (m.get("model_spec") or {}).get("name") or m["id"],
+                    "description": "",
+                }
+                for m in raw_models
+                if m.get("id") and m.get("type") in (None, "", "text")
+            ],
+            key=lambda x: x["id"],
+        )
+        return {"models": [x["id"] for x in items], "items": items}
     if prov == "openrouter":
         with urllib.request.urlopen("https://openrouter.ai/api/v1/models", timeout=30) as r:
             raw_models = json.loads(r.read()).get("data") or []
@@ -476,4 +511,5 @@ def _attach_extract_env(extract_model, o=None, env_fn=None):
         "agy_byom_url": extract_model.get("agy_byom_url") or agy_byom_base_url(o, env_fn=_env),
         "gemini_api_key": _env("GEMINI_API_KEY"),
         "vertex_api_key": _env("VERTEX_API_KEY") or _env("GEMINI_API_KEY"),
+        "venice_api_key": _env("VENICE_API_KEY"),
     }

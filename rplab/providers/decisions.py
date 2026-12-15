@@ -259,6 +259,8 @@ def has_extract_auth(api_key, extract_model):
         return bool((extract_model.get("gemini_api_key") or "").strip())
     if prov == "vertex":
         return bool((extract_model.get("vertex_api_key") or extract_model.get("gemini_api_key") or "").strip())
+    if prov == "venice":
+        return bool((extract_model.get("venice_api_key") or extract_model.get("api_key") or "").strip())
     if prov == "custom":
         return bool((extract_model.get("base_url") or "").strip())
     return False
@@ -329,6 +331,36 @@ def extract_json(api_key, model, system_prompt, user_text, max_tokens=500, reaso
         if retry and isinstance(parsed, dict):
             parsed["_logic_retry"] = retry
         return parsed, cost
+
+    if prov == "venice":
+        vkey = (spec.get("venice_api_key") or spec.get("api_key") or "").strip()
+        if not vkey:
+            raise RuntimeError("Thiếu VENICE_API_KEY để gọi Extractor")
+        use_model = (spec.get("model") or "").strip()
+        if not use_model:
+            raise RuntimeError("Thiếu tên model cho Extractor")
+        venice_params = {"include_venice_system_prompt": False}
+        if eff_reasoning == "off":
+            venice_params["disable_thinking"] = True
+        body = {
+            "model": use_model,
+            "messages": [{"role": "system", "content": sys_msg}, {"role": "user", "content": user_text}],
+            "temperature": 0.1,
+            "max_tokens": eff_max_tokens,
+            "venice_parameters": venice_params,
+        }
+        if eff_reasoning not in ("off", "auto"):
+            body["reasoning_effort"] = eff_reasoning
+        res = _post_headers(
+            "https://api.venice.ai/api/v1/chat/completions",
+            {"Authorization": f"Bearer {vkey}", "User-Agent": "RP-Lab/4"},
+            body,
+            timeout=90,
+        )
+        raw = (((res.get("choices") or [{}])[0].get("message") or {}).get("content")) or "{}"
+        raw = re.sub(r"<(?:thought|think)>[\s\S]*?</(?:thought|think)>", "", raw, flags=re.I)
+        parsed = _parse_or_repair_json(raw)
+        return parsed, 0.0
 
     if prov == "custom":
         base = (spec.get("base_url") or "").strip().rstrip("/")

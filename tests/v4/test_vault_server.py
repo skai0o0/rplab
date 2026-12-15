@@ -82,13 +82,16 @@ class VaultServerTests(unittest.TestCase):
             self.assertEqual(llm.env("OPENROUTER_API_KEY"), "")  # never the server's key
         with vault.use({"id": self.owner_id, "name": "Chủ", "owner": True, "keys": {}}):
             self.assertEqual(llm.env("OPENROUTER_API_KEY"), "server-env-key")
-        r = friend.post("/v4/vault/keys", json={"OPENROUTER_API_KEY": "sk-friend"})
+        r = friend.post("/v4/vault/keys", json={"OPENROUTER_API_KEY": "sk-friend", "VENICE_API_KEY": "vn-friend"})
         self.assertTrue(r.json()["keys"]["OPENROUTER_API_KEY"])
+        self.assertTrue(r.json()["keys"]["VENICE_API_KEY"])
         with db._db() as conn:
             stored = conn.execute("SELECT ciphertext FROM vault_secrets").fetchone()[0]
         self.assertNotIn("sk-friend", stored)
         v = vault.find_vault(FRIEND_KEY)
-        self.assertEqual(vault.load_secrets(v)["OPENROUTER_API_KEY"], "sk-friend")
+        secrets = vault.load_secrets(v)
+        self.assertEqual(secrets["OPENROUTER_API_KEY"], "sk-friend")
+        self.assertEqual(secrets["VENICE_API_KEY"], "vn-friend")
 
     def test_rate_limit_after_repeated_failures(self):
         c = self.client()
