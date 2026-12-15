@@ -258,13 +258,14 @@ class TestLongPlayWorldAndDirector(unittest.TestCase):
         # V2 behaviour: a secret stays with its holder, tagged with when it may come out.
         self.assertIn("[BÍ MẬT CHƯA LỘ — chỉ lộ khi: khi nhắc tới kho đồ] Ánh từng làm mất chìa khóa kho", z4_txt)
         # V2 layout keeps the full character sheet (up to 2500 chars of extras); the V4 layout is compact.
-        self.assertLessEqual(len(z4_txt) / 3.5, 2200)
+        # +200 for the speaker's POV block (pov.py: who is around and what she makes of each of them).
+        self.assertLessEqual(len(z4_txt) / 3.5, 2400)
         msgs_v4, _, _, _, _ = turn_pipeline.compile_turn(
             pack, state, history,
             {"speaker": "duong_ngoc_anh", "turn_type_label": "Thoại", "lore_used": [], "active_modules": []},
             [], {"writer_layout": "v4"},
         )
-        self.assertLessEqual(len(msgs_v4[2]["content"]) / 3.5, 1400)
+        self.assertLessEqual(len(msgs_v4[2]["content"]) / 3.5, 1550)  # +POV block (pov.py)
 
         # 3. Triggered secret appears + RAG timestamps appear
         history.append({

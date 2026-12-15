@@ -494,3 +494,34 @@ class QueueStore(unittest.TestCase):
         server.cancel_turn("r-1")
         self.assertTrue(server.turn_cancelled("r-1"))
         self.assertFalse(server.turn_cancelled("r-2"))
+
+
+class PovBlock(unittest.TestCase):
+    """The writer sees the scene from the speaker's side: people around, bonds in words, drive."""
+
+    def test_block_in_words_and_reaches_the_writer(self):
+        from rplab.pipeline import compiler, pov
+        run = Run(plan(step(ANH)))
+        st = run.state
+        st["entities"][ANH]["mood"] = "flustered"
+        st["relationships"]["edges"][ANH][NGAN] = {"level": 90, "trust": 30, "friction": 70, "tag": "bạn cùng phòng hay soi mói"}
+        hist = run.history + [
+            {"turn_id": 2, "speaker": NGAN, "content": '*Ngân khoanh tay đứng tựa cửa.* "Hai người nói gì đó?"',
+             "witnesses": ["user", ANH, NGAN]},
+            {"turn_id": 3, "speaker": "user", "content": '"Kệ nó."', "witnesses": ["user", ANH, NGAN]},
+        ]
+        block = pov.pov_block(run.pack, st, hist, {"reaction_toward": "user"}, speaker=ANH, around=["user", NGAN])
+        self.assertIn("rất thân, không tin lắm, đang căng thẳng", block)
+        self.assertIn("bạn cùng phòng hay soi mói", block)
+        self.assertIn("Vừa rồi: Ngân khoanh tay đứng tựa cửa.", block)
+        self.assertIn("bối rối", block)
+        self.assertNotRegex(block, r"\d+/100")
+        sections = v3_pipeline.build_v3_context_sections(run.pack, st, hist, {**run.decision, "speaker": ANH})
+        self.assertIn("GÓC NHÌN CỦA", sections["pov_block"])
+        msgs = compiler.compile_context_4zones(run.pack, st, hist, {**run.decision, "speaker": ANH}, v3_pack=sections)
+        self.assertIn("GÓC NHÌN CỦA", msgs[-1]["content"])
+
+    def test_bond_words(self):
+        from rplab.pipeline import pov
+        self.assertEqual(pov.bond_words({"level": 50, "trust": 50, "friction": 0}), "quen biết")
+        self.assertEqual(pov.bond_words(None), "chưa có quan hệ rõ")

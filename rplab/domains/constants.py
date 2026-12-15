@@ -80,6 +80,7 @@ MOODS = {
     "anxious": "Lo lắng, bồn chồn, chột dạ",
     "angry": "Bực bội, cáu gắt, căng thẳng",
     "sad": "Buồn bã, trầm lắng, thất vọng",
+    "flustered": "Bối rối, ngượng ngùng, mất bình tĩnh",
 }
 TURN_TYPES = {
     "thoai": "Đối thoại là chính",

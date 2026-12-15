@@ -11,6 +11,7 @@ from rplab.epistemic import appraisal, atoms as atom_lib, continuity, memory, sc
 from rplab.epistemic.embeddings import DEFAULT_EMBED_MODEL, HybridRetriever, OpenRouterEmbedder
 from rplab.epistemic import projection as epistemic
 from . import decision_rounds, director as scene_director, memory_atoms, request_budget as rb, stage1_logic
+from . import pov as pov_lib
 from . import stage2_responder as responder
 from rplab.text import names
 from rplab.text import vi_lexicon as lex
@@ -416,7 +417,6 @@ def build_v3_context_sections(
     psych_lines: list[str] = []
     if speaker in chars:
         ent = (state.get("entities") or {}).get(speaker) or {}
-        sp_edges = (((state.get("relationships") or {}).get("edges") or {}).get(speaker) or {})
         action = decision.get("reaction_action", "reply")
         psych_lines.append("[TÂM LÝ & QUAN HỆ LƯỢT NÀY]")
         psych_lines.append(
@@ -427,20 +427,7 @@ def build_v3_context_sections(
             phys_txt = "; ".join(f"{k}: {v}" for k, v in phys.items() if str(v or "").strip())
             if phys_txt:
                 psych_lines.append(f"- Trạng thái cơ thể/trang phục hiện tại: {phys_txt}.")
-        rel_targets = []
-        if toward and toward != speaker and (toward == "user" or toward in chars):
-            rel_targets.append(toward)
-        if "user" not in rel_targets and (ch_type != "in_person" or user_loc == loc_id):
-            rel_targets.append("user")
-        for rt in rel_targets:
-            edge = sp_edges.get(rt) or {}
-            rt_label = "người chơi" if rt == "user" else _name(pack, rt)
-            psych_lines.append(
-                f"- Quan hệ với {rt_label}: thân thiết {edge.get('level', 50)}/100, tin tưởng {edge.get('trust', 50)}/100, căng thẳng {edge.get('friction', 0)}/100."
-            )
-        sp_appraisal = decision.get("_v3_appraisal")
-        if isinstance(sp_appraisal, dict) and sp_appraisal.get("id") == speaker:
-            psych_lines.extend(appraisal.writer_lines(sp_appraisal, _name(pack, sp_appraisal.get("toward"))))
+        # Relationships and the appraisal live in the POV block (pov.py), in words, for every layout.
         if decision.get("_group_answer"):
             psych_lines.append("- Đáp lại câu hỏi chung ngắn gọn, tự nhiên; nếu không biết thì nói chưa rõ, không bịa tin đồn.")
         if decision.get("_collective_all"):
@@ -455,8 +442,15 @@ def build_v3_context_sections(
         else ""
     )
 
+    if speaker in chars:
+        around = list(local_recipients if ch_type != "in_person" else ((["user"] if speaker_co_located else []) + list(local_others)))
+        pov_text = pov_lib.pov_block(pack, state, history, decision, speaker=speaker, around=around)
+    else:
+        pov_text = ""
+
     return {
         "world_awareness": "\n".join(world_lines),
+        "pov_block": pov_text,
         "rag_block": rag_block,
         "threads_block": threads_block,
         "psychology_block": "\n".join(psych_lines),
