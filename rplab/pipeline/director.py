@@ -43,24 +43,19 @@ NOTE_MAX = 220
 WHY_MAX = 160
 VIA_STATE = {"call": "voice_call", "text": "remote_dm"}
 
-DIRECTOR_SECTION = (
-    "\n\n# ĐẠO DIỄN (trường `direction`)\n"
-    "Phân tích xong thì bạn còn là ĐẠO DIỄN: viết KỊCH BẢN cho những gì xảy ra ngay sau lượt này, như phân cảnh phim. "
-    "Engine thi hành mọi hệ quả, Writer viết chữ cho từng nhịp; bạn chỉ dựng khung.\n"
+_PAYLOAD_LINE = (
     "Payload có thêm: cast_state {id:{one_liner, location_id, mood, rel_to_user:{level,trust,friction} (0-100), silent_turns, muted}}, "
     "open_plans (kế hoạch người chơi biết), max_beats, moods (giá trị mood hợp lệ).\n"
-    "```ts\n"
-    "interface Stage1Result { /* …các trường ở trên… */ direction: Direction; }\n"
-    "interface Direction {\n"
-    "  world: WorldChange[];   // thế giới tự đổi vì lượt này; phần lớn lượt là []\n"
-    "  script: Beat[];         // các nhịp nối nhau theo thứ tự; [] nếu không ai có lý do đáp\n"
-    "}\n"
+)
+_WORLD_TYPES = (
     "type WorldChange =\n"
     "  | { kind: 'arrive'; actor: CharId; why: string }                       // người ở nơi khác lên đường tới chỗ người chơi\n"
     "  | { kind: 'leave'; actor: CharId; to: LocId | null; why: string }      // người có mặt lặng lẽ bỏ đi (không có beat)\n"
     "  | { kind: 'mood'; actor: CharId; mood: string; why: string }           // mood ∈ moods\n"
     "  | { kind: 'bond'; actor: CharId; toward: CharId; axis: 'level' | 'trust' | 'friction'; dir: 'up' | 'down'; why: string }\n"
     "  | { kind: 'happening'; text: string };                                // chuyện xảy ra quanh chỗ người chơi\n"
+)
+_BEAT_TYPE = (
     "interface Beat {\n"
     "  actor: CharId;\n"
     "  at: LocId;              // nơi nhịp này diễn ra; khác chỗ actor đang đứng = actor đi tới đó trước\n"
@@ -71,7 +66,8 @@ DIRECTOR_SECTION = (
     "  then_go: LocId | null;  // diễn xong thì đi đâu (null = ở lại)\n"
     "  with: CharId[];         // ai đi cùng khi then_go (phải đang ở 'at')\n"
     "}\n"
-    "```\n"
+)
+_SCRIPT_RULES = (
     "D1 nhân quả: không ai hành động theo tin họ chưa nhận được. Người nghe được lượt này (có mặt, hoặc cùng kênh nhắn/gọi) biết ngay; "
     "người khác chỉ biết khi một beat trước đó tới được họ: beat in_person thì mọi người đang ở 'at' đều nghe, beat call/text thì người trong 'to' nhận. "
     "Một người không thể ở hai nơi; muốn đổi chỗ thì đặt 'at' mới (actor tự đi tới) hoặc then_go.\n"
@@ -96,23 +92,56 @@ DIRECTOR_SECTION = (
     "thì phản ứng với việc thấy, không biết nội dung. Beat diễn ở nơi người chơi không có mặt là cảnh cắt: người chơi không chứng kiến.\n"
     "D5 note: một câu tiếng Việt ≤ 25 từ cho Writer: mục đích, thái độ, điều cần làm hoặc tránh. Không viết sẵn lời thoại, "
     "không dùng ngoặc kép, chỉ dựa trên điều actor đó biết lúc ấy.\n"
+)
+_WORLD_RULE = (
     "D6 world: chỉ đổi vì điều vừa xảy ra hoặc đã có sẵn (mood, quan hệ, open_plans, giờ giấc); không lý do rõ → []. "
     "arrive cho người vắng mặt được gọi tới/có hẹn (người đó có beat ở chỗ cũ thì đặt then_go thay vì arrive). "
     "mood/bond chỉ khi lượt này chạm rõ vào nhân vật đó; bond.toward là người tác động, thường 'user'. Mỗi người tối đa 1 mood, 1 bond."
+)
+
+DIRECTOR_SECTION = (
+    "\n\n# ĐẠO DIỄN (trường `direction`)\n"
+    "Phân tích xong thì bạn còn là ĐẠO DIỄN: viết KỊCH BẢN cho những gì xảy ra ngay sau lượt này, như phân cảnh phim. "
+    "Engine thi hành mọi hệ quả, Writer viết chữ cho từng nhịp; bạn chỉ dựng khung.\n"
+    + _PAYLOAD_LINE
+    + "```ts\n"
+    "interface Stage1Result { /* …các trường ở trên… */ direction: Direction; }\n"
+    "interface Direction {\n"
+    "  world: WorldChange[];   // thế giới tự đổi vì lượt này; phần lớn lượt là []\n"
+    "  script: Beat[];         // các nhịp nối nhau theo thứ tự; [] nếu không ai có lý do đáp\n"
+    "}\n"
+    + _WORLD_TYPES + _BEAT_TYPE
+    + "```\n"
+    + _SCRIPT_RULES + _WORLD_RULE
+)
+
+# Script off: Logic still changes the world, the responder picks who speaks as before.
+WORLD_ONLY_SECTION = (
+    "\n\n# ĐẠO DIỄN (trường `direction`)\n"
+    "Phân tích xong thì bạn còn quyết định thế giới tự đổi gì vì lượt này. Engine thi hành; ai lên tiếng do engine chọn, bạn không xếp.\n"
+    + _PAYLOAD_LINE.replace(", max_beats", "")
+    + "```ts\n"
+    "interface Stage1Result { /* …các trường ở trên… */ direction: Direction; }\n"
+    "interface Direction { world: WorldChange[]; }  // phần lớn lượt là []\n"
+    + _WORLD_TYPES.replace(" (không có beat)", "")
+    + "```\n"
+    + _WORLD_RULE.replace(" (người đó có beat ở chỗ cũ thì đặt then_go thay vì arrive)", "")
 )
 
 DIRECTOR_STEP = (
     "\n7. Đạo diễn: thế giới tự đổi gì (D6)? Lượt này kéo theo chuỗi việc nào, ai làm gì, ở đâu, qua kênh nào, "
     "tin truyền tới ai theo thứ tự nào (D1-D4)? Kiểm tra từng beat: actor đã biết chưa, đang ở đâu. Rồi kiểm lại mọi id trước khi xuất."
 )
+WORLD_ONLY_STEP = "\n7. Đạo diễn: thế giới tự đổi gì (D6)? Rồi kiểm lại mọi id trước khi xuất."
 
 
-def system_prompt(base: str) -> str:
-    """The Logic prompt with the director section (role, output field, rules, one more thinking step)."""
+def system_prompt(base: str, *, script: bool = True) -> str:
+    """The Logic prompt with the director section (role, output field, rules, one more thinking step).
+
+    ``script=False`` keeps only the world changes: no beats, the responder picks the speaker."""
     return (
         base.replace("Bạn là hàm `analyze(payload) -> Stage1Result`", "Bạn là hàm `analyze(payload) -> Stage1Result` kiêm đạo diễn cảnh", 1)
-        + DIRECTOR_SECTION
-        + DIRECTOR_STEP
+        + (DIRECTOR_SECTION + DIRECTOR_STEP if script else WORLD_ONLY_SECTION + WORLD_ONLY_STEP)
     )
 
 
@@ -143,7 +172,7 @@ def _muted(state: dict) -> set[str]:
     return {c for c in (state.get("director_muted") or []) if isinstance(c, str)}
 
 
-def payload_extras(pack: dict, state: dict) -> dict[str, Any]:
+def payload_extras(pack: dict, state: dict, *, script: bool = True) -> dict[str, Any]:
     """Extra Logic payload for directing: where everyone is, public traits, mood, bond, plans.
 
     Only what the player-scoped Logic may see: card one-liners (no secrets), the player's own plans.
@@ -171,7 +200,10 @@ def payload_extras(pack: dict, state: dict) -> dict[str, Any]:
             "with": list(item.get("with_actors") or []),
             "due_clock": item.get("due_clock"),
         })
-    return {"cast_state": cast_state, "open_plans": plans, "max_beats": pools.DIRECTOR_MAX_BEATS, "moods": list(pools.MOOD_POOL)}
+    out = {"cast_state": cast_state, "open_plans": plans, "moods": list(pools.MOOD_POOL)}
+    if script:
+        out["max_beats"] = pools.DIRECTOR_MAX_BEATS
+    return out
 
 
 # --------------------------------------------------------------------------- parse
@@ -430,6 +462,11 @@ def cast_script(pack: dict, state: dict, reaction: dict, plan: dict, stage1: dic
         elif far(pos.get(actor), at):
             why = f"còn xa {_loc_name(state, at)}, chưa tới kịp"
         if why is None and b["via"] == "in_person":
+            away = {pos.get(t) for t in b["to"] if pos.get(t) != at}
+            if len(away) == 1 and None not in away and not far(pos.get(actor), next(iter(away))):
+                # Face to face with someone a few steps away (in the cell, not the corridor): walk there.
+                at = next(iter(away))
+                b = {**b, "at": at}
             here = {c for c, loc in pos.items() if loc == at}
             if any(t not in here for t in b["to"]):
                 b = {**b, "to": [t for t in b["to"] if t in here]}

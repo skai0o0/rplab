@@ -145,6 +145,7 @@ Tùy chọn được lưu trong settings của vault, scope `group`. Giao diện
 - `writer_style`: `concise`, `neutral` (mặc định) hoặc `detailed`. Chọn ở tab **Thế giới → Văn phong**.
 - `writer_layout`: `v2` (mặc định) hoặc `v4`. Bố cục V2 cho văn hay hơn; `v4` gọn hơn nhưng nhạt hơn.
 - `chain_max`: số NPC tối đa được nói nối nhau trong một lượt. Đạo diễn xếp tối đa `chain_max + 1` beat.
+- `director_script`: đạo diễn sinh kịch bản nhiều nhịp (mặc định bật). Tắt thì Logic chỉ quyết thế giới tự đổi gì, engine tự chọn ai đáp như trước, Logic nhanh và rẻ hơn.
 - `use_director`: Logic kiêm đạo diễn (mặc định bật). Đổi lại khoảng +4 giây và +$0.0006 mỗi lượt người chơi (lượt có kịch bản dài tới ~$0.003).
 - `lore4_*`: độ sâu quét, ngân sách token, số mục lore tối đa.
 

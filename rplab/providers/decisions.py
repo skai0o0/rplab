@@ -19,7 +19,7 @@ from rplab.domains.constants import (
 )
 from rplab.domains.pronouns import cast_by_id, user_name_of
 from rplab.domains.relationships import relationship_evidence
-from rplab.providers import spend
+from rplab.providers import llm, spend
 from rplab.storage import prompts
 from rplab import schemas as rpformat
 
@@ -441,7 +441,26 @@ def extract_json(api_key, model, system_prompt, user_text, max_tokens=500, reaso
                 for c in ("HARM_CATEGORY_HARASSMENT", "HARM_CATEGORY_HATE_SPEECH",
                           "HARM_CATEGORY_SEXUALLY_EXPLICIT", "HARM_CATEGORY_DANGEROUS_CONTENT")
             ]
-        res = _post_headers(url, {"x-goog-api-key": gkey}, body, timeout=60)
+        # Gemma on AI Studio thinks inline and needs ~100 s for a director-sized Logic answer.
+        try:
+            res = _post_headers(url, {"x-goog-api-key": gkey}, body, timeout=180)
+        except RuntimeError as e:
+            # Some models take thinking only as on/off (Gemma 4 on AI Studio): ask again with 'on',
+            # then without thinkingConfig, as the Writer stream does.
+            if not (llm.is_thinking_refusal(e) and "thinkingConfig" in gen_cfg):
+                raise
+            fallback = llm.thinking_fallback(gen_cfg["thinkingConfig"])
+            res = None
+            if fallback:
+                body["generationConfig"] = {**gen_cfg, "thinkingConfig": fallback}
+                try:
+                    res = _post_headers(url, {"x-goog-api-key": gkey}, body, timeout=180)
+                except RuntimeError as e2:
+                    if not llm.is_thinking_refusal(e2):
+                        raise
+            if res is None:
+                body["generationConfig"] = {k: v for k, v in gen_cfg.items() if k != "thinkingConfig"}
+                res = _post_headers(url, {"x-goog-api-key": gkey}, body, timeout=180)
         parts = (((res.get("candidates") or [{}])[0].get("content") or {}).get("parts") or [])
         raw = "".join(p.get("text") or "" for p in parts if p.get("text") and not p.get("thought"))
         raw = re.sub(r"<(?:thought|think)>[\s\S]*?</(?:thought|think)>", "", raw, flags=re.I)

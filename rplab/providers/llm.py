@@ -46,6 +46,24 @@ def env(name):
     return ""
 
 
+def thinking_fallback(thinking_config):
+    """The thinkingConfig to retry with after a model refused this one with HTTP 400.
+
+    Some models take thinking only as on/off (Gemma 4 on AI Studio: 'high' is on, any other level
+    is refused). A refused level asks again with 'high'; a refused 'high', 'minimal' or budget sends
+    no thinkingConfig at all. ``None`` means: drop the field.
+    """
+    level = (thinking_config or {}).get("thinkingLevel")
+    if level and level not in ("high", "minimal", "none"):
+        return {**thinking_config, "thinkingLevel": "high"}
+    return None
+
+
+def is_thinking_refusal(err) -> bool:
+    text = str(err)
+    return "HTTP 400" in text and "hinking" in text
+
+
 def agy_byom_base_url(o=None, env_fn=None):
     """Resolve the local agy-byom gateway root URL cleanly."""
     _env = env_fn or env
@@ -346,13 +364,24 @@ def stream_gemini(msgs, o, env_fn=None, open_stream_fn=None):
     try:
         resp = _open_stream(url, body, {"x-goog-api-key": key})
     except RuntimeError as e:
-        if is_byom and "HTTP 400" in str(e) and "thinkingConfig" in body.get("generationConfig", {}):
-            retry_body = copy.deepcopy(body)
+        if not (is_thinking_refusal(e) and "thinkingConfig" in gen):
+            raise
+        # The model takes thinking only as on/off: ask once more with 'on', or without it.
+        retry_body = copy.deepcopy(body)
+        fallback = thinking_fallback(gen["thinkingConfig"])
+        if fallback:
+            retry_body["generationConfig"]["thinkingConfig"] = fallback
+        else:
+            retry_body["generationConfig"].pop("thinkingConfig", None)
+        yield {"type": "request", "url": url, "body": retry_body}
+        try:
+            resp = _open_stream(url, retry_body, {"x-goog-api-key": key})
+        except RuntimeError as e2:
+            if not (fallback and is_thinking_refusal(e2)):
+                raise
             retry_body["generationConfig"].pop("thinkingConfig", None)
             yield {"type": "request", "url": url, "body": retry_body}
             resp = _open_stream(url, retry_body, {"x-goog-api-key": key})
-        else:
-            raise
     usage, version = {}, model
     had_content, had_thought, saw_notice = False, False, False
     splitter = _InlineThoughtSplitter()

@@ -39,6 +39,7 @@ export function withDefaults(s: S): S {
     extract_max_tokens: s.extract_max_tokens || 3200,
     use_logic_llm: s.use_logic_llm !== false,
     use_director: s.use_director !== false,
+    director_script: s.director_script !== false,
     embed_model: s.embed_model || 'qwen/qwen3-embedding-8b',
   };
 }
@@ -201,7 +202,11 @@ export function ModelSettings({ onSaved }: { onSaved: (settings: S) => void }) {
       </label>
       <label className="ed-check">
         <input type="checkbox" checked={form.use_director} disabled={!form.use_logic_llm} onChange={e => set('use_director')(e.target.checked)} />
-        Logic kiêm đạo diễn: thế giới tự đổi, xếp ai lên tiếng, cắt cảnh (thêm khoảng 4 giây mỗi lượt)
+        Logic kiêm đạo diễn: thế giới tự đổi (người tới, người đi, tâm trạng, quan hệ, sự kiện quanh cảnh)
+      </label>
+      <label className="ed-check">
+        <input type="checkbox" checked={form.director_script} disabled={!form.use_logic_llm || !form.use_director} onChange={e => set('director_script')(e.target.checked)} />
+        Sinh kịch bản: một lượt có nhiều nhịp nối nhau (gọi điện, chuyển cảnh, một người nói nhiều lần). Tắt thì engine tự chọn ai đáp như cũ, Logic nhanh và rẻ hơn
       </label>
       <Select label="Nhà cung cấp" value={exProv} options={PROVIDERS} onChange={v => { set('extract_provider')(v); set('extract_model')(LOGIC_PRESETS[v]?.[0] || ''); }} />
       <ModelInput label="Model Logic" value={form.extract_model} onChange={set('extract_model')} provider={exProv} presets={LOGIC_PRESETS[exProv]}

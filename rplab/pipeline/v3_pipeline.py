@@ -821,6 +821,8 @@ def route_v3_turn(
     except (TypeError, ValueError):
         chain_max = 2
     use_director = opts.get("use_director", True) is not False
+    # The script of beats can be switched off on its own: world changes stay, the responder picks speakers.
+    use_script = use_director and opts.get("director_script", True) is not False and chain_max > 0
     plan: dict | None = None
     world_result: dict = {}
     beat_moves: list[dict] = []
@@ -849,6 +851,7 @@ def route_v3_turn(
             camera_location=camera_location,
             reply_to=history[-1].get("reply_to") if history else None,
             direct=use_director,
+            script=use_script,
             forced_state=(
                 channel_override if channel_override in continuity.CALL_STATES
                 else {"dm_text": "remote_dm", "group_text": "remote_group", "in_person": "public_room"}.get(channel_override)
@@ -881,6 +884,8 @@ def route_v3_turn(
         )
         # Director: the world answers this turn on its own before anyone is picked to speak.
         plan = scene_director.parse(stage1.get("direction_raw"), pack, st, stage1)
+        if plan and not use_script:
+            plan["script"] = []
         if plan:
             world_result = scene_director.apply_world(pack, st, plan, stage1)
             if world_result.get("happenings"):
@@ -994,7 +999,7 @@ def route_v3_turn(
     )
     if queued_reason:
         reaction["reason"] = queued_reason
-    if plan and chain_max > 0:
+    if plan and use_script:
         reaction = scene_director.cast_script(
             pack, st, reaction, plan, stage1, force=force, arrived_now=world_result.get("arrived_now"),
         )
@@ -1212,7 +1217,9 @@ def commit_v3_npc_reply(
             "medium": "spoken",
             "participants": ["user"] + present_now,
         }
-    elif last_spec.get("sticky") and "user" in last_ev["witnesses"]:
+    # The player's own channel follows a private reply only when it was meant for them: a call between
+    # two NPCs that the player overhears (a director beat) leaves the player where they were.
+    elif last_spec.get("sticky") and "user" in (last_ev.get("target_ids") or last_ev["witnesses"]):
         sticky_npcs = [cid for cid in (last_ev.get("target_ids") or last_ev.get("witnesses") or []) if cid in chars_map]
         if speaker in chars_map and speaker not in sticky_npcs and last_state != "remote_group":
             sticky_npcs = [speaker] + [c for c in sticky_npcs if c != speaker]

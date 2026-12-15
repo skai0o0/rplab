@@ -104,6 +104,19 @@ class PromptAndPayload(unittest.TestCase):
         self.assertIsNone(run.meta["direction"])
         self.assertEqual(run.decision["speaker"], ANH)
 
+    def test_script_off_keeps_world_changes_only(self):
+        run = Run({"world": [{"kind": "mood", "actor": ANH, "mood": "angry", "why": "x"}],
+                   "script": [beat(NGAN), beat(ANH)]}, options={"director_script": False})
+        system, payload = run.prompts[0]
+        self.assertIn("ĐẠO DIỄN", system)
+        self.assertNotIn("script: Beat[]", system)
+        self.assertNotIn("max_beats", payload)
+        self.assertEqual(run.state["entities"][ANH]["mood"], "angry")
+        self.assertEqual(run.meta["direction"]["script"], [])
+        self.assertEqual(run.decision["speaker"], ANH)
+        self.assertNotEqual(run.decision["speaker_why"], "director")
+        self.assertNotIn("scripted", run.state["v3_turn_queue"])
+
     def test_no_direction_runs_as_before(self):
         run = Run(None)
         self.assertIsNone(run.meta["direction"])
@@ -264,6 +277,7 @@ class ChainOfOrders(unittest.TestCase):
         self.assertEqual(ev["delivery_state"], "voice_call")
         self.assertIn(HIEN, ev["witnesses"])
         self.assertIn(NGAN, ev["witnesses"])  # beside Ánh, hears her side
+        self.assertEqual(run.state["active_channel"]["channel_type"], "in_person")  # the player is not on that call
 
         dec = run.chain()  # Hiền answers from the canteen: a cut
         self.assertEqual(dec["speaker"], HIEN)
@@ -286,6 +300,12 @@ class ChainOfOrders(unittest.TestCase):
             ent = run.state["entities"][cid]
             self.assertEqual((ent["presence_mode"], ent["transit"]["to"]), ("in_transit", "phong_302"))
         self.assertIsNone(handoff["next_speaker"])
+
+    def test_face_to_face_with_someone_a_few_steps_away_walks_there(self):
+        script = self.SCRIPT[:3] + [beat(HIEN, at="can_tin", to=(BINH,), note="gọi Bình")]
+        run = self._run(script)
+        self.assertEqual(run.meta["direction"]["script"][3]["at"], "quay_nuoc")
+        self.assertEqual(run.meta["direction"]["script"][3]["to"], [BINH])
 
     def test_news_cannot_jump_the_queue(self):
         script = [self.SCRIPT[0], self.SCRIPT[4], self.SCRIPT[1]]  # Bình acts before anyone told him

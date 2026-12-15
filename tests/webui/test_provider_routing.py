@@ -1,5 +1,6 @@
 """Offline tests for agy_byom streaming, decision model listing, multi-provider extract_json, and Writer fallback."""
 
+import copy
 import importlib
 import io
 import json
@@ -99,6 +100,25 @@ class ProviderRoutingTests(unittest.TestCase):
         usage_ev = next(e for e in events if e["type"] == "usage")
         self.assertIsNone(usage_ev["cost"])
 
+    def test_stream_gemini_level_refused_retries_as_on(self):
+        """Gemma 4 takes thinking only as on/off: 'medium' is refused, 'high' (on) is taken."""
+        sse_ok = 'data: {"candidates":[{"content":{"role":"model","parts":[{"text":"OK"}]},"finishReason":"STOP","index":0}]}\n\n'.encode("utf-8")
+        bodies = []
+
+        def fake_open_stream(url, body, headers):
+            bodies.append(json.loads(json.dumps(body)))
+            if body["generationConfig"].get("thinkingConfig", {}).get("thinkingLevel") not in (None, "high"):
+                raise RuntimeError("HTTP 400: Thinking level is not supported")
+            return _FakeHTTPResp(sse_ok)
+
+        with patch.object(server, "open_stream", side_effect=fake_open_stream):
+            events = list(server.stream_gemini(
+                [{"role": "user", "content": "Test"}],
+                {"provider": "agy_byom", "model": "gemma-4-31b-it", "reasoning": "medium"},
+            ))
+        self.assertEqual([b["generationConfig"]["thinkingConfig"]["thinkingLevel"] for b in bodies], ["medium", "high"])
+        self.assertEqual("".join(e["text"] for e in events if e["type"] == "content"), "OK")
+
     def test_list_models_detailed_byom_and_decisions(self):
         byom_json = json.dumps({
             "models": [
@@ -168,6 +188,21 @@ class ProviderRoutingTests(unittest.TestCase):
         self.assertTrue(called[2][0].endswith("/v1/chat/completions"))
         self.assertEqual(r_or, {"place": "Cafe"})
         self.assertAlmostEqual(c_or, 0.0001)
+
+    def test_extract_json_level_refused_retries_as_on(self):
+        """Gemma on AI Studio (also through agy-byom) takes thinking only as on ('high') or off."""
+        sent = []
+
+        def fake_post_headers(url, headers, body, timeout=60):
+            sent.append(copy.deepcopy(body["generationConfig"]))
+            if body["generationConfig"].get("thinkingConfig", {}).get("thinkingLevel") not in (None, "high"):
+                raise RuntimeError('HTTP 400: {"message":"Thinking level is not supported for this model."}')
+            return {"candidates": [{"content": {"parts": [{"text": '{"ok":1}'}]}}]}
+
+        with patch.object(decisions, "_post_headers", side_effect=fake_post_headers):
+            res, _ = group.extract_json("", {"provider": "agy_byom", "model": "gemma-4-31b-it"}, "sys", "usr", reasoning="medium")
+        self.assertEqual(res, {"ok": 1})
+        self.assertEqual([c["thinkingConfig"]["thinkingLevel"] for c in sent], ["medium", "high"])
 
         # Empty extract_model on openrouter must default to deepseek-v4.1-flash-1214, NOT Writer's model
         _, ex_default = turn_pipeline.decision_models({
