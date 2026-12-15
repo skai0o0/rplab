@@ -10,6 +10,7 @@ Hiển in the canteen). The eval scores two things separately:
 Usage (needs OPENROUTER_API_KEY in the environment or .env; OPENROUTER_DEV_API_KEY wins when set):
     python -m rplab.pipeline.logic_eval --model deepseek/deepseek-v4.1-flash-1214 --reasoning medium
     python -m rplab.pipeline.logic_eval --retrieval-only
+    python -m rplab.pipeline.logic_eval --director      # the same checks with Logic also directing
 """
 
 from __future__ import annotations
@@ -172,7 +173,7 @@ def score_logic(case: dict, raw: dict) -> dict:
     return out
 
 
-def run_logic(case: dict, key: str, spec: dict, reasoning: str, embedder) -> dict:
+def run_logic(case: dict, key: str, spec: dict, reasoning: str, embedder, direct: bool = False) -> dict:
     pack, st = _fresh()
     usage: dict = {}
     raw_holder: dict = {}
@@ -186,7 +187,7 @@ def run_logic(case: dict, key: str, spec: dict, reasoning: str, embedder) -> dic
         return parsed, cost
 
     try:
-        res = stage1_logic.run_stage1(pack, st, [], case["text"], extract_fn=ext, embedder=embedder)
+        res = stage1_logic.run_stage1(pack, st, [], case["text"], extract_fn=ext, embedder=embedder, direct=direct)
     except Exception as exc:  # report and keep going
         return {"id": case["id"], "error": f"{type(exc).__name__}: {exc}"[:300], **usage}
     raw = raw_holder.get("raw") or {}
@@ -206,6 +207,7 @@ def main() -> None:
     ap.add_argument("--retrieval-only", action="store_true")
     ap.add_argument("--only", default="", help="comma-separated case ids")
     ap.add_argument("--out", default="")
+    ap.add_argument("--director", action="store_true", help="Logic also directs the scene (direction field)")
     args = ap.parse_args()
     key = _load_key()
     if not key:
@@ -226,7 +228,7 @@ def main() -> None:
     if not args.retrieval_only:
         spec = {"provider": "openrouter", "model": args.model, "api_key": key}
         with ThreadPoolExecutor(max_workers=6) as pool:
-            rows = list(pool.map(lambda c: run_logic(c, key, spec, args.reasoning, embedder), cases))
+            rows = list(pool.map(lambda c: run_logic(c, key, spec, args.reasoning, embedder, args.director), cases))
         total = sum(len(r.get("score") or {}) for r in rows)
         ok = sum(sum((r.get("score") or {}).values()) for r in rows)
         cost = sum(float(r.get("cost") or 0) for r in rows)

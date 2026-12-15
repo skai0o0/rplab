@@ -917,6 +917,55 @@ RESPONDER_TRIGGER_POOL: dict[str, dict] = {
 }
 
 
+# -----------------------------------------------------------------------------
+# Domain 8: Director (Logic as director: world changes, beats, camera)
+# -----------------------------------------------------------------------------
+# What the director may change in the world on its own. The director only picks the kind and who;
+# the engine owns every effect (travel time, step sizes, who witnesses it), so the numbers live here.
+WORLD_CHANGE_POOL: dict[str, dict] = {
+    "arrive": {
+        "id": "arrive",
+        "label": "Có người tìm tới",
+        "description": "Một nhân vật đang vắng mặt có lý do tìm tới chỗ người chơi (được gọi tới, có hẹn tới giờ, nghe thấy động từ chỗ gần).",
+        "actor": "absent",
+        # Travel up to this many minutes (or within the turn's own duration) arrives now; longer trips arrive later.
+        "effects": {"arrive_now_max_min": 3, "unknown_travel_min": 10},
+    },
+    "leave": {
+        "id": "leave",
+        "label": "Có người bỏ đi",
+        "description": "Một nhân vật đang có mặt rời đi; nếu họ có beat thì rời đi sau khi diễn xong beat đó.",
+        "actor": "present",
+        "effects": {},
+    },
+    "mood": {
+        "id": "mood",
+        "label": "Đổi tâm trạng",
+        "description": "Lượt này tác động rõ vào cảm xúc của một nhân vật nghe/thấy được nó.",
+        "actor": "witness",
+        "effects": {},
+    },
+    "bond": {
+        "id": "bond",
+        "label": "Quan hệ nhích",
+        "description": "Lượt này làm quan hệ của một nhân vật với người tác động nhích lên/xuống một bậc nhỏ.",
+        "actor": "witness",
+        "effects": {"step": 4},
+    },
+    "happening": {
+        "id": "happening",
+        "label": "Chuyện xảy ra quanh cảnh",
+        "description": "Môi trường tại chỗ người chơi có chuyện xảy ra (mưa, mất điện, chuông reo, ai đó gọi vọng vào) do lượt này hoặc do giờ giấc.",
+        "actor": None,
+        "effects": {"max_chars": 200},
+    },
+}
+BEAT_MODES: tuple[str, ...] = ("speak", "act")
+CAMERA_SHOTS: tuple[str, ...] = ("stay", "cut")
+DIRECTOR_MAX_BEATS = 3
+DIRECTOR_MAX_WORLD_CHANGES = 4
+
+
 def clamp_duration(group_id: str, minutes: int | float | None) -> int:
     """Clamp proposed minutes into [min_min, max_min] for a duration pool group."""
     spec = ACTION_DURATION_POOL.get(group_id) or ACTION_DURATION_POOL["dialogue_turn"]

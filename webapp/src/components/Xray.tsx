@@ -2,7 +2,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useEffect, useState } from 'react';
 import type { Pack } from '../types';
 import { nameOf } from '../world';
-import { cacheLine, PREFIX_LABEL } from './Debug';
+import { cacheLine, DirectionView, PREFIX_LABEL } from './Debug';
 import { IconClose } from './Icons';
 
 type Trace = Record<string, any>;
@@ -55,6 +55,7 @@ export function XrayDrawer({ sessionId, turnId, pack, onClose }: { sessionId: st
   const total = Object.values(costs).reduce((a, b) => a + (Number(b) || 0), 0);
   const responder = pick(trace || {}, 'responder');
   const source = pick(trace || {}, 'stage1_source');
+  const direction = pick(trace || {}, 'direction');
 
   return (
     <AnimatePresence>
@@ -76,6 +77,12 @@ export function XrayDrawer({ sessionId, turnId, pack, onClose }: { sessionId: st
                     <h4>Vì sao người này nói</h4>
                     <p>{nameOf(pack, responder.speaker || '')} · {responder.reason}{responder.collective_all ? ' · gọi cả nhóm' : ''}</p>
                     {source && <p className="muted">Phân tích lượt: {source === 'logic_llm' ? 'Logic LLM' : source}</p>}
+                  </section>
+                )}
+                {direction && (
+                  <section>
+                    <h4>Đạo diễn</h4>
+                    <DirectionView pack={pack} direction={direction} />
                   </section>
                 )}
                 {appraisals.length > 0 && (

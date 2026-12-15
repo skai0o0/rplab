@@ -38,6 +38,7 @@ export function withDefaults(s: S): S {
     extract_reasoning: s.extract_reasoning || 'medium',
     extract_max_tokens: s.extract_max_tokens || 3200,
     use_logic_llm: s.use_logic_llm !== false,
+    use_director: s.use_director !== false,
     embed_model: s.embed_model || 'qwen/qwen3-embedding-8b',
   };
 }
@@ -189,14 +190,18 @@ export function ModelSettings({ onSaved }: { onSaved: (settings: S) => void }) {
       )}
       <Select label="Reasoning" value={form.reasoning} options={WRITER_REASONING} onChange={set('reasoning')} />
 
-      <h3>Decision (đạo diễn: ai nói, phản ứng ra sao)</h3>
+      <h3>Decision (nội tâm từng NPC, nhịp cảnh)</h3>
       <ModelInput label="Model Decision" value={form.director_model} onChange={set('director_model')} provider="openrouter_decisions"
         presets={DECISION_PRESETS} hint="Gọi qua OpenRouter." />
 
-      <h3>Logic (phân tích tin nhắn, thời gian, vị trí)</h3>
+      <h3>Logic · đạo diễn (phân tích tin nhắn, dựng cảnh)</h3>
       <label className="ed-check">
         <input type="checkbox" checked={form.use_logic_llm} onChange={e => set('use_logic_llm')(e.target.checked)} />
         Bật Logic LLM (tắt thì dùng luật dự phòng)
+      </label>
+      <label className="ed-check">
+        <input type="checkbox" checked={form.use_director} disabled={!form.use_logic_llm} onChange={e => set('use_director')(e.target.checked)} />
+        Logic kiêm đạo diễn: thế giới tự đổi, xếp ai lên tiếng, cắt cảnh (thêm khoảng 4 giây mỗi lượt)
       </label>
       <Select label="Nhà cung cấp" value={exProv} options={PROVIDERS} onChange={v => { set('extract_provider')(v); set('extract_model')(LOGIC_PRESETS[v]?.[0] || ''); }} />
       <ModelInput label="Model Logic" value={form.extract_model} onChange={set('extract_model')} provider={exProv} presets={LOGIC_PRESETS[exProv]}

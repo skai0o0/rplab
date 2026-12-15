@@ -1007,11 +1007,16 @@ def evaluate_post_reply_handoff(
     while pending:
         nxt = pending.pop(0)
         cid = nxt["id"]
-        if cid in already_spoken:
+        if cid in already_spoken and not nxt.get("scene_location_id"):
             continue
-        # Ensure NPC can actually act on this turn (in room or in channel participants)
+        # Ensure NPC can actually act on this turn (in room or in channel participants);
+        # a director cut plays where its focus is, away from the player.
         ch_parts = set((state.get("active_channel") or {}).get("participants") or [])
-        if cid not in present and cid not in ch_parts:
+        cut_loc = nxt.get("scene_location_id")
+        if cut_loc:
+            if ((state.get("entities") or {}).get(cid) or {}).get("location_id") != cut_loc:
+                continue
+        elif cid not in present and cid not in ch_parts:
             continue
         q_state["pending_responders"] = pending
         return {

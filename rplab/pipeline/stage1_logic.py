@@ -13,6 +13,7 @@ from rplab.epistemic.embeddings import HybridRetriever, OpenRouterEmbedder
 from rplab.epistemic import projection as epistemic
 from . import request_budget as rb
 from rplab.text import names
+from . import director as scene_director
 
 STAGE1_SYSTEM_PROMPT = (
     "# VAI TRÒ\n"
@@ -444,8 +445,14 @@ def run_stage1(
     camera_location: str | None = None,
     forced_state: str | None = None,
     reply_to: dict | None = None,
+    direct: bool = False,
+    chain_max: int = 2,
 ) -> dict[str, Any]:
-    """Run Stage 1 (User-scoped State Pool RAG + Logic/Decision + Physical Validator)."""
+    """Run Stage 1 (User-scoped State Pool RAG + Logic/Decision + Physical Validator).
+
+    ``direct=True`` makes the same Logic call act as the scene director too (``director.py``):
+    the prompt gains the ``direction`` field and the payload the cast's mood, bonds and plans.
+    """
     st = presence.ensure_v3_state(pack, state)
 
     if query_vec is None and embedder is not None:
@@ -470,9 +477,13 @@ def run_stage1(
             continuity_questions=questions,
             reply_to=reply_to,
         )
+        system = STAGE1_SYSTEM_PROMPT
+        if direct:
+            payload.update(scene_director.payload_extras(pack, st, chain_max=chain_max))
+            system = scene_director.system_prompt(STAGE1_SYSTEM_PROMPT)
         try:
             with rb.role("logic"):
-                raw_obj, cost = extract_fn(STAGE1_SYSTEM_PROMPT, json.dumps(payload, ensure_ascii=False))
+                raw_obj, cost = extract_fn(system, json.dumps(payload, ensure_ascii=False))
             stage1_cost += float(cost or 0.0)
             if isinstance(raw_obj, dict):
                 raw_obj = msg_segments.expand(raw_obj, user_text, msg_segments.split(user_text))
@@ -706,6 +717,7 @@ def run_stage1(
     result["stage1_source"] = source
     result["logic_error"] = logic_error
     result["next_questions_raw"] = (proposal or {}).get("next_questions") if source == "logic_llm" else None
+    result["direction_raw"] = (proposal or {}).get("direction") if source == "logic_llm" and direct else None
     result["logic_retry"] = (proposal or {}).get("_logic_retry") if source == "logic_llm" else None
     result["logic_cost"] = round(stage1_cost, 7)
     result["candidate_states"] = [s["id"] for s in cand_states]

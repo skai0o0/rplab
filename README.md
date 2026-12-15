@@ -112,6 +112,12 @@ Giao diện gửi `POST /api/group/turn` và nhận lại một luồng SSE. Ser
 
 1. **Phase 1, định tuyến** (`orchestrator.route_turn` → `v3_pipeline.route_v3_turn`):
    - **Logic** (`stage1_logic.py`, mặc định `deepseek/deepseek-v4.1-flash-1214`, JSON mode) đọc tin người chơi. Nó trả về: người chơi đi đâu, mất bao lâu, nói với ai, các câu hỏi cho tình huống kế tiếp. Prompt của Logic viết như một spec TypeScript.
+   - **Logic kiêm đạo diễn** (`director.py`, tùy chọn `use_director`, mặc định bật). Cùng lần gọi đó, Logic trả thêm `direction`:
+     - `world`: thế giới tự đổi gì vì lượt này (có người tìm tới, bỏ đi, đổi tâm trạng, quan hệ nhích, chuyện xảy ra quanh cảnh). Các loại thay đổi và con số nằm trong `pools.WORLD_CHANGE_POOL`.
+     - `beats`: ai lên tiếng hoặc hành động, theo thứ tự, mỗi người một dòng ý đồ cho Writer.
+     - `camera`: ở lại với người chơi, hoặc cắt sang nơi khác sau các beat (cảnh người chơi không chứng kiến).
+
+     Engine kiểm từng lựa chọn rồi mới thi hành: người không nghe/thấy lượt này không được beat, người bị `/mute` không nói, người được gọi thẳng luôn có beat, ai đi xa thì tới muộn theo đường đi. Người bỏ đi nói xong câu của mình rồi mới đi; người được gọi tới mà đang có lượt ở chỗ cũ (trả lời tin nhắn, cảnh cắt) thì xong lượt đó mới lên đường. Lựa chọn sai bị bỏ và ghi lại trong Debug/X-Ray ("Đạo diễn"). Không có `direction` hợp lệ thì lượt chạy y như trước.
    - **Các vòng Decision** (`decision_rounds.py`, với `stage2_director.direct` làm R2) hỏi Decision API các câu trắc nghiệm có xác suất:
      - ai nói tiếp;
      - nhịp cảnh (`scene_vibe`);
@@ -139,7 +145,8 @@ Tùy chọn được lưu trong settings của vault, scope `group`. Giao diện
 
 - `writer_style`: `concise`, `neutral` (mặc định) hoặc `detailed`. Chọn ở tab **Thế giới → Văn phong**.
 - `writer_layout`: `v2` (mặc định) hoặc `v4`. Bố cục V2 cho văn hay hơn; `v4` gọn hơn nhưng nhạt hơn.
-- `chain_max`: số NPC tối đa được nói nối nhau trong một lượt.
+- `chain_max`: số NPC tối đa được nói nối nhau trong một lượt. Đạo diễn xếp tối đa `chain_max + 1` beat.
+- `use_director`: Logic kiêm đạo diễn (mặc định bật). Đổi lại khoảng +4 giây và +$0.0006 mỗi lượt người chơi.
 - `lore4_*`: độ sâu quét, ngân sách token, số mục lore tối đa.
 
 ---
@@ -240,6 +247,7 @@ py -3 -m pytest -q tests                  # toàn bộ, khoảng 320 test, chừ
 py -3 -m pytest -q tests/v4               # chỉ phần Writer, xưng hô, lorebook
 cd webapp; npm run build                  # kiểm tra TypeScript và build giao diện
 py -3 -m rplab.pipeline.logic_eval        # 31 tình huống có nhãn cho Logic (tốn tiền, dùng dev key)
+py -3 -m rplab.pipeline.logic_eval --director   # cùng bộ đó, Logic kiêm đạo diễn
 ```
 
 - Phải chạy `pytest` với đường dẫn `tests`. Gọi `pytest` trơn ở gốc repo sẽ lỗi import `tests.v3`.
