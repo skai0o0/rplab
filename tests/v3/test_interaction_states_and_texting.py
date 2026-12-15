@@ -173,7 +173,8 @@ class InteractionStatesAndTextingTests(unittest.TestCase):
         self.assertEqual(state["active_channel"]["medium"], "spoken")
         self.assertEqual(d4["speaker"], "duong_ngoc_anh")
         msgs4, _, _, _, _ = turn_pipeline.compile_turn(pack, state, history, d4, [], {})
-        self.assertIn("HÌNH DẠNG TIN (kênh trực tiếp)", msgs4[2]["content"])
+        self.assertIn("KÊNH TRỰC TIẾP", msgs4[2]["content"])  # V2 writer layout (default)
+        self.assertIn("`---`", msgs4[2]["content"])
         self.assertIn("SPOKEN_ANH_STYLE", msgs4[2]["content"])
 
     def test_voice_video_and_speakerphone_calls_use_spoken_voice_not_texting(self):

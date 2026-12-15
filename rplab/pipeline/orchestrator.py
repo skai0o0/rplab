@@ -187,6 +187,8 @@ def compile_turn(pack, state, history, decision, lorebooks, options, *, session_
             query_vec=decision.get("_v3_query_vec"),
             exclude_turn_ids=window_tids,
         )
+        # "v2" (default): the writer prompt V2 used, plus V4 facts; "v4": the V4 prompt layout.
+        v3_sections["writer_layout"] = str(options.get("writer_layout") or "v2")
     lore4_entries = []
     if v4_books:
         lore4_entries, log4, tokens4 = lore4.activate(

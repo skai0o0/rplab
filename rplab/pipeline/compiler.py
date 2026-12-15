@@ -212,33 +212,13 @@ def _filter_hard_memory(pack, state, speaker, scan_text, ch_participants, turn_c
             continue
         if status == "resolved" and not kw_hit:
             continue
-        if status == "secret":
-            reveal_terms = [
-                w for w in re.findall(r"[^\W_]{4,}", str(fact.get("reveal_when") or ""), re.U)
-                if w.lower() not in _SECRET_STOPWORDS and w.lower() not in actor_tokens
-            ]
-            reveal_hit = bool(reveal_terms and match_keywords(reveal_terms, scan_text))
-            vibe_secret_hit = (
-                vibe_key in ("sensual", "intimate", "dramatic")
-                and bool(_VIBE_MODULE_RE.search(f"{fact.get('text', '')} {fact.get('reveal_when', '')}"))
-            )
-            if turn_count > 2 and not (kw_hit or reveal_hit or vibe_secret_hit):
-                continue
+        # Secrets stay in view of the people who hold them (V2 behaviour): they are the character's
+        # motives, and the tag "chỉ lộ khi …" already tells the writer when they may come out.
         ent_hit = any(e in ch_participants for e in (fact.get("entities") or []))
         score = (3 if kw_hit else 0) + (2 if ent_hit else 0) + (1 if status == "secret" else 0)
         out.append((score, status == "secret", fact))
     out.sort(key=lambda x: -x[0])
-    picked = []
-    secrets_kept = 0
-    for _, is_sec, fact in out:
-        if is_sec:
-            if secrets_kept >= 2:
-                continue
-            secrets_kept += 1
-        picked.append(fact)
-        if len(picked) >= 5:
-            break
-    return picked
+    return [fact for _, _, fact in out[:8]]
 
 
 _TEXTING_LORE_RE = re.compile(r"(?i)\b(?:texting\s+(?:style|mode)|chế\s+độ\s+nhắn\s+tin|phong\s+cách\s+nhắn\s+tin|burst-messaging)\b")
@@ -385,7 +365,7 @@ def _build_char_profile(cid, pack, state, history, dec, chars, user, mode_key, s
         outfit_key = sp_ent.get("outfit", "default")
         outfit_desc = (app.get("outfits") or {}).get(outfit_key, "")
         app_txt = rpformat.fill_placeholders(app["summary"], user, cname)
-        prof_lines.append(f"- Ngoại hình & Trang phục: {app_txt}" + (f" Đang mặc: {outfit_desc}" if outfit_desc else ""))
+        prof_lines.append(f"- Ngoại hình & Trang phục: {app_txt}" + (f"\n- Đang mặc: {outfit_desc}" if outfit_desc else ""))
 
     mod_ids = set(active_mod_ids if active_mod_ids is not None else (dec.get("active_modules") or []))
     for mod in c_v2.get("modules") or []:
@@ -448,6 +428,30 @@ def _player_signals(pack, history, speaker, user):
     return "\n\n".join(parts)
 
 
+def _present_outfits(pack, state, speaker, v3_pack, user):
+    """Zone 4 (engine, $0): what everyone in the scene is wearing, from the world state.
+
+    The player's message may get someone's clothes wrong; the writer otherwise takes the premise as fact.
+    """
+    ents = state.get("entities") or {}
+    loc = ((ents.get(speaker) or {}).get("location_id")) or ((ents.get("user") or {}).get("location_id"))
+    others = (v3_pack or {}).get("local_others") or []
+    ids = [speaker] + [c for c in (pack.get("characters") or {}) if c != speaker and (c in others or (loc and (ents.get(c) or {}).get("location_id") == loc))]
+    lines = []
+    for cid in dict.fromkeys(ids):
+        c = (pack.get("characters") or {}).get(cid) or {}
+        outfits = (c.get("appearance") or {}).get("outfits") or {}
+        desc = outfits.get((ents.get(cid) or {}).get("outfit") or "default") or outfits.get("default")
+        if desc:
+            lines.append(f"- {name_of(pack, cid)}: {rpformat.fill_placeholders(desc, user, name_of(pack, cid))}")
+    if not lines:
+        return ""
+    return (
+        "[TRANG PHỤC ĐANG MẶC — sự thật của thế giới]\n" + "\n".join(lines) + "\n"
+        f"Lời {user} về quần áo của ai đó có thể sai; tả và phản ứng theo trang phục thật ở trên, trừ khi cảnh đã thay hoặc cởi đồ rõ ràng."
+    )
+
+
 _WORD = re.compile(r"[^\W\d_]+", re.UNICODE)
 # Syllables that pair with anything; a repeated bigram made of them is not a tic.
 _FILLER = set(
@@ -501,6 +505,11 @@ def compile_context_4zones(pack, state, history, dec, active_lore=None, v3_pack=
     """Pha 2 (0ms, $0): Bien dich Context Window 4 Zone toi uu KV Cache & Recency Bias."""
     history = rp_history(history)
     state = ensure_v2_state(pack, state)
+    # v4: the V4 engine supplied the facts (channel, location, witness-filtered history).
+    # v4_style: the V4-only prompt layout. Off by default: the writer gets the V2 prompt (the one that
+    # roleplayed best), with only the V4 facts and the markers the chat UI needs on top.
+    v4 = isinstance(v3_pack, dict)
+    v4_style = v4 and str(v3_pack.get("writer_layout") or "v2") == "v4"
     chars = pack.get("characters") or {}
     cast = cast_by_id(pack)
     user = user_name_of(pack)
@@ -542,10 +551,12 @@ def compile_context_4zones(pack, state, history, dec, active_lore=None, v3_pack=
         f"[NGƯỜI CHƠI]\n{user}: {(pack.get('user') or {}).get('persona', '')}",
         "[DÀN NHÂN VẬT (ROSTER 1 DÒNG — không lẫn tính cách)]\n" + ("\n".join(roster_lines) or "(chưa có)"),
     ]
-    if isinstance(v3_pack, dict):
-        # V4 chat UI: creative, character-driven, never servile. Static text, so it stays in the cached prefix.
+    if v4_style:
+        # V4 layout: creative, character-driven, never servile. Static text, so it stays in the cached prefix.
         z1_parts.insert(1, "[CÁCH VIẾT]\n" + prompts.get_text("writer.v4_voice"))
-        z1_parts.insert(2, "[KÝ HIỆU HIỂN THỊ]\n" + prompts.get_text("writer.v4_markers"))
+    if v4:
+        # The chat UI draws these markers as blocks; static, so the V2 prefix before it stays cached.
+        z1_parts.append("[KÝ HIỆU HIỂN THỊ]\n" + prompts.get_text("writer.v4_markers"))
     if const_lore:
         z1_parts.append("[LORE THẾ GIỚI CỐ ĐỊNH]\n" + "\n".join(const_lore))
     # Lorebook V4: muc luon bat + khong dieu kien o Zone 1 (tinh, giu prefix cache); con lai o Zone 4
@@ -617,7 +628,7 @@ def compile_context_4zones(pack, state, history, dec, active_lore=None, v3_pack=
 
     # ---------------- ZONE 4 — DONG MOI LUOT (Recency Bias toi da)
     # 1. World State Snapshot (V3 uses unified Speaker-Centric world awareness; V2 keeps legacy state_text)
-    if isinstance(v3_pack, dict) and v3_pack.get("world_awareness"):
+    if v4 and v3_pack.get("world_awareness") and (v4_style or not v3_pack.get("user_co_located", True)):
         z4_state = v3_pack["world_awareness"]
     else:
         z4_state = f"[TRẠNG THÁI THẾ GIỚI HIỆN TẠI]\n{state_text(pack, state)}"
@@ -651,7 +662,7 @@ def compile_context_4zones(pack, state, history, dec, active_lore=None, v3_pack=
     if sp in chars:
         cname, prof_lines = _build_char_profile(
             sp, pack, state, history, dec, chars, user, mode_key, scan_text, vibe_key,
-            active_mod_ids=set(dec.get("active_modules") or []), compact=isinstance(v3_pack, dict),
+            active_mod_ids=set(dec.get("active_modules") or []), compact=v4_style,
         )
         z4_speaker = f"[HỒ SƠ NHÂN VẬT LÊN TIẾNG — {cname.upper()}]\n" + "\n".join(prof_lines)
     elif is_scene_all and scene_cids:
@@ -727,7 +738,7 @@ def compile_context_4zones(pack, state, history, dec, active_lore=None, v3_pack=
         if _is_redundant_with_profile(c_txt, z4_speaker):
             continue
         if owner == "speaker" and (sp in chars or (is_scene_all and scene_cids)):
-            extra_lim = 900 if isinstance(v3_pack, dict) else 2500
+            extra_lim = 900 if v4_style else 2500
             extra_line = sanitize_z4_text(f"- [Bổ sung hồ sơ] {title}: {c_txt}" if is_scene_all else f"- [Bổ sung hồ sơ {sp_name}] {title}: {c_txt}")
             if speaker_extra_chars == 0 or speaker_extra_chars + len(extra_line) <= extra_lim:
                 clipped = extra_line if len(extra_line) <= extra_lim else extra_line[: extra_lim - 3] + "..."
@@ -818,7 +829,7 @@ def compile_context_4zones(pack, state, history, dec, active_lore=None, v3_pack=
         eff_parts, eff_focus = speaker_pronoun_context(pack, state, history, sp, ch_participants, dec=dec)
         pr = rpformat.resolve_pronouns(pack, state, sp, eff_parts, focus_id=eff_focus)
         pr_lines = pr["lines"]
-        if isinstance(v3_pack, dict) and pr_lines:
+        if v4_style and pr_lines:
             compact_pr = []
             for pline in pr_lines:
                 if "[ĐANG NÓI CHUYỆN TRỰC TIẾP]" in pline:
@@ -861,7 +872,9 @@ def compile_context_4zones(pack, state, history, dec, active_lore=None, v3_pack=
             dir_lines.append("Cuộc gọi đang BẬT LOA NGOÀI: mọi người có mặt cùng phòng đều nghe rõ cả hai đầu dây.")
     else:
         # V4 has its own shape (action then dialogue, short, 2 messages for 2 people); legacy keeps its prompt.
-        dir_lines.append(prompts.get_text("writer.v4_shape_in_person" if isinstance(v3_pack, dict) else "writer.channel_in_person"))
+        dir_lines.append(prompts.get_text("writer.v4_shape_in_person" if v4_style else "writer.channel_in_person"))
+        if v4 and not v4_style:
+            dir_lines.append("Nếu lượt này cần nói với HAI người khác nhau, có thể tách thành 2 tin bằng một dòng chỉ có `---` (tối đa 2 tin).")
         if isinstance(v3_pack, dict):
             dir_lines.append(
                 "Nếu nhân vật đồng thời rút điện thoại nhắn riêng cho ai đó ngay trong lúc đang ở chung phòng, hãy tách phần tin nhắn sau một dòng trống (nêu rõ ngắn gọn đang nhắn cho ai rồi đặt từng dòng tin nhắn dưới dạng `> nội dung tin nhắn`, không ghi nhãn kỹ thuật)."
@@ -970,7 +983,7 @@ def compile_context_4zones(pack, state, history, dec, active_lore=None, v3_pack=
         )
     elif is_continue:
         dir_lines.append(prompts.render("writer.flow_continue", user=user))
-    elif isinstance(v3_pack, dict) and sp in chars:
+    elif v4_style and sp in chars:
         # V4: the reply starts from where the character stands in the scene; the player is part of it, not all of it.
         dir_lines.append(
             f"Đáp lại điều {user} vừa nói hoặc làm từ chỗ đứng của {sp_name} trong cảnh (đang làm gì, muốn gì, để ý thấy gì). "
@@ -988,7 +1001,7 @@ def compile_context_4zones(pack, state, history, dec, active_lore=None, v3_pack=
     if history:
         last_m = history[-1]
         last_who = user if last_m["speaker"] == "user" else name_of(pack, last_m["speaker"])
-        if isinstance(v3_pack, dict):
+        if v4_style:
             if last_m["speaker"] != "user":
                 last_u = next((m for m in reversed(history[:-1]) if m.get("speaker") == "user"), None)
                 tail_parts.append(
@@ -1022,7 +1035,7 @@ def compile_context_4zones(pack, state, history, dec, active_lore=None, v3_pack=
             else:
                 tail_parts.append(f"Tin vừa rồi cần đáp lại:\n{last_who}: {last_m.get('content', '')}")
     if sp in chars:
-        if isinstance(v3_pack, dict):
+        if v4_style:
             tail_parts.append(
                 f"[NHỊP DIỄN XUẤT & KIỂM CHỨNG — {sp_name}]\n"
                 f"Xuất vai {sp_name}: (1) Đứng trong cảnh mà phản ứng đúng cường độ hiện trường (việc đang làm, điều đang muốn, "
@@ -1043,8 +1056,9 @@ def compile_context_4zones(pack, state, history, dec, active_lore=None, v3_pack=
         tail_parts.append(prompts.get_text("writer.tail_narrator"))
     z4_tail = "\n\n".join(tail_parts)
 
-    z4_rag = v3_pack.get("rag_block", "") if isinstance(v3_pack, dict) else ""
-    z4_psych = v3_pack.get("psychology_block", "") if isinstance(v3_pack, dict) else ""
+    # Long-term memory (beliefs, witnessed events) is a fact source, so both layouts keep it.
+    z4_rag = v3_pack.get("rag_block", "") if v4 else ""
+    z4_psych = v3_pack.get("psychology_block", "") if v4_style else ""
     z4_director = v3_pack.get("director_block", "") if isinstance(v3_pack, dict) else ""
     z4_speaker_block = "\n\n".join(p for p in [z4_speaker, z4_psych] if p)
     z4_player = _player_signals(pack, history, sp, user) if isinstance(v3_pack, dict) else ""
@@ -1053,8 +1067,10 @@ def compile_context_4zones(pack, state, history, dec, active_lore=None, v3_pack=
         if isinstance(v3_pack, dict) and sp in chars
         else ""
     )
+    z4_outfits = _present_outfits(pack, state, sp, v3_pack, user) if v4 and sp in chars else ""
     zone4 = "\n\n".join(
-        p for p in [z4_state, z4_lore, z4_mem, z4_rag, z4_dir, z4_speaker_block, z4_pronouns, z4_director, z4_player, z4_repeat, z4_tail] if p
+        p for p in [z4_state, z4_lore, z4_mem, z4_rag, z4_dir, z4_speaker_block, z4_outfits, z4_pronouns, z4_director, z4_player, z4_repeat, z4_tail]
+        if p
     )
 
     return [
