@@ -886,11 +886,19 @@ def route_v3_turn(
         else:
             present = presence.co_located_npcs(pack, st)
             target_npcs = [c for c in frame["participants"] if c != "user"] or present
+        # The last message's events say who is in the scene, unless it was said somewhere else
+        # (a remote character answering at her own place): the camera stays with the player.
+        anchor = scene_loc or frame.get("location_id") or user_loc
+        last_events = history[-1].get("events") if history and isinstance(history[-1].get("events"), list) else None
+        if last_events and not all(
+            (ev.get("location_id") in (None, anchor)) if ev.get("delivery_state") == "public_room"
+            else ev.get("delivery_state") in (frame.get("state_id"), "inner_thought")
+            for ev in last_events
+        ):
+            last_events = None
         stage1 = {
             "state": st,
-            "events": history[-1].get("events") if (
-                not explicit_cam and history and isinstance(history[-1].get("events"), list) and history[-1].get("events")
-            ) else [
+            "events": last_events if (not explicit_cam and last_events) else [
                 {"delivery_state": frame["state_id"], "witnesses": ["user"] + target_npcs, "text": ""}
             ],
             "active_frame": frame,

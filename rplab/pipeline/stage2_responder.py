@@ -349,6 +349,29 @@ def parse_directed_probs(pack: dict, speaker_probs: dict | None) -> dict[str, fl
     return parsed
 
 
+def _left_behind(pack: dict, st: dict, events: list[dict], active_frame: dict) -> set[str]:
+    """Characters the player stopped talking to within one message (hung up, put the phone away).
+
+    They heard the earlier part and remember it, but the channel they heard it on is closed by the
+    end of the message, so they cannot answer now: the reply belongs to the people still in touch.
+    """
+    spoken = [ev for ev in events or [] if ev.get("delivery_state") != "inner_thought"]
+    if len(spoken) < 2:
+        return set()
+    final_state = spoken[-1].get("delivery_state")
+    user_loc = ((st.get("entities") or {}).get("user") or {}).get("location_id")
+    reachable = (
+        set(active_frame.get("participants") or [])
+        | set(spoken[-1].get("witnesses") or [])
+        | set(presence.co_located_npcs(pack, st, user_loc))
+    )
+    earlier = {
+        cid for ev in spoken[:-1] if ev.get("delivery_state") != final_state
+        for cid in (ev.get("witnesses") or [])
+    }
+    return earlier - reachable
+
+
 def select_responders(
     pack: dict,
     state: dict,
@@ -376,6 +399,9 @@ def select_responders(
         for cid in (ev.get("witnesses") or [])
         if cid in chars
     ))
+    if source == "user":
+        left = _left_behind(pack, st, events, active_frame)
+        eligible = [c for c in eligible if c not in left or c == force]
     # Director /mute: muted NPCs still hear (they stay witnesses) but never take the turn.
     muted = {c for c in (st.get("director_muted") or []) if isinstance(c, str)}
     if muted:
@@ -1003,9 +1029,14 @@ def evaluate_post_reply_handoff(
         ev.get("delivery_state") in ("public_room", "subgroup_aside", "remote_group")
         for ev in (reply_events or [])
     )
+    scene_loc = q_state.get("scene_location_id") or ((state.get("entities") or {}).get("user") or {}).get("location_id")
     if q_state.get("trigger_id") != "sticky_private_turn" or has_public_reply:
         for ev in reply_events or []:
             if ev.get("delivery_state") not in ("public_room", "subgroup_aside", "remote_group"):
+                continue
+            # Only where the camera is: a character answering from somewhere else (a remote caller turning
+            # to a friend beside her) must not pull the story to that place.
+            if ev.get("location_id") and ev["location_id"] != scene_loc:
                 continue
             pool = [w for w in (ev.get("witnesses") or []) if w in chars and w != speaker_id and w not in already_spoken]
             if not pool:
