@@ -826,13 +826,16 @@ def route_v3_turn(
     plan: dict | None = None
     world_result: dict = {}
     step_moves: list[dict] = []
-    # An NPC chain turn that plays the next beat of the director's script: the actor walks to the
-    # beat's place first, and a beat away from the player puts the camera there (a cut).
+    # An NPC chain turn that plays the next step of the director's script: the actor walks to the
+    # step's place first. The scene is that place, not the frame of the last message: a step away
+    # from the player is a cut, and a face-to-face step by someone outside a private frame (a whisper,
+    # two people alone on the rocks) opens the scene to everyone there, who all see it.
     script_beat = scene_director.take_step(st, force) if not effective_user_turn else None
     if script_beat:
         step_moves = scene_director.enter_step(pack, st, script_beat)
         user_loc_now = ((st.get("entities") or {}).get("user") or {}).get("location_id")
-        if script_beat["location"] != user_loc_now and not camera_location:
+        in_frame = script_beat["actor"] in (continuity.get_active_frame(pack, st).get("participants") or [])
+        if not camera_location and (script_beat["location"] != user_loc_now or (script_beat["via"] == "in_person" and not in_frame)):
             camera_location = script_beat["location"]
 
     # ----------------------------------------------------------------- STAGE 1
@@ -1016,10 +1019,14 @@ def route_v3_turn(
             script_beat = scene_director.store(st, plan)
             step_moves = scene_director.enter_step(pack, st, script_beat)
 
+    if script_beat and reaction.get("speaker") != script_beat["actor"]:
+        # The step was checked when the script was cast (who knows, who is where); the responder's
+        # audience rules do not get to swap its actor for someone else.
+        reaction = {**reaction, "speaker": script_beat["actor"], "action": "reply", "reason": "director",
+                    "queue": [], "deferred_audience": [], "collective_all": False}
+
     speaker = reaction.get("speaker") or NARRATOR
     reaction_toward = _resolve_reaction_toward(pack, st, history, speaker, reaction, source, effective_user_turn)
-    if script_beat and script_beat["actor"] != speaker:
-        script_beat = None  # someone else was forced in; the script waits
     if script_beat and script_beat.get("targets"):
         reaction_toward = script_beat["targets"][0]
     director_note = scene_director.merge_notes(

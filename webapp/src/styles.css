@@ -617,20 +617,31 @@ button.ed-issue:hover { transform: translateX(2px); }
 .style-pick span { display: flex; flex-direction: column; gap: 2px; }
 .style-pick small { color: var(--muted); font-size: 12.5px; line-height: 1.4; }
 
-/* Director script queue */
-.queue-bar { border-top: 1px solid var(--line); background: var(--surface); padding: 8px 12px 6px; }
-.queue-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
-.queue-title { font-size: 12.5px; color: var(--muted); }
-.queue-bar.paused .queue-title { color: var(--accent); }
-.queue-actions { display: flex; gap: 6px; }
-.queue-btn { display: inline-flex; align-items: center; gap: 4px; font: inherit; font-size: 12.5px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface-2); color: var(--text); cursor: pointer; }
+/* Director script queue: one row of chips, scrolls sideways */
+.queue-bar { display: flex; align-items: center; gap: 8px; border-top: 1px solid var(--line); background: var(--surface); padding: 6px 12px; }
+.queue-count { flex: none; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--muted); white-space: nowrap; }
+.queue-bar.paused .queue-count { color: var(--accent); font-weight: 600; }
+.queue-list { flex: 1; min-width: 0; list-style: none; margin: 0; padding: 0; display: flex; align-items: center; overflow-x: auto; scrollbar-width: none; scroll-snap-type: x proximity; mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); }
+.queue-list::-webkit-scrollbar { display: none; }
+.queue-chip { flex: none; display: flex; align-items: center; gap: 4px; max-width: 240px; font-size: 12.5px; padding: 0 2px; white-space: nowrap; overflow: hidden; scroll-snap-align: start; }
+.queue-chip .queue-label { padding: 3px 8px 3px 0; }
+.queue-chip.active .queue-label { color: var(--accent); }
+.queue-num { flex: none; width: 18px; height: 18px; display: inline-grid; place-items: center; border-radius: 50%; font-size: 11px; font-variant-numeric: tabular-nums; color: var(--muted); background: var(--surface-2); }
+.queue-chip.active .queue-num { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--surface-2)); }
+.queue-sep { flex: none; display: inline-flex; color: var(--muted); opacity: 0.6; margin-right: 2px; }
+.queue-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.queue-actions { flex: none; display: flex; gap: 6px; }
+.queue-btn { display: inline-flex; align-items: center; gap: 4px; min-height: 30px; font: inherit; font-size: 12.5px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface-2); color: var(--text); cursor: pointer; }
 .queue-btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
 .queue-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.queue-list { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; max-height: 148px; overflow-y: auto; }
-.queue-chip { display: flex; align-items: center; gap: 8px; font-size: 13px; padding: 4px 8px; border-radius: 10px; background: var(--surface-2); overflow: hidden; }
-.queue-chip.active { background: color-mix(in srgb, var(--accent) 12%, var(--surface-2)); color: var(--accent); }
-.queue-num { flex: none; width: 18px; height: 18px; display: inline-grid; place-items: center; font-size: 11px; font-variant-numeric: tabular-nums; color: var(--muted); }
-.queue-chip.active .queue-num { color: var(--accent); }
-.queue-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.queue-who { font-weight: 600; }
+@media (max-width: 560px) {
+  .queue-chip { max-width: 180px; }
+  .queue-where { display: none; }
+  .queue-chip + .queue-chip .queue-what { display: none; }
+  .queue-chip + .queue-chip .queue-label { padding-right: 4px; }
+  .queue-btn { padding: 4px 8px; min-width: 32px; justify-content: center; }
+  .queue-btn-text { display: none; }
+}
 .spin { animation: map-spin 0.9s linear infinite; }
 @media (prefers-reduced-motion: reduce) { .spin { animation-duration: 2.4s; } }

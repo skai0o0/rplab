@@ -240,6 +240,21 @@ class Queue(unittest.TestCase):
         self.assertNotIn("script_queue", run.state)
 
 
+class StepOutsideThePrivateFrame(unittest.TestCase):
+    """The player whispers to Ánh; Ngân, in the same room but outside the whisper, has the next step.
+    Her step plays: the frame of the last message does not decide who may take a scripted step."""
+
+    def test_bystander_step_plays(self):
+        run = Run(plan(step(ANH), step(NGAN, targets=("user", ANH), action="react", mode="act")),
+                  text_state="private_whisper")
+        self.assertEqual(run.decision["speaker"], ANH)
+        self.assertEqual(run.commit()["handoff"]["next_speaker"], NGAN)
+        dec = run.chain()
+        self.assertEqual(dec["speaker"], NGAN)
+        self.assertEqual(dec["v3_meta"]["director_beat"]["index"], 1)
+        self.assertIn(NGAN, run.commit()["witnesses"])
+
+
 class PauseContinueRetry(unittest.TestCase):
     """Each message is saved with the state from just before it, so that state holds its step's cursor."""
 
