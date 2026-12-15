@@ -278,6 +278,51 @@ const KEY_LABELS: Record<string, string> = {
   VERTEX_API_KEY: 'Vertex AI',
 };
 
+const WRITER_STYLES = [
+  { key: 'concise', label: 'Ngắn gọn', sub: 'Như một tin chat: một nhịp hành động, rồi 1–3 câu thoại.' },
+  { key: 'neutral', label: 'Trung tính', sub: '1–2 đoạn ngắn, khoảng 80–160 từ. Mặc định.' },
+  { key: 'detailed', label: 'Chi tiết', sub: '2–4 đoạn giàu cảm quan, thoại xen hành động, có ý nghĩ thầm.' },
+] as const;
+
+function WriterStylePicker({ onSaved }: { onSaved: (settings: Record<string, unknown>) => void }) {
+  const [style, setStyle] = useState<string | null>(null);
+  const [msg, setMsg] = useState('');
+  useEffect(() => {
+    api.settings().then(r => setStyle(String((r.data as Record<string, unknown> | undefined)?.writer_style || 'neutral')))
+      .catch(e => setMsg((e as Error).message));
+  }, []);
+  const pick = async (key: string) => {
+    const prev = style;
+    setStyle(key);
+    setMsg('');
+    try {
+      // Settings are saved as one row: read it fresh so other options are kept.
+      const cur = ((await api.settings()).data as Record<string, unknown>) || {};
+      const next = { ...cur, writer_style: key };
+      await api.saveSettings(next);
+      onSaved(next);
+      setMsg('Đã lưu. Lượt tiếp theo dùng văn phong này.');
+    } catch (e) {
+      setStyle(prev);
+      setMsg((e as Error).message);
+    }
+  };
+  if (style === null) return <p className="muted">{msg || 'Đang tải…'}</p>;
+  return (
+    <>
+      <div className="style-pick" role="radiogroup" aria-label="Văn phong">
+        {WRITER_STYLES.map(o => (
+          <label key={o.key} className={style === o.key ? 'on' : ''}>
+            <input type="radio" name="writer_style" value={o.key} checked={style === o.key} onChange={() => pick(o.key)} />
+            <span><strong>{o.label}</strong><small>{o.sub}</small></span>
+          </label>
+        ))}
+      </div>
+      {msg && <p className="muted">{msg}</p>}
+    </>
+  );
+}
+
 export function WorldPanel({ vault, pack, sessionId, onPack, onVault, onLocked, debug, onDebug, onSettings, layout, onLayout }: {
   vault: VaultInfo; pack: Pack | null; sessionId?: string; onPack: (p: Pack) => void;
   onVault: (v: VaultInfo) => void; onLocked: () => void; debug: boolean; onDebug: (on: boolean) => void;
@@ -306,6 +351,10 @@ export function WorldPanel({ vault, pack, sessionId, onPack, onVault, onLocked, 
           {sessionId && <SyncAvatars pack={pack} sessionId={sessionId} onPack={onPack} />}
         </>
       ) : <p className="muted">Chọn một phiên để xem thế giới.</p>}
+
+      <h2><IconPen size={18} /> Văn phong</h2>
+      <p className="muted">Độ dài và độ chi tiết của lời nhân vật khi gặp trực tiếp. Áp dụng cho mọi phiên trong vault này, từ lượt kế tiếp.</p>
+      <WriterStylePicker onSaved={onSettings} />
 
       <h2><IconChip size={18} /> Model</h2>
       <p className="muted">Áp dụng cho mọi phiên trong vault này, từ lượt kế tiếp.</p>

@@ -158,7 +158,8 @@ export function ModelSettings({ onSaved }: { onSaved: (settings: S) => void }) {
     setMsg('');
     try {
       // The legacy page stores every option in this one row: keep what this form does not show.
-      const next = { ...saved, ...form, extract_max_tokens: Math.max(900, Math.min(16000, Number(form.extract_max_tokens) || 3200)) };
+      const fresh = ((await api.settings()).data as S) || saved;
+      const next = { ...saved, ...fresh, ...form, extract_max_tokens: Math.max(900, Math.min(16000, Number(form.extract_max_tokens) || 3200)) };
       await api.saveSettings(next);
       setSaved(next);
       setForm(withDefaults(next));

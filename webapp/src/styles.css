@@ -602,3 +602,11 @@ button.ed-issue:hover { transform: translateX(2px); }
 .cd-av-menu button:hover { background: var(--surface-2); }
 .cd-av-menu button.danger { color: var(--danger, #c0392b); }
 .cd-av-err { position: absolute; top: calc(100% + 4px); left: 0; width: 200px; font-size: 12px; z-index: 5; }
+
+/* Văn phong picker (World tab) */
+.style-pick { display: grid; gap: 6px; margin: 6px 0 4px; }
+.style-pick label { display: flex; gap: 10px; align-items: flex-start; padding: 9px 12px; border: 1px solid var(--line); border-radius: 12px; cursor: pointer; background: var(--surface); }
+.style-pick label.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.style-pick input { margin-top: 3px; accent-color: var(--accent); }
+.style-pick span { display: flex; flex-direction: column; gap: 2px; }
+.style-pick small { color: var(--muted); font-size: 12.5px; line-height: 1.4; }

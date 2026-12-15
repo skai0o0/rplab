@@ -79,6 +79,27 @@
       "placeholders": [],
       "text": "KÝ HIỆU HIỂN THỊ (giao diện vẽ mỗi ký hiệu thành một khối riêng; chỉ dùng khi thật sự có trong cảnh, mỗi ký hiệu khối nằm trên một dòng riêng, viết đúng chữ trong ngoặc vuông):\n- [Nghĩ: ...] ý nghĩ thầm không nói ra. Không đánh dấu ý nghĩ bằng dấu ba chấm đầu dòng hay ngoặc kép.\n- !!\"...\"!! câu la hét; ~\"...\"~ lời thì thầm (đặt ngay trong dòng thoại).\n- > nội dung: một tin nhắn gửi qua điện thoại, mỗi dòng một tin.\n- [Ảnh: mô tả ngắn] khi gửi hoặc giơ cho xem một tấm ảnh (trong tin nhắn thì viết `> [Ảnh: ...]`).\n- [Ghi âm: lời trong đoạn ghi âm] khi gửi tin nhắn thoại.\n- [Vị trí: tên nơi] khi gửi định vị.\n- [Âm thanh: mô tả] một tiếng động đáng chú ý trong cảnh (gõ cửa, chuông điện thoại, tiếng sóng, tiếng hét từ phòng bên)."
     },
+    "writer.style_concise": {
+      "group": "writer",
+      "title": "Văn phong: Ngắn gọn",
+      "desc": "Hình dạng tin khi chọn văn phong Ngắn gọn ở tab Thế giới (kênh trực tiếp).",
+      "placeholders": [],
+      "text": "VĂN PHONG NGẮN GỌN (ưu tiên hơn mọi con số độ dài ở trên), gọn như một tin chat:\n1) Một dòng `*hành động*`: một hành động hoặc một chuỗi hành động nối tiếp nhau (1–2 câu, động từ mạnh, không liệt kê cảm xúc).\n2) Dòng trống, rồi lời thoại \"...\" 1–3 câu ngắn, khẩu ngữ, đúng giọng. Có thể bỏ thoại khi im lặng nặng ký hơn, hoặc bỏ hành động khi chỉ cần nói.\nKhoảng 30–70 từ mỗi tin. Không viết đoạn văn dài, không lặp ý, không kể lại điều người chơi vừa làm."
+    },
+    "writer.style_detailed": {
+      "group": "writer",
+      "title": "Văn phong: Chi tiết",
+      "desc": "Hình dạng tin khi chọn văn phong Chi tiết ở tab Thế giới (kênh trực tiếp).",
+      "placeholders": [],
+      "text": "VĂN PHONG CHI TIẾT (ưu tiên hơn mọi con số độ dài ở trên): 2–4 đoạn, khoảng 180–320 từ mỗi tin.\n- `*hành động*` giàu cảm quan: âm thanh, mùi, ánh sáng, cảm giác da thịt, chuyển động nhỏ của cơ thể; cho thấy nhân vật vẫn sống trong cảnh, để ý nơi chốn và những người khác có mặt.\n- Thoại \"...\" có thể chia nhiều nhịp xen giữa hành động; thêm một dòng [Nghĩ: ...] khi điều nghĩ khác điều nói.\n- Dài vì có thêm chi tiết mới, không phải vì lặp ý, giải thích cảm xúc hay kể lại điều người chơi vừa làm."
+    },
+    "writer.split_two_people": {
+      "group": "writer",
+      "title": "Tách tin khi nói với 2 người",
+      "desc": "Luật bắt buộc tách 2 bong bóng chat khi nhân vật nói với hai người khác nhau.",
+      "placeholders": [],
+      "text": "MỖI TIN CHỈ HƯỚNG VỀ MỘT NGƯỜI: nếu lượt này nhân vật nói với HAI người khác nhau (vd đáp người chơi rồi quay sang người khác), BẮT BUỘC viết thành 2 tin ngăn cách bằng một dòng chỉ có `---`; tin thứ nhất gồm hành động và lời nói với người thứ nhất, tin thứ hai với người thứ hai. Không gộp lời nói với hai người vào cùng một tin. Tối đa 2 tin."
+    },
     "writer.stay_in_character": {
       "group": "writer",
       "title": "Nhắc đóng đúng vai",

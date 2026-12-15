@@ -510,6 +510,9 @@ def compile_context_4zones(pack, state, history, dec, active_lore=None, v3_pack=
     # roleplayed best), with only the V4 facts and the markers the chat UI needs on top.
     v4 = isinstance(v3_pack, dict)
     v4_style = v4 and str(v3_pack.get("writer_layout") or "v2") == "v4"
+    # Văn phong chosen in the World tab: concise / neutral (the V2 shape) / detailed.
+    writer_style = str(v3_pack.get("writer_style") or "neutral") if v4 else "neutral"
+    in_person_shape = False
     chars = pack.get("characters") or {}
     cast = cast_by_id(pack)
     user = user_name_of(pack)
@@ -873,8 +876,7 @@ def compile_context_4zones(pack, state, history, dec, active_lore=None, v3_pack=
     else:
         # V4 has its own shape (action then dialogue, short, 2 messages for 2 people); legacy keeps its prompt.
         dir_lines.append(prompts.get_text("writer.v4_shape_in_person" if v4_style else "writer.channel_in_person"))
-        if v4 and not v4_style:
-            dir_lines.append("Nếu lượt này cần nói với HAI người khác nhau, có thể tách thành 2 tin bằng một dòng chỉ có `---` (tối đa 2 tin).")
+        in_person_shape = True
         if isinstance(v3_pack, dict):
             dir_lines.append(
                 "Nếu nhân vật đồng thời rút điện thoại nhắn riêng cho ai đó ngay trong lúc đang ở chung phòng, hãy tách phần tin nhắn sau một dòng trống (nêu rõ ngắn gọn đang nhắn cho ai rồi đặt từng dòng tin nhắn dưới dạng `> nội dung tin nhắn`, không ghi nhãn kỹ thuật)."
@@ -1054,6 +1056,12 @@ def compile_context_4zones(pack, state, history, dec, active_lore=None, v3_pack=
             tail_parts.append(f"Người chơi đang giao lời cho từng người sau: {names}. Cho mỗi người một phản hồi riêng.")
     else:
         tail_parts.append(prompts.get_text("writer.tail_narrator"))
+    if v4 and not v4_style and in_person_shape and sp in chars:
+        # Last words before the reply: they override the length in the checklist above.
+        style_key = {"concise": "writer.style_concise", "detailed": "writer.style_detailed"}.get(writer_style)
+        if style_key:
+            tail_parts.append(prompts.get_text(style_key))
+        tail_parts.append(prompts.get_text("writer.split_two_people"))
     z4_tail = "\n\n".join(tail_parts)
 
     # Long-term memory (beliefs, witnessed events) is a fact source, so both layouts keep it.
