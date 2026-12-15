@@ -37,6 +37,7 @@ sys.path.insert(0, ROOT_DIR)
 from fastapi import FastAPI, Request  # noqa: E402
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response, StreamingResponse  # noqa: E402
 
+from rplab.providers import spend  # noqa: E402
 from rplab.storage import vault  # noqa: E402
 from web import server as legacy  # noqa: E402
 
@@ -134,6 +135,19 @@ async def lock(request: Request) -> Response:
 async def status(request: Request) -> Response:
     v = opened_vault(request)
     return JSONResponse(vault.public_info(_ctx(v)) if v else {"open": False})
+
+
+@app.get("/v4/spend")
+async def spend_report(request: Request) -> Response:
+    """What this vault's model calls cost: today (local midnight), last 7 days, by purpose / model / route."""
+    v = opened_vault(request)
+    if not v:
+        return JSONResponse({"error": "Vault đang khóa."}, 401)
+    t = time.localtime()
+    midnight = time.mktime((t.tm_year, t.tm_mon, t.tm_mday, 0, 0, 0, 0, 0, -1))
+    def one(since: float) -> dict:
+        return legacy.db.spend_summary(since=since, vault_id=v["id"], owner=bool(v.get("owner")))
+    return JSONResponse({"today": one(midnight), "week": one(time.time() - 7 * 86400)})
 
 
 @app.post("/v4/vault/keys")
@@ -285,7 +299,8 @@ def _session_ids(request: Request, body: bytes) -> list[str]:
 HEARTBEAT_SECS = 10
 
 
-def run_legacy(method: str, path: str, headers: dict[str, str], body: bytes, ctx: dict | None) -> tuple[int, list, Iterator[bytes]]:
+def run_legacy(method: str, path: str, headers: dict[str, str], body: bytes, ctx: dict | None,
+               session_id: str | None = None) -> tuple[int, list, Iterator[bytes]]:
     """Run ``web.server.Handler`` for one request in a worker thread; stream its output."""
     q: queue.Queue = queue.Queue()
     head: dict[str, Any] = {"code": 200, "headers": []}
@@ -315,7 +330,7 @@ def run_legacy(method: str, path: str, headers: dict[str, str], body: bytes, ctx
 
     def work():
         try:
-            with vault.use(ctx):
+            with vault.use(ctx), spend.tag(session=session_id, route=path.split("?", 1)[0]):
                 (h.do_POST if method == "POST" else h.do_GET)()
         except Exception as e:  # pragma: no cover - surfaced to the client
             if not ready.is_set():
@@ -354,13 +369,14 @@ async def _bridge(request: Request) -> Response:
             return JSONResponse({"error": "Vault đang khóa."}, 401)
         return RedirectResponse("/app/")
     body = await request.body()
+    sids = _session_ids(request, body)
     with vault.use(_ctx(v)):
-        for sid in _session_ids(request, body):
+        for sid in sids:
             if not vault.may_access_session(sid):
                 return JSONResponse({"error": "Phiên này thuộc vault khác."}, 403)
     url_path = "/" if request.url.path == "/legacy" else request.url.path
     path = url_path + (("?" + request.url.query) if request.url.query else "")
-    code, headers, chunks = run_legacy(request.method, path, dict(request.headers), body, _ctx(v))
+    code, headers, chunks = run_legacy(request.method, path, dict(request.headers), body, _ctx(v), sids[0] if sids else None)
     hdrs = {k: val for k, val in headers if k.lower() not in ("content-length", "connection", "transfer-encoding")}
     media = hdrs.pop("Content-Type", None) or hdrs.pop("content-type", None)
     return StreamingResponse(chunks, status_code=code, headers=hdrs, media_type=media)
@@ -424,6 +440,7 @@ def main() -> None:
 
     legacy.db.init_db()
     vault.init()
+    spend.enable()
     uvicorn.run(app, host=a.host, port=a.port, proxy_headers=True, forwarded_allow_ips="127.0.0.1")
 
 

@@ -7,7 +7,7 @@ Hiển in the canteen). The eval scores two things separately:
   that Logic is allowed to pick from? (a miss here is a bank problem, not a prompt problem)
 - logic: did the model pick the expected delivery_state, targets, trigger, duration and movement?
 
-Usage (needs OPENROUTER_API_KEY in the environment or .env):
+Usage (needs OPENROUTER_API_KEY in the environment or .env; OPENROUTER_DEV_API_KEY wins when set):
     python -m rplab.pipeline.logic_eval --model deepseek/deepseek-v4.1-flash-1214 --reasoning medium
     python -m rplab.pipeline.logic_eval --retrieval-only
 """
@@ -242,4 +242,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    from rplab.providers import spend
+
+    with spend.dev_run("logic_eval"):
+        main()

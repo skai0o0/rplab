@@ -38,7 +38,7 @@ from rplab.pipeline import (  # noqa: E402
     v3_pipeline,
     writer as turn_writer,
 )
-from rplab.providers import llm  # noqa: E402
+from rplab.providers import llm, spend  # noqa: E402
 from rplab.storage import db, prompts, timeline as v3_timeline, vault_ctx  # noqa: E402
 
 ENV_PATHS = [os.path.join(ROOT_DIR, "..", ".env"), os.path.join(ROOT_DIR, ".env"), os.path.join(HERE, ".env")]
@@ -370,6 +370,7 @@ class Handler(BaseHTTPRequestHandler):
             return buf, su_ev
 
         def worker():
+            spend.set_purpose("summary")
             try:
                 end, header, smsgs = group.summary_messages(pack, state, history, end_override=end_override)
                 summ, su = _run_summary_call(smsgs, 900, 0.3)
@@ -410,6 +411,7 @@ class Handler(BaseHTTPRequestHandler):
         hist_cp = copy.deepcopy(history)
 
         def worker():
+            spend.set_purpose("memory_atoms")
             try:
                 ext_fn = lambda sys_p, u_txt: group.extract_json(
                     key, extract_model, sys_p, u_txt, max_tokens=1200, reasoning="off",
@@ -438,6 +440,7 @@ class Handler(BaseHTTPRequestHandler):
         hist_cp = copy.deepcopy(history)
 
         def worker():
+            spend.set_purpose("scene_summary")
             try:
                 ext_fn = None
                 if group.has_extract_auth(key, extract_model):
@@ -1918,6 +1921,7 @@ def main():
         ENV_PATHS[:] = [env_path]
     host = "0.0.0.0" if a.listen else a.host
     db.init_db()
+    spend.enable()
     try:
         srv = ExclusiveThreadingHTTPServer((host, a.port), Handler)
     except OSError as e:

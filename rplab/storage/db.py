@@ -176,6 +176,24 @@ def init_db(db_path: str | None = None) -> str:
                     CREATE INDEX IF NOT EXISTS idx_memory_atoms_session
                         ON memory_atoms(session_id, turn_id);
 
+                    CREATE TABLE IF NOT EXISTS spend_ledger (
+                        ts REAL NOT NULL,
+                        vault_id TEXT,
+                        session_id TEXT,
+                        route TEXT,
+                        purpose TEXT,
+                        model TEXT,
+                        provider TEXT,
+                        prompt_tokens INTEGER,
+                        cached_tokens INTEGER,
+                        completion_tokens INTEGER,
+                        reasoning_tokens INTEGER,
+                        cost REAL,
+                        ok INTEGER NOT NULL DEFAULT 1,
+                        gen_id TEXT
+                    );
+                    CREATE INDEX IF NOT EXISTS idx_spend_ledger_ts ON spend_ledger(ts);
+
                     CREATE TABLE IF NOT EXISTS message_reactions (
                         session_id TEXT NOT NULL,
                         turn_id INTEGER NOT NULL,
@@ -1324,3 +1342,49 @@ def set_pack_avatars(session_id: str, avatars: dict[str, str | None], *, db_path
                 meta.pop("avatar", None)
         conn.execute("UPDATE sessions SET pack_json=? WHERE id=?", (_dumps(pack), session_id))
         return pack
+
+
+SPEND_COLUMNS = (
+    "ts", "vault_id", "session_id", "route", "purpose", "model", "provider", "prompt_tokens",
+    "cached_tokens", "completion_tokens", "reasoning_tokens", "cost", "ok", "gen_id",
+)
+
+
+def record_spend(row: dict, *, db_path: str | None = None) -> None:
+    """Append one paid-call row (see ``rplab.providers.spend``)."""
+    with _LOCK, _db(db_path) as conn:
+        conn.execute(
+            f"INSERT INTO spend_ledger ({', '.join(SPEND_COLUMNS)}) VALUES ({', '.join('?' * len(SPEND_COLUMNS))})",
+            tuple(row.get(c) for c in SPEND_COLUMNS),
+        )
+
+
+def spend_summary(*, since: float, vault_id: str | None = None, owner: bool = True,
+                  db_path: str | None = None) -> dict:
+    """Totals since ``since`` grouped by purpose, model and route.
+
+    ``owner`` sees rows without a vault too (the server's own .env key); another vault sees only its rows.
+    """
+    where, args = "ts >= ?", [since]
+    if vault_id is not None:
+        where += " AND (vault_id = ? OR vault_id IS NULL)" if owner else " AND vault_id = ?"
+        args.append(vault_id)
+    sums = ("COUNT(*) AS calls, COALESCE(SUM(cost), 0) AS cost, COALESCE(SUM(prompt_tokens), 0) AS prompt_tokens, "
+            "COALESCE(SUM(cached_tokens), 0) AS cached_tokens, COALESCE(SUM(completion_tokens), 0) AS completion_tokens, "
+            "COALESCE(SUM(reasoning_tokens), 0) AS reasoning_tokens, SUM(1 - ok) AS failed")
+    with _LOCK, _db(db_path) as conn:
+        def grouped(col: str) -> list[dict]:
+            rows = conn.execute(
+                f"SELECT {col} AS name, {sums} FROM spend_ledger WHERE {where} GROUP BY {col} ORDER BY cost DESC",
+                args,
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+        total = dict(conn.execute(f"SELECT {sums} FROM spend_ledger WHERE {where}", args).fetchone())
+        return {
+            "since": since,
+            "total": total,
+            "by_purpose": grouped("purpose"),
+            "by_model": grouped("model"),
+            "by_route": grouped("route"),
+        }

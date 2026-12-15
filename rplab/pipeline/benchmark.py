@@ -358,4 +358,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    from rplab.providers import spend
+
+    with spend.dev_run("benchmark"):
+        main()

@@ -9,6 +9,7 @@ import time
 import urllib.error
 import urllib.request
 
+from rplab.providers import spend
 from rplab.storage import prompts
 from rplab import schemas as rpformat
 
@@ -172,6 +173,7 @@ def judge(
     for attempt in range(3):
         try:
             d = json.loads(urllib.request.urlopen(req, timeout=60).read())
+            spend.record(d.get("usage"), model=model, kind="judge", gen_id=d.get("id"))
             probs = {k: float(d["answers"][k]["noul"]) for k in questions if k in criteria_cfg}
             user_led = float(d["answers"].get(AUX_USER_LED, {}).get("noul", 0))
             failed = _failed_from_probs(probs, threshold, eff_skip, criteria_cfg=criteria_cfg)

@@ -7,6 +7,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from rplab.providers import spend
 from rplab.storage import vault_ctx
 
 from rplab.pipeline import request_budget as rb
@@ -215,32 +216,40 @@ def stream_openai(msgs, o, env_fn=None, open_stream_fn=None):
     if prov == "openrouter":
         headers["X-Title"] = "RP Lab"
     resp = _open_stream(url, body, headers)
-    usage, provider_name = {}, None
-    for data in sse_lines(resp):
-        if data == "[DONE]":
-            break
-        try:
-            j = json.loads(data)
-        except json.JSONDecodeError:
-            continue
-        if j.get("error"):
-            raise RuntimeError(json.dumps(j["error"], ensure_ascii=False)[:1500])
-        provider_name = j.get("provider") or provider_name
-        for ch in j.get("choices") or []:
-            dl = ch.get("delta") or {}
-            rs = dl.get("reasoning") or dl.get("reasoning_content")
-            if rs:
-                yield {"type": "reasoning", "text": rs}
-            if dl.get("content"):
-                yield {"type": "content", "text": dl["content"]}
-            if ch.get("finish_reason") == "length":
-                yield {"type": "notice", "text": "Bị cắt vì chạm Max tokens (token suy nghĩ cũng tính vào đây) — tăng Max tokens rồi tạo lại."}
-            elif ch.get("finish_reason") == "content_filter":
-                yield {"type": "notice", "text": "Bị chặn: content_filter"}
-        if j.get("usage"):
-            usage = j["usage"]
+    usage, provider_name, gen_id = {}, None, None
+    try:
+        for data in sse_lines(resp):
+            if data == "[DONE]":
+                break
+            try:
+                j = json.loads(data)
+            except json.JSONDecodeError:
+                continue
+            if j.get("error"):
+                raise RuntimeError(json.dumps(j["error"], ensure_ascii=False)[:1500])
+            provider_name = j.get("provider") or provider_name
+            gen_id = j.get("id") or gen_id
+            for ch in j.get("choices") or []:
+                dl = ch.get("delta") or {}
+                rs = dl.get("reasoning") or dl.get("reasoning_content")
+                if rs:
+                    yield {"type": "reasoning", "text": rs}
+                if dl.get("content"):
+                    yield {"type": "content", "text": dl["content"]}
+                if ch.get("finish_reason") == "length":
+                    yield {"type": "notice", "text": "Bị cắt vì chạm Max tokens (token suy nghĩ cũng tính vào đây) — tăng Max tokens rồi tạo lại."}
+                elif ch.get("finish_reason") == "content_filter":
+                    yield {"type": "notice", "text": "Bị chặn: content_filter"}
+            if j.get("usage"):
+                usage = j["usage"]
+    except BaseException:
+        # Stopped, regenerated or failed mid-stream: the provider still bills what it generated.
+        spend.record(usage, model=body.get("model"), provider=provider_name, kind="writer", ok=False, gen_id=gen_id)
+        raise
     det = usage.get("completion_tokens_details") or {}
+    spend.record(usage, model=body.get("model"), provider=provider_name, kind="writer", gen_id=gen_id)
     yield {"type": "usage", "provider": provider_name, "prompt_tokens": usage.get("prompt_tokens"),
+           "cached_tokens": spend.cached_tokens(usage),
            "completion_tokens": usage.get("completion_tokens"), "reasoning_tokens": det.get("reasoning_tokens"),
            "cost": usage.get("cost")}
 
@@ -384,7 +393,9 @@ def stream_gemini(msgs, o, env_fn=None, open_stream_fn=None):
         why_empty = "chỉ có thought, chưa xuất content" if had_thought else "stream không có candidate/text nào"
         yield {"type": "notice", "text": f"Gemini kết thúc stream rỗng ({why_empty})"}
     cost = 0.0 if (is_byom and str(version).startswith("chatgpt-sub/")) else None
+    spend.record({**usage, "cost": cost}, model=version, provider=prov, kind="writer")
     yield {"type": "usage", "provider": f"{prov}/{version}", "prompt_tokens": usage.get("promptTokenCount"),
+           "cached_tokens": spend.cached_tokens(usage),
            "completion_tokens": usage.get("candidatesTokenCount"), "reasoning_tokens": usage.get("thoughtsTokenCount"),
            "cost": cost}
 

@@ -15,6 +15,7 @@ from contextlib import closing
 from typing import Any, Callable
 
 from rplab.pipeline import request_budget as rb
+from rplab.providers import spend
 from rplab.domains.pools import (
     ACTION_DURATION_POOL,
     INTERACTION_STATE_POOL,
@@ -213,6 +214,7 @@ class OpenRouterEmbedder:
         self.total_tokens += tokens
         self.total_cost += cost
         self.total_ms += elapsed_ms
+        spend.record(usage, model=getattr(self, "model", None), kind="embed")
         rb.record_embedding_usage(
             tokens=tokens or None,
             cost=cost or None,

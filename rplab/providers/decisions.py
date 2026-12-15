@@ -19,6 +19,7 @@ from rplab.domains.constants import (
 )
 from rplab.domains.pronouns import cast_by_id, user_name_of
 from rplab.domains.relationships import relationship_evidence
+from rplab.providers import spend
 from rplab.storage import prompts
 from rplab import schemas as rpformat
 
@@ -40,7 +41,12 @@ def _post_headers(url, headers, body, timeout=60):
         try:
             rb.before_send()
             result = json.loads(urllib.request.urlopen(req, timeout=timeout).read())
-            rb.record_usage(result.get("usage") if isinstance(result, dict) else None)
+            usage = result.get("usage") if isinstance(result, dict) else None
+            rb.record_usage(usage)
+            spend.record(
+                usage, model=body.get("model"), provider=(result or {}).get("provider"),
+                kind="decision" if "/decisions" in url else "extract", gen_id=(result or {}).get("id"),
+            )
             return result
         except rb.BudgetExceeded:
             raise

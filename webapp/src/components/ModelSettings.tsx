@@ -1,5 +1,5 @@
 import { useEffect, useId, useState } from 'react';
-import { api } from '../api';
+import { api, type SpendSummary } from '../api';
 import { IconRegen } from './Icons';
 
 /** Model routing for the 3-role turn (Writer, Decision, Logic) plus embeddings, saved per vault. */
@@ -101,6 +101,42 @@ function Text({ label, value, onChange, type = 'text', placeholder }: {
   );
 }
 
+const PURPOSE: Record<string, string> = {
+  writer: 'Writer', logic: 'Logic', decision: 'Decision', sensor: 'Vị trí', embed: 'Embedding', extract: 'Trích JSON',
+  memory_atoms: 'Ký ức nền', scene_summary: 'Tóm tắt cảnh', summary: 'Tóm tắt', judge: 'Chấm',
+};
+const usd = (v: number) => '$' + (Number(v) || 0).toFixed(4);
+
+/** Money actually spent by this vault's model calls (server ledger: every call, retries and stops included). */
+function SpendCard() {
+  const [data, setData] = useState<{ today: SpendSummary; week: SpendSummary } | null>(null);
+  const [err, setErr] = useState('');
+  useEffect(() => { api.spend().then(setData).catch(e => setErr((e as Error).message)); }, []);
+  if (err) return <p className="muted">Chi phí: {err}</p>;
+  if (!data) return null;
+  const rows = data.week.by_purpose;
+  return (
+    <>
+      <h3>Chi phí</h3>
+      <p className="muted">Hôm nay {usd(data.today.total.cost)} · {data.today.total.calls} lượt gọi — 7 ngày {usd(data.week.total.cost)}</p>
+      {rows.length > 0 && (
+        <table className="dbg-tbl">
+          <tbody>
+            {rows.map(r => (
+              <tr key={r.name || '-'}>
+                <th>{PURPOSE[r.name || ''] || r.name || '—'}</th>
+                <td>{usd(r.cost)}</td>
+                <td>{r.calls} lượt{r.failed ? ` (${r.failed} hỏng/dừng)` : ''}</td>
+                <td>{r.prompt_tokens ? `cache ${Math.round((r.cached_tokens / r.prompt_tokens) * 100)}%` : ''}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </>
+  );
+}
+
 export function ModelSettings({ onSaved }: { onSaved: (settings: S) => void }) {
   const [saved, setSaved] = useState<S | null>(null);
   const [form, setForm] = useState<S>({});
@@ -138,11 +174,12 @@ export function ModelSettings({ onSaved }: { onSaved: (settings: S) => void }) {
   const exProv = form.extract_provider;
   return (
     <div className="ms">
+      <SpendCard />
       <h3>Writer (viết lời nhân vật)</h3>
       <Select label="Nhà cung cấp" value={form.provider} options={PROVIDERS} onChange={set('provider')} />
       <ModelInput label="Model" value={form.model || ''} onChange={set('model')} provider={form.provider} />
       {form.provider === 'openrouter' && (
-        <Text label="Provider OpenRouter (tuỳ chọn)" value={form.or_providers || ''} onChange={set('or_providers')} placeholder="Tự động, ví dụ nextbit" />
+        <Text label="Provider OpenRouter (tuỳ chọn)" value={form.or_providers || ''} onChange={set('or_providers')} placeholder="Tự động, ví dụ inferact-vllm" />
       )}
       {form.provider === 'custom' && (
         <Text label="Base URL" value={form.base_url || ''} onChange={set('base_url')} placeholder="https://api.example.com/v1" />

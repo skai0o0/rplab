@@ -7,6 +7,8 @@ import math
 import time
 from contextlib import contextmanager
 
+from rplab.providers import spend
+
 _LLM_ROLES = ("logic", "decision", "writer")
 _turn = contextvars.ContextVar("rplab_v3_request_budget", default=None)
 _role = contextvars.ContextVar("rplab_v3_request_role", default=None)
@@ -92,12 +94,14 @@ def turn(limit: int = 3, decision_rounds: int = 1):
 @contextmanager
 def role(name: str):
     if current() is None:
-        yield
+        with spend.purpose(name):
+            yield
         return
     token = _role.set(name)
     started = time.monotonic()
     try:
-        yield
+        with spend.purpose(name):
+            yield
     finally:
         _role.reset(token)
         elapsed = (time.monotonic() - started) * 1000

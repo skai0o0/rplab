@@ -27,7 +27,14 @@ export type LoreBook = {
   entries: { id: string; title: string; kind: string; on: string; keys: string[] }[];
 };
 
+export type SpendRow = {
+  name: string | null; calls: number; cost: number; prompt_tokens: number; cached_tokens: number;
+  completion_tokens: number; reasoning_tokens: number; failed: number;
+};
+export type SpendSummary = { total: SpendRow; by_purpose: SpendRow[]; by_model: SpendRow[]; by_route: SpendRow[] };
+
 export const api = {
+  spend: () => fetch('/v4/spend').then(r => json<{ today: SpendSummary; week: SpendSummary }>(r)),
   vaultStatus: () => fetch('/v4/vault/status').then(r => json<VaultInfo>(r)),
   unlock: (key: string) => post('/v4/vault/unlock', { key }).then(r => json<VaultInfo>(r)),
   lock: () => post('/v4/vault/lock', {}).then(r => json<VaultInfo>(r)),

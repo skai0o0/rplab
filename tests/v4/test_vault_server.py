@@ -44,6 +44,22 @@ class VaultServerTests(unittest.TestCase):
             self.assertEqual(r.status_code, 200, r.text)
         return c
 
+    def test_spend_report_is_per_vault(self):
+        from rplab.providers import spend
+        from rplab.storage import vault_ctx
+
+        spend.enable()
+        self.addCleanup(spend.disable)
+        spend.record({"cost": 0.5}, model="owner-model")  # the server's own .env key
+        with vault_ctx.use({"id": self.friend_id, "owner": False, "keys": {}}), spend.purpose("writer"):
+            spend.record({"cost": 0.25, "prompt_tokens": 100}, model="friend-model")
+        self.assertEqual(self.client().get("/v4/spend").status_code, 401)
+        friend = self.client(FRIEND_KEY).get("/v4/spend").json()
+        self.assertAlmostEqual(friend["today"]["total"]["cost"], 0.25)
+        self.assertEqual(friend["week"]["by_purpose"][0]["name"], "writer")
+        owner = self.client(OWNER_KEY).get("/v4/spend").json()
+        self.assertAlmostEqual(owner["week"]["total"]["cost"], 0.5)
+
     def test_locked_requests_are_refused(self):
         c = self.client()
         self.assertEqual(c.get("/api/db/sessions").status_code, 401)
