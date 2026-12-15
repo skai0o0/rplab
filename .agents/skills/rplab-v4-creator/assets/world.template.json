@@ -196,7 +196,7 @@
       },
       "voice": {
         "dialect": "Nam Bộ",
-        "tone": "Câu ngắn, nhịp chậm, hay bỏ lửng cuối câu; khi vui thì nói nhanh hơn và cười khẽ.",
+        "tone": "Câu ngắn, nhịp chậm, trả lời cụt; khi vui thì nói nhanh hơn và cười khẽ.",
         "pronoun_defaults": {
           "close_peer": {
             "self": "tui",

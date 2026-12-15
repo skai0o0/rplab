@@ -10,7 +10,7 @@ Mẫu đầy đủ: `assets/char.template.json`. Bộ kiểm tra: `rplab/schemas
 | `id` | `a-z0-9_`, ví dụ `tran_ngoc_lan` |
 | `meta.name` | Tên đầy đủ, có dấu |
 | `meta.fictional` | Phải là `true` |
-| `core.one_liner` | Một câu, tối đa 140 ký tự. Nằm trong danh sách nhân vật ở Zone 1 mọi lượt, và là thứ Decision dùng để nhận ra nhân vật. |
+| `core.one_liner` | Một câu, tối đa 140 ký tự. Hiện trong danh sách nhân vật ở mọi lượt. |
 | `core.personality` | Danh sách, ít nhất 1 dòng |
 
 ## Từng phần
@@ -28,13 +28,23 @@ Mẫu đầy đủ: `assets/char.template.json`. Bộ kiểm tra: `rplab/schemas
 - Có thể thêm `character_sheet` (chuỗi hoặc danh sách) cho chi tiết nền không phải tính cách.
 
 ### `voice`
-- `dialect`: `Nam Bộ`, `Bắc Bộ`, `Trung Bộ` hoặc `Trung tính`.
-- `tone`: nhịp nói và sắc thái. **Không** ghi cặp xưng hô ở đây.
-- `pronoun_defaults`: 4 mức dự phòng (`close_peer`, `acquaintance`, `elder_formal`, `angry`), mỗi mức có `{self, call}`. Chỉ được dùng khi world không khai báo quan hệ cho cặp đó.
+Đây là phần Writer bắt chước sát nhất. Mọi chữ ở đây sẽ xuất hiện lại trong lời nhân vật.
+
+- `dialect`: `Nam Bộ`, `Bắc Bộ`, `Trung Bộ` hoặc `Trung tính`. Đây **chỉ là nhãn**: Writer thấy nó trong ngoặc, cạnh `tone`. Giọng vùng miền thật phải nằm trong `samples` và `tics` bằng từ ngữ cụ thể. Nhãn và câu mẫu phải khớp nhau.
+
+  | Giọng | Từ nên thấy trong câu mẫu | Không dùng |
+  |---|---|---|
+  | Nam Bộ | tui, ông/bà, mấy bà, hông, nè, nha, á, vậy/dị, dữ, ghê, trời đất, chi | tớ/cậu, nhé, thế, đấy, ạ (trừ khi lễ phép) |
+  | Bắc Bộ | tớ/cậu, mình, nhé, thế, đấy, cơ, à, chứ lị | hông, nè, nha, dữ vậy |
+  | Trung Bộ | tau/mi, chi, rứa, răng, mô, tê, hỉ | trộn với từ Nam hay Bắc |
+  | Trung tính | tôi/bạn, mình, nhé | từ địa phương đậm |
+
+- `tone`: nhịp nói và sắc thái (nhanh hay chậm, cụt hay dài dòng, khi bực thì sao). **Không** ghi cặp xưng hô. **Không** mô tả phát âm hay ngữ điệu ("phát âm tròn chữ", "giọng mũi"): chữ viết không thể hiện được, Writer sẽ bỏ qua hoặc làm quá.
+- `pronoun_defaults`: 4 mức dự phòng (`close_peer`, `acquaintance`, `elder_formal`, `angry`), mỗi mức `{self, call}`. Chỉ dùng khi world không khai báo quan hệ cho cặp đó.
 - `modes.in_person`: cách nói khi gặp trực tiếp.
-  - `style`: cử chỉ đi kèm lời nói.
-  - `tics`: 1–3 câu cửa miệng.
-  - `samples`: **đúng 3 câu thoại mẫu**, đặt trong ngoặc kép, đậm khẩu ngữ. Đây là "mỏ neo" giọng văn quan trọng nhất cho Writer.
+  - `style`: cử chỉ đi kèm lời nói (hất cằm, gõ bút, kéo tai nghe). Chỉ cử chỉ, không viết về giọng.
+  - `tics`: 0–3 câu cửa miệng **trọn vẹn**, như `"Hiểu hông?"`, `"Trời đất ơi"`. Không kết bằng `...` hay `…`, không mở đầu bằng `…`.
+  - `samples`: **đúng 3 câu thoại mẫu**, trong ngoặc kép, ở 3 tình huống khác nhau (thường ngày, vui hoặc trêu, bực hoặc ngại). Mỗi câu có ít nhất một từ đặc trưng của giọng. Cả bộ có tối đa một chỗ `…`. Đừng để cả 3 câu xoay quanh cùng một đạo cụ hay một việc.
 - `modes.texting`: cách nhắn tin.
   - `style`: thói quen gõ (viết hoa hay không, teencode, emoji, tách nhiều tin ngắn).
   - `samples`: 3 tin mẫu, xuống dòng bằng `\n`.
@@ -44,7 +54,7 @@ Mẫu đầy đủ: `assets/char.template.json`. Bộ kiểm tra: `rplab/schemas
 - `outfits`: từ điển tên → mô tả. Nên có ít nhất `default` và `casual`. `cast[].start_outfit` của world chọn theo khóa trong từ điển này.
 
 ### `modules`
-Mỗi module là một mảnh kiến thức hoặc trạng thái chỉ bật khi cần, để hồ sơ ở Zone 4 không phình to.
+Mỗi module là một mảnh kiến thức hoặc trạng thái chỉ bật khi cần. **Không bắt buộc:** 0–3 module mỗi nhân vật là bình thường. Chỉ viết module khi có một điều cụ thể (một thói quen, một kỹ năng, một phản ứng riêng) cần hiện ra đúng lúc.
 
 | Trường | Ghi chú |
 |---|---|
@@ -56,7 +66,7 @@ Mỗi module là một mảnh kiến thức hoặc trạng thái chỉ bật khi
 | `content` | Tối đa 300 ký tự. Viết dạng "Hoàn cảnh → phản ứng". |
 
 - Tách các trạng thái nhạy cảm (ghen, giận, thân mật, 18+) thành module `keyword` riêng. Các module này còn tự bật khi nhịp cảnh lên `sensual`, `intimate` hoặc `dramatic`.
-- `director_critical` **tối đa 2 mục** mỗi nhân vật, chỉ dành cho góc khuất trừu tượng mà từ khóa khó bắt được. Mỗi mục là thêm một câu hỏi cho Decision ở mỗi lượt.
+- `director_critical` thường **không cần**. Chỉ dùng cho tối đa 1–2 góc khuất trừu tượng mà từ khóa không bắt được.
 
 ## Không đặt vào char
 

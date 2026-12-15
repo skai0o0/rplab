@@ -36,7 +36,7 @@ V4 **không** nhận World Info của SillyTavern. Muốn dùng lại nội dung
 
 ## Chọn kiểu bật
 
-- `always`: lượt nào cũng có. Nếu không có `about`/`require` và ai cũng biết, mục nằm ở Zone 1 và được cache. Chỉ dùng cho văn phong, thuật ngữ và quy tắc thật sự chung. Giữ tổng các mục `always` dưới nửa ngân sách (khoảng 750 token).
+- `always`: lượt nào cũng có. Nếu không có `about`/`require` và ai cũng biết, mục nằm ở phần đầu prompt và được cache. Chỉ dùng cho văn phong, thuật ngữ và quy tắc thật sự chung. Giữ tổng các mục `always` dưới nửa ngân sách (khoảng 750 token).
 - `mention`: kiểu mặc định cho sự thật về người, nơi chốn, đồ vật. Chọn `keys` là từ người chơi hay gõ, gồm cả biệt danh. Thêm `sticky: 2` cho chủ đề có thể kéo dài vài tin.
 - `scene`: cho thứ phụ thuộc hoàn cảnh chứ không phụ thuộc lời nói. Ví dụ: cách một nhân vật nhắn tin (`about: char:x`, `require.channel: texting`), hay quy tắc chỉ đúng khi cảnh lên `intimate`.
 

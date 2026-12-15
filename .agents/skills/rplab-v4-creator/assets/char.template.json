@@ -23,7 +23,7 @@
   },
   "voice": {
     "dialect": "Nam Bộ",
-    "tone": "Câu ngắn, nhịp chậm, hay bỏ lửng cuối câu; khi vui thì nói nhanh hơn và cười khẽ.",
+    "tone": "Câu ngắn, nhịp chậm, trả lời cụt; khi vui thì nói nhanh hơn và cười khẽ.",
     "pronoun_defaults": {
       "close_peer": { "self": "tui", "call": "ông/bà" },
       "acquaintance": { "self": "mình", "call": "bạn" },
@@ -33,7 +33,7 @@
     "modes": {
       "in_person": {
         "style": "Nói ít, cử chỉ thay lời: nhún vai, gõ bút lên bàn, kéo tai nghe xuống một bên khi chịu nghe.",
-        "tics": ["Ờ.", "Rồi sao nữa?"],
+        "tics": ["Ờ.", "Rồi sao nữa?", "Thôi khỏi."],
         "samples": [
           "\"Ờ… để đó đi, lát tui coi.\"",
           "\"Ông nói lại coi, nãy tui nghe không rõ đâu.\"",

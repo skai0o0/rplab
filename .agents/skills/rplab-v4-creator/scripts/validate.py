@@ -25,6 +25,13 @@ from rplab.schemas.world import bootstrap_session, load_world  # noqa: E402
 
 ID = re.compile(r"^[a-z0-9_]+$")
 CHANNELS = ("in_person", "dm_text", "group_text")
+ELLIPSIS = re.compile(r"\.\.\.|…")
+SOUND_WORDS = re.compile(r"phát âm|tròn chữ|ngữ điệu|giọng mũi", re.I)
+# Words that give away another region's speech; a dialect label with these samples sends mixed signals.
+FOREIGN_WORDS = {
+    "Nam Bộ": re.compile(r"(?<!\w)(tớ|cậu|nhé|đấy|thế à|chứ lị)(?!\w)", re.I),
+    "Bắc Bộ": re.compile(r"(?<!\w)(hông|nè|nha|dữ vậy|tui)(?!\w)", re.I),
+}
 
 
 class Report:
@@ -60,7 +67,10 @@ def check_char(c: dict, r: Report, where="") -> None:
         n = len((modes.get(mode) or {}).get("samples") or [])
         if n < 3:
             r.warn(f"{p}: voice.modes.{mode}.samples có {n} câu (nên 3)")
+    check_voice(c.get("voice") or {}, r, p)
     mods = c.get("modules") or []
+    if len(mods) > 3:
+        r.warn(f"{p}: {len(mods)} module (thường 0–3 là đủ; chỉ giữ những điều cụ thể cần bật đúng lúc)")
     mids = [m.get("id") for m in mods]
     for m in mods:
         mid = m.get("id") or "?"
@@ -75,6 +85,28 @@ def check_char(c: dict, r: Report, where="") -> None:
     crit = sum(1 for m in mods if m.get("activation") == "director_critical")
     if crit > 2:
         r.warn(f"{p}: {crit} module director_critical (tối đa 2, mỗi cái thêm câu hỏi cho Decision)")
+
+
+def check_voice(voice: dict, r: Report, p: str) -> None:
+    """The writer copies voice fields literally: flag what it would copy badly."""
+    ip = ((voice.get("modes") or {}).get("in_person") or {})
+    for t in ip.get("tics") or []:
+        t = str(t).strip().strip('"')
+        if ELLIPSIS.search(t[:1] + t[-3:]):
+            r.warn(f"{p}: tic {t!r} có dấu ba chấm ở đầu/cuối; Writer sẽ chèn \"...\" khắp lời thoại. Viết thành câu trọn vẹn.")
+    samples = [str(x) for x in ip.get("samples") or []]
+    if sum(len(ELLIPSIS.findall(x)) for x in samples) > 1:
+        r.warn(f"{p}: câu mẫu in_person có nhiều dấu ba chấm; cả bộ chỉ nên có tối đa một chỗ ngập ngừng.")
+    if any(x.lstrip('"“ ').startswith(("…", "...")) for x in samples):
+        r.warn(f"{p}: câu mẫu mở đầu bằng dấu ba chấm; giao diện hiểu dòng mở đầu bằng \"… \" là ý nghĩ thầm.")
+    for field, text in (("tone", voice.get("tone")), ("modes.in_person.style", ip.get("style"))):
+        if text and SOUND_WORDS.search(str(text)):
+            r.warn(f"{p}: voice.{field} mô tả phát âm/ngữ điệu, chữ viết không thể hiện được. Đưa từ ngữ thật vào samples.")
+    clash = FOREIGN_WORDS.get(str(voice.get("dialect") or ""))
+    if clash:
+        hits = sorted({m.group(1).lower() for x in samples + [str(t) for t in ip.get("tics") or []] for m in clash.finditer(x)})
+        if hits:
+            r.warn(f"{p}: dialect {voice['dialect']} nhưng câu mẫu dùng {', '.join(hits)}. Sửa câu mẫu, hoặc ghi lý do nói khác vùng vào voice.tone.")
 
 
 def check_world(w: dict, r: Report) -> dict | None:
@@ -96,6 +128,10 @@ def check_world(w: dict, r: Report) -> dict | None:
         r.warn("rules.writing_style dài hơn 500 ký tự")
 
     locs = w.get("locations") or {}
+    if len(locs) > 20:
+        r.warn(f"locations có {len(locs)} nơi; 5–15 nơi cảnh thật sự diễn ra là đủ, engine tự tạo nơi mới khi cần")
+    if len(w.get("lore") or []) > 8:
+        r.warn(f"lore có {len(w['lore'])} mục; thường 2–6 mục là đủ")
     roots = [k for k, v in locs.items() if not (v or {}).get("parent")]
     if len(roots) != 1:
         r.err(f"locations phải có đúng 1 node gốc (parent null), đang có {len(roots)}: {', '.join(roots)}")
@@ -160,6 +196,8 @@ def check_world(w: dict, r: Report) -> dict | None:
         for b, edge in (row or {}).items():
             if b not in allowed:
                 r.err(f"relationships.edges.{a}.{b}: không phải nhân vật hay user")
+            if len(str((edge or {}).get("tag") or "")) > 140:
+                r.warn(f"relationships.edges.{a}.{b}.tag dài {len(edge['tag'])} ký tự; tag hiện ở mọi lượt hai người có mặt, giữ một câu ngắn")
             if not ((edge or {}).get("default") or {}).get("ref_3rd"):
                 r.warn(f"relationships.edges.{a}.{b}: thiếu default.ref_3rd")
     for f in w.get("initial_facts") or []:

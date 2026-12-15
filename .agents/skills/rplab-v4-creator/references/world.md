@@ -12,7 +12,7 @@ relationships, initial_facts, opening
 ## `meta`, `rules`, `user`
 - `meta.name`: tên thế giới. `meta.genre`: thể loại.
 - `rules.writing_style`: tối đa 500 ký tự. Mô tả thẳng gu văn: câu dài hay ngắn, mức khẩu ngữ, cách đặt thoại.
-- `rules.world_rules`: 3–6 luật ngắn, luôn nằm ở Zone 1. Nên giữ luật "mọi nhân vật hư cấu và đã trưởng thành" nếu thế giới đúng như vậy.
+- `rules.world_rules`: 3–6 luật ngắn, lượt nào cũng có. Nên giữ luật "mọi nhân vật hư cấu và đã trưởng thành" nếu thế giới đúng như vậy.
 - `user`: `id` luôn là `"user"`, kèm `name`, `aliases` và `persona` (vai của người chơi trong thế giới này).
 
 ## `clock`
@@ -41,14 +41,16 @@ Các giá trị `barrier`, quyết định phòng bên nghe được gì:
 | `closed_curtain_glass` | Kính kéo rèm, vách ngăn mỏng | Lõm bõm |
 | `soundproof_locked` | Đóng kín, cách âm | Không |
 
-Chỉ khai báo những nơi quan trọng với câu chuyện. Khi nhân vật đi tới nơi chưa có trên bản đồ, engine tự tạo địa điểm mới và đặt vào cây.
+Chỉ khai báo **5–15 nơi** cảnh sẽ thật sự diễn ra. Khi nhân vật đi tới nơi chưa có trên bản đồ, engine tự tạo địa điểm mới và đặt vào cây. Bản đồ dài không làm nhân vật nhập vai hay hơn; Writer chỉ thấy tên nơi đang đứng.
 
 ## `lore`: kiến thức đi kèm thế giới
+
+Thường 2–6 mục là đủ. Mỗi mục là điều nhân vật cần biết để nói đúng, không phải bài giới thiệu địa danh.
 
 | Trường | Ghi chú |
 |---|---|
 | `id`, `title`, `content` | `content` là sự thật khách quan, ngắn |
-| `activation` | Một trong ba kiểu:<br>`constant`: luôn ở Zone 1. Chỉ 2–4 mục thật sự nền tảng.<br>`keyword`: bật khi có từ khóa trong vài tin gần nhất, hoặc khi đứng ở địa điểm có `lore_ids` trỏ tới.<br>`director`: Decision tự quyết định bật dựa vào `when`. |
+| `activation` | Một trong ba kiểu:<br>`constant`: lượt nào cũng có. Chỉ 1–3 mục thật sự nền tảng.<br>`keyword`: bật khi có từ khóa trong vài tin gần nhất, hoặc khi đứng ở địa điểm có `lore_ids` trỏ tới.<br>`director`: Decision tự quyết định bật dựa vào `when`. |
 | `keys` | Bắt buộc khi `keyword`, khớp nguyên từ |
 | `when` | Câu điều kiện cho kiểu `director` |
 | `known_by` | Tùy chọn. Chỉ những ai có tên mới thấy mục này. Bỏ trống nghĩa là ai cũng biết. |
@@ -62,16 +64,16 @@ Lore cần điều kiện tinh hơn (chỉ khi nhân vật có mặt, chỉ khi 
 | Trường | Ghi chú |
 |---|---|
 | `char_id` | Phải có trong `characters` |
-| `role_in_world` | Một câu, hiện cạnh `one_liner` trong danh sách nhân vật ở Zone 1 |
+| `role_in_world` | Một câu, hiện cạnh `one_liner` trong danh sách nhân vật ở mọi lượt |
 | `start_location` | `id` có thật trong `locations` |
 | `start_outfit` | Khóa trong `appearance.outfits` của nhân vật |
 | `goal` | **Một việc nền nhẹ**, dễ gác lại khi người chơi tương tác ("đang vẽ nốt bản vẽ"). Mục tiêu nặng khiến NPC phớt lờ người chơi. |
 | `secrets[]` | `{id, text, known_by, reveal_when, keywords}`. `known_by` thường là `[char_id]`. Engine giấu bí mật khỏi những người không có tên trong danh sách cho tới khi bí mật lộ trong cốt truyện. |
 
 ## `relationships`
-- `auto_bootstrap: true`: engine tự điền quan hệ cho những cặp không khai báo.
+- `auto_bootstrap: true`: engine tự điền quan hệ cho những cặp không khai báo. Vì vậy chỉ cần viết người chơi ↔ từng nhân vật và các cặp có chuyện với nhau.
 - `edges[A][B]`: cách A nhìn và xưng hô với B. Quan hệ **có hướng**: `edges[A][B]` độc lập với `edges[B][A]`. Người chơi dùng khóa `"user"`.
-  - `tag`: quan hệ ngắn gọn. `level`: mức thân thiết, 0–100.
+  - `tag`: họ là gì của nhau và thái độ chung, một câu ngắn. Hiện ra ở mọi lượt hai người có mặt, nên đừng nhồi chi tiết cảnh nóng hay kịch bản vào đây. `level`: mức thân thiết, 0–100.
   - `default`: `{self, call, ref_3rd}`, trong đó `ref_3rd` là cách A gọi B khi B vắng mặt. Luôn điền trường này.
   - `overrides`: `private`, `public_formal`, `tense`. Thứ tự ưu tiên: `tense` (khi căng thẳng hoặc giận) > `public_formal` (khi ở nơi `public`) > `private` > `default`.
 
