@@ -918,7 +918,7 @@ RESPONDER_TRIGGER_POOL: dict[str, dict] = {
 
 
 # -----------------------------------------------------------------------------
-# Domain 8: Director (Logic as director: world changes, beats, camera)
+# Domain 8: Director (Logic as director: world changes and the script of beats)
 # -----------------------------------------------------------------------------
 # What the director may change in the world on its own. The director only picks the kind and who;
 # the engine owns every effect (travel time, step sizes, who witnesses it), so the numbers live here.
@@ -934,7 +934,7 @@ WORLD_CHANGE_POOL: dict[str, dict] = {
     "leave": {
         "id": "leave",
         "label": "Có người bỏ đi",
-        "description": "Một nhân vật đang có mặt rời đi; nếu họ có beat thì rời đi sau khi diễn xong beat đó.",
+        "description": "Một nhân vật đang có mặt rời đi; nếu họ có beat thì rời đi sau beat cuối của họ.",
         "actor": "present",
         "effects": {},
     },
@@ -961,8 +961,8 @@ WORLD_CHANGE_POOL: dict[str, dict] = {
     },
 }
 BEAT_MODES: tuple[str, ...] = ("speak", "act")
-CAMERA_SHOTS: tuple[str, ...] = ("stay", "cut")
-DIRECTOR_MAX_BEATS = 3
+BEAT_VIA: tuple[str, ...] = ("in_person", "call", "text")
+DIRECTOR_MAX_BEATS = 6
 DIRECTOR_MAX_WORLD_CHANGES = 4
 
 

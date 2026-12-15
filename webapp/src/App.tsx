@@ -240,7 +240,8 @@ export default function App() {
       const info = (committed as StreamEvent).info || {};
       const chainMax = Number(options.chain_max) || 0;
       const nxt = info.next_speaker;
-      const canChain = depth < chainMax || (!!info.collective_all && depth < 7);
+      // A director script and a "mọi người" call set their own length (the server caps both at 7).
+      const canChain = depth < chainMax || ((!!info.collective_all || !!info.scripted) && depth < 7);
       if (nxt && haltChain.current) {
         addNote('Đã dừng chuỗi phản ứng vì bạn không hài lòng với tin vừa rồi. Lượt sau sẽ tính tới phản hồi đó.');
       } else if (regenIndex == null && nxt && chainMax > 0 && canChain && fresh) {

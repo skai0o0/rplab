@@ -446,12 +446,11 @@ def run_stage1(
     forced_state: str | None = None,
     reply_to: dict | None = None,
     direct: bool = False,
-    chain_max: int = 2,
 ) -> dict[str, Any]:
     """Run Stage 1 (User-scoped State Pool RAG + Logic/Decision + Physical Validator).
 
     ``direct=True`` makes the same Logic call act as the scene director too (``director.py``):
-    the prompt gains the ``direction`` field and the payload the cast's mood, bonds and plans.
+    the prompt gains the ``direction`` field and the payload the cast's places, mood, bonds and plans.
     """
     st = presence.ensure_v3_state(pack, state)
 
@@ -479,7 +478,7 @@ def run_stage1(
         )
         system = STAGE1_SYSTEM_PROMPT
         if direct:
-            payload.update(scene_director.payload_extras(pack, st, chain_max=chain_max))
+            payload.update(scene_director.payload_extras(pack, st))
             system = scene_director.system_prompt(STAGE1_SYSTEM_PROMPT)
         try:
             with rb.role("logic"):

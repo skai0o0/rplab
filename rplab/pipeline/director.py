@@ -1,23 +1,31 @@
-"""Logic as director: one plan per player turn for how the world answers.
+"""Logic as director: one script per player turn for how the world answers it.
 
 The Logic call (Stage 1) already reads the player's message for facts: channel, targets, movement,
 time. With the director on, the same call also returns ``direction``:
 
-- ``world``  : what the world changes on its own because of this turn (someone arrives or leaves,
-               a mood or a bond shifts, something happens around the scene);
-- ``beats``  : who speaks or acts next, in order, each with a one-line acting note;
-- ``camera`` : stay with the player, or cut to another place after the beats (a scene the player
-               does not witness).
+- ``world``  : what changes on its own because of this turn (someone sets off to the player, a
+               mood or a bond shifts, something happens around the scene, someone walks out
+               without a word);
+- ``script`` : the scene that follows, beat by beat. Each beat says who acts, where, over which
+               channel (face to face, a phone call, a text), to whom, with a one-line acting note,
+               and where they go afterwards. One character may take several beats. A beat away
+               from the player is a cut: the camera goes there and the player does not witness it.
 
-The model only picks kinds and ids (``pools.WORLD_CHANGE_POOL``); this module validates every
-pick against the simulation and the engine applies the effects (travel time, step sizes, who
-witnesses what). An invalid pick is dropped and logged, never repaired by guessing. Without a
-valid plan the turn runs exactly as before, so the director is an upgrade, not a dependency.
+Example (prison session): the boss tells the secretary to have the corridor guard bring a prisoner
+up. Script: the secretary answers him, calls the guard; the guard answers on the phone and hangs
+up; the guard walks into cell A1 and calls a prisoner out; the prisoner reacts; both set off.
 
-Flow inside ``v3_pipeline.route_v3_turn`` (player turns):
-``parse`` -> ``apply_world`` (before Stage 2) -> ``apply_beats`` (after the responder) ->
-``store``; NPC chain turns take their beat back with ``take_beat``; ``release_moves`` runs at
-commit so a character who leaves says their line first; ``flush_held_moves`` at the next player turn.
+The model only picks kinds, ids and channels. The engine replays the script against the world
+before anyone speaks and drops what cannot happen: someone acting on news that never reached
+them, someone in two places, a face-to-face line to someone who is not there, a muted character.
+Knowledge spreads beat by beat: everyone present hears a face-to-face beat, the other end hears a
+call or a text. Moves happen when their beat plays (walk to ``at`` before, ``then_go`` after), so
+a beat that never plays (the chain was stopped) leaves no trace. Without a valid script the turn
+runs exactly as before.
+
+Flow in ``v3_pipeline``: ``parse`` -> ``apply_world`` (before Stage 2) -> ``cast_script`` (after
+the responder; picks the speaker, queues the rest, ``store`` keeps it) -> each beat: ``enter_beat``
+before the writer, ``beat_events`` + ``exit_beat`` at commit; chain turns ``take_beat`` the next one.
 """
 
 from __future__ import annotations
@@ -33,59 +41,69 @@ NARRATOR = "nguoi_dan_truyen"
 _WS_RE = re.compile(r"\s+")
 NOTE_MAX = 220
 WHY_MAX = 160
+VIA_STATE = {"call": "voice_call", "text": "remote_dm"}
 
 DIRECTOR_SECTION = (
     "\n\n# ĐẠO DIỄN (trường `direction`)\n"
-    "Phân tích xong thì bạn còn là ĐẠO DIỄN của cảnh: quyết định thế giới đáp lại lượt này ra sao. "
-    "Engine thi hành mọi hệ quả, Writer viết chữ; bạn chỉ dựng khung.\n"
-    "Payload có thêm: cast_state {id:{one_liner, mood, rel_to_user:{level,trust,friction} (0-100), silent_turns, muted}}, "
-    "open_plans (kế hoạch người chơi biết), chain_room (số nhân vật tối đa được lên tiếng nối sau người đầu tiên), "
-    "moods (giá trị mood hợp lệ).\n"
+    "Phân tích xong thì bạn còn là ĐẠO DIỄN: viết KỊCH BẢN cho những gì xảy ra ngay sau lượt này, như phân cảnh phim. "
+    "Engine thi hành mọi hệ quả, Writer viết chữ cho từng nhịp; bạn chỉ dựng khung.\n"
+    "Payload có thêm: cast_state {id:{one_liner, location_id, mood, rel_to_user:{level,trust,friction} (0-100), silent_turns, muted}}, "
+    "open_plans (kế hoạch người chơi biết), max_beats, moods (giá trị mood hợp lệ).\n"
     "```ts\n"
     "interface Stage1Result { /* …các trường ở trên… */ direction: Direction; }\n"
     "interface Direction {\n"
     "  world: WorldChange[];   // thế giới tự đổi vì lượt này; phần lớn lượt là []\n"
-    "  beats: Beat[];          // ai lên tiếng/hành động, theo thứ tự; [] nếu không ai có lý do đáp\n"
-    "  camera: { shot: 'stay' | 'cut'; location: LocId | null; focus: CharId | null; why: string };\n"
+    "  script: Beat[];         // các nhịp nối nhau theo thứ tự; [] nếu không ai có lý do đáp\n"
     "}\n"
     "type WorldChange =\n"
-    "  | { kind: 'arrive'; actor: CharId; why: string }                       // người đang vắng mặt tìm tới chỗ người chơi\n"
-    "  | { kind: 'leave'; actor: CharId; to: LocId | null; why: string }      // người đang có mặt bỏ đi\n"
+    "  | { kind: 'arrive'; actor: CharId; why: string }                       // người ở nơi khác lên đường tới chỗ người chơi\n"
+    "  | { kind: 'leave'; actor: CharId; to: LocId | null; why: string }      // người có mặt lặng lẽ bỏ đi (không có beat)\n"
     "  | { kind: 'mood'; actor: CharId; mood: string; why: string }           // mood ∈ moods\n"
     "  | { kind: 'bond'; actor: CharId; toward: CharId; axis: 'level' | 'trust' | 'friction'; dir: 'up' | 'down'; why: string }\n"
     "  | { kind: 'happening'; text: string };                                // chuyện xảy ra quanh chỗ người chơi\n"
     "interface Beat {\n"
     "  actor: CharId;\n"
+    "  at: LocId;              // nơi nhịp này diễn ra; khác chỗ actor đang đứng = actor đi tới đó trước\n"
+    "  via: 'in_person' | 'call' | 'text';  // nói trực tiếp | gọi điện | nhắn tin\n"
+    "  to: CharId[];           // người nhận ('user' là người chơi); in_person: người actor hướng tới\n"
     "  mode: 'speak' | 'act';  // act = chỉ hành động/biểu cảm, không nói thành lời\n"
-    "  toward: CharId;         // 'user' hoặc id nhân vật mà actor hướng tới\n"
     "  note: string;           // ý đồ diễn: làm gì, thái độ gì, vì sao\n"
+    "  then_go: LocId | null;  // diễn xong thì đi đâu (null = ở lại)\n"
+    "  with: CharId[];         // ai đi cùng khi then_go (phải đang ở 'at')\n"
     "}\n"
     "```\n"
-    "D1 nhân quả: thế giới chỉ đổi vì điều vừa xảy ra hoặc điều đã có sẵn (mood, quan hệ, open_plans, giờ giấc). "
-    "Không ai phản ứng với điều họ không nghe/thấy. Không có lý do rõ → world=[].\n"
-    "D2 arrive chỉ cho người vắng mặt có lý do tìm tới (được gọi/nhắn bảo tới, có hẹn tới giờ, nghe thấy động từ chỗ sát bên); "
-    "engine tự tính đường đi, ở xa thì họ tới muộn. leave chỉ cho người có mặt có lý do rời đi; to=null nếu không rõ đi đâu; "
-    "người leave mà có beat thì diễn xong beat rồi mới đi. Không ghi lại di chuyển người chơi đã tự viết (đã có ở location_updates).\n"
-    "D3 mood/bond chỉ khi lượt này chạm rõ vào nhân vật đó (bị trêu quá đà, được bênh, bị từ chối, được khen trúng chỗ). "
-    "bond.toward là người tác động, thường là 'user'. Mỗi nhân vật tối đa 1 mood và 1 bond.\n"
-    "D4 beats: người nhận trực tiếp trong target_ids (kể cả qua tin nhắn/cuộc gọi, kể cả khi họ ở nơi khác) LUÔN có beat, "
-    "thường đứng đầu; người được trích dẫn trả lời (R10) đứng đầu. Mặc định 1 beat. Thêm beat chỉ khi mỗi người thêm có lý do riêng "
-    "(được hỏi chung, đang cãi nhau, bị nhắc thẳng tới, vừa thấy điều lạ), tối đa chain_room+1 beat. "
-    "Người chỉ nghe thấy mà không có lý do → không cho beat (engine gộp họ thành 1 dòng phản ứng xám). "
-    "actor phải nghe được lượt này (có mặt, hoặc cùng kênh nhắn/gọi), hoặc thấy được nó (người cùng phòng thấy người chơi bấm điện thoại "
-    "chỉ phản ứng với việc thấy, không biết nội dung), hoặc vừa arrive; không chọn người muted=true; "
-    "không xếp cùng một người 2 beat liền nhau. player_feedback mức 1-2 về một nhân vật → đừng để họ dẫn beat nếu không bị gọi thẳng.\n"
+    "D1 nhân quả: không ai hành động theo tin họ chưa nhận được. Người nghe được lượt này (có mặt, hoặc cùng kênh nhắn/gọi) biết ngay; "
+    "người khác chỉ biết khi một beat trước đó tới được họ: beat in_person thì mọi người đang ở 'at' đều nghe, beat call/text thì người trong 'to' nhận. "
+    "Một người không thể ở hai nơi; muốn đổi chỗ thì đặt 'at' mới (actor tự đi tới) hoặc then_go.\n"
+    "D2 kịch bản: viết đủ các nhịp mà lời/lệnh của người chơi tất yếu kéo theo NGAY (trong vài phút), đúng thứ tự xảy ra. "
+    "Người nhận lệnh thì bắt tay làm luôn trong kịch bản: nghe máy, đáp, cúp máy, đi tới chỗ cần tới, gọi người cần gọi; "
+    "người bị gọi thì phản ứng. Một nhân vật được lên tiếng nhiều lần, liền nhau cũng được. "
+    "Lệnh để người thi hành tự chọn (chọn một người, một món) thì bạn chọn thay họ theo one_liner/mood/vị trí, rồi diễn bước họ làm. "
+    "Dẫn/áp giải ai thì phải có beat actor tới chỗ người đó (at = nơi người đó đang ở) và gọi họ, beat người đó phản ứng, "
+    "rồi then_go kèm with=[người đó]. "
+    "Việc mất nhiều thời gian (đi xa, áp giải sang khu khác) thì kết beat bằng then_go, không diễn cảnh tới nơi. "
+    "Lượt bình thường thì 1 beat; chỉ kéo dài khi có chuỗi việc thật sự phải diễn ra. Tối đa max_beats. "
+    "Kịch bản chỉ dừng khi (a) mọi người được giao việc đã bắt tay làm và kết quả trực tiếp đầu tiên đã hiện ra, "
+    "hoặc (b) bước tiếp theo cần người chơi quyết. Người thi hành mới nói 'sẽ làm' mà chưa làm là CHƯA xong: diễn tiếp bước họ làm. "
+    "Không diễn hộ người chơi. "
+    "Mẫu chuỗi truyền lệnh (chỉ là khung, id lấy từ payload): người nhận lệnh đáp người chơi → gọi/nhắn người thi hành ở nơi khác → "
+    "người thi hành nghe máy, đáp, cúp máy → người thi hành tới chỗ đối tượng (at mới), gọi đối tượng → đối tượng phản ứng, then_go cùng người thi hành.\n"
+    "D3 beat đầu tiên: người nhận trực tiếp trong target_ids (kể cả qua tin nhắn/cuộc gọi) LUÔN có beat, thường đứng đầu; "
+    "người được trích dẫn trả lời (R10) đứng đầu. Người chỉ nghe thấy mà không có lý do → không cho beat "
+    "(engine gộp họ thành 1 dòng phản ứng xám). Không chọn người muted=true. "
+    "player_feedback mức 1-2 về một nhân vật → đừng để họ dẫn beat nếu không bị gọi thẳng.\n"
+    "D4 kênh: in_person thì 'to' phải đang ở 'at' (người chơi chỉ khi người chơi ở 'at'); người cùng phòng chỉ THẤY người chơi bấm điện thoại "
+    "thì phản ứng với việc thấy, không biết nội dung. Beat diễn ở nơi người chơi không có mặt là cảnh cắt: người chơi không chứng kiến.\n"
     "D5 note: một câu tiếng Việt ≤ 25 từ cho Writer: mục đích, thái độ, điều cần làm hoặc tránh. Không viết sẵn lời thoại, "
-    "không dùng ngoặc kép, chỉ dựa trên điều actor đó biết.\n"
-    "D6 camera: mặc định {shot:'stay', location:null, focus:null}. 'cut' chỉ khi lượt này gây ra chuyện đáng xem ở NƠI KHÁC "
-    "mà người chơi không thấy: người vừa bỏ đi làm gì tiếp, người ở nơi khác vừa nhận tin nhắn/cuộc gọi trong lượt này, "
-    "một kế hoạch tới giờ ở nơi khác. location ∈ known_locations, khác chỗ người chơi; focus là người đang ở location đó "
-    "(hoặc vừa leave tới đó). Cảnh cắt diễn SAU các beat. Đang giữa một khoảnh khắc riêng tư/căng thẳng → không cut."
+    "không dùng ngoặc kép, chỉ dựa trên điều actor đó biết lúc ấy.\n"
+    "D6 world: chỉ đổi vì điều vừa xảy ra hoặc đã có sẵn (mood, quan hệ, open_plans, giờ giấc); không lý do rõ → []. "
+    "arrive cho người vắng mặt được gọi tới/có hẹn (người đó có beat ở chỗ cũ thì đặt then_go thay vì arrive). "
+    "mood/bond chỉ khi lượt này chạm rõ vào nhân vật đó; bond.toward là người tác động, thường 'user'. Mỗi người tối đa 1 mood, 1 bond."
 )
 
 DIRECTOR_STEP = (
-    "\n7. Đạo diễn: thế giới có tự đổi gì không (D1-D3)? Ai lên tiếng theo thứ tự nào, ý đồ gì (D4-D5)? "
-    "Camera ở lại hay cắt (D6)? Rồi kiểm tra lại mọi id trước khi xuất."
+    "\n7. Đạo diễn: thế giới tự đổi gì (D6)? Lượt này kéo theo chuỗi việc nào, ai làm gì, ở đâu, qua kênh nào, "
+    "tin truyền tới ai theo thứ tự nào (D1-D4)? Kiểm tra từng beat: actor đã biết chưa, đang ở đâu. Rồi kiểm lại mọi id trước khi xuất."
 )
 
 
@@ -113,24 +131,33 @@ def _name(pack: dict, cid: str | None) -> str:
     return str(((_chars(pack).get(cid) or {}).get("meta") or {}).get("name") or cid or "")
 
 
+def _loc_name(state: dict, lid: str | None) -> str:
+    return str(((state.get("locations") or {}).get(lid) or {}).get("name") or lid or "")
+
+
 def _loc_of(state: dict, cid: str) -> str | None:
     return ((state.get("entities") or {}).get(cid) or {}).get("location_id")
 
 
-def payload_extras(pack: dict, state: dict, *, chain_max: int = 2) -> dict[str, Any]:
-    """Extra Logic payload for directing: public traits, mood, bond to the player, silence, plans.
+def _muted(state: dict) -> set[str]:
+    return {c for c in (state.get("director_muted") or []) if isinstance(c, str)}
+
+
+def payload_extras(pack: dict, state: dict) -> dict[str, Any]:
+    """Extra Logic payload for directing: where everyone is, public traits, mood, bond, plans.
 
     Only what the player-scoped Logic may see: card one-liners (no secrets), the player's own plans.
     """
     entities = state.get("entities") or {}
     edges = ((state.get("relationships") or {}).get("edges") or {})
-    muted = {c for c in (state.get("director_muted") or []) if isinstance(c, str)}
+    muted = _muted(state)
     cast_state: dict[str, dict] = {}
     for cid, card in _chars(pack).items():
         ent = entities.get(cid) or {}
         rel = (edges.get(cid) or {}).get("user") or {}
         cast_state[cid] = {
             "one_liner": _clean(((card or {}).get("core") or {}).get("one_liner"), 140),
+            "location_id": ent.get("location_id"),
             "mood": ent.get("mood") or "normal",
             "rel_to_user": {a: int(rel.get(a, 50)) for a in pools.PSYCHOLOGY_AXES},
             "silent_turns": int(ent.get("silence_turns") or 0),
@@ -144,35 +171,29 @@ def payload_extras(pack: dict, state: dict, *, chain_max: int = 2) -> dict[str, 
             "with": list(item.get("with_actors") or []),
             "due_clock": item.get("due_clock"),
         })
-    return {
-        "cast_state": cast_state,
-        "open_plans": plans,
-        "chain_room": max(0, int(chain_max)),
-        "moods": list(pools.MOOD_POOL),
-    }
+    return {"cast_state": cast_state, "open_plans": plans, "max_beats": pools.DIRECTOR_MAX_BEATS, "moods": list(pools.MOOD_POOL)}
 
 
 # --------------------------------------------------------------------------- parse
 
 
-def parse(raw: Any, pack: dict, state: dict, stage1: dict, *, chain_max: int = 2) -> dict | None:
-    """Validate the model's ``direction`` against the world. ``None`` when there is none.
+def parse(raw: Any, pack: dict, state: dict, stage1: dict) -> dict | None:
+    """Check the model's ``direction`` for shape and ids. ``None`` when there is none.
 
-    Drops every pick that names an unknown id, breaks presence (an absent character cannot leave,
-    a present one cannot arrive) or breaks the camera rules; ``dropped`` lists why, for X-Ray.
+    Causality (who knows what, who is where) is checked later by ``cast_script``, once the world
+    changes are applied. ``dropped`` lists every rejected pick, for X-Ray.
     """
     if not isinstance(raw, dict):
         return None
     chars = _chars(pack)
     locations = state.get("locations") or {}
-    user_loc = _loc_of(state, "user")
-    scene_loc = stage1.get("scene_location_id") or user_loc
+    scene_loc = _scene_loc(state, stage1)
     present = set(presence.co_located_npcs(pack, state, scene_loc))
     dropped: list[str] = []
 
     world: list[dict] = []
-    seen_kind_actor: set[tuple[str, str]] = set()
-    for item in (raw.get("world") or [])[: pools.DIRECTOR_MAX_WORLD_CHANGES * 2]:
+    seen: set[tuple[str, str]] = set()
+    for item in raw.get("world") or []:
         if len(world) >= pools.DIRECTOR_MAX_WORLD_CHANGES:
             break
         if not isinstance(item, dict):
@@ -186,14 +207,14 @@ def parse(raw: Any, pack: dict, state: dict, stage1: dict, *, chain_max: int = 2
             text = _clean(item.get("text"), pools.WORLD_CHANGE_POOL["happening"]["effects"]["max_chars"])
             if len(text) < 4:
                 dropped.append("world: happening rỗng")
-                continue
-            world.append({"kind": kind, "text": text})
+            else:
+                world.append({"kind": kind, "text": text})
             continue
         actor = item.get("actor")
         if actor not in chars:
             dropped.append(f"world: {kind} với actor lạ '{actor}'")
             continue
-        if (kind, actor) in seen_kind_actor:
+        if (kind, actor) in seen:
             continue
         if kind == "arrive":
             ent = (state.get("entities") or {}).get(actor) or {}
@@ -206,8 +227,7 @@ def parse(raw: Any, pack: dict, state: dict, stage1: dict, *, chain_max: int = 2
                 dropped.append(f"world: leave {actor} không có mặt")
                 continue
             to = item.get("to")
-            to = to if isinstance(to, str) and to in locations and to != scene_loc else None
-            world.append({"kind": kind, "actor": actor, "to": to, "why": why})
+            world.append({"kind": kind, "actor": actor, "to": to if to in locations and to != scene_loc else None, "why": why})
         elif kind == "mood":
             mood = str(item.get("mood") or "")
             if mood not in pools.MOOD_POOL:
@@ -221,39 +241,33 @@ def parse(raw: Any, pack: dict, state: dict, stage1: dict, *, chain_max: int = 2
                 dropped.append(f"world: bond {actor} không hợp lệ")
                 continue
             world.append({"kind": kind, "actor": actor, "toward": toward, "axis": axis, "dir": direction, "why": why})
-        seen_kind_actor.add((kind, actor))
+        seen.add((kind, actor))
 
-    beats: list[dict] = []
-    for item in raw.get("beats") or []:
+    script: list[dict] = []
+    for item in raw.get("script") or raw.get("beats") or []:
+        if len(script) >= pools.DIRECTOR_MAX_BEATS:
+            break
         if not isinstance(item, dict):
             continue
         actor = item.get("actor")
         if actor not in chars:
             dropped.append(f"beat: actor lạ '{actor}'")
             continue
-        if beats and beats[-1]["actor"] == actor:
-            continue
-        mode = item.get("mode") if item.get("mode") in pools.BEAT_MODES else "speak"
-        toward = item.get("toward")
-        toward = toward if (toward == "user" or toward in chars) and toward != actor else "user"
-        beats.append({"actor": actor, "mode": mode, "toward": toward, "note": _clean(item.get("note"), NOTE_MAX)})
-        if len(beats) >= min(pools.DIRECTOR_MAX_BEATS, max(0, int(chain_max)) + 1):
-            break
-
-    camera = {"shot": "stay", "location": None, "focus": None, "why": ""}
-    cam = raw.get("camera") if isinstance(raw.get("camera"), dict) else {}
-    if cam.get("shot") == "cut":
-        loc, focus = cam.get("location"), cam.get("focus")
-        leaving_to = {w["actor"]: w.get("to") for w in world if w["kind"] == "leave"}
-        focus_there = focus in chars and (_loc_of(state, focus) == loc or leaving_to.get(focus) == loc)
-        if loc not in locations or loc == scene_loc:
-            dropped.append(f"camera: cut tới '{loc}' không hợp lệ")
-        elif not focus_there:
-            dropped.append(f"camera: focus '{focus}' không ở '{loc}'")
-        else:
-            camera = {"shot": "cut", "location": loc, "focus": focus, "why": _clean(cam.get("why"), WHY_MAX)}
-
-    return {"world": world, "beats": beats, "camera": camera, "dropped": dropped}
+        at = item.get("at")
+        at = at if at in locations else _loc_of(state, actor)
+        via = item.get("via") if item.get("via") in pools.BEAT_VIA else "in_person"
+        raw_to = item.get("to")
+        raw_to = [raw_to] if isinstance(raw_to, str) else (raw_to if isinstance(raw_to, list) else [])
+        to = [t for t in dict.fromkeys(raw_to) if (t == "user" or t in chars) and t != actor]
+        go = item.get("then_go")
+        script.append({
+            "actor": actor, "at": at, "via": via, "to": to,
+            "mode": item.get("mode") if item.get("mode") in pools.BEAT_MODES else "speak",
+            "note": _clean(item.get("note"), NOTE_MAX),
+            "then_go": go if go in locations else None,
+            "with": [c for c in dict.fromkeys(item.get("with") or []) if c in chars and c != actor] if go in locations else [],
+        })
+    return {"world": world, "script": script, "dropped": dropped}
 
 
 # --------------------------------------------------------------------------- world
@@ -263,16 +277,22 @@ def _scene_loc(state: dict, stage1: dict) -> str | None:
     return stage1.get("scene_location_id") or _loc_of(state, "user")
 
 
+def _sync_channel(pack: dict, state: dict) -> None:
+    ch = state.setdefault("active_channel", {"channel_type": "in_person", "participants": ["user"]})
+    if ch.get("channel_type", "in_person") == "in_person":
+        ch["participants"] = ["user"] + presence.co_located_npcs(pack, state, _loc_of(state, "user"))
+
+
 def apply_world(pack: dict, state: dict, plan: dict, stage1: dict) -> dict:
     """Apply the plan's world changes before Stage 2.
 
-    A move whose actor still has a turn to play is held (``exits``): a leaver walks out after their
-    own beat, an arrival sets off after their last turn where they are. ``release_moves`` lets them
-    go at commit; ``flush_held_moves`` at the next player turn if the chain stopped early.
+    An arrival whose actor has a beat elsewhere in the script waits for it: it becomes that actor's
+    last ``then_go``, so they answer the text where they are, then walk up. A leave of someone with
+    a beat works the same way.
 
-    Returns ``{"applied": [...], "arrived_now": [...], "happenings": [events], "exits": {cid: move}}``.
+    Returns ``{"applied": [...], "arrived_now": [...], "happenings": [events]}``.
     """
-    out: dict[str, Any] = {"applied": [], "arrived_now": [], "happenings": [], "exits": {}}
+    out: dict[str, Any] = {"applied": [], "arrived_now": [], "happenings": []}
     if not plan:
         return out
     entities = state.get("entities") or {}
@@ -280,15 +300,9 @@ def apply_world(pack: dict, state: dict, plan: dict, stage1: dict) -> dict:
     edges = ((state.get("relationships") or {}).get("edges") or {})
     scene_loc = _scene_loc(state, stage1)
     clock = copy.deepcopy(state.get("clock") or {})
-    beat_actors = {b["actor"] for b in plan.get("beats") or []}
-    cam = plan.get("camera") or {}
-    cut_focus = cam.get("focus") if cam.get("shot") == "cut" else None
-    heard = {
-        w for ev in stage1.get("events") or [] if ev.get("delivery_state") != "inner_thought"
-        for w in ev.get("witnesses") or []
-    }
     duration = int(stage1.get("duration_minutes") or 0)
     arrive_spec = pools.WORLD_CHANGE_POOL["arrive"]["effects"]
+    last_beat = {b["actor"]: b for b in plan.get("script") or []}
 
     for w in plan.get("world") or []:
         kind, actor = w["kind"], w.get("actor")
@@ -306,146 +320,159 @@ def apply_world(pack: dict, state: dict, plan: dict, stage1: dict) -> dict:
             edge[w["axis"]] = max(0, min(100, before + step))
             out["applied"].append({**w, "before": before, "after": edge[w["axis"]]})
         elif kind == "happening":
-            witnesses = presence.present_entities_at(pack, state, scene_loc) if scene_loc else ["user"]
+            witnesses = presence.present_entities_at(pack, state, scene_loc) if scene_loc else []
             ev = {
-                "kind": "director_event",
-                "actor_id": NARRATOR,
-                "delivery_state": "public_room",
-                "text": f"*{w['text']}*",
-                "witnesses": list(dict.fromkeys(["user", *witnesses])),
-                "observers": [],
-                "location_id": scene_loc,
-                "clock": copy.deepcopy(clock),
-                "source": "director",
+                "kind": "director_event", "actor_id": NARRATOR, "delivery_state": "public_room",
+                "text": f"*{w['text']}*", "witnesses": list(dict.fromkeys(["user", *witnesses])), "observers": [],
+                "location_id": scene_loc, "clock": copy.deepcopy(clock), "source": "director",
             }
             out["happenings"].append(ev)
             out["applied"].append(dict(w))
-        elif kind == "arrive":
-            if not scene_loc or scene_loc not in locations:
+        elif kind in ("arrive", "leave"):
+            dest = scene_loc if kind == "arrive" else w.get("to")
+            if kind == "arrive" and (not dest or dest not in locations):
                 continue
-            travel = spatial.travel_time(locations, _loc_of(state, actor), scene_loc)
+            if actor in last_beat and not last_beat[actor].get("then_go") and last_beat[actor]["at"] != dest:
+                if dest:
+                    last_beat[actor]["then_go"] = dest
+                    out["applied"].append({**w, "after_beat": True})
+                    continue
+            travel = spatial.travel_time(locations, _loc_of(state, actor), dest) if dest else None
             travel = int(arrive_spec["unknown_travel_min"]) if travel is None else max(1, int(travel))
-            now = travel <= max(int(arrive_spec["arrive_now_max_min"]), duration)
+            now = kind == "leave" or travel <= max(int(arrive_spec["arrive_now_max_min"]), duration)
             move = {
                 "actor_id": actor,
-                "transition": "arrive_known" if now else "depart_in_transit",
-                "to_location_id": scene_loc,
-                "reason": w.get("why") or "",
-                "source": "director",
+                "transition": ("arrive_known" if now else "depart_in_transit") if dest else "depart_unspecified",
+                "to_location_id": dest, "reason": w.get("why") or "", "source": "director",
             }
-            # Someone with a turn still to play where they are (a reply to this message they got
-            # remotely, or the cut) sets off after it: answering a text from the canteen, then
-            # walking up. A beat for someone who did not hear the turn is played on arrival.
-            if actor in heard or actor == cut_focus:
-                out["exits"][actor] = {**move, "release": "after_last_turn",
-                                       "transition": "arrive_known" if travel <= int(arrive_spec["arrive_now_max_min"]) else "depart_in_transit"}
-                out["applied"].append({**w, "travel_min": travel, "now": False, "after_beat": True})
-                continue
             _, applied, _ = location_tracker.apply_tracked_movements(pack, state, [move], clock=clock)
             if applied:
-                if now:
+                if kind == "arrive" and now:
                     out["arrived_now"].append(actor)
                 out["applied"].append({**w, "travel_min": travel, "now": now})
-        elif kind == "leave":
-            move = {
-                "actor_id": actor,
-                "transition": "arrive_known" if w.get("to") else "depart_unspecified",
-                "to_location_id": w.get("to"),
-                "reason": w.get("why") or "",
-                "source": "director",
-            }
-            if actor in beat_actors:
-                out["exits"][actor] = {**move, "release": "after_beat"}
-                out["applied"].append({**w, "after_beat": True})
-            else:
-                _, applied, _ = location_tracker.apply_tracked_movements(pack, state, [move], clock=clock)
-                if applied:
-                    out["applied"].append({**w, "after_beat": False})
     if out["arrived_now"] or any(a["kind"] == "leave" and not a.get("after_beat") for a in out["applied"]):
-        ch = state.setdefault("active_channel", {"channel_type": "in_person", "participants": ["user"]})
-        if ch.get("channel_type", "in_person") == "in_person":
-            ch["participants"] = ["user"] + presence.co_located_npcs(pack, state, _loc_of(state, "user"))
+        _sync_channel(pack, state)
     return out
 
 
-# --------------------------------------------------------------------------- beats
+# --------------------------------------------------------------------------- script
 
 
-def apply_beats(pack: dict, state: dict, reaction: dict, plan: dict, *, force: str | None = None,
-                arrived_now: list[str] | None = None, observers: list[str] | None = None,
-                chain_max: int = 2) -> dict:
-    """Let the plan's beats pick the speaker and the follow-up queue. Returns the (new) reaction.
+def _engine_beat(state: dict, cid: str, stage1: dict, reason: str) -> dict:
+    """A beat the engine adds itself: the forced speaker or a direct addressee the script left out."""
+    loc = _loc_of(state, cid)
+    user_loc = _loc_of(state, "user")
+    last = next((ev for ev in reversed(stage1.get("events") or []) if cid in (ev.get("witnesses") or [])), {})
+    remote = last.get("delivery_state")
+    via = "in_person" if loc == user_loc and remote not in ("remote_dm", "voice_call", "video_call") else (
+        "call" if remote in ("voice_call", "video_call", "speakerphone_call") else "text"
+    )
+    return {"actor": cid, "at": loc, "via": via, "to": ["user"], "mode": "speak", "note": "",
+            "then_go": None, "with": [], "engine": reason}
 
-    Who may act stays the engine's call: a beat actor must have heard the turn (eligible: not left
-    behind, not muted), have seen it (an observer, e.g. someone watching the player text), or have
-    just arrived. Two engine rules stand above the plan: a forced speaker (quoted reply, /say)
-    goes first, and whoever the player addressed directly always gets a beat. Without one valid
-    beat the responder's own choice stands.
+
+def cast_script(pack: dict, state: dict, reaction: dict, plan: dict, stage1: dict, *,
+                force: str | None = None, arrived_now: list[str] | None = None) -> dict:
+    """Replay the script against the world; the beats that can happen pick the speaker and queue.
+
+    Two engine rules stand above the script: a forced speaker (quoted reply, /say) goes first, and
+    whoever the player addressed directly gets a beat. Returns the (new) reaction; ``plan["script"]``
+    keeps only the beats that passed, ``plan["dropped"]`` says why the others did not.
     """
     if not plan:
         return reaction
     chars = _chars(pack)
-    muted = {c for c in (state.get("director_muted") or []) if isinstance(c, str)}
-    eligible = [c for c in (reaction.get("eligible") or []) if c not in muted]
-    here_now = set(presence.co_located_npcs(pack, state))
-    eligible += [c for c in (arrived_now or []) if c in here_now and c not in eligible and c not in muted]
-    eligible += [c for c in (observers or []) if c in chars and c in here_now and c not in eligible and c not in muted]
-    beats = [b for b in plan.get("beats") or [] if b["actor"] in eligible or b["actor"] == force]
-    if beats:
-        planned = {b["actor"] for b in beats}
+    muted = _muted(state)
+    locations = state.get("locations") or {}
+    user_loc = _loc_of(state, "user")
+    pos = {cid: _loc_of(state, cid) for cid in chars}
+    pos["user"] = user_loc
+    in_transit = {cid for cid, e in (state.get("entities") or {}).items() if (e or {}).get("presence_mode") == "in_transit"}
+    now_max = int(pools.WORLD_CHANGE_POOL["arrive"]["effects"]["arrive_now_max_min"])
+
+    def far(a: str | None, b: str | None) -> bool:
+        """A walk longer than a scene beat: whoever starts it is on the road, not there yet."""
+        if a == b:
+            return False
+        travel = spatial.travel_time(locations, a, b)
+        return travel is None or travel > now_max
+    knows = set(reaction.get("eligible") or []) | set(arrived_now or [])
+    knows |= {o for ev in stage1.get("events") or [] for o in ev.get("observers") or [] if o in chars}
+    if force in chars:
+        knows.add(force)
+
+    script = list(plan.get("script") or [])
+    if script:
+        planned = {b["actor"] for b in script}
         addressed = [
             r["id"] for r in sorted(reaction.get("participant_roles") or [], key=lambda r: r.get("priority", 9))
-            if r.get("role") == "direct_addressee" and r.get("id") in eligible and r["id"] not in planned and r["id"] != force
+            if r.get("role") == "direct_addressee" and r.get("id") in knows and r["id"] not in planned and r["id"] != force
         ]
-        beats = [{"actor": cid, "mode": "speak", "toward": "user", "note": "", "engine": "direct_addressee"} for cid in addressed] + beats
-        beats = beats[: max(1, min(pools.DIRECTOR_MAX_BEATS, int(chain_max) + 1))]
-    plan["beats"] = beats + [b for b in plan.get("beats") or [] if b not in beats and b["actor"] not in {x["actor"] for x in beats}]
-    plan["beats_used"] = [b["actor"] for b in beats]
-    cam = plan.get("camera") or {}
-    cut = cam.get("shot") == "cut" and cam.get("focus") in chars and cam.get("focus") not in muted
-    if not beats and not cut:
+        script = [_engine_beat(state, cid, stage1, "direct_addressee") for cid in addressed] + script
+    if force in chars and (not script or script[0]["actor"] != force):
+        own = next((i for i, b in enumerate(script) if b["actor"] == force), None)
+        script = ([script.pop(own)] if own is not None else [_engine_beat(state, force, stage1, "forced")]) + script
+
+    kept: list[dict] = []
+    for b in script:
+        if len(kept) >= pools.DIRECTOR_MAX_BEATS:
+            break
+        actor, at = b["actor"], b["at"]
+        why = None
+        if actor in muted and actor != force:
+            why = "bị /mute"
+        elif actor not in knows:
+            why = "chưa nhận được tin"
+        elif at not in locations:
+            why = "không rõ ở đâu"
+        elif actor in in_transit:
+            why = "đang trên đường"
+        elif far(pos.get(actor), at):
+            why = f"còn xa {_loc_name(state, at)}, chưa tới kịp"
+        if why is None and b["via"] == "in_person":
+            here = {c for c, loc in pos.items() if loc == at}
+            if any(t not in here for t in b["to"]):
+                b = {**b, "to": [t for t in b["to"] if t in here]}
+        if why is None and b["via"] != "in_person" and not b["to"]:
+            why = "gọi/nhắn mà không có người nhận"
+        if why:
+            plan.setdefault("dropped", []).append(f"beat {len(kept) + 1}: {actor} @ {at}: {why}")
+            continue
+        pos[actor] = at
+        if b["via"] == "in_person":
+            knows |= {c for c, loc in pos.items() if loc == at and c in chars}
+        else:
+            knows |= {t for t in b["to"] if t in chars}
+        if b.get("then_go"):
+            b = {**b, "with": [c for c in b.get("with") or [] if pos.get(c) == at and c not in in_transit]}
+            gone = far(at, b["then_go"])
+            for c in [actor, *b["with"]]:
+                pos[c] = b["then_go"]
+                if gone:
+                    in_transit.add(c)
+        kept.append(b)
+    plan["script"] = kept
+    if not kept:
         return reaction
 
     out = dict(reaction)
-    order = [b["actor"] for b in beats]
-    if force in chars:
-        first = force
-    elif order:
-        first = order[0]
-    else:
-        first = reaction.get("speaker")
-    if first not in chars:
-        # Nobody may answer here (no witnesses); the cut alone is not enough to start a chain.
-        return reaction
-    queue: list[dict] = []
-    for b in beats:
-        if b["actor"] == first or any(q["id"] == b["actor"] for q in queue):
-            continue
-        queue.append({
-            "id": b["actor"], "role": "director_beat", "toward": b["toward"], "mode": b["mode"], "note": b["note"],
-            "reason": f"đạo diễn: {b['note']}" if b["note"] else "đạo diễn xếp lượt",
-        })
-    if cut:
-        # The focus may be someone who just spoke and walked out: the camera follows them.
-        queue.append({
-            "id": cam["focus"], "role": "director_cut", "scene_location_id": cam["location"],
-            "note": cam.get("why") or "", "reason": f"đạo diễn cắt cảnh: {cam.get('why') or cam['location']}",
-        })
-    out.update({
-        "speaker": first,
-        "action": "reply",
-        "reason": "forced" if first == force else "director",
-        "queue": queue,
-        "deferred_audience": [],
-        "collective_all": False,
-    })
-    status = {first: "selected", **{q["id"]: "queued" for q in queue}}
+    first = kept[0]["actor"]
+    queue = [
+        {"id": b["actor"], "role": "director_beat", "beat": i,
+         "reason": f"kịch bản {i + 1}/{len(kept)}: {b['note'] or b['via']}"}
+        for i, b in enumerate(kept) if i > 0
+    ]
+    out.update({"speaker": first, "action": "reply", "reason": "forced" if first == force else "director",
+                "queue": queue, "deferred_audience": [], "collective_all": False})
+    status = {q["id"]: "queued" for q in queue}
+    status[first] = "selected"
     debug = []
     for row in reaction.get("candidates_debug") or []:
         new = dict(row)
         if row.get("id") in status:
             new["status"] = status[row["id"]]
-            new["reason"] = "đạo diễn" if row.get("id") != force else row.get("reason")
+            if row.get("id") != force:
+                new["reason"] = "đạo diễn"
         elif row.get("status") in ("selected", "queued"):
             new["status"] = "skipped"
         debug.append(new)
@@ -453,106 +480,122 @@ def apply_beats(pack: dict, state: dict, reaction: dict, plan: dict, *, force: s
     return out
 
 
-def store(state: dict, plan: dict, world_result: dict, reaction: dict) -> None:
-    """Keep each queued beat's note, target and place on the turn queue for the NPC chain turns."""
+def store(state: dict, plan: dict) -> dict | None:
+    """Keep the script on the turn queue; the first beat is played now and returned."""
+    script = copy.deepcopy(plan.get("script") or [])
+    if not script:
+        return None
     q = state.setdefault("v3_turn_queue", {})
-    beats: dict[str, dict] = {}
-    queued = {item.get("id") for item in reaction.get("queue") or [] if item.get("role") == "director_beat"}
-    for b in plan.get("beats") or []:
-        if b["actor"] in queued:
-            beats.setdefault(b["actor"], {"note": b["note"], "toward": b["toward"], "mode": b["mode"]})
-    cut = next((
-        {"id": item["id"], "note": item.get("note") or "", "toward": None, "mode": "speak",
-         "scene_location_id": item["scene_location_id"], "cut": True}
-        for item in reaction.get("queue") or [] if item.get("role") == "director_cut"
-    ), None)
-    q["director"] = {"beats": beats, "cut": cut, "exits": copy.deepcopy(world_result.get("exits") or {})}
+    q["director"] = {"script": script, "next": 1}
+    q["scripted"] = True
+    return dict(script[0], index=0)
 
 
 def take_beat(state: dict, cid: str | None) -> dict | None:
-    """The queued beat of ``cid``, removed so a later turn of the same character does not replay it."""
+    """The next beat of the script if it belongs to ``cid``; the pointer moves past it."""
     director = (state.get("v3_turn_queue") or {}).get("director") or {}
-    if not cid:
+    script, nxt = director.get("script") or [], int(director.get("next") or 0)
+    if not cid or nxt >= len(script) or script[nxt].get("actor") != cid:
         return None
-    beat = (director.get("beats") or {}).pop(cid, None)
-    if beat is None and isinstance(director.get("cut"), dict) and director["cut"].get("id") == cid:
-        beat = director.pop("cut")
-    return dict(beat) if isinstance(beat, dict) else None
+    director["next"] = nxt + 1
+    return dict(script[nxt], index=nxt)
 
 
-def writer_note(pack: dict, speaker: str | None, beat: dict | None, happenings: list[dict] | None = None) -> str:
-    """The acting note for the speaker: what the scene just did around them, then their beat."""
+def enter_beat(pack: dict, state: dict, beat: dict | None) -> list[dict]:
+    """Before the writer: an actor whose beat happens somewhere else walks there first."""
+    if not beat or _loc_of(state, beat["actor"]) == beat["at"]:
+        return []
+    move = {"actor_id": beat["actor"], "transition": "arrive_known", "to_location_id": beat["at"],
+            "reason": "", "source": "director"}
+    _, applied, _ = location_tracker.apply_tracked_movements(pack, state, [move], clock=state.get("clock"))
+    if applied:
+        _sync_channel(pack, state)
+    return applied
+
+
+def exit_beat(pack: dict, state: dict, beat: dict | None, *, already_moved: list[dict] | None = None) -> list[dict]:
+    """At commit: the beat's ``then_go`` (with companions), unless the reply already moved the actor."""
+    if not beat or not beat.get("then_go"):
+        return []
+    if any(m.get("actor_id") == beat["actor"] for m in already_moved or []):
+        return []
+    locations = state.get("locations") or {}
+    now_max = int(pools.WORLD_CHANGE_POOL["arrive"]["effects"]["arrive_now_max_min"])
+    moves = []
+    for cid in [beat["actor"], *(beat.get("with") or [])]:
+        if _loc_of(state, cid) == beat["then_go"]:
+            continue
+        travel = spatial.travel_time(locations, _loc_of(state, cid), beat["then_go"])
+        moves.append({"actor_id": cid, "to_location_id": beat["then_go"], "reason": "", "source": "director",
+                      "transition": "arrive_known" if travel is not None and travel <= now_max else "depart_in_transit"})
+    if not moves:
+        return []
+    _, applied, _ = location_tracker.apply_tracked_movements(pack, state, moves, clock=state.get("clock"))
+    if applied:
+        _sync_channel(pack, state)
+    return applied
+
+
+def beat_events(pack: dict, state: dict, speaker: str, text: str, beat: dict | None, *, clock: dict | None = None) -> list[dict] | None:
+    """A call or a text beat is delivered by the engine, not guessed from the prose: the other end
+    gets it; people beside the actor hear their side of a call, or only see them typing a text.
+    ``None`` for face-to-face beats."""
+    if not beat or beat.get("via") not in VIA_STATE or beat.get("actor") != speaker:
+        return None
+    state_id = VIA_STATE[beat["via"]]
+    loc = _loc_of(state, speaker)
+    beside = [c for c in presence.present_entities_at(pack, state, loc) if c != speaker]
+    spec = pools.INTERACTION_STATE_POOL.get(state_id) or {}
+    to = list(beat.get("to") or [])
+    return [{
+        "actor_id": speaker, "kind": spec.get("legacy_kind") or "dialogue", "delivery_state": state_id,
+        "text": str(text or "").strip(), "location_id": loc,
+        "sub_zone": ((state.get("entities") or {}).get(speaker) or {}).get("sub_zone", "main_area"),
+        "clock": copy.deepcopy(clock or state.get("clock") or {}),
+        "witnesses": list(dict.fromkeys([speaker, *to, *(beside if beat["via"] == "call" else [])])),
+        "observers": [] if beat["via"] == "call" else [c for c in beside if c not in to],
+        "target_ids": to, **({"target_id": to[0]} if len(to) == 1 else {}), "source": "director",
+    }]
+
+
+def writer_note(pack: dict, state: dict, speaker: str | None, beat: dict | None, happenings: list[dict] | None = None) -> str:
+    """The acting note for the speaker: what just happened around them, then their beat."""
     lines: list[str] = []
     for ev in happenings or []:
         if speaker in (ev.get("witnesses") or []):
             lines.append(f"Vừa xảy ra quanh đó: {str(ev.get('text') or '').strip('*')}")
     if beat:
-        if beat.get("cut"):
-            lines.append(f"Cảnh cắt sang chỗ {_name(pack, speaker)}, người chơi không có mặt và không nghe thấy cảnh này.")
+        to = [t for t in beat.get("to") or []]
+        names = ", ".join(_name(pack, t) for t in to)
+        if beat["at"] != _loc_of(state, "user"):
+            lines.append(f"Cảnh ở {_loc_name(state, beat['at'])}; người chơi không có mặt, không nghe thấy cảnh này.")
+        if beat["via"] == "call":
+            lines.append(f"{_name(pack, speaker)} đang nói chuyện điện thoại với {names}: chỉ viết phía {_name(pack, speaker)}, người kia ở đầu dây bên kia.")
+        elif beat["via"] == "text":
+            lines.append(f"{_name(pack, speaker)} nhắn tin cho {names}: viết hành động gõ tin và nội dung tin nhắn.")
+        elif names:
+            lines.append(f"Hướng tới {names}.")
         if beat.get("mode") == "act":
             lines.append("Lượt này chỉ hành động/biểu cảm, không nói thành lời.")
-        toward = beat.get("toward")
-        if toward and toward != "user":
-            lines.append(f"Hướng tới {_name(pack, toward)}.")
         if beat.get("note"):
             lines.append(f"Ý đồ: {beat['note']}")
-    return " ".join(lines)
+        if beat.get("then_go"):
+            who = ", ".join(_name(pack, c) for c in beat.get("with") or [])
+            lines.append(f"Kết beat: rời đi tới {_loc_name(state, beat['then_go'])}{f' cùng {who}' if who else ''}.")
+    return " ".join(line if line.endswith((".", "!", "?", "…")) else line + "." for line in lines)
 
 
 def merge_notes(*notes: str | None) -> str:
-    return "\n- ".join(n.strip() for n in notes if n and n.strip())[:600]
-
-
-# --------------------------------------------------------------------------- commit
-
-
-def _apply_moves(pack: dict, state: dict, moves: list[dict]) -> list[dict]:
-    clean = [{k: v for k, v in m.items() if k != "release"} for m in moves]
-    _, applied, _ = location_tracker.apply_tracked_movements(pack, state, clean, clock=state.get("clock"))
-    if applied:
-        ch = state.setdefault("active_channel", {"channel_type": "in_person", "participants": ["user"]})
-        if ch.get("channel_type", "in_person") == "in_person":
-            ch["participants"] = ["user"] + presence.co_located_npcs(pack, state, _loc_of(state, "user"))
-    return applied
-
-
-def release_moves(pack: dict, state: dict, speaker: str, *, was_cut: bool = False,
-                  already_moved: list[dict] | None = None) -> list[dict]:
-    """At commit: let a held move go once its actor has played the turn it waited for."""
-    director = (state.get("v3_turn_queue") or {}).get("director") or {}
-    held = director.get("exits") or {}
-    move = held.get(speaker)
-    if not move:
-        return []
-    if move.get("release") == "after_beat":
-        if was_cut:
-            return []
-    else:
-        cut = director.get("cut") if isinstance(director.get("cut"), dict) else {}
-        if speaker in (director.get("beats") or {}) or cut.get("id") == speaker:
-            return []
-    held.pop(speaker, None)
-    if any(m.get("actor_id") == speaker for m in already_moved or []):
-        return []  # the reply itself already moved them
-    return _apply_moves(pack, state, [move])
-
-
-def flush_held_moves(pack: dict, state: dict) -> list[dict]:
-    """A new player turn: moves still held (the chain stopped early) happen now, so no line is left hanging."""
-    director = (state.get("v3_turn_queue") or {}).get("director") or {}
-    held = director.pop("exits", None) or {}
-    return _apply_moves(pack, state, list(held.values())) if held else []
+    return "\n- ".join(n.strip() for n in notes if n and n.strip())[:900]
 
 
 def public_meta(plan: dict | None, world_result: dict | None) -> dict | None:
-    """What X-Ray shows: the validated plan, what the engine applied, what it dropped."""
+    """What X-Ray shows: the script that passed, the world changes applied, what was dropped."""
     if not plan:
         return None
     return {
         "world": plan.get("world") or [],
-        "beats": plan.get("beats") or [],
-        "beats_used": plan.get("beats_used") or [],
-        "camera": plan.get("camera") or {},
+        "script": plan.get("script") or [],
         "applied": (world_result or {}).get("applied") or [],
         "dropped": plan.get("dropped") or [],
     }

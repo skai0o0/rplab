@@ -113,5 +113,5 @@ Writer     : viết lượt của Ánh bám theo chuỗi trên
 
 Thêm ý mới vào đây bất cứ lúc nào: ví dụ các tình huống Writer hiểu sai mà dòng GM lẽ ra đã cứu được.
 
-- 15/12/2026: đã xây **Logic kiêm đạo diễn** (`rplab/pipeline/director.py`). Nó gần với giai đoạn 4.2 ở trên: mỗi NPC được xếp lượt có một dòng ý đồ (`note`) cho Writer, nhưng ý đồ vẫn là chữ tự do, chưa phải nhãn từ ngân hàng giọng/ý định. Khi bạn định nghĩa xong ngân hàng giọng và ý định, `Beat.note` là chỗ thay bằng nhãn.
+- 15/12/2026: đã xây **Logic kiêm đạo diễn** (`rplab/pipeline/director.py`). Nó gần với giai đoạn 4.2 ở trên: Logic viết kịch bản nhiều nhịp (ai, ở đâu, kênh nào, đi đâu sau đó), mỗi nhịp có một dòng ý đồ (`note`) cho Writer, nhưng ý đồ vẫn là chữ tự do, chưa phải nhãn từ ngân hàng giọng/ý định. Khi bạn định nghĩa xong ngân hàng giọng và ý định, `Beat.note` là chỗ thay bằng nhãn.
 

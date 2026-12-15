@@ -57,24 +57,25 @@ function worldLine(pack: Pack | null, w: any): string {
   return `${WORLD_KIND[w.kind] || w.kind}: ${who}${tail}${w.why ? ` · ${w.why}` : ''}`;
 }
 
-/** The plan Logic made as director: world changes, beats, camera, and what the engine dropped. */
-export function DirectionView({ pack, direction }: { pack: Pack | null; direction: any }) {
+const VIA: Record<string, string> = { in_person: 'trực tiếp', call: 'gọi điện', text: 'nhắn tin' };
+
+/** The script Logic wrote as director: world changes, beats in order, and what the engine dropped. */
+export function DirectionView({ pack, direction, locs }: { pack: Pack | null; direction: any; locs?: Record<string, { name?: string }> }) {
   if (!direction) return null;
-  const used = new Set<string>(direction.beats_used || []);
   const applied: any[] = direction.applied || [];
   const world: any[] = applied.length ? applied : direction.world || [];
-  const cam = direction.camera || {};
+  const place = (id: string) => locs?.[id]?.name || id;
   return (
     <ul className="dbg-list">
-      {(direction.beats || []).map((b: any, i: number) => (
-        <li key={'b' + i} className={used.has(b.actor) ? 'on' : ''}>
-          <strong>{i + 1}. {nameOf(pack, b.actor)}</strong> <span className="tag">{b.mode === 'act' ? 'hành động' : 'nói'}</span>
-          {!used.has(b.actor) && <span className="tag">bỏ</span>}
-          <span className="muted"> → {nameOf(pack, b.toward)}{b.note ? ` · ${b.note}` : ''}</span>
+      {(direction.script || []).map((b: any, i: number) => (
+        <li key={'b' + i}>
+          <strong>{i + 1}. {nameOf(pack, b.actor)}</strong> <span className="tag">{VIA[b.via] || b.via}</span>
+          {b.mode === 'act' && <span className="tag">hành động</span>}
+          {b.engine && <span className="tag">engine thêm</span>}
+          <span className="muted"> @ {place(b.at)}{(b.to || []).length ? ` → ${(b.to || []).map((t: string) => nameOf(pack, t)).join(', ')}` : ''}{b.note ? ` · ${b.note}` : ''}{b.then_go ? ` · rồi đi ${place(b.then_go)}${(b.with || []).length ? ' cùng ' + b.with.map((c: string) => nameOf(pack, c)).join(', ') : ''}` : ''}</span>
         </li>
       ))}
       {world.map((w, i) => <li key={'w' + i}><span className="muted">{worldLine(pack, w)}</span></li>)}
-      <li><span className="muted">Camera: {cam.shot === 'cut' ? `cắt sang ${cam.location} · ${nameOf(pack, cam.focus)}${cam.why ? ` · ${cam.why}` : ''}` : 'ở lại với người chơi'}</span></li>
       {(direction.dropped || []).map((d: string, i: number) => <li key={'d' + i} className="err"><span className="muted">Engine bỏ: {d}</span></li>)}
     </ul>
   );
@@ -167,14 +168,14 @@ export function DebugPanel({ pack, msg, steps, live }: { pack: Pack | null; msg:
 
       {vm.direction && (
         <details className="dbg-sec" open={live}>
-          <summary>Đạo diễn · {(vm.direction.beats || []).length} nhịp{vm.direction.camera?.shot === 'cut' ? ' · cắt cảnh' : ''}{(vm.direction.world || []).length ? ` · ${(vm.direction.world || []).length} thay đổi` : ''}</summary>
+          <summary>Đạo diễn · kịch bản {(vm.direction.script || []).length} nhịp{(vm.direction.world || []).length ? ` · ${(vm.direction.world || []).length} thay đổi` : ''}</summary>
           <DirectionView pack={pack} direction={vm.direction} />
         </details>
       )}
       {vm.director_beat && (
         <details className="dbg-sec">
-          <summary>Nhịp đạo diễn xếp cho lượt này</summary>
-          <p className="muted">{vm.director_beat.cut ? `Cảnh cắt sang ${vm.director_beat.scene_location_id}. ` : ''}{vm.director_beat.note}</p>
+          <summary>Nhịp {Number(vm.director_beat.index) + 1} của kịch bản</summary>
+          <p className="muted">{VIA[vm.director_beat.via] || vm.director_beat.via} @ {vm.director_beat.at}{vm.director_beat.note ? ` · ${vm.director_beat.note}` : ''}</p>
         </details>
       )}
 

@@ -114,10 +114,9 @@ Giao diện gửi `POST /api/group/turn` và nhận lại một luồng SSE. Ser
    - **Logic** (`stage1_logic.py`, mặc định `deepseek/deepseek-v4.1-flash-1214`, JSON mode) đọc tin người chơi. Nó trả về: người chơi đi đâu, mất bao lâu, nói với ai, các câu hỏi cho tình huống kế tiếp. Prompt của Logic viết như một spec TypeScript.
    - **Logic kiêm đạo diễn** (`director.py`, tùy chọn `use_director`, mặc định bật). Cùng lần gọi đó, Logic trả thêm `direction`:
      - `world`: thế giới tự đổi gì vì lượt này (có người tìm tới, bỏ đi, đổi tâm trạng, quan hệ nhích, chuyện xảy ra quanh cảnh). Các loại thay đổi và con số nằm trong `pools.WORLD_CHANGE_POOL`.
-     - `beats`: ai lên tiếng hoặc hành động, theo thứ tự, mỗi người một dòng ý đồ cho Writer.
-     - `camera`: ở lại với người chơi, hoặc cắt sang nơi khác sau các beat (cảnh người chơi không chứng kiến).
+     - `script`: kịch bản các nhịp nối nhau sau lượt này, như phân cảnh. Mỗi nhịp: ai, ở đâu (`at`), qua kênh nào (`in_person` / `call` / `text`), hướng tới ai, một dòng ý đồ cho Writer, diễn xong đi đâu (`then_go`, kèm ai). Một nhân vật có thể có nhiều nhịp. Nhịp ở nơi người chơi không có mặt là cảnh cắt. Ví dụ: sếp bảo thư ký cho người dẫn phạm nhân lên → thư ký đáp, gọi cai ngục; cai ngục nghe máy, cúp máy; cai ngục vào buồng gọi phạm nhân; phạm nhân phản ứng rồi cả hai lên đường.
 
-     Engine kiểm từng lựa chọn rồi mới thi hành: người không nghe/thấy lượt này không được beat, người bị `/mute` không nói, người được gọi thẳng luôn có beat, ai đi xa thì tới muộn theo đường đi. Người bỏ đi nói xong câu của mình rồi mới đi; người được gọi tới mà đang có lượt ở chỗ cũ (trả lời tin nhắn, cảnh cắt) thì xong lượt đó mới lên đường. Lựa chọn sai bị bỏ và ghi lại trong Debug/X-Ray ("Đạo diễn"). Không có `direction` hợp lệ thì lượt chạy y như trước.
+     Engine diễn lại kịch bản trên thế giới trước khi ai nói, từng nhịp một, và bỏ nhịp không thể xảy ra: người chưa nhận được tin (tin chỉ lan qua nhịp trước: nói trực tiếp thì cả phòng nghe, gọi/nhắn thì người nhận nghe), người đang ở chỗ khác hoặc đang trên đường (đi quá 3 phút là chưa tới kịp), người bị `/mute`. Người chơi gọi thẳng ai thì người đó luôn có nhịp; người bị ép nói (trích dẫn trả lời, `/say`) đi trước. Kịch bản tối đa `pools.DIRECTOR_MAX_BEATS` (6) nhịp, chạy hết dù `chain_max` nhỏ hơn (`chain_max` = 0 thì tắt). Nhân vật chỉ đi tới `at` khi nhịp của họ được diễn, nên chuỗi bị ngắt giữa chừng không để lại dấu vết. Nhịp gọi/nhắn do engine giao tới đầu bên kia, không đoán từ văn. Nhịp bị bỏ ghi trong Debug/X-Ray ("Đạo diễn"). Không có `direction` hợp lệ thì lượt chạy y như trước.
    - **Các vòng Decision** (`decision_rounds.py`, với `stage2_director.direct` làm R2) hỏi Decision API các câu trắc nghiệm có xác suất:
      - ai nói tiếp;
      - nhịp cảnh (`scene_vibe`);
@@ -146,7 +145,7 @@ Tùy chọn được lưu trong settings của vault, scope `group`. Giao diện
 - `writer_style`: `concise`, `neutral` (mặc định) hoặc `detailed`. Chọn ở tab **Thế giới → Văn phong**.
 - `writer_layout`: `v2` (mặc định) hoặc `v4`. Bố cục V2 cho văn hay hơn; `v4` gọn hơn nhưng nhạt hơn.
 - `chain_max`: số NPC tối đa được nói nối nhau trong một lượt. Đạo diễn xếp tối đa `chain_max + 1` beat.
-- `use_director`: Logic kiêm đạo diễn (mặc định bật). Đổi lại khoảng +4 giây và +$0.0006 mỗi lượt người chơi.
+- `use_director`: Logic kiêm đạo diễn (mặc định bật). Đổi lại khoảng +4 giây và +$0.0006 mỗi lượt người chơi (lượt có kịch bản dài tới ~$0.003).
 - `lore4_*`: độ sâu quét, ngân sách token, số mục lore tối đa.
 
 ---

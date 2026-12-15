@@ -822,6 +822,7 @@ class Handler(BaseHTTPRequestHandler):
                         "next_why": handoff.get("next_why"),
                         "next_requested": bool(handoff.get("next_requested")),
                         "collective_all": bool(handoff.get("collective_all")),
+                        "scripted": bool(handoff.get("scripted")),
                         "stop_reason": handoff.get("stop_reason"),
                         "pending_responders": handoff.get("pending_responders") or [],
                         "moves": turn_moves,
