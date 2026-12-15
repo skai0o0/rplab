@@ -396,6 +396,18 @@ def build_v3_context_sections(
         cleaned_ev = _clean_witness_log_text(ev.get("text"))
         if cleaned_ev:
             mem_lines.append(f"- [chứng kiến] {cleaned_ev}")
+    # Open threads: what this character set up and has not finished (plans, promises, lies), whatever the
+    # player just said. Without them a character forgets her own cover story a few turns later.
+    cur_turn = max((m.get("turn_id") for m in history or [] if isinstance(m.get("turn_id"), int)), default=None)
+    threads = atom_lib.open_threads(atoms or [], viewers, now_clock, current_turn=cur_turn)
+    threads_block = ""
+    if threads:
+        viewer = viewers[0]
+        threads_block = (
+            f"[MẠCH TRUYỆN ĐANG MỞ — điều {_name(pack, viewer)} biết, chưa xong]\n"
+            + "\n".join(atom_lib.thread_line(t, viewer, lambda c: _name(pack, c)) for t in threads)
+            + "\nGiữ cho khớp với những điều trên (lời đã nói, lời đã hứa, cớ đã viện); nhắc tới khi hợp cảnh, không cần nhắc mỗi lượt."
+        )
     rag_block = ""
     if mem_lines:
         rag_block = "[KÝ ỨC, NIỀM TIN & SỰ KIỆN CHỨNG KIẾN ĐÃ LỌC QUYỀN]\n" + "\n".join(mem_lines)
@@ -446,6 +458,7 @@ def build_v3_context_sections(
     return {
         "world_awareness": "\n".join(world_lines),
         "rag_block": rag_block,
+        "threads_block": threads_block,
         "psychology_block": "\n".join(psych_lines),
         "director_block": director_block,
         "speaker_location_id": loc_id,
@@ -488,6 +501,7 @@ def build_micro_context_pack(
         p for p in (
             sections["world_awareness"],
             sections["rag_block"],
+            sections["threads_block"],
             sections["psychology_block"],
             sections.get("director_block", ""),
         ) if p
@@ -1027,6 +1041,7 @@ def route_v3_turn(
     if vibe in SCENE_VIBES:
         st["scene_vibe"] = vibe
         st["tension"] = VIBE_TO_TENSION.get(vibe, int(st.get("tension", 1)))
+        st["scene_vibe_loc"] = ((st.get("entities") or {}).get("user") or {}).get("location_id")
 
     decision = {
         "turn_source": source,

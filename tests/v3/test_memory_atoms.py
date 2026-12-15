@@ -1,3 +1,4 @@
+import json
 import os
 import shutil
 import tempfile
@@ -99,6 +100,25 @@ class AtomJobAndStorageTests(unittest.TestCase):
         self.assertEqual(len(memory_atoms.load_live_atoms("s1", self.history, db_path=self.db_path)), 1)
         edited = [dict(self.history[0], content="Tôi đổi ý rồi."), self.history[1]]
         self.assertEqual(memory_atoms.load_live_atoms("s1", edited, db_path=self.db_path), [])
+
+    def test_next_job_sees_open_threads_and_can_close_them(self):
+        memory_atoms.run_atomize_job("s4", self.pack, self.state, self.history,
+                                     self._fake_extract([]), db_path=self.db_path)
+        kept = {"turn_id": 3, "speaker": ANH, "content": "Đây, sổ đỏ của cậu nè, trả rồi nhé.", "witnesses": ["user", ANH]}
+        history = self.history + [kept]
+        seen = []
+
+        def closer(system_prompt, user_text):
+            seen.append(json.loads(user_text))
+            return {"atoms": [], "closed": [{"thread": 0, "unit": 0}]}, 0.0
+
+        memory_atoms.run_atomize_job("s4", self.pack, self.state, history, closer, db_path=self.db_path)
+        self.assertEqual(seen[0]["open_threads"][0]["summary"], "Nem hứa mai trả Ánh cuốn sổ đỏ.")
+        live = memory_atoms.load_live_atoms("s4", history, db_path=self.db_path)
+        self.assertEqual(atom_lib.open_threads(live, [ANH], None), [])
+        # Deleting the message that closed it reopens the promise.
+        live = memory_atoms.load_live_atoms("s4", self.history, db_path=self.db_path)
+        self.assertEqual(len(atom_lib.open_threads(live, [ANH], None)), 1)
 
     def test_extractor_error_leaves_messages_pending_for_retry(self):
         def boom(*_):

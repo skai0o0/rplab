@@ -145,7 +145,7 @@ def lore4_scene(pack, state, decision, v3_sections, viewers):
         "present": present,
         "locations": lore4.location_chain(state.get("locations") or pack.get("locations") or {}, loc),
         "channel": "texting" if mode == "texting" else "in_person",
-        "vibe": group.resolve_scene_vibe(state)[0],
+        "vibe": group.resolve_scene_vibe(state, loc)[0],
     }
 
 

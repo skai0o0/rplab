@@ -34,6 +34,7 @@ MEMORY_ATOM_POOL: dict[str, dict[str, Any]] = {
     "apology":        {"label": "Xin lỗi, làm lành",                                   "importance": (2, 4), "valence": (0, 2),   "half_life_h": 24 * 7},
     "embarrassment":  {"label": "Tình huống xấu hổ, lỡ lời, bị bắt gặp",               "importance": (1, 4), "valence": (-2, 0),  "half_life_h": 24 * 5},
     "plan":           {"label": "Kế hoạch hoặc ý định sắp làm",                        "importance": (1, 4), "valence": (-1, 1),  "half_life_h": 24 * 3},
+    "deception":      {"label": "Nói dối, viện cớ hoặc che giấu sự thật với người đang nghe", "importance": (3, 5), "valence": (-2, 1), "half_life_h": 24 * 7},
     "personal_fact":  {"label": "Thông tin về bản thân ai đó (sở thích, hoàn cảnh, quá khứ)", "importance": (2, 4), "valence": (-1, 1), "half_life_h": 24 * 90},
     "world_fact":     {"label": "Sự thật về thế giới, địa điểm, sự kiện chung",        "importance": (1, 3), "valence": (-1, 1),  "half_life_h": 24 * 30},
     "event":          {"label": "Sự việc đáng nhớ khác",                                "importance": (1, 3), "valence": (-2, 2),  "half_life_h": 24 * 3},
@@ -55,8 +56,17 @@ Quy tắc:
 - "valence": cảm xúc của sự việc với target (-3 rất tiêu cực .. 3 rất tích cực). "importance": 1 (vặt) .. 5 (khắc cốt ghi tâm).
 - "evidence": trích nguyên văn một đoạn ngắn (3-15 từ) từ text của unit làm bằng chứng.
 - "tags": 1-4 từ khóa tiếng Việt để tìm lại.
+- Khi ai đó nói dối, viện cớ hay che giấu sự thật với người đang nghe (dựa vào context_before để biết sự thật), dùng kind "deception":
+  "summary" ghi điều đã nói đúng như người nghe hiểu; "misled" là id những người bị lừa (phải nằm trong heard_by);
+  "truth" là sự thật trong một câu ngắn (≤ 20 từ).
+- Kind "plan" chỉ dành cho ý định làm một việc VỀ SAU, chưa làm ngay trong lúc này (hẹn đi đâu, định làm gì lát nữa).
+  Hành động đang diễn ra, lời giục, lời dọa hay lời trêu KHÔNG phải "plan". Kind "promise" chỉ cho cam kết thật sự, không phải câu đùa.
+- "open_threads" là các việc còn dang dở. Trả lời MỌI mạch trong "threads": mạch đã xong hẳn trong các unit này
+  (đã làm xong, đã giữ hoặc thất hứa, lời nói dối bị lộ hoặc không còn cần giữ) thì "status": "done" kèm "unit" nơi nó xong;
+  còn lại là "open". Không đóng mạch chỉ vì unit không nhắc tới nó.
 
-Chỉ trả về JSON: {"atoms": [{"unit": <số>, "kind": "...", "actor": "...", "target": "..."|null, "summary": "...", "valence": 0, "importance": 1, "evidence": "...", "tags": ["..."]}]}"""
+Chỉ trả về JSON: {"atoms": [{"unit": <số>, "kind": "...", "actor": "...", "target": "..."|null, "summary": "...", "valence": 0, "importance": 1, "evidence": "...", "tags": ["..."], "misled": ["..."], "truth": "..."}], "threads": [{"thread": <số>, "status": "open"|"done", "unit": <số>|null}]}
+("misled" và "truth" chỉ có ở kind "deception".)"""
 
 
 def source_hash(msg: dict) -> str:
@@ -115,9 +125,10 @@ def _cast_names(pack: dict) -> dict[str, str]:
     return names
 
 
-def build_atomize_payload(pack: dict, units: list[dict], context: list[dict] | None = None) -> dict:
+def build_atomize_payload(pack: dict, units: list[dict], context: list[dict] | None = None,
+                          threads: list[dict] | None = None) -> dict:
     names = _cast_names(pack)
-    return {
+    payload = {
         "cast": names,
         "kinds": {k: v["label"] for k, v in MEMORY_ATOM_POOL.items()},
         "context_before": [
@@ -135,6 +146,12 @@ def build_atomize_payload(pack: dict, units: list[dict], context: list[dict] | N
             for i, u in enumerate(units)
         ],
     }
+    if threads:
+        payload["open_threads"] = [
+            {"thread": i, "kind": kind_label(t.get("kind")).split(",")[0], "summary": t.get("summary") or ""}
+            for i, t in enumerate(threads)
+        ]
+    return payload
 
 
 def _norm_words(text: object) -> str:
@@ -193,8 +210,14 @@ def validate_atoms(pack: dict, raw: object, units: list[dict]) -> list[dict]:
             " ".join(str(t).split())[:30] for t in (a.get("tags") or [])
             if isinstance(t, str) and str(t).strip()
         ][:4] if isinstance(a.get("tags"), list) else []
+        extra = {}
+        if kind == "deception":
+            misled = [w for w in (a.get("misled") or []) if isinstance(w, str) and w in unit["witnesses"] and w != actor]
+            truth = " ".join(str(a.get("truth") or "").split())[:200]
+            extra = {"misled": misled, "truth": truth}
         per_unit[ui] = per_unit.get(ui, 0) + 1
         out.append({
+            **extra,
             "turn_id": unit["turn_id"],
             "source_hash": unit["source_hash"],
             "event_idx": unit["event_idx"],
@@ -282,3 +305,106 @@ def filter_valid_atoms(atoms: list[dict], history: list[dict]) -> list[dict]:
 
 def kind_label(kind: str | None) -> str:
     return str((MEMORY_ATOM_POOL.get(kind or "") or {}).get("label") or "")
+
+
+# ----------------------------------------------------------------------------- open threads
+# A plan, promise or lie stays "open" until a later message closes it or it gets too old (game minutes).
+THREAD_KINDS: dict[str, int] = {"plan": 2 * 60, "promise": 48 * 60, "deception": 12 * 60}
+THREAD_MAX_TURNS = 40
+MAX_OPEN_THREADS = 5
+_THREAD_LABEL = {"plan": "kế hoạch", "promise": "lời hứa", "deception": "lời nói dối"}
+
+
+def thread_key(atom: dict) -> str:
+    """Stable id of a thread atom: its source message plus its wording."""
+    return f"{atom.get('turn_id')}:{atom.get('source_hash')}:{_norm_words(atom.get('summary'))[:40]}"
+
+
+def closed_thread_keys(atoms: list[dict]) -> set[str]:
+    return {
+        k for a in atoms or [] if isinstance(a, dict) and a.get("kind") == "closure"
+        for k in (a.get("closes") or []) if isinstance(k, str)
+    }
+
+
+def open_threads(atoms: list[dict], viewers: list[str] | tuple[str, ...], now_clock: dict | None = None, *,
+                 current_turn: int | None = None, limit: int = MAX_OPEN_THREADS) -> list[dict]:
+    """Unfinished plans, promises and lies that one of ``viewers`` witnessed, newest first."""
+    closed = closed_thread_keys(atoms)
+    seen: set[str] = set()
+    out: list[dict] = []
+    for a in atoms or []:
+        if not isinstance(a, dict) or a.get("kind") not in THREAD_KINDS or not a.get("summary"):
+            continue
+        if not set(viewers or []) & set(a.get("witnesses") or []):
+            continue
+        if a["kind"] != "deception" and int(a.get("importance") or 1) < 3:
+            continue
+        key = thread_key(a)
+        if key in closed or key in seen or is_from_future(a, now_clock):
+            continue
+        age = scenes.clock_diff_minutes(a.get("clock") or None, now_clock) if a.get("clock") and now_clock else None
+        if age is not None and age > THREAD_KINDS[a["kind"]]:
+            continue
+        tid = a.get("turn_id")
+        if current_turn is not None and isinstance(tid, int) and current_turn - tid > THREAD_MAX_TURNS:
+            continue
+        seen.add(key)
+        out.append(a)
+    # Lies first (forgetting one breaks the scene), then promises, then plans; newest first within each.
+    rank = {"deception": 0, "promise": 1, "plan": 2}
+    out.sort(key=lambda a: (rank[a["kind"]], -int(a.get("turn_id") or 0)))
+    return out[:limit]
+
+
+def thread_line(atom: dict, viewer: str, name_of) -> str:
+    """One prompt line for ``viewer``: someone who was fooled sees what was said, never the truth."""
+    tid = f" · lượt #{atom['turn_id']}" if atom.get("turn_id") is not None else ""
+    summary = " ".join(str(atom.get("summary") or "").split())
+    if atom.get("kind") != "deception":
+        return f"- [{_THREAD_LABEL[atom['kind']]}{tid}] {summary}"
+    misled = [w for w in (atom.get("misled") or []) if isinstance(w, str)]
+    if viewer in misled:
+        return f"- [điều đã nghe{tid}] {summary}"
+    line = f"- [lời nói dối{tid}] {summary}"
+    if atom.get("truth"):
+        line += f" Sự thật: {atom['truth']}"
+    if misled:
+        line += f" ({', '.join(name_of(w) for w in misled)} vẫn tin.)"
+    return line
+
+
+def validate_closures(raw: object, threads: list[dict], units: list[dict]) -> list[dict]:
+    """``closed`` answers -> closure atoms tied to the unit that closed each thread (deleting it reopens)."""
+    if not isinstance(raw, dict):
+        return []
+    items = [t for t in (raw.get("threads") or []) if isinstance(t, dict) and t.get("status") == "done"]
+    items += [t for t in (raw.get("closed") or []) if isinstance(t, dict)]
+    out: list[dict] = []
+    done: set[str] = set()
+    for c in items:
+        if not isinstance(c, dict):
+            continue
+        try:
+            ti, ui = int(c.get("thread")), int(c.get("unit"))
+        except (TypeError, ValueError):
+            continue
+        if not (0 <= ti < len(threads) and 0 <= ui < len(units)):
+            continue
+        thread, unit = threads[ti], units[ui]
+        key = thread_key(thread)
+        # Only someone who knew about the thread can close it.
+        if key in done or not set(unit["witnesses"]) & set(thread.get("witnesses") or []):
+            continue
+        done.add(key)
+        out.append({
+            "turn_id": unit["turn_id"],
+            "source_hash": unit["source_hash"],
+            "event_idx": unit["event_idx"],
+            "kind": "closure",
+            "closes": [key],
+            "summary": "",
+            "witnesses": list(unit["witnesses"]),
+            "clock": copy.deepcopy(unit.get("clock") or {}),
+        })
+    return out

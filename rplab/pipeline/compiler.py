@@ -36,10 +36,17 @@ from rplab.storage import prompts
 from rplab import schemas as rpformat
 
 
-def resolve_scene_vibe(state):
-    """Tra ve (vibe_key, vibe_label, vibe_directive) tu state['scene_vibe'] hoac suy ra tu tension."""
+def resolve_scene_vibe(state, location_id=None):
+    """Tra ve (vibe_key, vibe_label, vibe_directive) tu state['scene_vibe'] hoac suy ra tu tension.
+
+    The mood belongs to the place where the director read it (``scene_vibe_loc``): a character
+    somewhere else, or the player after moving on, starts from an everyday mood instead.
+    """
     st = state or {}
     v = st.get("scene_vibe")
+    vibe_loc = st.get("scene_vibe_loc")
+    if location_id and vibe_loc and location_id != vibe_loc:
+        v = "relaxed"
     if v not in SCENE_VIBES:
         t_idx = min(4, max(0, int(st.get("tension", st.get("do_cang", 1)))))
         v = TENSION_TO_VIBE.get(t_idx, "lively")
@@ -645,7 +652,7 @@ def compile_context_4zones(pack, state, history, dec, active_lore=None, v3_pack=
         comm_medium = ch.get("medium") or ("spoken" if ch_type == "in_person" else "texting")
         mode_key = "in_person" if (ch_type == "in_person" or comm_medium == "spoken") else "texting"
         eff_state_id = ((state.get("interaction_frame") or {}).get("state_id")) or "public_room"
-    vibe_key, vibe_label, vibe_directive = resolve_scene_vibe(state)
+    vibe_key, vibe_label, vibe_directive = resolve_scene_vibe(state, anchor_loc)
     scan_text = "\n".join(m.get("content", "") for m in working[-4:])
     hot_text = "\n".join(m.get("content", "") for m in working[-2:])
     sp_name = name_of(pack, sp)
@@ -1066,6 +1073,7 @@ def compile_context_4zones(pack, state, history, dec, active_lore=None, v3_pack=
 
     # Long-term memory (beliefs, witnessed events) is a fact source, so both layouts keep it.
     z4_rag = v3_pack.get("rag_block", "") if v4 else ""
+    z4_threads = v3_pack.get("threads_block", "") if v4 else ""
     z4_psych = v3_pack.get("psychology_block", "") if v4_style else ""
     z4_director = v3_pack.get("director_block", "") if isinstance(v3_pack, dict) else ""
     z4_speaker_block = "\n\n".join(p for p in [z4_speaker, z4_psych] if p)
@@ -1077,7 +1085,7 @@ def compile_context_4zones(pack, state, history, dec, active_lore=None, v3_pack=
     )
     z4_outfits = _present_outfits(pack, state, sp, v3_pack, user) if v4 and sp in chars else ""
     zone4 = "\n\n".join(
-        p for p in [z4_state, z4_lore, z4_mem, z4_rag, z4_dir, z4_speaker_block, z4_outfits, z4_pronouns, z4_director, z4_player, z4_repeat, z4_tail]
+        p for p in [z4_state, z4_lore, z4_mem, z4_rag, z4_threads, z4_dir, z4_speaker_block, z4_outfits, z4_pronouns, z4_director, z4_player, z4_repeat, z4_tail]
         if p
     )
 

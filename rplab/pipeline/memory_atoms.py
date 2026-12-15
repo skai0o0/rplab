@@ -71,12 +71,20 @@ def run_atomize_job(
 
     ctx_start = max(0, idxs[0] - CONTEXT_MESSAGES)
     context = [m for m in history[ctx_start:idxs[0]] if isinstance(m, dict)]
-    payload = atom_lib.build_atomize_payload(pack, units, context)
+    # Unfinished plans, promises and lies these witnesses know: the same request may close them.
+    witnesses = sorted({w for u in units for w in u["witnesses"]})
+    live = atom_lib.filter_valid_atoms(db.load_memory_atoms(session_id, db_path=db_path), history)
+    first_turn = min((u["turn_id"] for u in units if isinstance(u.get("turn_id"), int)), default=None)
+    threads = [
+        t for t in atom_lib.open_threads(live, witnesses, fallback_clock, limit=8)
+        if first_turn is None or not isinstance(t.get("turn_id"), int) or t["turn_id"] < first_turn
+    ]
+    payload = atom_lib.build_atomize_payload(pack, units, context, threads)
     try:
         raw, cost = extract_fn(atom_lib.ATOMIZE_SYSTEM_PROMPT, json.dumps(payload, ensure_ascii=False))
     except Exception as exc:  # retried on the next commit
         return {"status": "error", "error": f"{type(exc).__name__}: {str(exc)[:200]}", "atoms": 0}
-    atoms = atom_lib.validate_atoms(pack, raw, units)
+    atoms = atom_lib.validate_atoms(pack, raw, units) + atom_lib.validate_closures(raw, threads, units)
     written = db.save_memory_atoms(
         session_id, sources, atoms, status="done", cost=float(cost or 0.0), db_path=db_path,
     )

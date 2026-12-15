@@ -738,7 +738,8 @@ def _resolve_user_turn(scene, *, appraisal_req, cast, ch, channel_npcs, channel_
     user_pass_ball = bool(last_is_user and (upb_p >= 0.65 or _is_short_passive_turn(last_user)))
 
     # Scene Vibe (Pre-Render 8 trang thai kich tinh)
-    cur_vibe, _, _ = resolve_scene_vibe(state)
+    # A mood read elsewhere does not follow the player into a new place.
+    cur_vibe, _, _ = resolve_scene_vibe(state, ((state.get("entities") or {}).get("user") or {}).get("location_id"))
     sv_ans = a.get("scene_vibe") or {}
     sv_choice = sv_ans.get("choice")
     base_vibe = sv_choice if (sv_choice in SCENE_VIBES and float(sv_ans.get("confidence", 0)) >= 0.50) else cur_vibe
