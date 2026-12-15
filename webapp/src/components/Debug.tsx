@@ -57,6 +57,12 @@ function worldLine(pack: Pack | null, w: any): string {
   return `${WORLD_KIND[w.kind] || w.kind}: ${who}${tail}${w.why ? ` · ${w.why}` : ''}`;
 }
 
+const PROBE_KIND: Record<string, string> = {
+  arrival_into_scene: 'Người tới cảnh', private_frame_with_bystander: 'Người ngoài cảnh riêng', order_relay: 'Lệnh qua trung gian',
+  acted_upon: 'Bị tác động', loyalty_split: 'Người gắn bó chứng kiến',
+};
+const AWARE: Record<string, string> = { sees: 'thấy', hears: 'nghe', told: 'được kể', unaware: 'không biết' };
+
 const VIA: Record<string, string> = { in_person: 'trực tiếp', call: 'gọi điện', text: 'nhắn tin' };
 
 /** The steps Logic planned as director, the world events applied, and what the engine dropped. */
@@ -67,11 +73,26 @@ export function DirectionView({ pack, direction, locs }: { pack: Pack | null; di
   const place = (id: string) => locs?.[id]?.name || id;
   return (
     <ul className="dbg-list">
+      {(direction.probes || []).map((p: any) => {
+        const a = (direction.assessment || []).find((r: any) => r.probe === p.id);
+        return (
+          <li key={'p' + p.id}>
+            <strong>{p.id}. {PROBE_KIND[p.kind] || p.kind}</strong>
+            {a ? <span className="tag">{AWARE[a.aware] || a.aware}</span> : <span className="tag">chưa trả lời</span>}
+            {a && a.leaning !== 'none' && <span className="tag">{a.leaning}</span>}
+            <span className="muted"> {p.ask}</span>
+            {a && (a.stance || []).length > 0 && (
+              <span className="muted"> · {a.stance.map((s: any) => `${nameOf(pack, s.toward)}: ${s.stance}`).join(', ')}</span>
+            )}
+          </li>
+        );
+      })}
       {(direction.steps || []).map((b: any, i: number) => (
         <li key={'b' + i}>
           <strong>{i + 1}. {b.label || nameOf(pack, b.actor)}</strong> <span className="tag">{b.action_type}</span>
           {b.mode === 'act' && <span className="tag">hành động</span>}
           {b.engine && <span className="tag">engine thêm</span>}
+          {b.perceives && <span className="muted"> · {b.perceives}</span>}
           <span className="muted"> {VIA[b.via] || b.via} @ {place(b.location)}{(b.targets || []).length ? ` → ${(b.targets || []).map((t: string) => nameOf(pack, t)).join(', ')}` : ''}{b.then_go ? ` · rồi đi ${place(b.then_go)}${(b.with || []).length ? ' cùng ' + b.with.map((c: string) => nameOf(pack, c)).join(', ') : ''}` : ''}</span>
         </li>
       ))}
@@ -168,7 +189,7 @@ export function DebugPanel({ pack, msg, steps, live }: { pack: Pack | null; msg:
 
       {vm.direction && (
         <details className="dbg-sec" open={live}>
-          <summary>Đạo diễn · {(vm.direction.steps || []).length} bước{(vm.direction.world || []).length ? ` · ${(vm.direction.world || []).length} thay đổi` : ''}</summary>
+          <summary>Đạo diễn{(vm.direction.probes || []).length ? ` · ${vm.direction.probes.length} câu hỏi` : ""} · {(vm.direction.steps || []).length} bước{(vm.direction.world || []).length ? ` · ${(vm.direction.world || []).length} thay đổi` : ''}</summary>
           <DirectionView pack={pack} direction={vm.direction} />
         </details>
       )}

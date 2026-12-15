@@ -45,6 +45,8 @@ from typing import Any
 from rplab.domains import location_tracker, pools, presence, spatial
 from rplab.epistemic import memory
 
+from . import director_probes as probes_lib
+
 NARRATOR = "nguoi_dan_truyen"
 _WS_RE = re.compile(r"\s+")
 WHY_MAX = 160
@@ -53,7 +55,8 @@ QUEUE_LIVE = ("running", "paused")
 
 _PAYLOAD_LINE = (
     "Payload có thêm: cast_state {id:{one_liner, location_id, mood, rel_to_user:{level,trust,friction} (0-100), silent_turns, muted}}, "
-    "open_plans (kế hoạch người chơi biết), max_steps, moods (giá trị mood hợp lệ).\n"
+    "open_plans (kế hoạch người chơi biết), max_steps, moods (giá trị mood hợp lệ), "
+    "probes (câu hỏi engine đặt cho lượt này, kèm facts để trả lời; có thể rỗng).\n"
 )
 _WORLD_TYPES = (
     "type WorldEvent =\n"
@@ -81,6 +84,15 @@ _STEP_TYPE = (
     "// summon = gọi người tới/ra; react = phản ứng với điều vừa xảy ra; escort = dẫn người đi (then_go + with);\n"
     "// depart = rời đi (then_go); observe = chỉ quan sát; prepare = chuẩn bị việc được giao.\n"
 )
+_ASSESSMENT_TYPE = (
+    "interface Assessment {\n"
+    "  probe: string;          // id của probe (p1, p2…)\n"
+    "  actor: CharId;          // người được hỏi tới (probe.about; probe chuyển lệnh thì là người thi hành)\n"
+    f"  aware: {' | '.join(repr(a) for a in pools.PROBE_AWARENESS)};  // người đó biết chuyện đang xảy ra tới mức nào\n"
+    f"  stance: {{ toward: CharId; stance: {' | '.join(repr(a) for a in pools.PROBE_STANCES)} }}[];  // với từng người liên quan, ngay lúc này\n"
+    "  leaning: ActionType | 'none';  // loại bước hợp với người đó nhất ('none' = không có bước)\n"
+    "}\n"
+)
 _SCRIPT_RULES = (
     "D0 vai trò: bạn chỉ ĐIỀU PHỐI: ai làm việc gì, ở đâu, qua kênh nào, tới ai. Bạn KHÔNG quyết thái độ, cảm xúc, lời lẽ, "
     "hay việc nhân vật đồng ý hay từ chối: Writer quyết theo hồ sơ nhân vật. Không có trường ghi chú; đừng nhồi thái độ vào bất kỳ trường nào.\n"
@@ -100,6 +112,14 @@ _SCRIPT_RULES = (
     "D4 kênh: in_person thì 'targets' phải đang ở 'location' (người chơi chỉ khi người chơi ở đó). "
     "Bước diễn ở nơi người chơi không có mặt là cảnh cắt: người chơi không chứng kiến.\n"
 )
+_PROBE_RULE = (
+    "D7 probes: mỗi probe là một câu hỏi engine đặt ra vì nhận thấy tình huống cần nghĩ từ phía nhân vật. "
+    "Trả lời từng probe trong assessment, dựa trên facts kèm theo, one_liner và quan hệ (bonds có cả quan hệ giữa các nhân vật). "
+    "Nghĩ như chính nhân vật đó: họ đang ở đâu, đang làm gì, thấy/nghe được gì, quan hệ với từng người ra sao. "
+    "Rồi steps phải khớp với assessment: aware='unaware' thì người đó không hành động theo chuyện họ không biết; "
+    "leaning khác 'none' thì người đó có bước với action_type tương ứng (trừ khi D1-D4 không cho). "
+    "assessment là phán đoán điều phối, không phải lời thoại hay thái độ để Writer chép.\n"
+)
 _WORLD_RULE = (
     "D6 world_events: chỉ khi do điều vừa xảy ra hoặc đã có sẵn (mood, quan hệ, open_plans, giờ giấc); không lý do rõ → []. "
     "arrive cho người vắng mặt được gọi tới/có hẹn (người đó có bước ở chỗ cũ thì đặt then_go thay vì arrive). "
@@ -114,12 +134,13 @@ DIRECTOR_SECTION = (
     + "```ts\n"
     "interface Stage1Result { /* …các trường ở trên… */ direction: Direction; }\n"
     "interface Direction {\n"
+    "  assessment: Assessment[];    // mỗi probe một dòng, viết TRƯỚC steps; probes rỗng → []\n"
     "  world_events: WorldEvent[];  // phần lớn lượt là []\n"
     "  steps: Step[];               // [] nếu không ai có việc gì\n"
     "}\n"
-    + _WORLD_TYPES + _STEP_TYPE
+    + _ASSESSMENT_TYPE + _WORLD_TYPES + _STEP_TYPE
     + "```\n"
-    + _SCRIPT_RULES + _WORLD_RULE
+    + _SCRIPT_RULES + _PROBE_RULE + _WORLD_RULE
 )
 
 # Steps off: Logic still changes the world, the responder picks who speaks as before.
@@ -136,7 +157,7 @@ WORLD_ONLY_SECTION = (
 )
 
 DIRECTOR_STEP = (
-    "\n7. Đạo diễn: thế giới tự đổi gì (D6)? Lượt này kéo theo chuỗi việc nào, ai làm gì, ở đâu, qua kênh nào, "
+    "\n7. Đạo diễn: trả lời từng probe (D7) trước. Thế giới tự đổi gì (D6)? Lượt này kéo theo chuỗi việc nào, ai làm gì, ở đâu, qua kênh nào, "
     "tin truyền tới ai theo thứ tự nào (D1-D4)? Kiểm tra từng bước: actor đã biết chưa, đang ở đâu. Rồi kiểm lại mọi id trước khi xuất."
 )
 WORLD_ONLY_STEP = "\n7. Đạo diễn: thế giới tự đổi gì (D6)? Rồi kiểm lại mọi id trước khi xuất."
@@ -189,8 +210,9 @@ def _ids(value: Any) -> list:
     return [value] if isinstance(value, str) else (value if isinstance(value, list) else [])
 
 
-def payload_extras(pack: dict, state: dict, *, script: bool = True) -> dict[str, Any]:
-    """Extra Logic payload for directing: where everyone is, public traits, mood, bond, plans.
+def payload_extras(pack: dict, state: dict, *, script: bool = True, user_text: str = "") -> dict[str, Any]:
+    """Extra Logic payload for directing: where everyone is, public traits, mood, bond, plans, and
+    with steps on, the probes the engine raises for this turn (``director_probes``).
 
     Only what the player-scoped Logic may see: card one-liners (no secrets), the player's own plans.
     """
@@ -220,6 +242,9 @@ def payload_extras(pack: dict, state: dict, *, script: bool = True) -> dict[str,
     out = {"cast_state": cast_state, "open_plans": plans, "moods": list(pools.MOOD_POOL)}
     if script:
         out["max_steps"] = pools.DIRECTOR_MAX_BEATS
+        found = probes_lib.detect(pack, state, user_text)
+        out["probes"] = probes_lib.for_payload(found)
+        out["_probes"] = found  # engine only: popped before the payload is sent
     return out
 
 
@@ -326,7 +351,9 @@ def parse(raw: Any, pack: dict, state: dict, stage1: dict) -> dict | None:
             "then_go": go if go in locations else None,
             "with": [c for c in dict.fromkeys(_ids(item.get("with"))) if c in chars and c != actor] if go in locations else [],
         })
-    return {"world": world, "steps": steps, "dropped": dropped}
+    found = list(stage1.get("director_probes") or [])
+    assessment, a_dropped = probes_lib.parse_assessment(raw.get("assessment"), found, pack)
+    return {"world": world, "steps": steps, "dropped": dropped + a_dropped, "probes": found, "assessment": assessment}
 
 
 # --------------------------------------------------------------------------- world
@@ -529,9 +556,15 @@ def cast_script(pack: dict, state: dict, reaction: dict, plan: dict, stage1: dic
                 if gone:
                     in_transit.add(c)
         kept.append(s)
+    seen_actor: set[str] = set()
     for i, s in enumerate(kept):
         s["step_id"] = i + 1
         s["label"] = step_label(pack, state, s)
+        if s["actor"] not in seen_actor and plan.get("assessment"):
+            sees = probes_lib.perception(pack, state, plan.get("probes") or [], plan["assessment"], s)
+            if sees:
+                s["perceives"] = sees
+        seen_actor.add(s["actor"])
     plan["steps"] = kept
     if not kept:
         return reaction
@@ -696,6 +729,8 @@ def writer_note(pack: dict, state: dict, speaker: str | None, step: dict | None,
             lines.append(f"{who} đang nói chuyện điện thoại với {names(targets)}: chỉ viết phía {who}, người kia ở đầu dây bên kia.")
         elif step["via"] == "text":
             lines.append(f"{who} nhắn tin cho {names(targets)}: viết hành động gõ tin và nội dung tin nhắn.")
+        if step.get("perceives"):
+            lines.append(step["perceives"])
         task = (pools.STEP_ACTIONS.get(step.get("action_type") or "react") or pools.STEP_ACTIONS["react"])["writer"]
         task = task.replace("{T}", names(targets) or "người liên quan").replace("{W}", names(step.get("with") or targets) or "người đi cùng")
         task = task.replace("{G}", _loc_name(state, step.get("then_go")) or "nơi khác")
@@ -718,6 +753,8 @@ def public_meta(plan: dict | None, world_result: dict | None) -> dict | None:
     if not plan:
         return None
     return {
+        "probes": [{k: p[k] for k in ("id", "kind", "about", "ask")} for p in plan.get("probes") or []],
+        "assessment": plan.get("assessment") or [],
         "world": plan.get("world") or [],
         "steps": plan.get("steps") or [],
         "applied": (world_result or {}).get("applied") or [],

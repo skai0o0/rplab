@@ -494,3 +494,62 @@ class QueueStore(unittest.TestCase):
         server.cancel_turn("r-1")
         self.assertTrue(server.turn_cancelled("r-1"))
         self.assertFalse(server.turn_cancelled("r-2"))
+
+
+class Probes(unittest.TestCase):
+    """The engine raises guiding questions from the state; the director answers them before the steps."""
+
+    @staticmethod
+    def probes(run):
+        return {(p["id"], p["about"]): p for p in run.prompts[0][1]["probes"]}
+
+    def kinds(self, run):
+        return [(p["kind"], p["about"]) for p in run.meta["direction"]["probes"]]
+
+    def test_named_elsewhere_asks_about_arrival(self):
+        run = Run(plan(step(ANH)), text='"Ánh ơi, Hiển dưới căn tin có lên không?"', state_edit=campus)
+        self.assertIn(("arrival_into_scene", HIEN), self.kinds(run))
+        payload = run.prompts[0][1]
+        self.assertNotIn("_probes", payload)
+        p = next(p for p in payload["probes"] if p["about"] == HIEN)
+        self.assertIn("Căn Tin", p["ask"])
+        self.assertIn("Dương Ngọc Ánh", p["facts"]["bonds"])
+
+    def test_bystander_next_to_a_whisper(self):
+        run = Run(plan(step(ANH)), text='*Tôi ghé tai Ánh thì thầm.* "Tối nay đi riêng nhé."', text_state="private_whisper",
+                  state_edit=lambda st: st.__setitem__("interaction_frame", {
+                      "state_id": "private_whisper", "participants": ["user", ANH], "location_id": "phong_302",
+                      "channel_type": "in_person", "sub_zone": "main_area", "sticky": True}))
+        self.assertIn(("private_frame_with_bystander", NGAN), self.kinds(run))
+
+    def test_acted_upon_and_relay(self):
+        run = Run(plan(step(ANH)), text='*Tôi nắm tay Ánh.* "Ánh gọi Hiền dưới căn tin, bảo nó dắt Bình lên đây."')
+        kinds = self.kinds(run)
+        self.assertIn(("order_relay", None), kinds)
+        self.assertIn(("acted_upon", ANH), kinds)
+        self.assertLessEqual(len(kinds), 3)
+
+    def test_quiet_turn_asks_nothing(self):
+        run = Run(plan(step(ANH)))
+        self.assertEqual(run.prompts[0][1]["probes"], [])
+        self.assertEqual(run.meta["direction"]["assessment"], [])
+
+    def test_assessment_parsed_and_arrival_seen_by_the_writer(self):
+        def edit(st):
+            campus(st)
+            st["locations"]["can_tin"]["adjacent"] = [{"to": "phong_302", "travel_min": 2}]
+        raw = plan(step(ANH), step(HIEN, action="react"), world=[{"kind": "arrive", "actor": HIEN}])
+        raw["assessment"] = [
+            {"probe": "p1", "actor": HIEN, "aware": "sees", "stance": [{"toward": "user", "stance": "wary"}, {"toward": "ghost", "stance": "close"}],
+             "leaning": "react"},
+            {"probe": "p9", "actor": ANH, "aware": "sees", "stance": [], "leaning": "reply"},
+        ]
+        run = Run(raw, text='"Ánh ơi, gọi Hiển lên đây."', state_edit=edit)
+        rows = run.meta["direction"]["assessment"]
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["stance"], [{"toward": "user", "stance": "wary"}])
+        self.assertTrue(any("probe lạ" in d for d in run.meta["direction"]["dropped"]))
+        run.commit()
+        dec = run.chain()
+        self.assertIn("Lúc Nguyễn Minh Hiển tới Phòng Học Nhóm 302", dec["director_note"])
+        self.assertIn("Thái độ", dec["director_note"])
