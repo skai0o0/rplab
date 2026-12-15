@@ -195,7 +195,7 @@ export function MapTree({ pack, state, session, busy, onState }: {
   const here = userLocation(state);
   const Node = ({ id, depth }: { id: string; depth: number }) => (
     <li>
-      <div className={`node ${id === here ? 'here' : ''}`} style={{ paddingLeft: 12 + depth * 16 }}>
+      <div className={`node ${id === here ? 'here' : ''}`} style={{ '--depth': depth } as React.CSSProperties}>
         <span className="node-name">{locs[id]?.name || id}</span>
         <span className="node-people">
           {(people[id] || []).map(p => <span key={p} title={nameOf(pack, p)}><Avatar pack={pack} id={p} size={20} /></span>)}

@@ -1,6 +1,6 @@
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useEffect, useState, type ReactNode } from 'react';
-import { IconClose, IconGlobe, IconUsers } from './Icons';
+import { IconGlobe, IconUsers } from './Icons';
 
 /** Desktop layout choice: dock the map on the left and the World / cast pane on the right of the chat. */
 export type Layout = { left: boolean; right: boolean; rightMode: 'world' | 'cast' };
@@ -58,7 +58,11 @@ export function RightPane({ mode, onMode, world, cast }: { mode: Layout['rightMo
   );
 }
 
-/** Phone / narrow screen: the same panes slide in from their side. */
+/**
+ * Phone / narrow screen: the same panes slide in from their side.
+ * No close button of its own: a floating one sat on top of each pane's own header controls.
+ * Tap the dimmed strip beside it (or press Escape) to close.
+ */
 export function SideDrawer({ side, open, onClose, label, children }: { side: 'left' | 'right'; open: boolean; onClose: () => void; label: string; children: ReactNode }) {
   const reduce = useReducedMotion();
   useEffect(() => {
@@ -75,7 +79,6 @@ export function SideDrawer({ side, open, onClose, label, children }: { side: 'le
           <motion.aside className={`side-drawer side-${side}`} role="dialog" aria-label={label} onClick={e => e.stopPropagation()}
             initial={{ x: reduce ? 0 : off, opacity: reduce ? 0 : 1 }} animate={{ x: 0, opacity: 1 }} exit={{ x: reduce ? 0 : off, opacity: reduce ? 0 : 1 }}
             transition={{ type: 'spring', stiffness: 420, damping: 40 }}>
-            <button type="button" className="icon-btn side-close" onClick={onClose} aria-label="Đóng"><IconClose /></button>
             {children}
           </motion.aside>
         </motion.div>
