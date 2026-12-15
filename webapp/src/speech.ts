@@ -4,7 +4,10 @@
  *   [Cuộc gọi: đã nghe]   phone call card; status: đang gọi | đã nghe | gọi nhỡ.
  *                         The lines after it, up to [Hết cuộc gọi] or the end, are said on the call.
  *   ~"lời thì thầm"~      whisper
- *   `suy nghĩ`            inner thought
+ *   [Nghĩ: ...]           inner thought, on its own line (also `suy nghĩ` inline, and a line that starts
+ *                         with "... ", which is how models wrote thoughts before the marker was spelled out)
+ *   [Ảnh: mô tả]          a photo sent or shown       [Ghi âm: lời]   a voice message
+ *   [Vị trí: tên nơi]     a shared location           [Âm thanh: ...] a notable sound in the scene
  *   !!"la hét"!!          shout
  *   ---                   on its own line: start a second message (one per person addressed)
  * Text without markers renders as before. The message's delivery_state fills in when the model
@@ -111,5 +114,57 @@ export function formatSpeech(text: string, whisperAll = false): string {
   if (whisperAll && !hasWhisper) {
     html = html.split('<br>').map(l => (/^\s*["“]/.test(l) ? whisper(l.trim()) : l)).join('<br>');
   }
-  return html;
+  return withBlocks(html);
+}
+
+const svg = (body: string, cls = 'sp-icon', size = 13) =>
+  `<svg class="${cls}" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+const SOUND_SVG = svg('<path d="M4 10v4h3l4 3.5v-11L7 10H4Z"/><path d="M15 9.5a3.5 3.5 0 0 1 0 5"/><path d="M17.5 7a7 7 0 0 1 0 10"/>');
+const IMAGE_SVG = svg('<rect x="3.5" y="5" width="17" height="14" rx="2.5"/><circle cx="9" cy="10" r="1.6"/><path d="m4 17 5-4.5 3.5 3 3-2.5 4.5 4"/>', 'sp-photo-icon', 26);
+const PLAY_SVG = svg('<path d="M8 6.5v11l9-5.5-9-5.5Z" fill="currentColor"/>', 'sp-voice-icon', 14);
+const PIN_SVG = svg('<path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11Z"/><circle cx="12" cy="10" r="2.3"/>', 'sp-loc-icon', 18);
+
+const BLOCK_LINE = /^\s*\[\s*(nghĩ|suy nghĩ|ảnh|hình|hình ảnh|ghi âm|tin nhắn thoại|vị trí|định vị|âm thanh|tiếng động)\s*[:：]\s*(.+?)\s*\]\s*$/i;
+/** "... Tới đúng lúc ghê": an ellipsis then a space at the start of a line, outside quotes, is a thought. */
+const ELLIPSIS_THOUGHT = /^\s*(?:\.{3}|…)\s+([^"“”].*)$/;
+
+const voiceSeconds = (t: string) => Math.max(2, Math.round(t.split(/\s+/).filter(Boolean).length / 2.6));
+const WAVE = [5, 9, 14, 8, 12, 17, 10, 6, 13, 16, 9, 5, 11, 15, 8, 12, 6, 10, 14, 7]
+  .map(h => `<i style="height:${h}px"></i>`).join('');
+
+function blockHtml(kind: string, body: string): string {
+  const k = kind.toLowerCase();
+  if (k === 'nghĩ' || k === 'suy nghĩ') return `<span class="sp-blk sp-thought-line">${THOUGHT_SVG}<span>${stripQuotes(body)}</span></span>`;
+  if (k === 'âm thanh' || k === 'tiếng động') return `<span class="sp-blk sp-sound">${SOUND_SVG}<span>${body}</span></span>`;
+  if (k === 'ảnh' || k === 'hình' || k === 'hình ảnh') {
+    return `<span class="sp-blk sp-photo" role="img" aria-label="Ảnh: ${body.replace(/"/g, '&quot;')}"><span class="sp-photo-frame">${IMAGE_SVG}</span><span class="sp-photo-cap">${body}</span></span>`;
+  }
+  if (k === 'ghi âm' || k === 'tin nhắn thoại') {
+    const s = voiceSeconds(body.replace(/<[^>]+>/g, ''));
+    return `<span class="sp-blk sp-voice"><span class="sp-voice-head"><span class="sp-voice-play">${PLAY_SVG}</span>`
+      + `<span class="sp-voice-wave" aria-hidden="true">${WAVE}</span><span class="sp-voice-len">0:${String(s).padStart(2, '0')}</span></span>`
+      + `<span class="sp-voice-text">${stripQuotes(body)}</span></span>`;
+  }
+  return `<span class="sp-blk sp-loc">${PIN_SVG}<span class="sp-loc-text"><strong>${body}</strong><small>Vị trí đã chia sẻ</small></span></span>`;
+}
+
+/** Whole-line markers become blocks; the line breaks around a block are dropped (the block has its own spacing). */
+function withBlocks(html: string): string {
+  let out = '';
+  let prev: 'none' | 'text' | 'block' | 'gap' = 'none';
+  for (const line of html.split('<br>')) {
+    const m = line.match(BLOCK_LINE);
+    const e = m ? null : line.match(ELLIPSIS_THOUGHT);
+    const block = m ? blockHtml(m[1], m[2]) : e ? blockHtml('nghĩ', e[1]) : '';
+    if (block) {
+      out = out.replace(/(?:<br>)+$/, '') + block;
+      prev = 'block';
+    } else if (prev === 'block' && !line.trim()) {
+      prev = 'gap';
+    } else {
+      out += (prev === 'text' ? '<br>' : '') + line;
+      prev = 'text';
+    }
+  }
+  return out;
 }

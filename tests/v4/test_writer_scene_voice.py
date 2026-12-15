@@ -39,5 +39,16 @@ class RepetitionGuardTest(unittest.TestCase):
         self.assertEqual(compiler._repetition_guard(hist, ANH, "Ánh"), "")
 
 
+class MarkerLegendTest(unittest.TestCase):
+    def test_thought_marker_is_spelled_out(self):
+        from rplab.storage import prompts
+        legend = prompts.get_text("writer.v4_markers")
+        # The old "`...`" wording made the model start thought lines with an ellipsis.
+        self.assertIn("[Nghĩ: ...]", legend)
+        for marker in ("[Ảnh:", "[Ghi âm:", "[Vị trí:", "[Âm thanh:"):
+            self.assertIn(marker, legend)
+        self.assertIn("[Nghĩ: ...]", prompts.get_text("writer.v4_shape_in_person"))
+
+
 if __name__ == "__main__":
     unittest.main()

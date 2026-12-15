@@ -545,6 +545,7 @@ def compile_context_4zones(pack, state, history, dec, active_lore=None, v3_pack=
     if isinstance(v3_pack, dict):
         # V4 chat UI: creative, character-driven, never servile. Static text, so it stays in the cached prefix.
         z1_parts.insert(1, "[CÁCH VIẾT]\n" + prompts.get_text("writer.v4_voice"))
+        z1_parts.insert(2, "[KÝ HIỆU HIỂN THỊ]\n" + prompts.get_text("writer.v4_markers"))
     if const_lore:
         z1_parts.append("[LORE THẾ GIỚI CỐ ĐỊNH]\n" + "\n".join(const_lore))
     # Lorebook V4: muc luon bat + khong dieu kien o Zone 1 (tinh, giu prefix cache); con lai o Zone 4
@@ -865,7 +866,6 @@ def compile_context_4zones(pack, state, history, dec, active_lore=None, v3_pack=
             dir_lines.append(
                 "Nếu nhân vật đồng thời rút điện thoại nhắn riêng cho ai đó ngay trong lúc đang ở chung phòng, hãy tách phần tin nhắn sau một dòng trống (nêu rõ ngắn gọn đang nhắn cho ai rồi đặt từng dòng tin nhắn dưới dạng `> nội dung tin nhắn`, không ghi nhãn kỹ thuật)."
             )
-            dir_lines.append("Ký hiệu hiển thị (chỉ dùng khi thật sự có): ý nghĩ thầm trong đầu bọc trong dấu `...` và không dùng ngoặc kép; câu la hét bọc trong !!\"...\"!!.")
         if isinstance(v3_pack, dict):
             if eff_state_id == "private_whisper":
                 dir_lines.append("CHẾ ĐỘ THÌ THẦM 1-1: Nói rất nhỏ sát tai/góc riêng chỉ để người đối diện nghe; người khác cùng phòng không nghe được nội dung. Bọc lời thì thầm trong dấu ngã, ví dụ ~\"...\"~.")

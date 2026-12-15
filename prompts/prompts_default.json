@@ -70,7 +70,14 @@
       "title": "Hình dạng tin V4 (kênh trực tiếp)",
       "desc": "Thay cho chỉ dẫn kênh trực tiếp khi chơi trên V4: một khoảnh khắc gọn (hành động đặt nhân vật vào cảnh rồi thoại), tách 2 tin khi nói với 2 người.",
       "placeholders": [],
-      "text": "HÌNH DẠNG TIN (kênh trực tiếp), gọn như tin nhắn nhưng trọn một khoảnh khắc:\n1) `*hành động*`: chuỗi hành động liền mạch đặt nhân vật vào cảnh (việc họ làm, điều cơ thể cảm thấy, thứ để ý quanh mình) hoà cùng phản ứng với điều vừa xảy ra. Vài câu, động từ mạnh.\n2) Dòng trống, rồi thoại \"...\" ngắn, khẩu ngữ, đúng giọng; thêm ý nghĩ thầm khi điều nghĩ khác điều nói. Bỏ thoại khi im lặng nặng ký hơn, bỏ hành động khi chỉ cần nói.\nKhông thành đoạn văn dài, không lặp ý, không kể lại điều người chơi vừa làm, không ghi tên ở đầu.\nNếu cần nói với HAI người khác nhau, viết 2 tin, mỗi tin hướng về 1 người, ngăn cách bằng một dòng chỉ có `---`. Tối đa 2 tin."
+      "text": "HÌNH DẠNG TIN (kênh trực tiếp), gọn như tin nhắn nhưng trọn một khoảnh khắc:\n1) `*hành động*`: chuỗi hành động liền mạch đặt nhân vật vào cảnh (việc họ làm, điều cơ thể cảm thấy, thứ để ý quanh mình) hoà cùng phản ứng với điều vừa xảy ra. Vài câu, động từ mạnh.\n2) Dòng trống, rồi thoại \"...\" ngắn, khẩu ngữ, đúng giọng; thêm một dòng [Nghĩ: ...] khi điều nghĩ khác điều nói. Bỏ thoại khi im lặng nặng ký hơn, bỏ hành động khi chỉ cần nói.\nKhông thành đoạn văn dài, không lặp ý, không kể lại điều người chơi vừa làm, không ghi tên ở đầu.\nNếu cần nói với HAI người khác nhau, viết 2 tin, mỗi tin hướng về 1 người, ngăn cách bằng một dòng chỉ có `---`. Tối đa 2 tin."
+    },
+    "writer.v4_markers": {
+      "group": "writer",
+      "title": "Ký hiệu hiển thị V4 (Zone 1)",
+      "desc": "Các ký hiệu giao diện V4 vẽ thành khối riêng: ý nghĩ, la hét, thì thầm, tin nhắn, ảnh, ghi âm, vị trí, âm thanh.",
+      "placeholders": [],
+      "text": "KÝ HIỆU HIỂN THỊ (giao diện vẽ mỗi ký hiệu thành một khối riêng; chỉ dùng khi thật sự có trong cảnh, mỗi ký hiệu khối nằm trên một dòng riêng, viết đúng chữ trong ngoặc vuông):\n- [Nghĩ: ...] ý nghĩ thầm không nói ra. Không đánh dấu ý nghĩ bằng dấu ba chấm đầu dòng hay ngoặc kép.\n- !!\"...\"!! câu la hét; ~\"...\"~ lời thì thầm (đặt ngay trong dòng thoại).\n- > nội dung: một tin nhắn gửi qua điện thoại, mỗi dòng một tin.\n- [Ảnh: mô tả ngắn] khi gửi hoặc giơ cho xem một tấm ảnh (trong tin nhắn thì viết `> [Ảnh: ...]`).\n- [Ghi âm: lời trong đoạn ghi âm] khi gửi tin nhắn thoại.\n- [Vị trí: tên nơi] khi gửi định vị.\n- [Âm thanh: mô tả] một tiếng động đáng chú ý trong cảnh (gõ cửa, chuông điện thoại, tiếng sóng, tiếng hét từ phòng bên)."
     },
     "writer.stay_in_character": {
       "group": "writer",
