@@ -467,7 +467,6 @@ def build_v3_context_sections(
         if decision.get("_collective_all"):
             psych_lines.append("- Lượt gọi 'mọi người/cả nhóm': chỉ viết phản ứng/lời chào của riêng nhân vật lượt này, KHÔNG viết hộ lời thoại của các thành viên khác vì họ sẽ tự đáp nối tiếp.")
         psych_lines.extend(next_questions.writer_lines(decision.get("_next_questions") or [], speaker, lambda c: _name(pack, c)))
-        psych_lines.extend(ambient.writer_instruction(decision.get("_ambient") or []))
 
     director_note = str(decision.get("director_note") or "").strip()
     director_block = (
@@ -489,6 +488,8 @@ def build_v3_context_sections(
         "threads_block": threads_block,
         "psychology_block": "\n".join(psych_lines),
         "director_block": director_block,
+        # Silent reactions of the other hearers, written by the writer in the same call (every layout).
+        "ambient_block": "\n".join(ambient.writer_instruction(decision.get("_ambient") or [])) if speaker in chars else "",
         "speaker_location_id": loc_id,
         "speaker_location_name": str((locations.get(loc_id) or {}).get("name") or loc_id or ""),
         "user_co_located": speaker_co_located,
@@ -860,10 +861,17 @@ def route_v3_turn(
     # two people alone on the rocks) opens the scene to everyone there, who all see it.
     script_beat = scene_director.take_step(st, force) if not effective_user_turn else None
     if script_beat:
+        # A step takes story time too: the clock moves, and the world tick below brings people on the
+        # way closer (or has them arrive).
+        step_min = pools.clamp_duration("dialogue_turn", None)
+        if step_min > 0 and isinstance(st.get("clock"), dict):
+            st["clock"] = stage1_logic.advance_clock(st["clock"], step_min)
         step_moves = scene_director.enter_step(pack, st, script_beat)
         user_loc_now = ((st.get("entities") or {}).get("user") or {}).get("location_id")
         in_frame = script_beat["actor"] in (continuity.get_active_frame(pack, st).get("participants") or [])
-        # Someone watching two people alone in secret: the frame stays private and they are let in on it.
+        # Two characters talking aside keep to their side scene; someone watching two people alone in
+        # secret is let in on it. Neither changes the player's frame.
+        scene_director.settle_side_scene(st, script_beat)
         watching = scene_director.watch_step(pack, st, script_beat)
         if not camera_location and not watching and (
             script_beat["location"] != user_loc_now or (script_beat["via"] == "in_person" and not in_frame)
@@ -895,6 +903,7 @@ def route_v3_turn(
         )
         st = stage1["state"]
         presence.prune_watchers(st, continuity.get_active_frame(pack, st))
+        scene_director.update_side_scenes(st, None)
         logic_cost = round(float(stage1.get("logic_cost") or 0.0), 7)
         events = stage1["events"]
         last_ev = events[-1]
@@ -1200,11 +1209,10 @@ def commit_v3_npc_reply(
     # The grey ambient line is not the speaker's words: keep it out of events, memory and moves.
     text, ambient_text = ambient.split_ambient(text)
     ambient_reactors = list(decision.get("_ambient") or [])
-    ambient_source = "writer"
-    if ambient_reactors and not ambient_text:
-        ambient_text, ambient_source = ambient.fallback_text(ambient_reactors, f"{session_id}:{turn_id}"), "pool"
+    # Only the writer's own line, fitted to the scene: no stock line when it wrote none (a canned
+    # "khẽ gật nhẹ, giữ vẻ mặt hòa nhã" in the middle of a heated scene breaks the mood).
     ambient_entry = (
-        {"text": ambient_text, "ids": [r["id"] for r in ambient_reactors], "source": ambient_source}
+        {"text": ambient_text, "ids": [r["id"] for r in ambient_reactors], "source": "writer"}
         if ambient_text else None
     )
 
@@ -1285,6 +1293,7 @@ def commit_v3_npc_reply(
             "participants": list(sticky_parts),
         }
     presence.prune_watchers(st, continuity.get_active_frame(pack, st))
+    scene_director.update_side_scenes(st, decision.get("_script_beat"))
     entities = st.get("entities") or {}
     for cid in (pack.get("characters") or {}):
         ent = entities.get(cid)

@@ -138,6 +138,8 @@ export function CastDashboard({ pack, state, sessionId, onPack }: {
           const mood = e.mood || 'normal';
           const outfit = e.outfit ? ch.appearance?.outfits?.[e.outfit] || e.outfit : '';
           const where = e.transit ? `Đang tới ${placeName(pack, state, e.transit.to)}` : here.has(id) ? 'Ở cạnh bạn' : placeName(pack, state, e.location_id);
+          // What they are up to away from the player (the hourly off-screen pulse).
+          const doing: string = !here.has(id) && !e.transit ? (state as any).offscreen?.doing?.[id]?.text || '' : '';
           const phys = Object.entries(e.physical_state || {}).filter(([, v]) => v !== null && v !== '' && v !== false);
           return (
             <li key={id} className={`cd-card ${here.has(id) ? 'near' : ''}`}>
@@ -146,6 +148,7 @@ export function CastDashboard({ pack, state, sessionId, onPack }: {
                 <div className="cd-name">
                   <strong>{nameOf(pack, id)}</strong>
                   <span className="muted">{where}</span>
+                  {doing && <span className="cd-doing">{doing}</span>}
                 </div>
                 <span className={`cd-mood mood-${mood}`}>{MOOD[mood] || mood}{e.mood_intensity > 1 ? ` ×${e.mood_intensity}` : ''}</span>
               </div>

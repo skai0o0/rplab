@@ -133,14 +133,24 @@ class AmbientBubbleTests(unittest.TestCase):
         self.assertEqual(turn["ambient"]["source"], "writer")
         self.assertIn("Khánh liếc qua", turn["ambient"]["text"])
 
-    def test_pool_fills_in_when_writer_forgets(self):
+    def test_writer_is_asked_in_the_default_layout(self):
+        """The ask used to ride the v4-only psychology block: in the default layout the writer never
+        saw it and the stock pool line was used every time."""
+        from rplab.pipeline import compiler, v3_pipeline
+
+        pack, state, history, dec = self._route('"Tôi về nha Vy, Hân!"')
+        self.assertTrue(dec.get("_ambient"))
+        sections = v3_pipeline.build_v3_context_sections(pack, state, history, dec)
+        msgs = compiler.compile_context_4zones(pack, state, history, dec, v3_pack=sections)
+        self.assertIn("[XUNG QUANH]", msgs[-1]["content"])
+
+    def test_no_stock_line_when_writer_skips_it(self):
+        """A canned line ("khẽ gật nhẹ, giữ vẻ mặt hòa nhã") breaks the mood: none at all is better."""
         from rplab.pipeline.v3_pipeline import commit_v3_npc_reply
 
         pack, state, history, dec = self._route('"Tôi về nha Vy, Hân!"')
         turn, _ = commit_v3_npc_reply(pack, state, history, dec, '"Ừ, về cẩn thận nha!"')
-        self.assertEqual(turn["ambient"]["source"], "pool")
-        self.assertTrue(turn["ambient"]["text"].startswith("*"))
-        self.assertNotIn("{ten}", turn["ambient"]["text"])
+        self.assertNotIn("ambient", turn)
 
 
 if __name__ == "__main__":

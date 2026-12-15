@@ -373,6 +373,8 @@ INTERACTION_STATE_POOL: dict[str, dict] = {
     },
     "private_whisper": {
         "id": "private_whisper",
+        # People around see what the actor does (the first gesture), never what is said or written.
+        "observers_see_actions": True,
         "label": "Thì thầm / nói nhỏ 1-1",
         "description": (
             "Ghế sát tai hoặc đứng tách ra một góc nói nhỏ riêng với đúng một người; "
@@ -393,6 +395,8 @@ INTERACTION_STATE_POOL: dict[str, dict] = {
     },
     "subgroup_aside": {
         "id": "subgroup_aside",
+        # People around see what the actor does (the first gesture), never what is said or written.
+        "observers_see_actions": True,
         "label": "Nhóm nhỏ nói riêng ở một góc",
         "description": (
             "Từ hai NPC trở lên tách sang một góc hoặc ban công trao đổi riêng với người chơi; "
@@ -511,6 +515,8 @@ INTERACTION_STATE_POOL: dict[str, dict] = {
     },
     "screen_share": {
         "id": "screen_share",
+        # People around see what the actor does (the first gesture), never what is said or written.
+        "observers_see_actions": True,
         "label": "Đưa màn hình cho người cạnh xem",
         "description": (
             "Nghiêng hoặc đưa điện thoại, laptop cho một hoặc vài người ở cạnh trực tiếp đọc nội dung trên màn hình. "
@@ -550,6 +556,8 @@ INTERACTION_STATE_POOL: dict[str, dict] = {
     },
     "written_note": {
         "id": "written_note",
+        # People around see what the actor does (the first gesture), never what is said or written.
+        "observers_see_actions": True,
         "label": "Truyền mẩu giấy / viết chữ đưa riêng",
         "description": (
             "Viết nhanh lên giấy, sổ tay hoặc gõ ghi chú rồi đẩy sang cho đúng một người đọc giữa chốn đông người; "
@@ -570,6 +578,8 @@ INTERACTION_STATE_POOL: dict[str, dict] = {
     },
     "nonverbal_signal": {
         "id": "nonverbal_signal",
+        # People around see what the actor does (the first gesture), never what is said or written.
+        "observers_see_actions": True,
         "label": "Nháy mắt / hất hàm / ra hiệu kín",
         "description": (
             "Giao tiếp không lời có chủ đích (nháy mắt, hất hàm, bấu tay dưới gầm bàn) nhắm riêng vào một người; "
@@ -968,9 +978,16 @@ WORLD_CHANGE_POOL: dict[str, dict] = {
         "actor": None,
         "effects": {"max_chars": 200},
     },
+    "watch": {
+        "id": "watch",
+        "label": "Có người lén nhìn/nghe",
+        "description": "Một người đang ở cùng chỗ lén nhìn hoặc nghe trộm người khác (núp sau cửa, sau tảng đá) mà họ không biết.",
+        "actor": "required",
+        "effects": {},
+    },
 }
 BEAT_MODES: tuple[str, ...] = ("speak", "act")
-BEAT_VIA: tuple[str, ...] = ("in_person", "call", "text")
+BEAT_VIA: tuple[str, ...] = ("in_person", "aside", "call", "text")
 DIRECTOR_MAX_BEATS = 6
 # What a script step does, mechanically. No attitude: whether the actor agrees, and how, is the
 # Writer's call from the character card. ``label`` is the queue chip, ``writer`` the writer's task line.

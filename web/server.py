@@ -32,6 +32,7 @@ from rplab.pipeline import (  # noqa: E402
     decision_rounds as v3_decision_rounds,
     director as v3_director,
     memory_atoms as v3_memory_atoms,
+    offscreen as v3_offscreen,
     orchestrator as turn_pipeline,
     request_budget as rb,
     stage1_logic as v3_stage1,
@@ -50,6 +51,8 @@ CONSOLIDATION_LOCK = threading.Lock()
 CONSOLIDATION_JOBS = {}  # session_key -> {running, done, end, scene_capsules, arc_summaries, error}
 ATOM_LOCK = threading.Lock()
 ATOM_JOBS = {}  # session_key -> {running, done, status, atoms, error}
+OFFSCREEN_LOCK = threading.Lock()
+OFFSCREEN_JOBS = {}  # session_key -> {running, done, result | error}: the hourly off-screen life pulse
 ERROR_LOG_LOCK = threading.Lock()
 # Turns the player stopped. The server keeps running a turn after its stream drops (a phone that
 # backgrounds the app), so a stop has to be said explicitly: the turn ends at its next event and
@@ -452,6 +455,34 @@ class Handler(BaseHTTPRequestHandler):
         threading.Thread(target=contextvars.copy_context().run, args=(worker,), daemon=True).start()
         return True
 
+    def _spawn_offscreen(self, session_key, pack, state, history, key, extract_model):
+        """Once per story hour: one background Logic-model call for everyone away from the player."""
+        if not session_key or not group.has_extract_auth(key, extract_model) or not v3_offscreen.due(pack, state):
+            return None
+        with OFFSCREEN_LOCK:
+            cur = OFFSCREEN_JOBS.get(session_key)
+            if cur and (cur.get("running") or (cur.get("done") and not cur.get("applied"))):
+                return None
+            OFFSCREEN_JOBS[session_key] = {"running": True, "done": False}
+        pack_cp, state_cp, hist_cp = copy.deepcopy(pack), copy.deepcopy(state), copy.deepcopy(history)
+
+        def worker():
+            spend.set_purpose("offscreen")
+            try:
+                ext_fn = lambda sys_p, u_txt: group.extract_json(
+                    key, extract_model, sys_p, u_txt, max_tokens=1500, reasoning="off",
+                )
+                res = v3_offscreen.run(pack_cp, state_cp, hist_cp, ext_fn)
+                with OFFSCREEN_LOCK:
+                    OFFSCREEN_JOBS[session_key] = {"running": False, "done": True, "result": res}
+            except Exception as err:
+                with OFFSCREEN_LOCK:
+                    OFFSCREEN_JOBS[session_key] = {"running": False, "done": True, "applied": True, "error": str(err)}
+                print(f"Off-screen pulse failed ({type(err).__name__}).", file=sys.stderr)
+
+        threading.Thread(target=contextvars.copy_context().run, args=(worker,), daemon=True).start()
+        return True
+
     def _spawn_v3_consolidation(self, session_key, pack, state, history, key, extract_model, end_index, reason, *, persist_db=True):
         with CONSOLIDATION_LOCK:
             cur = CONSOLIDATION_JOBS.get(session_key)
@@ -684,6 +715,17 @@ class Handler(BaseHTTPRequestHandler):
                         state["scene_capsules"] = copy.deepcopy(v3_job.get("scene_capsules") or [])
                         state["arc_summaries"] = copy.deepcopy(v3_job.get("arc_summaries") or [])
                     v3_scenes.expire_stale_memory(pack, state, current_turn=len(history), closed_scene=False)
+                    # The off-screen pulse finished in the background: everyone away moves on now.
+                    with OFFSCREEN_LOCK:
+                        off_job = OFFSCREEN_JOBS.get(session_key)
+                        if off_job and off_job.get("done") and not off_job.get("applied"):
+                            off_job["applied"] = True
+                        else:
+                            off_job = None
+                    if off_job and off_job.get("result"):
+                        v3_offscreen.apply(pack, state, off_job["result"])
+                        extra_cost += float(off_job["result"].get("cost") or 0)
+                        emit({"type": "state", "state": state, "info": {"offscreen_pulse": True}})
 
                 prev_loc = (state.get("entities") or {}).get("user", {}).get("location_id")
                 prev_day = (state.get("clock") or {}).get("day")
@@ -889,6 +931,11 @@ class Handler(BaseHTTPRequestHandler):
                             self._spawn_memory_atoms(session_key, pack, final_state, history, key, extract_model)
                         except Exception as e:
                             print(f"Memory atomization scheduling failed ({type(e).__name__}).", file=sys.stderr)
+                    if db_is_sim and o.get("offscreen_life", True) is not False:
+                        try:
+                            self._spawn_offscreen(session_key, pack, final_state, history, key, extract_model)
+                        except Exception as e:
+                            print(f"Off-screen pulse scheduling failed ({type(e).__name__}).", file=sys.stderr)
                 else:
                     turn_ch = (state.get("active_channel") or {}).get("channel_type", "in_person")
                     turn_witnesses = list((state.get("active_channel") or {}).get("participants") or [])

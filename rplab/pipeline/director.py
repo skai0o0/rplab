@@ -48,11 +48,12 @@ from rplab.epistemic import continuity, memory
 NARRATOR = "nguoi_dan_truyen"
 _WS_RE = re.compile(r"\s+")
 WHY_MAX = 160
-VIA_STATE = {"call": "voice_call", "text": "remote_dm"}
+VIA_STATE = {"call": "voice_call", "text": "remote_dm", "aside": "subgroup_aside"}
+FACE = ("in_person", "aside")  # steps where the actor stands at 'location' with the targets
 QUEUE_LIVE = ("running", "paused")
 
 _PAYLOAD_LINE = (
-    "Payload có thêm: cast_state {id:{one_liner, location_id, mood, rel_to_user:{level,trust,friction} (0-100), silent_turns, muted}}, "
+    "Payload có thêm: cast_state {id:{one_liner, location_id, mood, rel_to_user:{level,trust,friction} (0-100), silent_turns, muted, doing (việc đang làm ngoài màn hình)}}, "
     "open_plans (kế hoạch người chơi biết), max_steps, moods (giá trị mood hợp lệ).\n"
 )
 _WORLD_TYPES = (
@@ -62,6 +63,7 @@ _WORLD_TYPES = (
     "  | { kind: 'move'; actor: CharId; to: LocId }                          // ai đó (ở đâu cũng được) chuyển sang nơi khác\n"
     "  | { kind: 'mood'; actor: CharId; mood: string }                       // mood ∈ moods\n"
     "  | { kind: 'bond'; actor: CharId; toward: CharId; axis: 'level' | 'trust' | 'friction'; dir: 'up' | 'down' }\n"
+    "  | { kind: 'watch'; actor: CharId; watched: CharId[] }               // actor lén nhìn/nghe trộm những người cùng chỗ (họ không biết)\n"
     "  | { kind: 'happening'; text: string };                                // chuyện xảy ra quanh chỗ người chơi (tả sự việc, không tả cảm xúc ai)\n"
 )
 _ACTIONS_LINE = " | ".join(f"'{a}'" for a in pools.STEP_ACTIONS)
@@ -70,7 +72,7 @@ _STEP_TYPE = (
     "  step_id: number;        // 1, 2, 3… đúng thứ tự xảy ra\n"
     "  actor: CharId;\n"
     "  location: LocId;        // nơi bước này diễn ra; khác chỗ actor đang đứng = actor đi tới đó trước\n"
-    "  via: 'in_person' | 'call' | 'text';  // nói trực tiếp | gọi điện | nhắn tin\n"
+    "  via: 'in_person' | 'aside' | 'call' | 'text';  // nói trực tiếp | nói riêng tại chỗ (kéo ra góc, ghé tai: người xung quanh không nghe) | gọi điện | nhắn tin\n"
     "  targets: CharId[];      // hướng tới ai ('user' là người chơi); in_person: người đang ở 'location'\n"
     "  mode: 'speak' | 'act';  // act = chỉ hành động, không nói thành lời\n"
     f"  action_type: {_ACTIONS_LINE};\n"
@@ -85,7 +87,7 @@ _SCRIPT_RULES = (
     "D0 vai trò: bạn chỉ ĐIỀU PHỐI: ai làm việc gì, ở đâu, qua kênh nào, tới ai. Bạn KHÔNG quyết thái độ, cảm xúc, lời lẽ, "
     "hay việc nhân vật đồng ý hay từ chối: Writer quyết theo hồ sơ nhân vật. Không có trường ghi chú; đừng nhồi thái độ vào bất kỳ trường nào.\n"
     "D1 nhân quả: không ai hành động theo tin họ chưa nhận được. Người nghe được lượt này (có mặt, hoặc cùng kênh nhắn/gọi) biết ngay; "
-    "người khác chỉ biết khi một bước trước đó tới được họ: bước in_person thì mọi người đang ở 'location' đều nghe, bước call/text thì người trong 'targets' nhận. "
+    "người khác chỉ biết khi một bước trước đó tới được họ: bước in_person thì mọi người đang ở 'location' đều nghe, bước aside/call/text thì chỉ người trong 'targets' nhận. "
     "Một người không thể ở hai nơi; muốn đổi chỗ thì đặt 'location' mới (actor tự đi tới) hoặc then_go.\n"
     "D2 các bước: liệt kê đủ các bước mà lời/lệnh của người chơi kéo theo NGAY (trong vài phút), đúng thứ tự xảy ra. "
     "Lệnh được chuyển tiếp thì có bước người nhận lệnh liên lạc người thi hành, bước người thi hành đáp, bước người thi hành tới chỗ đối tượng, "
@@ -99,6 +101,9 @@ _SCRIPT_RULES = (
     "người được trích dẫn trả lời (R10) đứng đầu. Người chỉ nghe thấy mà không có việc gì → không cho bước. Không chọn người muted=true.\n"
     "D4 kênh: in_person thì 'targets' phải đang ở 'location' (người chơi chỉ khi người chơi ở đó). "
     "Bước diễn ở nơi người chơi không có mặt là cảnh cắt: người chơi không chứng kiến.\n"
+    "D5 chuyện riêng giữa các nhân vật: không phải mọi thứ đều hướng về người chơi. Hai nhân vật có thể có chuyện riêng của họ "
+    "(kéo nhau ra góc thì thầm, rủ nhau đi chỗ khác) qua via 'aside', targets không có 'user'. side_scenes trong payload là những nhóm "
+    "đang nói riêng: bước tiếp theo giữa họ vẫn là aside cho tới khi một người quay ra nói với người khác hoặc rời đi.\n"
 )
 _WORLD_RULE = (
     "D6 world_events: chỉ khi do điều vừa xảy ra hoặc đã có sẵn (mood, quan hệ, open_plans, giờ giấc); không lý do rõ → []. "
@@ -208,6 +213,7 @@ def payload_extras(pack: dict, state: dict, *, script: bool = True) -> dict[str,
             "rel_to_user": {a: int(rel.get(a, 50)) for a in pools.PSYCHOLOGY_AXES},
             "silent_turns": int(ent.get("silence_turns") or 0),
             "muted": cid in muted,
+            **({"doing": d} if (d := (((state.get("offscreen") or {}).get("doing") or {}).get(cid) or {}).get("text")) else {}),
         }
     plans = []
     for item in memory.active_agenda_for_viewers(state, ["user"])[:4]:
@@ -218,6 +224,9 @@ def payload_extras(pack: dict, state: dict, *, script: bool = True) -> dict[str,
             "due_clock": item.get("due_clock"),
         })
     out = {"cast_state": cast_state, "open_plans": plans, "moods": list(pools.MOOD_POOL)}
+    scenes = live_side_scenes(state)
+    if scenes:
+        out["side_scenes"] = [{"people": s["participants"], "location_id": s["location_id"]} for s in scenes]
     if script:
         out["max_steps"] = pools.DIRECTOR_MAX_BEATS
     return out
@@ -283,6 +292,14 @@ def parse(raw: Any, pack: dict, state: dict, stage1: dict) -> dict | None:
                 dropped.append(f"world: move {actor} tới nơi không hợp lệ '{to}'")
                 continue
             ev["to"] = to
+        elif kind == "watch":
+            here = _loc_of(state, actor)
+            watched = [c for c in dict.fromkeys(_ids(item.get("watched")))
+                       if (c == "user" or c in chars) and c != actor and here and _loc_of(state, c) == here]
+            if not watched:
+                dropped.append(f"world: watch {actor} không ai cùng chỗ để nhìn")
+                continue
+            ev["watched"] = watched
         elif kind == "mood":
             mood = str(item.get("mood") or "")
             if mood not in pools.MOOD_POOL:
@@ -364,7 +381,10 @@ def apply_world(pack: dict, state: dict, plan: dict, stage1: dict) -> dict:
 
     for w in plan.get("world") or []:
         kind, actor = w["kind"], w.get("actor")
-        if kind == "mood":
+        if kind == "watch":
+            presence.start_watching(state, actor, _loc_of(state, actor), w["watched"])
+            out["applied"].append(dict(w))
+        elif kind == "mood":
             ent = entities.get(actor)
             if isinstance(ent, dict) and ent.get("mood") != w["mood"]:
                 out["applied"].append({**w, "before": ent.get("mood")})
@@ -441,6 +461,8 @@ def step_label(pack: dict, state: dict, step: dict) -> str:
     if step.get("then_go") and "{G}" not in spec["label"]:
         text += f", rồi đi {_loc_name(state, step['then_go'])}"
     where = {"call": "gọi điện", "text": "nhắn tin"}.get(step.get("via")) or _loc_name(state, step.get("location"))
+    if step.get("via") == "aside":
+        where += " (riêng)"
     return f"{_short(pack, step['actor'])} · {where} → {text}"
 
 
@@ -502,7 +524,7 @@ def cast_script(pack: dict, state: dict, reaction: dict, plan: dict, stage1: dic
             why = "đang trên đường"
         elif far(pos.get(actor), loc):
             why = f"còn xa {_loc_name(state, loc)}, chưa tới kịp"
-        if why is None and s["via"] == "in_person":
+        if why is None and s["via"] in FACE:
             away = {pos.get(t) for t in s["targets"] if pos.get(t) != loc}
             if len(away) == 1 and None not in away and not far(pos.get(actor), next(iter(away))):
                 # Face to face with someone a few steps away (in the cell, not the corridor): walk there.
@@ -511,13 +533,15 @@ def cast_script(pack: dict, state: dict, reaction: dict, plan: dict, stage1: dic
             here = {c for c, at in pos.items() if at == loc}
             if any(t not in here for t in s["targets"]):
                 s = {**s, "targets": [t for t in s["targets"] if t in here]}
-        if why is None and s["via"] != "in_person" and not s["targets"]:
+        if why is None and s["via"] not in FACE and not s["targets"]:
             why = "gọi/nhắn mà không có người nhận"
+        if why is None and s["via"] == "aside" and not s["targets"]:
+            s = {**s, "via": "in_person"}  # nobody to take aside: it is said out loud
         if why:
             plan.setdefault("dropped", []).append(f"bước {len(kept) + 1}: {actor} @ {loc}: {why}")
             continue
         pos[actor] = loc
-        if s["via"] == "in_person":
+        if s["via"] == "in_person":  # aside, call, text: only the targets hear it
             knows |= {c for c, at in pos.items() if at == loc and c in chars}
         else:
             knows |= {t for t in s["targets"] if t in chars}
@@ -634,6 +658,53 @@ def enter_step(pack: dict, state: dict, step: dict | None) -> list[dict]:
     return applied
 
 
+# --------------------------------------------------------------------------- side scenes
+# A side scene is a private group of characters, without the player, at one place: two people who
+# took each other aside. It lives next to the player's own frame instead of replacing it.
+
+
+def live_side_scenes(state: dict) -> list[dict]:
+    """Side scenes whose people are all still at the place."""
+    out = []
+    for sc in state.get("side_scenes") or []:
+        if not isinstance(sc, dict):
+            continue
+        ppl = [c for c in sc.get("participants") or [] if _loc_of(state, c) == sc.get("location_id")
+               and not ((state.get("entities") or {}).get(c) or {}).get("transit")]
+        if len(ppl) >= 2 and len(ppl) == len(sc.get("participants") or []):
+            out.append(sc)
+    return out
+
+
+def settle_side_scene(state: dict, step: dict | None) -> None:
+    """A face-to-face step between people already in a side scene stays private (the model may forget)."""
+    if not step or step.get("via") != "in_person" or not step.get("targets") or "user" in step["targets"]:
+        return
+    group = {step["actor"], *step["targets"]}
+    for sc in live_side_scenes(state):
+        if sc["location_id"] == step["location"] and group <= set(sc["participants"]):
+            step["via"] = "aside"
+            return
+
+
+def update_side_scenes(state: dict, step: dict | None) -> None:
+    """After a step: an aside without the player opens (or keeps) a side scene; a participant turning
+    to someone outside it, out loud, ends it; scenes whose people left are dropped."""
+    scenes = live_side_scenes(state)
+    if step:
+        actor = step["actor"]
+        if step.get("via") == "aside" and step.get("targets") and "user" not in step["targets"]:
+            group = [actor, *step["targets"]]
+            scenes = [s for s in scenes if not set(s["participants"]) & set(group)]
+            scenes.append({"participants": list(dict.fromkeys(group)), "location_id": step["location"], "state_id": "subgroup_aside"})
+        elif step.get("via") in ("in_person", "aside") and step.get("mode") == "speak":
+            scenes = [s for s in scenes if actor not in s["participants"]]
+    if scenes:
+        state["side_scenes"] = scenes
+    else:
+        state.pop("side_scenes", None)
+
+
 def watch_step(pack: dict, state: dict, step: dict | None) -> bool:
     """Someone outside a watchable private frame (two people alone on the rocks) observing or reacting
     to it from the same place is secretly watching: from now on they see and hear the frame, its two
@@ -702,6 +773,7 @@ def step_events(pack: dict, state: dict, speaker: str, text: str, step: dict | N
         "text": str(text or "").strip(), "location_id": loc,
         "sub_zone": ((state.get("entities") or {}).get(speaker) or {}).get("sub_zone", "main_area"),
         "clock": copy.deepcopy(clock or state.get("clock") or {}),
+        # A call: people beside hear the actor's side. An aside or a text: only the targets get it.
         "witnesses": list(dict.fromkeys([speaker, *to, *(beside if step["via"] == "call" else [])])),
         "observers": [] if step["via"] == "call" else [c for c in beside if c not in to],
         "target_ids": to, **({"target_id": to[0]} if len(to) == 1 else {}), "source": "director",
@@ -725,6 +797,8 @@ def writer_note(pack: dict, state: dict, speaker: str | None, step: dict | None,
             lines.append(f"{who} đang nói chuyện điện thoại với {names(targets)}: chỉ viết phía {who}, người kia ở đầu dây bên kia.")
         elif step["via"] == "text":
             lines.append(f"{who} nhắn tin cho {names(targets)}: viết hành động gõ tin và nội dung tin nhắn.")
+        elif step["via"] == "aside":
+            lines.append(f"{who} nói riêng với {names(targets)} (kéo ra góc, ghé tai): người xung quanh không nghe được nội dung.")
         task = (pools.STEP_ACTIONS.get(step.get("action_type") or "react") or pools.STEP_ACTIONS["react"])["writer"]
         task = task.replace("{T}", names(targets) or "người liên quan").replace("{W}", names(step.get("with") or targets) or "người đi cùng")
         task = task.replace("{G}", _loc_name(state, step.get("then_go")) or "nơi khác")

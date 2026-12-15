@@ -6,8 +6,8 @@ three hearers are folded into one grey line ("*Hiển và Bình liếc qua, mặ
 - ``pick_ambient_reactors`` chooses who (hearers not selected or queued to speak) and how
   (an ``AMBIENT_REACTION_POOL`` entry matching their appraisal stance and intensity);
 - ``writer_instruction`` asks the writer for that line in the SAME call, tagged ``[XUNG QUANH]``;
-- ``split_ambient`` cuts the tagged line off the reply; ``fallback_text`` fills it from the pool
-  when the writer forgot it.
+- ``split_ambient`` cuts the tagged line off the reply. No stock fallback: a writer that skips the
+  line leaves it out.
 """
 
 from __future__ import annotations
@@ -102,16 +102,3 @@ def split_ambient(text: str) -> tuple[str, str]:
     if ambient and not ambient.startswith("*"):
         ambient = f"*{ambient.strip('*').strip()}*"
     return reply, ambient
-
-
-def fallback_text(reactors: list[dict], seed: str) -> str:
-    """One pool example per reaction, names merged when several share a reaction."""
-    groups: dict[str, list[str]] = {}
-    for r in reactors:
-        groups.setdefault(r["reaction"], []).append(r["name"])
-    parts: list[str] = []
-    for key, names in groups.items():
-        examples = AMBIENT_REACTION_POOL[key]["examples"]
-        ten = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " và " + names[-1]
-        parts.append(examples[_stable_index(f"{seed}:{key}", len(examples))].replace("{ten}", ten).strip("* "))
-    return f"*{' '.join(parts)}*" if parts else ""

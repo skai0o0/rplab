@@ -1085,6 +1085,8 @@ def compile_context_4zones(pack, state, history, dec, active_lore=None, v3_pack=
     )
     z4_outfits = _present_outfits(pack, state, sp, v3_pack, user) if v4 and sp in chars else ""
     z4_pov = v3_pack.get("pov_block", "") if v4 and sp in chars else ""
+    if v4 and sp in chars and v3_pack.get("ambient_block"):
+        z4_pov = "\n".join(p for p in (z4_pov, v3_pack["ambient_block"]) if p)
     zone4 = "\n\n".join(
         p for p in [z4_state, z4_lore, z4_mem, z4_rag, z4_threads, z4_dir, z4_speaker_block, z4_outfits, z4_pov, z4_pronouns, z4_director, z4_player, z4_repeat, z4_tail]
         if p

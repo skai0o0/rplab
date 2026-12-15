@@ -112,6 +112,24 @@ def sanitize_legacy_history_witnesses(pack: dict, state: dict, history: list[dic
     return changed
 
 
+_GESTURE_RE = re.compile(r"\*([^*\n]+)\*")
+
+
+def _seen_gesture(ev: dict, dstate: str) -> str:
+    """What someone nearby sees of a private exchange: the actor's first gesture, short. Only for states
+    whose secrecy is about words (a whisper, a note), and never anything inside quotes."""
+    if not (pools.INTERACTION_STATE_POOL.get(dstate) or {}).get("observers_see_actions"):
+        return ""
+    m = _GESTURE_RE.search(str(ev.get("text") or ""))
+    if not m:
+        return ""
+    first = re.split(r"(?<=[.!?…])\s|[,;:]", m.group(1).strip(), maxsplit=1)[0].strip(" .")
+    words = first.split()
+    if not words or len(words) > 14 or any(q in first for q in ('"', "“", "”")):
+        return ""
+    return f"(Thấy: {first}.)"
+
+
 def project_history(
     history: list[dict],
     viewers: list[str] | tuple[str, ...],
@@ -185,6 +203,9 @@ def project_history(
                     visible_parts.append((dstate, ev["text"]))
                 elif viewer_set.issubset(set(witnesses) | set(observers)):
                     cue = ev.get("observer_cue") or (pools.INTERACTION_STATE_POOL.get(dstate) or {}).get("observer_cue")
+                    seen = _seen_gesture(ev, dstate)
+                    if seen:
+                        cue = f"{cue} {seen}" if cue else seen
                     if cue:
                         pieces.append(cue)
                         visible_parts.append(("", cue))

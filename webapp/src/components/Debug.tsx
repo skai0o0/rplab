@@ -57,7 +57,7 @@ function worldLine(pack: Pack | null, w: any): string {
   return `${WORLD_KIND[w.kind] || w.kind}: ${who}${tail}${w.why ? ` · ${w.why}` : ''}`;
 }
 
-const VIA: Record<string, string> = { in_person: 'trực tiếp', call: 'gọi điện', text: 'nhắn tin' };
+const VIA: Record<string, string> = { in_person: 'trực tiếp', aside: 'nói riêng', call: 'gọi điện', text: 'nhắn tin' };
 
 /** The steps Logic planned as director, the world events applied, and what the engine dropped. */
 export function DirectionView({ pack, direction, locs }: { pack: Pack | null; direction: any; locs?: Record<string, { name?: string }> }) {

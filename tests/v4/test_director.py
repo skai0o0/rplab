@@ -579,3 +579,92 @@ class SecretWatcher(unittest.TestCase):
         run.state["entities"][ANH]["location_id"] = "can_tin"
         presence.prune_watchers(run.state, continuity.get_active_frame(run.pack, run.state))
         self.assertNotIn("watchers", run.state)
+
+
+class SideScene(unittest.TestCase):
+    """Ánh pulls Ngân aside in the room the player is in: a private scene of their own, without the
+    player, next to the player's frame. The player only sees two people talking in a corner."""
+
+    def test_aside_between_two_characters(self):
+        run = Run(plan(step(ANH, via="aside", targets=(NGAN,)), step(NGAN, targets=(ANH,)),
+                       step(NGAN, targets=("user",))))
+        first = run.commit('"Ra đây tao nói cái này."')
+        self.assertEqual(first["witnesses"], [ANH, NGAN])
+        self.assertEqual(run.state["side_scenes"][0]["participants"], [ANH, NGAN])
+        self.assertEqual(run.state["interaction_frame"]["state_id"], "public_room")  # the player's frame stays
+        self.assertIn("side_scenes", director.payload_extras(run.pack, run.state))
+        # Ngân answers Ánh face to face: still between the two of them.
+        dec = run.chain()
+        self.assertEqual(dec["speaker"], NGAN)
+        self.assertEqual(dec["v3_meta"]["director_beat"]["via"], "aside")
+        self.assertEqual(sorted(run.commit('"Thật hả?"')["witnesses"]), sorted([NGAN, ANH]))
+        # She turns to the player out loud: the side scene is over.
+        run.chain()
+        self.assertIn("user", run.commit('"Không có gì đâu."')["witnesses"])
+        self.assertNotIn("side_scenes", run.state)
+
+
+class LessRigidReception(unittest.TestCase):
+    def test_people_around_see_the_gesture_not_the_words(self):
+        from rplab.epistemic import projection
+        hist = [{"turn_id": 1, "speaker": ANH, "content": "x", "events": [{
+            "actor_id": ANH, "delivery_state": "private_whisper",
+            "text": '*Ánh ghé sát tai Ngân, kể chuyện con Vy.* "Nó cặp với thầy."',
+            "witnesses": [ANH, NGAN], "observers": [BINH]}]}]
+        seen = projection.project_history(hist, [BINH], perspective="witness")[0]["content"]
+        self.assertIn("Thấy: Ánh ghé sát tai Ngân.", seen)
+        self.assertNotIn("Vy", seen)
+        self.assertNotIn("thầy", seen)
+
+    def test_logic_can_declare_a_watcher(self):
+        run = Run(plan(step(ANH), world=[{"kind": "watch", "actor": NGAN, "watched": [ANH, "user"]}]),
+                  text_state="intimate_secluded")
+        self.assertEqual(presence.watchers_of(run.state, run.where(ANH), [ANH]), [NGAN])
+        w, _, _ = continuity.compute_reception(run.pack, run.state, "intimate_secluded", "user", [ANH])
+        self.assertIn(NGAN, w)
+
+    def test_a_scripted_step_moves_the_clock_and_travellers(self):
+        run = Run(plan(step(ANH), step(NGAN)))
+        run.commit()
+        run.state["entities"][BINH].update({"presence_mode": "in_transit",
+                                             "transit": {"from": "can_tin", "to": "phong_302", "remaining_min": 5}})
+        before = dict(run.state["clock"])
+        run.chain()
+        self.assertNotEqual(run.state["clock"], before)
+        self.assertEqual(run.state["entities"][BINH]["transit"]["remaining_min"], 3)  # one dialogue beat: 2 min
+
+
+class OffscreenPulse(unittest.TestCase):
+    """Every story hour, one call moves on everyone away from the player (not someone with them)."""
+
+    def test_one_call_for_all_absent_then_applied(self):
+        from rplab.pipeline import offscreen, pov
+        run = Run(plan(step(ANH)))
+        st = run.state
+        st["entities"][BINH]["location_id"] = "can_tin"
+        st["entities"][NGAN]["location_id"] = "can_tin"
+        away = offscreen.absent(run.pack, st)
+        self.assertIn(BINH, away)
+        self.assertNotIn(ANH, away)
+        self.assertTrue(offscreen.due(run.pack, st))  # never pulsed: due at once
+        calls = []
+
+        def fake(system, user):
+            calls.append(json.loads(user))
+            return {"updates": [
+                {"id": BINH, "doing": "Bình ngồi ăn mì, lướt điện thoại.", "continues": False, "location_id": "can_tin"},
+                {"id": ANH, "doing": "bỏ đi", "location_id": "can_tin"},  # with the player: ignored
+                {"id": NGAN, "doing": "Ngân về phòng tắm rửa.", "location_id": "phong_302"},  # not into the player's scene
+            ]}, 0.0001
+        res = offscreen.run(run.pack, st, run.history, fake)
+        self.assertEqual(len(calls), 1)
+        self.assertEqual({c["id"] for c in calls[0]["characters"]}, set(away))
+        offscreen.apply(run.pack, st, res)
+        self.assertEqual(offscreen.doing_of(st, BINH), "Bình ngồi ăn mì, lướt điện thoại.")
+        self.assertEqual(offscreen.doing_of(st, ANH), "")
+        self.assertEqual(st["entities"][NGAN]["location_id"], "can_tin")
+        self.assertEqual(offscreen.doing_of(st, NGAN), "")
+        self.assertFalse(offscreen.due(run.pack, st))  # next one in an hour
+        self.assertEqual(director.payload_extras(run.pack, st)["cast_state"][BINH]["doing"], "Bình ngồi ăn mì, lướt điện thoại.")
+        block = pov.pov_block(run.pack, st, run.history, {}, speaker=BINH, around=[])
+        self.assertIn("ăn mì", block)

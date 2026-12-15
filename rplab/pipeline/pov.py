@@ -100,6 +100,9 @@ def pov_block(pack: dict, state: dict, history: list[dict], decision: dict, *, s
                 row += f". Vừa rồi: {_doing(last_by[cid])}"
             lines.append(row)
 
+    doing = (((state.get("offscreen") or {}).get("doing") or {}).get(speaker) or {}).get("text")
+    if doing:
+        lines.append(f"- Trước lúc này {name} đang: {doing}")
     ent = (state.get("entities") or {}).get(speaker) or {}
     mood = ent.get("mood") or "normal"
     if mood != "normal":
