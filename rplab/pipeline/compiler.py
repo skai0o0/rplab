@@ -448,6 +448,55 @@ def _player_signals(pack, history, speaker, user):
     return "\n\n".join(parts)
 
 
+_WORD = re.compile(r"[^\W\d_]+", re.UNICODE)
+# Syllables that pair with anything; a repeated bigram made of them is not a tic.
+_FILLER = set(
+    "một cái rồi lên ra vào cho với của và là thì mà này đó nè hả ba vậy đi không hông tao mày tui ông bà tôi "
+    "em anh chị cô cậu nó mình các những được đang đã sẽ có như theo lại còn cũng thôi luôn quá rất hơn".split()
+)
+
+
+def _first_clause(text, max_words):
+    words = re.split(r"[,.;:!?…\n]", text.strip(), maxsplit=1)[0].split()
+    return " ".join(words[:max_words]).strip(" *\"“”")
+
+
+def _repetition_guard(history, speaker, speaker_name, look=4, names=()):
+    """Zone 4 (engine, $0): the openings and gestures this speaker keeps reusing, so the writer varies them.
+
+    Gemma copies its own last few messages; the card's signature gesture then opens every reply.
+    Openings = first clause of each action/dialogue; tics = word pairs found in the *action* parts of 2+ of the
+    last messages (dialogue and narration repeat topic words like 'đồ án' on purpose), never a person's name.
+    """
+    own = [str(m.get("content") or "") for m in history if m.get("speaker") == speaker and m.get("content")][-look:]
+    if len(own) < 2:
+        return ""
+    openers, seen = [], set()
+    for text in own:
+        for part in re.findall(r"\*([^*]+)\*", text)[:1] + re.findall(r"[\"“]([^\"”]+)[\"”]", text)[:1]:
+            o = _first_clause(part, 6)
+            if o and o.lower() not in seen:
+                seen.add(o.lower())
+                openers.append(o)
+    counts = {}
+    skip = _FILLER | {w.lower() for n in names for w in _WORD.findall(str(n or ""))}
+    for text in own:
+        words = [w.lower() for w in _WORD.findall(" ".join(re.findall(r"\*([^*]+)\*", text)))]
+        pairs = {(a, b) for a, b in zip(words, words[1:]) if a not in skip and b not in skip}
+        for p in pairs:
+            counts[p] = counts.get(p, 0) + 1
+    tics = [f"{a} {b}" for (a, b), n in sorted(counts.items(), key=lambda kv: -kv[1]) if n >= 2][:8]
+    if not tics and len(openers) < 2:
+        return ""
+    lines = [f"[TRÁNH LẶP — {speaker_name} đã dùng ở các lượt gần đây]"]
+    if openers:
+        lines.append("- Câu mở đầu: " + " / ".join(openers[:8]))
+    if tics:
+        lines.append("- Cử chỉ, từ lặp lại: " + ", ".join(tics))
+    lines.append("Lượt này mở đầu khác, chọn cử chỉ và cách nói khác; giữ giọng nhân vật nhưng đừng dùng lại những thứ trên.")
+    return "\n".join(lines)
+
+
 def compile_context_4zones(pack, state, history, dec, active_lore=None, v3_pack=None, lore4=None):
     """Pha 2 (0ms, $0): Bien dich Context Window 4 Zone toi uu KV Cache & Recency Bias."""
     history = rp_history(history)
@@ -921,6 +970,12 @@ def compile_context_4zones(pack, state, history, dec, active_lore=None, v3_pack=
         )
     elif is_continue:
         dir_lines.append(prompts.render("writer.flow_continue", user=user))
+    elif isinstance(v3_pack, dict) and sp in chars:
+        # V4: the reply starts from where the character stands in the scene; the player is part of it, not all of it.
+        dir_lines.append(
+            f"Đáp lại điều {user} vừa nói hoặc làm từ chỗ đứng của {sp_name} trong cảnh (đang làm gì, muốn gì, để ý thấy gì). "
+            f"Không tự ý nhảy thời gian hay đổi địa điểm."
+        )
     else:
         dir_lines.append(prompts.render("writer.flow_reply", user=user))
 
@@ -945,7 +1000,7 @@ def compile_context_4zones(pack, state, history, dec, active_lore=None, v3_pack=
                 tail_parts.append(
                     "Bối cảnh vừa dẫn tại hiện trường cần diễn tiếp."
                     if offscreen_director
-                    else f"Đáp trực tiếp tin vừa rồi của {last_who}."
+                    else f"Lượt này đáp lại tin vừa rồi của {last_who}, từ góc của {sp_name}."
                 )
         elif last_m["speaker"] != "user":
             last_u = next((m for m in reversed(history[:-1]) if m.get("speaker") == "user"), None)
@@ -970,10 +1025,11 @@ def compile_context_4zones(pack, state, history, dec, active_lore=None, v3_pack=
         if isinstance(v3_pack, dict):
             tail_parts.append(
                 f"[NHỊP DIỄN XUẤT & KIỂM CHỨNG — {sp_name}]\n"
-                f"Xuất vai {sp_name}: (1) Phản ứng trực diện cường độ hiện trường, bỏ việc vặt khi có biến cố; "
+                f"Xuất vai {sp_name}: (1) Đứng trong cảnh mà phản ứng đúng cường độ hiện trường (việc đang làm, điều đang muốn, "
+                f"người và vật quanh mình); bỏ việc vặt khi có biến cố; "
                 f"(2) Chỉ dùng dữ kiện đã chứng kiến & đúng vị trí/thời gian; "
-                f"(3) Tạo 1 bước ngoặt hành động/thoại, không lặp đạo cụ 2 lượt gần nhất; "
-                f"(4) Khóa đúng xưng hô ở trên; (5) Đúng HÌNH DẠNG TIN của kênh (ngắn như tin nhắn: hành động rồi thoại), "
+                f"(3) Tạo 1 bước mới cho cảnh, không lặp đạo cụ, cử chỉ, câu mở đầu của các lượt gần đây; "
+                f"(4) Khóa đúng xưng hô ở trên; (5) Đúng HÌNH DẠNG TIN của kênh (gọn như tin nhắn: hành động rồi thoại), "
                 f"không kết bằng câu hỏi trợ lý."
             )
         else:
@@ -992,7 +1048,14 @@ def compile_context_4zones(pack, state, history, dec, active_lore=None, v3_pack=
     z4_director = v3_pack.get("director_block", "") if isinstance(v3_pack, dict) else ""
     z4_speaker_block = "\n\n".join(p for p in [z4_speaker, z4_psych] if p)
     z4_player = _player_signals(pack, history, sp, user) if isinstance(v3_pack, dict) else ""
-    zone4 = "\n\n".join(p for p in [z4_state, z4_lore, z4_mem, z4_rag, z4_dir, z4_speaker_block, z4_pronouns, z4_director, z4_player, z4_tail] if p)
+    z4_repeat = (
+        _repetition_guard(history, sp, sp_name, names=[user] + [name_of(pack, c) for c in chars])
+        if isinstance(v3_pack, dict) and sp in chars
+        else ""
+    )
+    zone4 = "\n\n".join(
+        p for p in [z4_state, z4_lore, z4_mem, z4_rag, z4_dir, z4_speaker_block, z4_pronouns, z4_director, z4_player, z4_repeat, z4_tail] if p
+    )
 
     return [
         {"role": "system", "content": zone1},
