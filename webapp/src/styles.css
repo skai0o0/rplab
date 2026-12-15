@@ -408,7 +408,7 @@ button.danger { color: var(--danger); }
 .ed-field input:focus, .ed-field textarea:focus, .ed-field select:focus, .ed-inline input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
 .ed-field small { color: var(--muted); font-size: 12px; }
 .ed-check { display: flex; align-items: center; gap: 8px; margin: 10px 0; font-size: 14px; cursor: pointer; }
-.ed-check input { width: 18px; height: 18px; accent-color: var(--accent); }
+.ed-check input { flex: none; width: 18px; height: 18px; accent-color: var(--accent); }
 .ed-card { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 10px 14px 12px; margin: 10px 0; transition: border-color 0.15s, box-shadow 0.15s; }
 .ed-card:hover { border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); }
 .ed-card:focus-within { box-shadow: var(--shadow); }

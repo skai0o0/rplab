@@ -328,7 +328,8 @@ export default function App() {
   const history = session?.history || [];
   const savedQueue = session?.state?.script_queue as ScriptQueue | undefined;
   const queueView = useMemo<QueueView | null>(() => {
-    if (liveQueue) return liveQueue.steps.length ? liveQueue : null;
+    // A one-step script is an ordinary reply: no bar for it.
+    if (liveQueue) return liveQueue.steps.length && !(liveQueue.steps.length === 1 && liveQueue.steps[0].index === 0) ? liveQueue : null;
     if (!savedQueue || !['running', 'paused'].includes(savedQueue.status)) return null;
     const steps = savedQueue.steps.map((st, index) => ({ index, actor: st.actor, label: st.label || st.actor })).filter(x => x.index >= savedQueue.cursor);
     return steps.length ? { id: savedQueue.id, status: savedQueue.status, active_step: busy ? steps[0].index : null, steps } : null;
