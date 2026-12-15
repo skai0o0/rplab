@@ -50,9 +50,6 @@ class MarkerLegendTest(unittest.TestCase):
         self.assertIn("[Nghĩ: ...]", prompts.get_text("writer.v4_shape_in_person"))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class WriterStyleTest(unittest.TestCase):
     """Văn phong (World tab): concise / neutral / detailed, and one person per message."""
@@ -80,4 +77,39 @@ class WriterStyleTest(unittest.TestCase):
         self.assertGreater(detailed.index("VĂN PHONG CHI TIẾT"), detailed.index("Tin vừa rồi cần đáp lại"))
         for z4 in (neutral, concise, detailed):
             self.assertTrue(z4.rstrip().endswith("Tối đa 2 tin."))
-            self.assertIn("BẮT BUỘC viết thành 2 tin", z4)
+            self.assertIn("MỘT TIN = MỘT NGƯỜI NGHE", z4)
+            self.assertIn("Không thêm tin thứ hai chỉ để trêu chọc", z4)
+
+
+class SceneVibeTest(unittest.TestCase):
+    """The director's scene mood reaches the state, so the writer and the lorebook see this turn's mood."""
+
+    def _route(self, vibe):
+        from rplab.domains import presence
+        from rplab.pipeline import orchestrator, v3_pipeline
+        from tests.v3.test_continuity_and_k25 import make_k25_pack
+
+        pack = make_k25_pack()
+        state = presence.ensure_v3_state(pack, {"simulation_enabled": True, "scene_vibe": "lively", "tension": 1})
+        history = [{"turn_id": 1, "speaker": "user", "content": '*Tôi kéo Ánh lại gần.*'}]
+        direct_fn = lambda p, s, h: {"scene_vibe": vibe}
+        dec, state, _ = v3_pipeline.route_v3_turn(
+            "", "", "", pack, state, history, new_user_turn=True, options={"chain_max": 0}, direct_fn=direct_fn,
+        )
+        return dec, state, orchestrator.compile_turn(pack, state, history, dec, [], {})[0][2]["content"]
+
+    def test_director_vibe_reaches_state_and_writer(self):
+        dec, state, z4 = self._route("intimate")
+        self.assertEqual(state["scene_vibe"], "intimate")
+        self.assertEqual(state["tension"], 3)
+        self.assertEqual(dec["scene_vibe"], "intimate")
+        self.assertIn("Nhịp kịch tính hiện tại [Cao trào Thể xác", z4)
+        self.assertNotIn("[Sôi nổi / Tung hứng]", z4)
+
+    def test_unknown_vibe_keeps_the_old_one(self):
+        _, state, _ = self._route("nonsense")
+        self.assertEqual(state["scene_vibe"], "lively")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -98,7 +98,7 @@
       "title": "Tách tin khi nói với 2 người",
       "desc": "Luật bắt buộc tách 2 bong bóng chat khi nhân vật nói với hai người khác nhau.",
       "placeholders": [],
-      "text": "MỖI TIN CHỈ HƯỚNG VỀ MỘT NGƯỜI: nếu lượt này nhân vật nói với HAI người khác nhau (vd đáp người chơi rồi quay sang người khác), BẮT BUỘC viết thành 2 tin ngăn cách bằng một dòng chỉ có `---`; tin thứ nhất gồm hành động và lời nói với người thứ nhất, tin thứ hai với người thứ hai. Không gộp lời nói với hai người vào cùng một tin. Tối đa 2 tin."
+      "text": "MỘT TIN = MỘT NGƯỜI NGHE. Mặc định viết 1 tin, nói với người vừa tương tác với nhân vật. Chỉ khi nhân vật thật sự phải nói với người thứ hai (bị người đó hỏi, gọi tên, hoặc diễn biến buộc phải đáp) mới viết thêm tin thứ hai, ngăn cách bằng một dòng chỉ có `---`; không gộp lời nói với hai người vào cùng một tin. Không thêm tin thứ hai chỉ để trêu chọc, cà khịa hay bình luận về người khác. Tối đa 2 tin."
     },
     "writer.stay_in_character": {
       "group": "writer",

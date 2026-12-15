@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 from typing import Any, Callable
 
+from rplab.domains.constants import SCENE_VIBES, VIBE_TO_TENSION
 from rplab.domains import living_world, location_tracker, pools, presence, spatial, time_engine
 from rplab.epistemic import appraisal, atoms as atom_lib, continuity, memory, scenes
 from rplab.epistemic.embeddings import DEFAULT_EMBED_MODEL, HybridRetriever, OpenRouterEmbedder
@@ -1020,6 +1021,13 @@ def route_v3_turn(
         "embedding": embedder.usage_summary() if embedder is not None else None,
     }
 
+    # The director reads the scene's mood each player turn; keep it on the state so the writer,
+    # the lorebook gate and the profile modules see this turn's mood, not the opening's.
+    vibe = directed.get("scene_vibe")
+    if vibe in SCENE_VIBES:
+        st["scene_vibe"] = vibe
+        st["tension"] = VIBE_TO_TENSION.get(vibe, int(st.get("tension", 1)))
+
     decision = {
         "turn_source": source,
         "group_mode": "single",
@@ -1044,7 +1052,7 @@ def route_v3_turn(
         "user_move_to": stage1.get("moved_to") or "stay",
         "turn_type": directed.get("turn_type") or "thoai",
         "turn_type_label": directed.get("turn_type_label") or "Đối thoại là chính",
-        "scene_vibe": directed.get("scene_vibe") or st.get("scene_vibe") or "lively",
+        "scene_vibe": st.get("scene_vibe") or "lively",
         "lore": directed.get("lore") or [],
         "lore_used": directed.get("lore_used") or [],
         "active_modules": directed.get("active_modules") or [],
