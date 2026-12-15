@@ -404,12 +404,19 @@ export default function App() {
                           if (busy && level > 0 && level <= 2) haltChain.current = true;
                           setSession(cur => (cur && cur.id === s.id ? { ...cur, reactions } : cur));
                         } : undefined}
+                        deleteNote={i === history.length - 1
+                          ? 'Thế giới sẽ quay về như trước tin này.'
+                          : 'Phía sau còn tin khác nên thế giới giữ nguyên, chỉ mất chữ. Muốn quay lại trạng thái cũ, hãy xoá từ tin cuối lên.'}
                         onDelete={!busy ? async () => {
                           const s = sessionRef.current;
                           if (!s) return;
                           const r = await api.deleteMessage(s, i);
                           setNotes(ns => ns.filter(n => n.afterIndex !== i).map(n => (n.afterIndex > i ? { ...n, afterIndex: n.afterIndex - 1 } : n)));
                           setSession(cur => (cur && cur.id === s.id ? { ...cur, state: r.state, history: r.history } : cur));
+                          if (i === s.history.length - 1 && !r.state_restored) {
+                            setNotes(ns => [...ns, { id: ++noteId.current, afterIndex: r.history.length - 1,
+                              text: 'Đã xoá tin, nhưng thế giới giữ nguyên: sau tin này bạn đã chỉnh thế giới trực tiếp (lệnh đạo diễn, tua giờ, sắp lại vị trí), hoặc tin quá cũ không còn bản lưu.' }]);
+                          }
                         } : undefined} />
                       {m.ambient?.text && <AmbientLine text={m.ambient.text} />}
                       {notes.filter(n => n.afterIndex === i).map(n => <SystemNote key={n.id} text={n.text} error={n.error} />)}

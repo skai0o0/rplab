@@ -98,7 +98,7 @@ export const api = {
 
   deleteMessage: (session: Session, index: number) =>
     post('/api/group/simulation/delete', { session_id: session.id, simulation_revision: session.state.simulation_revision || 0, index })
-      .then(r => json<{ ok: boolean; state: SimState; history: Message[] }>(r)),
+      .then(r => json<{ ok: boolean; state: SimState; history: Message[]; state_restored?: boolean }>(r)),
 
   director: (session: Session, command: string) =>
     post('/api/group/director', { session_id: session.id, simulation_revision: session.state.simulation_revision || 0, command })

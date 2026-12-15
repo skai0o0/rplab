@@ -36,6 +36,8 @@ type BubbleProps = {
   onEdit?: (content: string) => Promise<void>;
   /** Remove this message from the session; rejects with a readable error. */
   onDelete?: () => Promise<void>;
+  /** What deleting does to the world, shown in the confirm box. */
+  deleteNote?: string;
   /** Quote this character message in the composer: that character answers next. */
   onReply?: () => void;
   /** The player's 1-5 rating of this message, if any. */
@@ -62,7 +64,7 @@ export function Bubble(props: BubbleProps) {
   return <SpokenBubble {...props} />;
 }
 
-function SpokenBubble({ pack, msg, streaming, fresh, debug, steps, onRegen, onXray, onEdit, onDelete, onReply, reaction, onReact }: BubbleProps) {
+function SpokenBubble({ pack, msg, streaming, fresh, debug, steps, onRegen, onXray, onEdit, onDelete, deleteNote, onReply, reaction, onReact }: BubbleProps) {
   const reduce = useReducedMotion();
   const [held, setHeld] = useState(false);
   const [picking, setPicking] = useState(false);
@@ -81,7 +83,8 @@ function SpokenBubble({ pack, msg, streaming, fresh, debug, steps, onRegen, onXr
   const [deleting, setDeleting] = useState(false);
   const [delError, setDelError] = useState('');
   const remove = async () => {
-    if (!onDelete || !confirm(mine ? 'Xoá tin này của bạn?' : `Xoá tin này của ${nameOf(pack, msg.speaker)}?`)) return;
+    const ask = mine ? 'Xoá tin này của bạn?' : `Xoá tin này của ${nameOf(pack, msg.speaker)}?`;
+    if (!onDelete || !confirm(deleteNote ? `${ask}\n\n${deleteNote}` : ask)) return;
     setHeld(false);
     setDeleting(true);
     setDelError('');

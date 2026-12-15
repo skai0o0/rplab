@@ -436,7 +436,7 @@ def update_background_state(session_id, revision, state, *, db_path=None):
     """CAS an existing simulation state without replacing its history or pack."""
     with _LOCK, _db(db_path) as conn:
         conn.execute("BEGIN IMMEDIATE")
-        row = conn.execute("SELECT mode, state_json FROM sessions WHERE id = ?", (session_id,)).fetchone()
+        row = conn.execute("SELECT mode, state_json, history_json FROM sessions WHERE id = ?", (session_id,)).fetchone()
         current = _loads(row["state_json"], {}) if row else {}
         if not row or row["mode"] != "group" or current.get("simulation_enabled") is not True:
             raise DeleteSessionNotFound("Không tìm thấy phiên mô phỏng nhóm.")
@@ -444,8 +444,11 @@ def update_background_state(session_id, revision, state, *, db_path=None):
             raise DeleteRevisionConflict("Phiên đã thay đổi. Hãy tải lại trước khi tiếp tục.")
         updated = copy.deepcopy(state)
         updated["simulation_revision"] = revision + 1
-        conn.execute("UPDATE sessions SET state_json = ?, updated_at = ? WHERE id = ?",
-                     (_dumps(updated), time.time(), session_id))
+        history = _loads(row["history_json"], [])
+        if isinstance(history, list):
+            _mark_world_edited(history)
+        conn.execute("UPDATE sessions SET state_json = ?, history_json = ?, updated_at = ? WHERE id = ?",
+                     (_dumps(updated), _dumps(history), time.time(), session_id))
         return updated
 
 
@@ -551,18 +554,29 @@ def _store_snapshot(conn, sid: str, state: dict) -> str:
     return key
 
 
-def turn_snapshot(sid: str, message: dict, *, db_path: str | None = None):
-    """Fetch pre-turn rewind snapshot from `turn_snapshots` with `stateBefore` fallback."""
+def _mark_world_edited(history: list) -> None:
+    """God Mode changed the world after the newest message: deleting that message must not undo it."""
+    if history and isinstance(history[-1], dict):
+        history[-1]["world_edited_after"] = True
+
+
+def _message_snapshot(conn, sid: str, message: dict):
+    """The state from just before ``message``: its stored snapshot, else its ``stateBefore``."""
     key = message.get("snapshot_id") if isinstance(message, dict) else None
     if key:
-        with _LOCK, _db(db_path) as conn:
-            row = conn.execute(
-                "SELECT payload FROM turn_snapshots WHERE session_id=? AND snapshot_id=?",
-                (sid, key),
-            ).fetchone()
-            if row:
-                return json.loads(zlib.decompress(row["payload"]))
+        row = conn.execute(
+            "SELECT payload FROM turn_snapshots WHERE session_id=? AND snapshot_id=?",
+            (sid, key),
+        ).fetchone()
+        if row:
+            return json.loads(zlib.decompress(row["payload"]))
     return copy.deepcopy(message.get("stateBefore") if isinstance(message, dict) else None)
+
+
+def turn_snapshot(sid: str, message: dict, *, db_path: str | None = None):
+    """Fetch pre-turn rewind snapshot from `turn_snapshots` with `stateBefore` fallback."""
+    with _LOCK, _db(db_path) as conn:
+        return _message_snapshot(conn, sid, message)
 
 
 def commit_regenerated_turn(session_id, request_id, revision, index, commit, snapshot, trace_sid, *, db_path=None):
@@ -745,7 +759,9 @@ def timeline_action(session_id, revision, action, *, label=None, checkpoint_id=N
             if action == "apply":
                 create_checkpoint("Trước khi chỉnh")
                 new_state["simulation_revision"] = revision + 1
-                conn.execute("UPDATE sessions SET state_json=?, updated_at=? WHERE id=?", (_dumps(new_state), time.time(), session_id))
+                _mark_world_edited(history)
+                conn.execute("UPDATE sessions SET state_json=?, history_json=?, updated_at=? WHERE id=?",
+                             (_dumps(new_state), _dumps(history), time.time(), session_id))
                 conn.execute("DELETE FROM simulation_commits WHERE session_id=?", (session_id,))
                 result.update(state=new_state, history=history, pack=pack)
         elif action == "close_scene":
@@ -762,7 +778,9 @@ def timeline_action(session_id, revision, action, *, label=None, checkpoint_id=N
             )
             cons.pop("_segments", None)
             new_state["simulation_revision"] = revision + 1
-            conn.execute("UPDATE sessions SET state_json=?, updated_at=? WHERE id=?", (_dumps(new_state), time.time(), session_id))
+            _mark_world_edited(history)
+            conn.execute("UPDATE sessions SET state_json=?, history_json=?, updated_at=? WHERE id=?",
+                         (_dumps(new_state), _dumps(history), time.time(), session_id))
             conn.execute("DELETE FROM simulation_commits WHERE session_id=?", (session_id,))
             result.update(state=new_state, history=history, pack=pack, consolidation=cons)
         elif action == "restore":
@@ -840,6 +858,7 @@ def inject_simulation_event(session_id: str, revision: int, location_id: str | N
             "observers": [],
             "events": [ev_obj],
             "director_event": {"location_id": target_loc, "location_name": loc_name},
+            "stateBefore": copy.deepcopy(state),
         }
         history.append(hist_entry)
         q_state = new_state.setdefault("v3_turn_queue", {})
@@ -876,17 +895,25 @@ def delete_simulation_message(session_id, revision, index, trace_sid, *, db_path
             raise ValueError("Tin cần xóa không hợp lệ.")
         cutoff = _invalidate_message_traces(conn, trace_sid, history, index)
         _invalidate_session_embeddings(conn, session_id, [message.get("turn_id")])
-        last_user = next((i for i in range(len(history) - 1, -1, -1)
-                          if isinstance(history[i], dict) and history[i].get("speaker") == "user"), len(history) - 1)
-        if index >= last_user:
-            state["owed"] = []
-            state["requested_replies"] = []
+        # The newest message can be undone: the world goes back to how it was before that message.
+        # An older one only leaves the history, since the messages after it built on its effects.
+        undoable = index == len(history) - 1 and not message.get("world_edited_after")
+        restored = _message_snapshot(conn, session_id, message) if undoable else None
+        if isinstance(restored, dict) and restored.get("simulation_enabled") is True:
+            state = restored
+        else:
+            restored = None
+            last_user = next((i for i in range(len(history) - 1, -1, -1)
+                              if isinstance(history[i], dict) and history[i].get("speaker") == "user"), len(history) - 1)
+            if index >= last_user:
+                state["owed"] = []
+                state["requested_replies"] = []
         del history[index]
         state["simulation_revision"] = revision + 1
         conn.execute("UPDATE sessions SET state_json = ?, history_json = ?, turn_count = ?, updated_at = ? WHERE id = ?",
                      (_dumps(state), _dumps(history), len(history), time.time(), session_id))
         conn.execute("DELETE FROM simulation_commits WHERE session_id = ?", (session_id,))
-        return {"state": state, "history": history, "_trace_cutoff": cutoff}
+        return {"state": state, "history": history, "state_restored": restored is not None, "_trace_cutoff": cutoff}
 
 
 def legacy_trace_invalidated(session_id, turn_id, *, db_path=None):

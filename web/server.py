@@ -1525,7 +1525,7 @@ class Handler(BaseHTTPRequestHandler):
                     req.get("session_id"), req.get("simulation_revision"),
                     req.get("index"), req.get("trace_session_id") or req.get("session_id"),
                 )
-                self._json({"ok": True, "state": res["state"], "history": res["history"]})
+                self._json({"ok": True, "state": res["state"], "history": res["history"], "state_restored": res["state_restored"]})
             except db.DeleteRevisionConflict as e:
                 self._json({"error": str(e)}, 409)
             except db.DeleteSessionNotFound as e:
