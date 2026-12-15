@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-from typing import Any
 
 # -----------------------------------------------------------------------------
 # Domain 1: Time & Action Duration Pool ([min, max] bounded quantitative groups)
@@ -986,59 +985,6 @@ STEP_ACTIONS: dict[str, dict[str, str]] = {
     "prepare": {"label": "chuẩn bị", "writer": "chuẩn bị cho việc vừa được giao"},
 }
 DIRECTOR_MAX_WORLD_CHANGES = 4
-
-# Guiding questions the engine puts to the director when it sees a situation in the state (never by
-# guessing the prose). Each names the people involved and comes with the facts to answer it from; the
-# director answers in ``direction.assessment`` before it writes the steps. ``priority``: lower first;
-# at most ``DIRECTOR_MAX_PROBES`` a turn. Templates: {X} the character asked about, {U} the player,
-# {P} the people in the private frame, {A} the go-between of an order, {here} the scene's place,
-# {there} where {X} is, {frame} the frame's label.
-DIRECTOR_PROBES: dict[str, dict[str, Any]] = {
-    "arrival_into_scene": {
-        "priority": 1,
-        "when": "Nhân vật đang trên đường tới chỗ người chơi, hoặc được nhắc tên trong tin nhắn mà đang ở nơi khác.",
-        "ask": (
-            "{X} đang ở {there}. Lượt này có đưa {X} tới {here} không? Nếu tới: lúc bước vào {X} thấy gì "
-            "(ai ở đó, đang làm gì)? Quan hệ của {X} với từng người ở đó khiến {X} xen vào, đứng nhìn, lảng đi hay nhập cuộc?"
-        ),
-    },
-    "private_frame_with_bystander": {
-        "priority": 2,
-        "when": "Đang có khung riêng tư (thân mật, nói thầm, chat riêng) mà có người khác ở cùng chỗ, ngoài khung.",
-        "ask": (
-            "{X} ở cùng {here} nhưng ngoài cảnh {frame} của {P}. {X} có nhận ra không (thấy tận mắt, chỉ nghe, hay không biết)? "
-            "Nếu nhận ra: quan hệ của {X} với {P} khiến {X} làm gì?"
-        ),
-    },
-    "order_relay": {
-        "priority": 3,
-        "when": "Người chơi giao việc qua một người trung gian (bảo/nhờ/kêu ai đó làm gì với người khác).",
-        "ask": (
-            "Việc được giao qua {A}. Ai thực sự thi hành, người đó đang ở đâu, tin tới họ bằng cách nào (nói trực tiếp, gọi, nhắn)? "
-            "Người thi hành đối với {A} và với {U} thế nào?"
-        ),
-    },
-    "acted_upon": {
-        "priority": 4,
-        "when": "Nhân vật có mặt là đối tượng của hành động (không phải lời nói) của người chơi trong tin này.",
-        "ask": (
-            "{X} đang chịu hành động của {U}. Ngay lúc này {X} đang làm gì, ở tư thế/trạng thái nào? "
-            "Việc kế tiếp của {X}: chịu, đáp lại, né hay chống?"
-        ),
-    },
-    "loyalty_split": {
-        "priority": 5,
-        "when": "Người chơi tác động một nhân vật có mặt, và một nhân vật khác có mặt gắn bó mạnh hoặc xung đột mạnh với người đó.",
-        "ask": (
-            "{X} có quan hệ mạnh với {P}. Điều {U} vừa làm với {P} chạm tới {X} thế nào: đứng về phía {P}, phía {U}, hay đứng ngoài?"
-        ),
-    },
-}
-DIRECTOR_MAX_PROBES = 3
-# How aware the character asked about is of what is happening.
-PROBE_AWARENESS: tuple[str, ...] = ("sees", "hears", "told", "unaware")
-# Where the character stands toward someone, as the director judges it for this moment.
-PROBE_STANCES: tuple[str, ...] = ("close", "friendly", "neutral", "wary", "hostile", "deferent", "commanding", "rival")
 
 
 def clamp_duration(group_id: str, minutes: int | float | None) -> int:

@@ -468,7 +468,6 @@ def run_stage1(
     source = "deterministic"
     stage1_cost = 0.0
     logic_error: str | None = None
-    director_probes: list[dict] = []
 
     if use_logic_llm and extract_fn is not None:
         payload = build_stage1_payload(
@@ -481,8 +480,7 @@ def run_stage1(
         )
         system = STAGE1_SYSTEM_PROMPT
         if direct:
-            payload.update(scene_director.payload_extras(pack, st, script=script, user_text=user_text))
-            director_probes = payload.pop("_probes", [])
+            payload.update(scene_director.payload_extras(pack, st, script=script))
             system = scene_director.system_prompt(STAGE1_SYSTEM_PROMPT, script=script)
         try:
             with rb.role("logic"):
@@ -721,7 +719,6 @@ def run_stage1(
     result["logic_error"] = logic_error
     result["next_questions_raw"] = (proposal or {}).get("next_questions") if source == "logic_llm" else None
     result["direction_raw"] = (proposal or {}).get("direction") if source == "logic_llm" and direct else None
-    result["director_probes"] = director_probes
     result["logic_retry"] = (proposal or {}).get("_logic_retry") if source == "logic_llm" else None
     result["logic_cost"] = round(stage1_cost, 7)
     result["candidate_states"] = [s["id"] for s in cand_states]
