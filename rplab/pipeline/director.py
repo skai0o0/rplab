@@ -780,9 +780,16 @@ def step_events(pack: dict, state: dict, speaker: str, text: str, step: dict | N
     }]
 
 
-def writer_note(pack: dict, state: dict, speaker: str | None, step: dict | None, happenings: list[dict] | None = None) -> str:
+def writer_note(
+    pack: dict, state: dict, speaker: str | None, step: dict | None, happenings: list[dict] | None = None,
+    *, after: str | None = None,
+) -> str:
     """What the writer needs to stage the step: where, which channel, the mechanical task, where to
-    go after. Never an attitude: agreeing or refusing, and how, stays with the character."""
+    go after. Never an attitude: agreeing or refusing, and how, stays with the character.
+
+    ``after`` = the character who spoke just before, in the same chain. A step carries no content of
+    its own, so the second speaker of a chain used to get the first one's task again ("đáp lại Nem")
+    and either answered the player's line a second time or echoed what was just said."""
     lines: list[str] = []
     for ev in happenings or []:
         if speaker in (ev.get("witnesses") or []):
@@ -804,11 +811,18 @@ def writer_note(pack: dict, state: dict, speaker: str | None, step: dict | None,
         task = task.replace("{G}", _loc_name(state, step.get("then_go")) or "nơi khác")
         lines.append(f"Việc của nhịp này: {who} {task}.")
         if step.get("mode") == "act":
-            lines.append("Nhịp này chỉ hành động, không nói thành lời.")
+            lines.append("Nhịp này chỉ hành động, không nói thành lời: không có câu thoại nào trong ngoặc kép.")
         if step.get("then_go") and step.get("action_type") not in ("escort", "depart"):
             along = names(step.get("with") or [])
             lines.append(f"Kết nhịp: rời đi tới {_loc_name(state, step['then_go'])}{f' cùng {along}' if along else ''}.")
         lines.append(f"Thái độ, lời lẽ và việc đồng ý hay không do {who} tự quyết theo tính cách và hoàn cảnh.")
+    if after and after != speaker and speaker in (pack.get("characters") or {}):
+        who, prev = _name(pack, speaker), _name(pack, after)
+        lines.append(
+            f"{prev} vừa lên tiếng ngay trước: điều {prev} đã đáp thì {who} không đáp lại lần nữa, không nhắc lại "
+            f"hay nói theo ý {prev}; {who} góp phần của riêng mình (việc đang làm, điều muốn, điều để ý thấy, "
+            f"kể cả phản ứng với chính {prev}), nối tiếp từ chỗ cuộc nói chuyện đang tới"
+        )
     return " ".join(line if line.endswith((".", "!", "?", "…")) else line + "." for line in lines)
 
 

@@ -472,18 +472,30 @@ def _first_clause(text, max_words):
     return " ".join(words[:max_words]).strip(" *\"“”")
 
 
-def _repetition_guard(history, speaker, speaker_name, look=4, names=()):
-    """Zone 4 (engine, $0): the openings and gestures this speaker keeps reusing, so the writer varies them.
+def _said_lines(text, limit):
+    """The spoken sentences of a message (3+ words), short."""
+    out = []
+    for quote in re.findall(r"[\"“]([^\"”]+)[\"”]", text):
+        for sent in re.split(r"(?<=[.!?…])\s+", quote.strip()):
+            words = sent.split()
+            if len(words) >= 3:
+                out.append(" ".join(words[:12]) + ("…" if len(words) > 12 else ""))
+    return out[:limit]
 
-    Gemma copies its own last few messages; the card's signature gesture then opens every reply.
-    Openings = first clause of each action/dialogue; tics = word pairs found in the *action* parts of 2+ of the
-    last messages (dialogue and narration repeat topic words like 'đồ án' on purpose), never a person's name.
+
+def _repetition_guard(history, speaker, speaker_name, look=4, names=(), prev_name=None):
+    """Zone 4 (engine, $0): the openings, gestures and lines this speaker keeps reusing, so the writer varies them.
+
+    Gemma copies its own last few messages; the card's signature gesture then opens every reply, and a
+    closing line comes back word for word. Openings = first clause of each action/dialogue; tics = word
+    pairs found in the *action* parts of 2+ of the last messages (dialogue and narration repeat topic words
+    like 'đồ án' on purpose), never a person's name; lines = what was said in the last two messages.
+    In a chain (``prev_name`` spoke just before), what that character just said is listed too: the
+    second speaker of a chain otherwise says it again in its own voice.
     """
     own = [str(m.get("content") or "") for m in history if m.get("speaker") == speaker and m.get("content")][-look:]
-    if len(own) < 2:
-        return ""
     openers, seen = [], set()
-    for text in own:
+    for text in own if len(own) >= 2 else []:
         for part in re.findall(r"\*([^*]+)\*", text)[:1] + re.findall(r"[\"“]([^\"”]+)[\"”]", text)[:1]:
             o = _first_clause(part, 6)
             if o and o.lower() not in seen:
@@ -491,19 +503,28 @@ def _repetition_guard(history, speaker, speaker_name, look=4, names=()):
                 openers.append(o)
     counts = {}
     skip = _FILLER | {w.lower() for n in names for w in _WORD.findall(str(n or ""))}
-    for text in own:
+    for text in own if len(own) >= 2 else []:
         words = [w.lower() for w in _WORD.findall(" ".join(re.findall(r"\*([^*]+)\*", text)))]
         pairs = {(a, b) for a, b in zip(words, words[1:]) if a not in skip and b not in skip}
         for p in pairs:
             counts[p] = counts.get(p, 0) + 1
     tics = [f"{a} {b}" for (a, b), n in sorted(counts.items(), key=lambda kv: -kv[1]) if n >= 2][:8]
-    if not tics and len(openers) < 2:
+    said = [line for text in own[-2:] for line in _said_lines(text, 3)][:5]
+    prev_said = []
+    if prev_name and history and history[-1].get("speaker") != speaker:
+        prev_said = _said_lines(str(history[-1].get("content") or ""), 3)
+    if not tics and len(openers) < 2 and not said and not prev_said:
         return ""
     lines = [f"[TRÁNH LẶP — {speaker_name} đã dùng ở các lượt gần đây]"]
-    if openers:
-        lines.append("- Câu mở đầu: " + " / ".join(openers[:8]))
-    if tics:
-        lines.append("- Cử chỉ, từ lặp lại: " + ", ".join(tics))
+    if len(openers) >= 2 or tics:
+        if openers:
+            lines.append("- Câu mở đầu: " + " / ".join(openers[:8]))
+        if tics:
+            lines.append("- Cử chỉ, từ lặp lại: " + ", ".join(tics))
+    if said:
+        lines.append(f"- Câu {speaker_name} đã nói: " + " / ".join(f"\"{x}\"" for x in said))
+    if prev_said:
+        lines.append(f"- {prev_name} vừa nói: " + " / ".join(f"\"{x}\"" for x in prev_said) + f" (ý của {prev_name}, {speaker_name} không nói lại)")
     lines.append("Lượt này mở đầu khác, chọn cử chỉ và cách nói khác; giữ giọng nhân vật nhưng đừng dùng lại những thứ trên.")
     return "\n".join(lines)
 
@@ -1079,7 +1100,10 @@ def compile_context_4zones(pack, state, history, dec, active_lore=None, v3_pack=
     z4_speaker_block = "\n\n".join(p for p in [z4_speaker, z4_psych] if p)
     z4_player = _player_signals(pack, history, sp, user) if isinstance(v3_pack, dict) else ""
     z4_repeat = (
-        _repetition_guard(history, sp, sp_name, names=[user] + [name_of(pack, c) for c in chars])
+        _repetition_guard(
+            history, sp, sp_name, names=[user] + [name_of(pack, c) for c in chars],
+            prev_name=(name_of(pack, history[-1]["speaker"]) if history and history[-1]["speaker"] in chars else None),
+        )
         if isinstance(v3_pack, dict) and sp in chars
         else ""
     )

@@ -650,6 +650,14 @@ def _narrow_chain_viewers(
     return stage2_viewers, stage1, force, queued_reason
 
 
+def _chain_previous(pack: dict, history: list[dict], speaker: str | None, user_turn: bool) -> str | None:
+    """The character who spoke just before ``speaker`` in the same chain (not on a player's turn)."""
+    if user_turn or not history:
+        return None
+    last = history[-1].get("speaker") if isinstance(history[-1], dict) else None
+    return last if last in (pack.get("characters") or {}) and last != speaker else None
+
+
 def _run_reaction_rounds(
     pack: dict,
     st: dict,
@@ -664,6 +672,7 @@ def _run_reaction_rounds(
     embedder: OpenRouterEmbedder | None,
     direct_fn: Callable[[dict, dict, list[dict]], dict] | None,
     decision_fn: llm_io.DecisionFn | None,
+    toward: str | None = None,
 ) -> tuple[list[dict], dict, dict]:
     """Per-NPC reaction profiles answered by adaptive Decision rounds.
 
@@ -682,7 +691,7 @@ def _run_reaction_rounds(
         try:
             live_atoms = memory_atoms.load_live_atoms(session_id, history, db_path=db_path)
             reaction_profiles = appraisal.build_reaction_profiles(
-                pack, st, history, stage1, stage2_viewers,
+                pack, st, history, stage1, stage2_viewers, toward=toward,
                 session_id=session_id, embedder=embedder,
                 query_vec=stage1.get("query_vec"), max_npcs=max_npcs, atoms=live_atoms,
                 mem_candidates=int(opts.get("memory_gate_candidates", 6)) if gate_possible else 2,
@@ -1009,6 +1018,10 @@ def route_v3_turn(
         pack, st, history, stage1, stage2_viewers, opts,
         planner=planner, session_id=session_id, db_path=db_path, embedder=embedder,
         direct_fn=direct_fn, decision_fn=decision_fn,
+        # A scripted step is aimed at its target: the inner stance is toward that person, not toward
+        # whoever happened to speak last in the chain (the writer got "reply to Nem" next to a stance
+        # toward the previous speaker and had to guess who it was talking to).
+        toward=((script_beat.get("targets") or [None])[0] if script_beat else None),
     )
 
     decision_cost = round(
@@ -1073,7 +1086,10 @@ def route_v3_turn(
         reaction_toward = script_beat["targets"][0]
     director_note = scene_director.merge_notes(
         director_note,
-        scene_director.writer_note(pack, st, speaker, script_beat, world_result.get("happenings")),
+        scene_director.writer_note(
+            pack, st, speaker, script_beat, world_result.get("happenings"),
+            after=_chain_previous(pack, history, speaker, effective_user_turn),
+        ),
     )
     active_frame = stage1["active_frame"]
     ambient_reactors = (

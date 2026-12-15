@@ -103,6 +103,15 @@ def pov_block(pack: dict, state: dict, history: list[dict], decision: dict, *, s
     doing = (((state.get("offscreen") or {}).get("doing") or {}).get(speaker) or {}).get("text")
     if doing:
         lines.append(f"- Trước lúc này {name} đang: {doing}")
+    # Someone who was in the room all along but has not said a word yet: the writer sees two or three
+    # messages and nothing of hers, and either greets like a newcomer or picks a topic out of nowhere.
+    if seen and not any(m.get("speaker") == speaker for m in seen) and any(
+        m.get("speaker") != speaker and m.get("content") for m in seen
+    ):
+        lines.append(
+            f"- {name} có mặt từ lúc những tin trên diễn ra nhưng chưa lên tiếng: "
+            f"đây là lần đầu {name} góp lời, đi ra từ việc {name} đang làm và điều vừa xảy ra trước mắt, không chào như người mới tới."
+        )
     ent = (state.get("entities") or {}).get(speaker) or {}
     mood = ent.get("mood") or "normal"
     if mood != "normal":

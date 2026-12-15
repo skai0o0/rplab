@@ -668,3 +668,52 @@ class OffscreenPulse(unittest.TestCase):
         self.assertEqual(director.payload_extras(run.pack, st)["cast_state"][BINH]["doing"], "Bình ngồi ăn mì, lướt điện thoại.")
         block = pov.pov_block(run.pack, st, run.history, {}, speaker=BINH, around=[])
         self.assertIn("ăn mì", block)
+
+
+class ChainFollower(unittest.TestCase):
+    """The second speaker of a chain gets a task of its own, not the first speaker's task again."""
+
+    def test_second_step_is_told_not_to_answer_again_or_echo(self):
+        from rplab.pipeline import compiler
+        run = Run(plan(step(ANH), step(NGAN)))
+        self.assertNotIn("vừa lên tiếng ngay trước", run.decision["director_note"])
+        run.commit('*Ánh gật đầu.* "Chốt rồi, phương án hai nha. Mai nộp luôn cho thầy."')
+        dec = run.chain()
+        note = dec["director_note"]
+        self.assertIn("đáp lại", note)
+        self.assertIn("vừa lên tiếng ngay trước", note)
+        self.assertIn("không đáp lại lần nữa", note)
+        # The inner stance is toward the step's target (the player), not the previous speaker.
+        self.assertEqual(dec["reaction_toward"], "user")
+        ap = dec.get("_v3_appraisal")
+        if isinstance(ap, dict):
+            self.assertEqual(ap.get("toward"), "user")
+        sections = v3_pipeline.build_v3_context_sections(run.pack, run.state, run.history, dec)
+        msgs = compiler.compile_context_4zones(run.pack, run.state, run.history, dec, v3_pack=sections)
+        z4 = msgs[-1]["content"]
+        self.assertIn("Chốt rồi, phương án hai nha.", z4.split("[TRÁNH LẶP")[1])
+        self.assertIn("không nói lại", z4)
+        self.assertIn("chưa lên tiếng", sections["pov_block"])
+
+    def test_act_step_forbids_quoted_lines(self):
+        run = Run(plan(step(ANH), step(NGAN, targets=(ANH,), action="react", mode="act")))
+        run.commit()
+        self.assertIn("không có câu thoại nào trong ngoặc kép", run.chain()["director_note"])
+
+    def test_own_lines_are_listed_even_after_one_message(self):
+        from rplab.pipeline import compiler
+        hist = [
+            {"speaker": "user", "content": '"Đi không?"'},
+            {"speaker": ANH, "content": '*Ánh cười.* "Đi chứ, không là bà Thảo mắng thiệt đó."'},
+            {"speaker": "user", "content": '"Ừ."'},
+        ]
+        block = compiler._repetition_guard(hist, ANH, "Ánh")
+        self.assertIn('"Đi chứ, không là bà Thảo mắng thiệt đó."', block)
+        self.assertEqual(compiler._repetition_guard(hist[:1], ANH, "Ánh"), "")
+
+    def test_chain_previous(self):
+        pack = make_k25_pack()
+        hist = [{"speaker": "user", "content": "a"}, {"speaker": ANH, "content": "b"}]
+        self.assertEqual(v3_pipeline._chain_previous(pack, hist, NGAN, False), ANH)
+        self.assertIsNone(v3_pipeline._chain_previous(pack, hist, NGAN, True))
+        self.assertIsNone(v3_pipeline._chain_previous(pack, hist, ANH, False))
