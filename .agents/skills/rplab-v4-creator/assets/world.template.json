@@ -381,6 +381,10 @@
       "start_location": "phong_1203",
       "start_outfit": "casual",
       "goal": "Đang vẽ nốt bản vẽ đồ án.",
+      "schedule_hint": {
+        "morning": "quan_ca_phe",
+        "evening": "phong_1203"
+      },
       "secrets": [
         {
           "id": "sec_lan_tien_nha",

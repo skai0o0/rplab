@@ -997,7 +997,9 @@ def route_v3_turn(
             "scene_location_id": scene_loc or frame.get("location_id"),
         }
 
-    # Living World tick when enabled
+    # Living World tick when enabled. Appointments the characters made among themselves (memory atoms)
+    # join the agenda first, so the tick takes them where they agreed to be.
+    memory_atoms.sync_appointments(session_id, st, history, db_path=db_path)
     lw_events = living_world.tick(pack, st)
 
     # ----------------------------------------------------------------- STAGE 2

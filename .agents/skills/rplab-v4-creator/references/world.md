@@ -68,6 +68,7 @@ Lore cần điều kiện tinh hơn (chỉ khi nhân vật có mặt, chỉ khi 
 | `start_location` | `id` có thật trong `locations` |
 | `start_outfit` | Khóa trong `appearance.outfits` của nhân vật |
 | `goal` | **Một việc nền nhẹ**, dễ gác lại khi người chơi tương tác ("đang vẽ nốt bản vẽ"). Mục tiêu nặng khiến NPC phớt lờ người chơi. |
+| `schedule_hint` | Tùy chọn. Lịch sinh hoạt: `{buổi: id địa điểm}`, buổi là `morning` (7h), `afternoon` (13h), `evening` (18h), `night` (22h). Tới giờ đó engine tự đưa nhân vật tới nơi ấy, kể cả khi đang đứng cạnh người chơi (họ chào rồi đi). Chỉ ghi những nơi nhân vật thật sự hay tới; buổi nào bỏ trống thì nhân vật ở yên. |
 | `secrets[]` | `{id, text, known_by, reveal_when, keywords}`. `known_by` thường là `[char_id]`. Engine giấu bí mật khỏi những người không có tên trong danh sách cho tới khi bí mật lộ trong cốt truyện. |
 
 ## `relationships`

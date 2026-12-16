@@ -17,6 +17,7 @@ import json
 from typing import Any, Callable
 
 from rplab.epistemic import atoms as atom_lib
+from rplab.epistemic import memory
 from rplab.storage import db
 
 LOOKBACK_MESSAGES = 8
@@ -79,12 +80,13 @@ def run_atomize_job(
         t for t in atom_lib.open_threads(live, witnesses, fallback_clock, limit=8)
         if first_turn is None or not isinstance(t.get("turn_id"), int) or t["turn_id"] < first_turn
     ]
-    payload = atom_lib.build_atomize_payload(pack, units, context, threads)
+    locations = state.get("locations") or pack.get("locations") or {}
+    payload = atom_lib.build_atomize_payload(pack, units, context, threads, locations)
     try:
         raw, cost = extract_fn(atom_lib.ATOMIZE_SYSTEM_PROMPT, json.dumps(payload, ensure_ascii=False))
     except Exception as exc:  # retried on the next commit
         return {"status": "error", "error": f"{type(exc).__name__}: {str(exc)[:200]}", "atoms": 0}
-    atoms = atom_lib.validate_atoms(pack, raw, units) + atom_lib.validate_closures(raw, threads, units)
+    atoms = atom_lib.validate_atoms(pack, raw, units, locations) + atom_lib.validate_closures(raw, threads, units)
     written = db.save_memory_atoms(
         session_id, sources, atoms, status="done", cost=float(cost or 0.0), db_path=db_path,
     )
@@ -100,3 +102,17 @@ def load_live_atoms(session_id: str, history: list[dict], *, db_path: str | None
     except Exception:
         return []
     return atom_lib.filter_valid_atoms(stored, history)
+
+
+def sync_appointments(session_id: str, state: dict, history: list[dict], *, db_path: str | None = None) -> int:
+    """Bring ``state['agenda']`` in step with the appointments in this session's live atoms.
+
+    Run before the living world moves the clock. When the atoms cannot be read nothing changes:
+    a read error must not cancel every appointment."""
+    if not session_id:
+        return 0
+    try:
+        stored = db.load_memory_atoms(session_id, db_path=db_path)
+    except Exception:
+        return 0
+    return memory.sync_atom_appointments(state, atom_lib.filter_valid_atoms(stored, history))

@@ -19,6 +19,7 @@ import re
 import unicodedata
 from typing import Any
 
+from rplab.domains.living_world import clock_minutes, minutes_to_clock
 from rplab.epistemic import scenes
 
 # kind -> label, importance [min, max], valence [min, max], half-life in game hours
@@ -61,12 +62,16 @@ Quy tắc:
   "truth" là sự thật trong một câu ngắn (≤ 20 từ).
 - Kind "plan" chỉ dành cho ý định làm một việc VỀ SAU, chưa làm ngay trong lúc này (hẹn đi đâu, định làm gì lát nữa).
   Hành động đang diễn ra, lời giục, lời dọa hay lời trêu KHÔNG phải "plan". Kind "promise" chỉ cho cam kết thật sự, không phải câu đùa.
+- "plan"/"promise" có hẹn giờ và nơi chốn rõ ràng: "time" là giờ hẹn "HH:MM", tính theo "time" của unit
+  (unit lúc 14:00 nói "nửa tiếng nữa" → "14:30"); "day_offset" là 0 nếu cùng ngày với unit, 1 nếu ngày mai…;
+  "place" là id trong places; "with" là id những người khác cùng đi (ngoài actor và target).
+  Không nói rõ giờ thì "time": null; không rõ nơi hoặc nơi không có trong places thì "place": null.
 - "open_threads" là các việc còn dang dở. Trả lời MỌI mạch trong "threads": mạch đã xong hẳn trong các unit này
   (đã làm xong, đã giữ hoặc thất hứa, lời nói dối bị lộ hoặc không còn cần giữ) thì "status": "done" kèm "unit" nơi nó xong;
   còn lại là "open". Không đóng mạch chỉ vì unit không nhắc tới nó.
 
-Chỉ trả về JSON: {"atoms": [{"unit": <số>, "kind": "...", "actor": "...", "target": "..."|null, "summary": "...", "valence": 0, "importance": 1, "evidence": "...", "tags": ["..."], "misled": ["..."], "truth": "..."}], "threads": [{"thread": <số>, "status": "open"|"done", "unit": <số>|null}]}
-("misled" và "truth" chỉ có ở kind "deception".)"""
+Chỉ trả về JSON: {"atoms": [{"unit": <số>, "kind": "...", "actor": "...", "target": "..."|null, "summary": "...", "valence": 0, "importance": 1, "evidence": "...", "tags": ["..."], "misled": ["..."], "truth": "...", "time": "HH:MM"|null, "day_offset": 0, "place": "..."|null, "with": ["..."]}], "threads": [{"thread": <số>, "status": "open"|"done", "unit": <số>|null}]}
+("misled" và "truth" chỉ có ở kind "deception"; "time", "day_offset", "place", "with" chỉ có ở "plan"/"promise".)"""
 
 
 def source_hash(msg: dict) -> str:
@@ -125,11 +130,28 @@ def _cast_names(pack: dict) -> dict[str, str]:
     return names
 
 
+MAX_PLACES = 60
+
+
+def _hhmm(clock: dict | None) -> str | None:
+    if not isinstance(clock, dict) or "hour" not in clock:
+        return None
+    try:
+        return f"{int(clock.get('hour', 0)):02d}:{int(clock.get('minute', 0)):02d}"
+    except (TypeError, ValueError):
+        return None
+
+
 def build_atomize_payload(pack: dict, units: list[dict], context: list[dict] | None = None,
-                          threads: list[dict] | None = None) -> dict:
+                          threads: list[dict] | None = None, locations: dict | None = None) -> dict:
     names = _cast_names(pack)
+    places = locations if locations is not None else (pack.get("locations") or {})
     payload = {
         "cast": names,
+        "places": {
+            lid: str((loc or {}).get("name") or lid) for lid, loc in list(places.items())[:MAX_PLACES]
+            if isinstance(loc, dict)
+        },
         "kinds": {k: v["label"] for k, v in MEMORY_ATOM_POOL.items()},
         "context_before": [
             {"speaker": names.get(m.get("speaker"), m.get("speaker") or "?"), "text": str(m.get("content") or "")[:300]}
@@ -141,6 +163,7 @@ def build_atomize_payload(pack: dict, units: list[dict], context: list[dict] | N
                 "speaker": u["speaker"],
                 "speaker_name": names.get(u["speaker"], u["speaker"] or "?"),
                 "heard_by": [names.get(w, w) for w in u["witnesses"]],
+                **({"time": t} if (t := _hhmm(u.get("clock"))) else {}),
                 "text": u["text"][:900],
             }
             for i, u in enumerate(units)
@@ -172,12 +195,37 @@ def _clamp_int(value: object, low: int, high: int, default: int) -> int:
     return max(low, min(high, n))
 
 
-def validate_atoms(pack: dict, raw: object, units: list[dict]) -> list[dict]:
-    """Validate model output against the pool; witnesses/clock/source always come from the unit."""
+_HHMM_RE = re.compile(r"^\s*(\d{1,2})\s*[:hH]\s*(\d{1,2})?\s*$")
+APPOINTMENT_KINDS = ("plan", "promise")
+
+
+def appointment_clock(unit_clock: dict | None, time_text: object, day_offset: object = 0) -> dict | None:
+    """The clock of "HH:MM", ``day_offset`` days after the unit's day; None unless it is after the unit."""
+    base = clock_minutes(unit_clock)
+    m = _HHMM_RE.match(str(time_text or ""))
+    if base is None or not m:
+        return None
+    hour, minute = int(m.group(1)), int(m.group(2) or 0)
+    if hour > 23 or minute > 59:
+        return None
+    try:
+        days = max(0, min(30, int(day_offset or 0)))
+    except (TypeError, ValueError):
+        days = 0
+    due = base - base % 1440 + days * 1440 + hour * 60 + minute
+    return minutes_to_clock(due, unit_clock) if due > base else None
+
+
+def validate_atoms(pack: dict, raw: object, units: list[dict], locations: dict | None = None) -> list[dict]:
+    """Validate model output against the pool; witnesses/clock/source always come from the unit.
+
+    A plan or promise may carry a time (``due_clock``), a place (``place_id``, a key of ``locations``)
+    and the other people going (``with``): that makes it an appointment the engine keeps."""
     items = raw.get("atoms") if isinstance(raw, dict) else raw
     if not isinstance(items, list):
         return []
     names = _cast_names(pack)
+    places = locations if locations is not None else (pack.get("locations") or {})
     per_unit: dict[int, int] = {}
     out: list[dict] = []
     for a in items:
@@ -215,6 +263,16 @@ def validate_atoms(pack: dict, raw: object, units: list[dict]) -> list[dict]:
             misled = [w for w in (a.get("misled") or []) if isinstance(w, str) and w in unit["witnesses"] and w != actor]
             truth = " ".join(str(a.get("truth") or "").split())[:200]
             extra = {"misled": misled, "truth": truth}
+        elif kind in APPOINTMENT_KINDS:
+            due = appointment_clock(unit.get("clock"), a.get("time"), a.get("day_offset"))
+            place = a.get("place") if isinstance(a.get("place"), str) and a.get("place") in places else None
+            others = [w for w in dict.fromkeys(a.get("with") or []) if isinstance(w, str) and w in names
+                      and w not in (actor, target)] if isinstance(a.get("with"), list) else []
+            extra = {
+                **({"due_clock": due} if due else {}),
+                **({"place_id": place} if place else {}),
+                **({"with": others} if others else {}),
+            }
         per_unit[ui] = per_unit.get(ui, 0) + 1
         out.append({
             **extra,
@@ -311,6 +369,7 @@ def kind_label(kind: str | None) -> str:
 # A plan, promise or lie stays "open" until a later message closes it or it gets too old (game minutes).
 THREAD_KINDS: dict[str, int] = {"plan": 2 * 60, "promise": 48 * 60, "deception": 12 * 60}
 THREAD_MAX_TURNS = 40
+APPOINTMENT_LATE_MIN = 60  # living_world still sends people this long after the hour
 MAX_OPEN_THREADS = 5
 _THREAD_LABEL = {"plan": "kế hoạch", "promise": "lời hứa", "deception": "lời nói dối"}
 
@@ -344,7 +403,12 @@ def open_threads(atoms: list[dict], viewers: list[str] | tuple[str, ...], now_cl
         if key in closed or key in seen or is_from_future(a, now_clock):
             continue
         age = scenes.clock_diff_minutes(a.get("clock") or None, now_clock) if a.get("clock") and now_clock else None
-        if age is not None and age > THREAD_KINDS[a["kind"]]:
+        # A dated plan or promise stays open until its hour has passed, however far off it was set.
+        late = scenes.clock_diff_minutes(a["due_clock"], now_clock) if a.get("due_clock") and now_clock else None
+        if late is not None:
+            if late > APPOINTMENT_LATE_MIN:
+                continue
+        elif age is not None and age > THREAD_KINDS[a["kind"]]:
             continue
         tid = a.get("turn_id")
         if current_turn is not None and isinstance(tid, int) and current_turn - tid > THREAD_MAX_TURNS:
@@ -406,5 +470,40 @@ def validate_closures(raw: object, threads: list[dict], units: list[dict]) -> li
             "summary": "",
             "witnesses": list(unit["witnesses"]),
             "clock": copy.deepcopy(unit.get("clock") or {}),
+        })
+    return out
+
+
+def appointments(atoms: list[dict]) -> list[dict]:
+    """Agenda items for the dated, placed plans and promises in ``atoms``: who goes (the characters
+    among actor, target and ``with``; never the player), where, when, and who knows. A thread a later
+    message closed comes back with status "done"."""
+    closed = closed_thread_keys(atoms)
+    out: list[dict] = []
+    seen: set[str] = set()
+    for a in atoms or []:
+        if not isinstance(a, dict) or a.get("kind") not in APPOINTMENT_KINDS:
+            continue
+        if not a.get("due_clock") or not a.get("place_id") or not a.get("summary"):
+            continue
+        key = thread_key(a)
+        people = [
+            p for p in dict.fromkeys([a.get("actor"), a.get("target"), *(a.get("with") or [])])
+            if isinstance(p, str) and p and p != "user"
+        ]
+        if key in seen or not people:
+            continue
+        seen.add(key)
+        out.append({
+            "atom_key": key,
+            "source": "memory_atom",
+            "text": a["summary"],
+            "place_id": a["place_id"],
+            "with_actors": people,
+            "due_clock": copy.deepcopy(a["due_clock"]),
+            "status": "done" if key in closed else "planned",
+            "witnesses": list(a.get("witnesses") or []),
+            "turn_id": a.get("turn_id"),
+            "created_clock": copy.deepcopy(a.get("clock") or {}),
         })
     return out

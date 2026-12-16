@@ -34,9 +34,9 @@ SYSTEM_PROMPT = (
 
 
 def _minutes(clock: dict | None) -> int | None:
-    from rplab.domains.living_world import _clock_minutes
+    from rplab.domains.living_world import clock_minutes
 
-    return _clock_minutes(clock)
+    return clock_minutes(clock)
 
 
 def _name(pack: dict, cid: str) -> str:

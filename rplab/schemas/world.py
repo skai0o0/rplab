@@ -18,6 +18,7 @@ from rplab.domains.pronouns import (
     norm_gender,
     resolve_pronouns,
 )
+from rplab.domains.living_world import SCHEDULE_SLOTS
 from rplab.domains.spatial import location_breadcrumb, location_tags
 from rplab.domains.time_engine import WEEKDAYS_VI, format_clock
 from .cards import (
@@ -335,6 +336,8 @@ def _normalize_world_v2(w, search_dirs=()):
         }
         if entry.get("reciprocate") is not None:
             cast_entry["reciprocate"] = entry.get("reciprocate")
+        if isinstance(entry.get("schedule_hint"), dict):
+            cast_entry["schedule_hint"] = dict(entry["schedule_hint"])
         cast_out.append(cast_entry)
 
     # Chuan hoa locations
@@ -343,6 +346,17 @@ def _normalize_world_v2(w, search_dirs=()):
     for c in cast_out:
         if not c["start_location"] or c["start_location"] not in locations:
             c["start_location"] = first_loc
+        if "schedule_hint" in c:
+            sched = {}
+            for slot, loc in c["schedule_hint"].items():
+                if slot in SCHEDULE_SLOTS and loc in locations:
+                    sched[slot] = loc
+                else:
+                    warn.append(f"{c['char_id']}: bỏ lịch sinh hoạt '{slot}' → '{loc}' (buổi hoặc địa điểm không có).")
+            if sched:
+                c["schedule_hint"] = sched
+            else:
+                del c["schedule_hint"]
 
     # Chuan hoa clock
     clk = w.get("clock") or {}

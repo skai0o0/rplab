@@ -105,6 +105,8 @@ export function issues(w: World): Issue[] {
     if (String(ch.core.one_liner || '').length > 140) out.push({ level: 'warn', at, text: `${nm}: mô tả một dòng dài hơn 140 ký tự.` });
     if (!entry.start_location) out.push({ level: 'warn', at, text: `${nm}: chưa có vị trí bắt đầu.` });
     else if (!(entry.start_location in w.locations)) out.push({ level: 'err', at, text: `${nm}: vị trí bắt đầu "${entry.start_location}" không tồn tại.` });
+    for (const [slot, loc] of Object.entries(entry.schedule_hint || {}) as [string, string][])
+      if (!(loc in w.locations)) out.push({ level: 'err', at, text: `${nm}: lịch sinh hoạt (${slot}) trỏ tới "${loc}" không tồn tại.` });
   });
   return out;
 }
@@ -151,7 +153,10 @@ export function renameLocation(w: World, old: string, raw: string): string {
   }
   w.locations = copy;
   if (w.opening.user_start_location === old) w.opening.user_start_location = nid;
-  for (const c of w.cast) if (c.start_location === old) c.start_location = nid;
+  for (const c of w.cast) {
+    if (c.start_location === old) c.start_location = nid;
+    for (const slot of Object.keys(c.schedule_hint || {})) if (c.schedule_hint[slot] === old) c.schedule_hint[slot] = nid;
+  }
   return nid;
 }
 
@@ -160,7 +165,11 @@ export function deleteLocation(w: World, id: string): void {
   delete w.locations[id];
   for (const v of Object.values(w.locations) as World[]) if (v.parent === id) v.parent = parent;
   if (w.opening.user_start_location === id) w.opening.user_start_location = '';
-  for (const c of w.cast) if (c.start_location === id) c.start_location = '';
+  for (const c of w.cast) {
+    if (c.start_location === id) c.start_location = '';
+    for (const slot of Object.keys(c.schedule_hint || {})) if (c.schedule_hint[slot] === id) delete c.schedule_hint[slot];
+    if (c.schedule_hint && !Object.keys(c.schedule_hint).length) delete c.schedule_hint;
+  }
 }
 
 export function charName(w: World, id: string): string {

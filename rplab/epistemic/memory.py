@@ -6,6 +6,7 @@ import copy
 from typing import Any
 
 from . import atoms as atom_lib
+from . import scenes
 from .embeddings import HybridRetriever, OpenRouterEmbedder
 
 
@@ -47,6 +48,58 @@ def ingest_stage1_extractions(
             "turn_id": turn_id,
             "created_clock": copy.deepcopy(clock or state.get("clock") or {}),
         })
+
+
+ACTIVE_AGENDA = ("planned", "scheduled", "rescheduled")
+SAME_APPOINTMENT_MIN = 30
+
+
+def _same_appointment(item: dict, ap: dict) -> bool:
+    """An agenda item from the player's own words that already covers this appointment."""
+    if item.get("atom_key") or item.get("status") not in ACTIVE_AGENDA or item.get("place_id") != ap["place_id"]:
+        return False
+    if not set(item.get("with_actors") or []) & set(ap["with_actors"]):
+        return False
+    gap = scenes.clock_diff_minutes(item.get("due_clock"), ap["due_clock"]) if item.get("due_clock") else None
+    return gap is not None and abs(gap) <= SAME_APPOINTMENT_MIN
+
+
+def sync_atom_appointments(state: dict, atoms: list[dict] | None) -> int:
+    """Keep the agenda in step with the appointments in the live memory atoms.
+
+    A dated, placed plan or promise (between characters, or a character's word to the player) joins
+    the agenda, so living_world takes the people there on time. When its message is edited or
+    regenerated away the item is cancelled; when a later message closes it, it is done. ``atoms`` None
+    (they could not be read) changes nothing. Returns how many items changed.
+    """
+    if atoms is None:
+        return 0
+    agenda = state.setdefault("agenda", [])
+    wanted = {ap["atom_key"]: ap for ap in atom_lib.appointments(atoms)}
+    have: set[str] = set()
+    changed = 0
+    for item in agenda:
+        key = item.get("atom_key") if isinstance(item, dict) else None
+        if not key:
+            continue
+        have.add(key)
+        ap = wanted.get(key)
+        status = item.get("status")
+        new = (
+            "cancelled" if ap is None else "done" if ap["status"] == "done"
+            else "planned" if status == "cancelled" else status
+        )
+        if status in (*ACTIVE_AGENDA, "cancelled") and new != status:
+            item["status"] = new
+            changed += 1
+    for key, ap in wanted.items():
+        if key in have or ap["status"] != "planned":
+            continue
+        if any(isinstance(it, dict) and _same_appointment(it, ap) for it in agenda):
+            continue
+        agenda.append(ap)
+        changed += 1
+    return changed
 
 
 def _trust_for(state: dict, viewer: str, source_actor: str) -> int:

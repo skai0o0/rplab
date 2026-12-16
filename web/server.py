@@ -442,7 +442,7 @@ class Handler(BaseHTTPRequestHandler):
             spend.set_purpose("memory_atoms")
             try:
                 ext_fn = lambda sys_p, u_txt: group.extract_json(
-                    key, extract_model, sys_p, u_txt, max_tokens=1200, reasoning="off",
+                    key, extract_model, sys_p, u_txt, max_tokens=1600, reasoning="off",
                 )
                 res = v3_memory_atoms.run_atomize_job(session_key, pack_cp, state_cp, hist_cp, ext_fn)
                 with ATOM_LOCK:
@@ -1725,6 +1725,7 @@ class Handler(BaseHTTPRequestHandler):
                     lw = v3_living.ensure_living_world(st)
                     was_enabled = lw["enabled"]
                     lw["enabled"] = True  # NPCs follow their schedules during the skip
+                    v3_memory_atoms.sync_appointments(sid, st, group.rp_history(session.get("history") or []))
                     new_clock = v3_stage1.advance_clock(st.get("clock"), act["minutes"])
                     events = v3_living.tick(session["pack"], st, new_clock=new_clock)
                     st["clock"] = new_clock
@@ -1757,6 +1758,7 @@ class Handler(BaseHTTPRequestHandler):
                     return
                 st = v3_presence.ensure_v3_state(session["pack"], copy.deepcopy(session["state"]))
                 v3_living.ensure_living_world(st)["enabled"] = True
+                v3_memory_atoms.sync_appointments(sid, st, group.rp_history(session.get("history") or []))
                 new_clock = v3_stage1.advance_clock(st.get("clock"), mins)
                 events = v3_living.tick(session["pack"], st, new_clock=new_clock)
                 st = v3_pipeline.sync_legacy_fields(session["pack"], st)

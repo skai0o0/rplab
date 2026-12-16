@@ -7,17 +7,19 @@ import datetime
 
 from . import presence, spatial
 
+# A cast entry's ``schedule_hint`` {slot: location_id} moves the character at these hours.
 _SLOTS: tuple[tuple[int, str], ...] = (
     (7, "morning"),
     (13, "afternoon"),
     (18, "evening"),
     (22, "night"),
 )
+SCHEDULE_SLOTS: tuple[str, ...] = tuple(slot for _, slot in _SLOTS)
 _MAX_LOG = 500
 _MAX_SEEN = 5000
 
 
-def _clock_minutes(clock: dict | None) -> int | None:
+def clock_minutes(clock: dict | None) -> int | None:
     if not isinstance(clock, dict):
         return None
     mode = clock.get("mode", "calendar")
@@ -36,7 +38,7 @@ def _clock_minutes(clock: dict | None) -> int | None:
         return None
 
 
-def _minutes_to_clock(minutes: int, template: dict | None) -> dict:
+def minutes_to_clock(minutes: int, template: dict | None) -> dict:
     day, rem = divmod(int(minutes), 1440)
     tpl = copy.deepcopy(template or {"mode": "calendar"})
     if tpl.get("mode", "calendar") == "calendar":
@@ -88,7 +90,7 @@ def enqueue_npc_move(
     if actor_id == "user" or not isinstance(ent, dict) or destination_id not in locations:
         return None
     depart_clk = copy.deepcopy(depart_clock or state.get("clock") or {})
-    dep_min = _clock_minutes(depart_clk)
+    dep_min = clock_minutes(depart_clk)
     if dep_min is None:
         return None
     cur_loc = ent.get("location_id")
@@ -100,7 +102,7 @@ def enqueue_npc_move(
         "actor_id": actor_id,
         "destination_id": destination_id,
         "arrive_min": arrive_min,
-        "due_clock": _minutes_to_clock(arrive_min, depart_clk),
+        "due_clock": minutes_to_clock(arrive_min, depart_clk),
         "reason": reason,
         "activity": activity,
         "source": "manual",
@@ -131,7 +133,7 @@ def _import_schedules(pack: dict, state: dict, old_min: int, new_min: int, lw: d
                     "actor_id": cid,
                     "destination_id": dest,
                     "arrive_min": at_min,
-                    "due_clock": _minutes_to_clock(at_min, tpl),
+                    "due_clock": minutes_to_clock(at_min, tpl),
                     "reason": f"lịch sinh hoạt buổi {slot}",
                     "activity": f"Sinh hoạt ({slot})",
                     "source": "schedule",
@@ -144,7 +146,7 @@ def _import_agenda_appointments(pack: dict, state: dict, old_min: int, new_min: 
         if not isinstance(item, dict) or item.get("status") not in ("planned", "scheduled", "rescheduled"):
             continue
         dest = item.get("place_id")
-        due_min = _clock_minutes(item.get("due_clock"))
+        due_min = clock_minutes(item.get("due_clock"))
         if not dest or dest not in locations or due_min is None:
             continue
         if due_min > new_min or due_min < old_min - 60:
@@ -173,8 +175,8 @@ def tick(pack: dict, state: dict, *, new_clock: dict | None = None) -> list[dict
     if new_clock is not None:
         state["clock"] = copy.deepcopy(new_clock)
     target_clock = state.get("clock") or {}
-    new_min = _clock_minutes(target_clock)
-    old_min = _clock_minutes(lw.get("last_clock"))
+    new_min = clock_minutes(target_clock)
+    old_min = clock_minutes(lw.get("last_clock"))
     if old_min is None:
         old_min = new_min
     if new_min is None or old_min is None or new_min < old_min:

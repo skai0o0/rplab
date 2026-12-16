@@ -184,6 +184,14 @@ def check_world(w: dict, r: Report) -> dict | None:
             r.err(f"cast.{cid}.start_location: {sl} không tồn tại")
         if len((c.get("goal") or "").split()) > 25:
             r.warn(f"cast.{cid}.goal: nên là 1 câu ngắn (việc nền dễ gác lại)")
+        sched = c.get("schedule_hint")
+        if sched is not None and not isinstance(sched, dict):
+            r.err(f"cast.{cid}.schedule_hint: phải là {{buổi: id địa điểm}}")
+        for slot, loc in (sched.items() if isinstance(sched, dict) else ()):
+            if slot not in ("morning", "afternoon", "evening", "night"):
+                r.err(f"cast.{cid}.schedule_hint.{slot}: buổi chỉ là morning, afternoon, evening, night")
+            elif loc not in locs:
+                r.err(f"cast.{cid}.schedule_hint.{slot}: {loc} không tồn tại")
         for s in c.get("secrets") or []:
             if not s.get("known_by"):
                 r.err(f"cast.{cid}.secrets[{s.get('id')}]: thiếu known_by")

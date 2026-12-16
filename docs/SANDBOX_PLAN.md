@@ -117,6 +117,22 @@ Hai mục cùng ba gốc. Sửa từng gốc thì cả hai mục cùng lên.
 
 **Đo:** test đơn vị cho lịch sinh hoạt và cho hẹn giữa NPC; kịch bản 3 có người rời đi đúng giờ.
 
+> **Đã làm (2026-12-16).**
+> - `schedule_hint` không còn bị rơi khi chuẩn hóa world. Buổi hoặc địa điểm sai thì bị bỏ, kèm cảnh báo.
+>   - Skill `rplab-v4-creator` có thêm tài liệu, ví dụ và phần kiểm tra cho trường này.
+>   - Editor có 4 ô Sáng/Chiều/Tối/Đêm. Đổi tên hoặc xóa địa điểm thì lịch đi theo.
+> - Bộ tách ký ức (atomizer) giờ đọc được hẹn: `plan`/`promise` có thêm `time` ("HH:MM", tính theo giờ của unit), `day_offset`, `place` (id trong `places`) và `with`.
+>   - Engine tự tính `due_clock` và kiểm `place_id`. Giờ đã qua hoặc nơi không có thì bỏ.
+> - `memory.sync_atom_appointments` chạy trước mỗi lần thế giới đổi giờ (lượt chơi, `/skip`, tua giờ).
+>   - Hẹn có giờ và nơi vào `agenda`, `witnesses` là người nghe được. Người đi là các nhân vật trong actor/target/with, không bao giờ là người chơi.
+>   - Tin nguồn bị sửa hoặc tạo lại thì hẹn thành `cancelled`; có tin sau khép mạch thì thành `done`.
+>   - Hẹn trùng với một kế hoạch người chơi đã tạo (cùng nơi, lệch ≤ 30 phút, có người chung) thì không thêm lần nữa.
+>   - Đọc atom lỗi thì không đổi gì.
+> - Mạch `plan`/`promise` có giờ mở tới hết giờ hẹn + 60 phút, thay cho hạn cố định 2 giờ.
+> - Test: `tests/v3/test_npc_appointments.py`. Bao gồm kịch bản 3 ở mức engine: tới 14:10, Ngân tự xuống căn tin.
+> - Chạy thật bộ tách ký ức trên gemma (1 lần, 4 câu): đọc đúng 3/3 giờ (kể cả "8 giờ sáng mai" → ngày +1). Có 2 nơi khớp với `places`. Nơi thứ ba ("hành lang tầng 3") không có trong world thử nên được để null, đúng như mong muốn.
+> - Không đụng prompt Logic hay payload của director, nên kịch bản `logic_eval --suite sandbox` không đổi.
+
 ### GĐ3. Móc chuyện do engine dựng (hooks)
 
 Module mới `rplab/domains/hooks.py`: tất định, 0 LLM, chạy mỗi lượt trước Logic.

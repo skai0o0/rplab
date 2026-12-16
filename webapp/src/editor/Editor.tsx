@@ -64,6 +64,9 @@ const AddButton = ({ label, onClick }: { label: string; onClick: () => void }) =
 const locOptions = (w: World, empty: string): [string, string][] =>
   [['', empty], ...Object.entries(w.locations).map(([k, v]: [string, any]) => [k, v.name || k] as [string, string])];
 
+/** The day slots of a cast entry's ``schedule_hint``: the engine moves the character at these hours. */
+const SCHEDULE_SLOTS: [string, string][] = [['morning', 'Sáng (7h)'], ['afternoon', 'Chiều (13h)'], ['evening', 'Tối (18h)'], ['night', 'Đêm (22h)']];
+
 // ---- sections -------------------------------------------------------------------------------
 function General({ w, edit }: { w: World; edit: Edit }) {
   return (
@@ -301,6 +304,17 @@ function CharDetail({ w, edit, i, onBack }: { w: World; edit: Edit; i: number; o
         <Select label="Bắt đầu ở" value={entry.start_location} options={locOptions(w, '(chọn)')} onChange={v => setE(en => { en.start_location = v; })} />
       </div>
       <Area label="Mục tiêu chủ động" rows={2} value={entry.goal} onChange={v => setE(en => { en.goal = v; })} />
+      <div className="ed-grid ed-grid-4">
+        {SCHEDULE_SLOTS.map(([slot, label]) => (
+          <Select key={slot} label={label} value={entry.schedule_hint?.[slot] || ''} options={locOptions(w, '(ở yên)')}
+            onChange={v => setE(en => {
+              const sched = { ...(en.schedule_hint || {}) };
+              if (v) sched[slot] = v; else delete sched[slot];
+              if (Object.keys(sched).length) en.schedule_hint = sched; else delete en.schedule_hint;
+            })} />
+        ))}
+      </div>
+      <p className="muted">Lịch sinh hoạt: tới giờ đó nhân vật tự đi tới nơi đã chọn, kể cả khi đang ở cạnh người chơi.</p>
       {(entry.secrets || []).map((s: any, j: number) => (
         <Card key={s.id || j} title={`Bí mật ${j + 1}`} onDelete={() => setE(en => { en.secrets.splice(j, 1); })}>
           <Area label="Nội dung" rows={2} value={s.text} onChange={v => setE(en => { en.secrets[j].text = v; })} />

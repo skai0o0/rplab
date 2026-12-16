@@ -202,6 +202,7 @@ Mỗi module là một mảnh kiến thức hoặc trạng thái chỉ bật khi
 
 Những thứ sau thuộc về world, để nhân vật dùng lại được ở thế giới khác:
 - mục tiêu theo kịch bản, đặt ở `cast[].goal`;
+- lịch sinh hoạt (sáng ở đâu, tối ở đâu), đặt ở `cast[].schedule_hint`;
 - bí mật có người biết và người không biết, đặt ở `cast[].secrets`;
 - quan hệ với nhân vật cụ thể khác, đặt ở `relationships.edges`;
 - lời mở đầu, đặt ở `opening`.
@@ -281,6 +282,7 @@ Mỗi mục là điều nhân vật cần biết để nói đúng, không phả
 | `start_location` | `id` có thật trong `locations` |
 | `start_outfit` | Khóa trong `appearance.outfits` của nhân vật |
 | `goal` | **Một việc nền nhẹ**, dễ gác lại ("đang vẽ nốt bản vẽ") |
+| `schedule_hint` | Tùy chọn. Lịch sinh hoạt: `{buổi: id địa điểm}`, buổi là `morning` (7h), `afternoon` (13h), `evening` (18h), `night` (22h). Tới giờ đó engine tự đưa nhân vật tới nơi ấy, kể cả khi đang đứng cạnh người chơi (họ chào rồi đi). Chỉ ghi những nơi nhân vật thật sự hay tới; buổi nào bỏ trống thì nhân vật ở yên. |
 | `secrets[]` | `{id, text, known_by, reveal_when, keywords}`. `known_by` bắt buộc, thường là `[char_id]`. Bí mật được giấu khỏi những người không có tên trong danh sách cho tới khi lộ ra trong cốt truyện. |
 
 ## `relationships`
@@ -578,6 +580,10 @@ Hãy dùng đúng khung này. Nội dung chỉ là ví dụ: khi tạo world m�
       "start_location": "phong_1203",
       "start_outfit": "casual",
       "goal": "Đang vẽ nốt bản vẽ đồ án.",
+      "schedule_hint": {
+        "morning": "quan_ca_phe",
+        "evening": "phong_1203"
+      },
       "secrets": [
         {
           "id": "sec_lan_tien_nha",

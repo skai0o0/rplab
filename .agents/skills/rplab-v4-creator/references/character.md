@@ -72,6 +72,7 @@ Mỗi module là một mảnh kiến thức hoặc trạng thái chỉ bật khi
 
 Những thứ sau thuộc về world:
 - Mục tiêu theo kịch bản, đặt ở `cast[].goal`.
+- Lịch sinh hoạt (sáng ở đâu, tối ở đâu), đặt ở `cast[].schedule_hint`.
 - Bí mật có người biết và người không biết, đặt ở `cast[].secrets`.
 - Tên và quan hệ với nhân vật cụ thể khác, đặt ở `relationships.edges`.
 - Lời mở đầu, đặt ở `opening`.
