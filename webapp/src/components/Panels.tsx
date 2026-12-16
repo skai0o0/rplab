@@ -286,6 +286,7 @@ const KEY_LABELS: Record<string, string> = {
   VENICE_API_KEY: 'Venice AI',
   GEMINI_API_KEY: 'Google AI Studio',
   VERTEX_API_KEY: 'Vertex AI',
+  CUSTOM_API_KEY: 'OpenAI-compatible (tuỳ chỉnh)',
 };
 
 const WRITER_STYLES = [

@@ -44,19 +44,19 @@ export function withDefaults(s: S): S {
   };
 }
 
-function ModelInput({ label, hint, value, onChange, provider, presets }: {
-  label: string; hint?: string; value: string; onChange: (v: string) => void; provider: string; presets?: string[];
+function ModelInput({ label, hint, value, onChange, provider, presets, baseUrl = '' }: {
+  label: string; hint?: string; value: string; onChange: (v: string) => void; provider: string; presets?: string[]; baseUrl?: string;
 }) {
   const listId = useId();
   const [items, setItems] = useState<{ id: string; label?: string }[]>([]);
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState('');
-  useEffect(() => { setItems([]); setErr(''); }, [provider]);
+  useEffect(() => { setItems([]); setErr(''); }, [provider, baseUrl]);
   const load = async () => {
     setLoading(true);
     setErr('');
     try {
-      setItems(await api.models(provider));
+      setItems(await api.models(provider, provider === 'custom' ? baseUrl : ''));
     } catch (e) {
       setErr('Không tải được danh sách: ' + (e as Error).message);
     } finally {
@@ -69,7 +69,7 @@ function ModelInput({ label, hint, value, onChange, provider, presets }: {
       <span>{label}</span>
       <span className="ms-row">
         <input value={value} list={listId} onChange={e => onChange(e.target.value)} spellCheck={false} autoComplete="off" />
-        {provider !== 'custom' && provider !== 'none' && (
+        {provider !== 'none' && (provider !== 'custom' || baseUrl.trim() !== '') && (
           <button type="button" className="icon-btn" onClick={load} disabled={loading} title="Tải danh sách model" aria-label="Tải danh sách model">
             <IconRegen size={16} />
           </button>
@@ -181,13 +181,14 @@ export function ModelSettings({ onSaved }: { onSaved: (settings: S) => void }) {
       <SpendCard />
       <h3>Writer (viết lời nhân vật)</h3>
       <Select label="Nhà cung cấp" value={form.provider} options={PROVIDERS} onChange={set('provider')} />
-      <ModelInput label="Model" value={form.model || ''} onChange={set('model')} provider={form.provider}
-        hint={form.provider === 'venice' ? 'Endpoint: https://api.venice.ai/api/v1 (lưu VENICE_API_KEY trong mục Vault bên dưới).' : undefined} />
-      {form.provider === 'openrouter' && (
-        <Text label="Provider OpenRouter (tuỳ chọn)" value={form.or_providers || ''} onChange={set('or_providers')} placeholder="Tự động, ví dụ inferact-vllm" />
-      )}
       {form.provider === 'custom' && (
         <Text label="Base URL" value={form.base_url || ''} onChange={set('base_url')} placeholder="https://api.example.com/v1" />
+      )}
+      <ModelInput label="Model" value={form.model || ''} onChange={set('model')} provider={form.provider} baseUrl={form.base_url || ''}
+        hint={form.provider === 'venice' ? 'Endpoint: https://api.venice.ai/api/v1 (lưu VENICE_API_KEY trong mục Vault bên dưới).'
+          : form.provider === 'custom' ? 'Server bất kỳ nói chuẩn OpenAI (llama.cpp, vLLM, LM Studio…). Lưu API key ở ô OpenAI-compatible trong mục Vault bên dưới.' : undefined} />
+      {form.provider === 'openrouter' && (
+        <Text label="Provider OpenRouter (tuỳ chọn)" value={form.or_providers || ''} onChange={set('or_providers')} placeholder="Tự động, ví dụ inferact-vllm" />
       )}
       <Select label="Reasoning" value={form.reasoning} options={WRITER_REASONING} onChange={set('reasoning')} />
 
@@ -209,14 +210,18 @@ export function ModelSettings({ onSaved }: { onSaved: (settings: S) => void }) {
         Sinh kịch bản: một lượt có nhiều nhịp nối nhau (gọi điện, chuyển cảnh, một người nói nhiều lần). Tắt thì engine tự chọn ai đáp như cũ, Logic nhanh và rẻ hơn
       </label>
       <Select label="Nhà cung cấp" value={exProv} options={PROVIDERS} onChange={v => { set('extract_provider')(v); set('extract_model')(LOGIC_PRESETS[v]?.[0] || ''); }} />
-      <ModelInput label="Model Logic" value={form.extract_model} onChange={set('extract_model')} provider={exProv} presets={LOGIC_PRESETS[exProv]}
-        hint={exProv === 'agy_byom' ? 'Đi qua gateway agy-byom nên không hiện trong log OpenRouter.' : undefined} />
       {exProv === 'custom' && (
         <>
-          <Text label="Base URL Logic" value={form.extract_base_url || ''} onChange={set('extract_base_url')} placeholder="https://api.example.com/v1" />
-          <Text label="API key Logic" type="password" value={form.extract_api_key || ''} onChange={set('extract_api_key')} />
+          <Text label="Base URL Logic" value={form.extract_base_url || ''} onChange={set('extract_base_url')}
+            placeholder={form.provider === 'custom' ? 'Để trống = dùng Base URL của Writer' : 'https://api.example.com/v1'} />
+          <Text label="API key Logic (tuỳ chọn)" type="password" value={form.extract_api_key || ''} onChange={set('extract_api_key')}
+            placeholder="Để trống = dùng key OpenAI-compatible trong Vault" />
         </>
       )}
+      <ModelInput label="Model Logic" value={form.extract_model} onChange={set('extract_model')} provider={exProv} presets={LOGIC_PRESETS[exProv]}
+        baseUrl={form.extract_base_url || (form.provider === 'custom' ? form.base_url || '' : '')}
+        hint={exProv === 'agy_byom' ? 'Đi qua gateway agy-byom nên không hiện trong log OpenRouter.'
+          : exProv === 'custom' && !form.extract_model ? 'Để trống = dùng model của Writer.' : undefined} />
       <div className="ms-two">
         <Select label="Reasoning Logic" value={form.extract_reasoning} options={LOGIC_REASONING} onChange={set('extract_reasoning')} />
         <Text label="Max tokens Logic" type="number" value={String(form.extract_max_tokens)} onChange={set('extract_max_tokens')} />

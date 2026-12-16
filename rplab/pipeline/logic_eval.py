@@ -32,7 +32,7 @@ if ROOT_DIR not in sys.path:
 from rplab.domains.presence import ensure_v3_state
 from rplab.epistemic.embeddings import HybridRetriever, OpenRouterEmbedder
 from rplab.pipeline import benchmark, director, stage1_logic
-from rplab.providers import decisions
+from rplab.providers import decisions, llm
 
 ANH, NGAN, BINH, HIEN = "duong_ngoc_anh", "kim_ngan", "nguyen_thanh_binh", "nguyen_minh_hien"
 
@@ -304,8 +304,10 @@ def run_logic(case: dict, key: str, spec: dict, reasoning: str, embedder, direct
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", default=decisions.DEFAULT_LOGIC_MODEL)
-    ap.add_argument("--provider", default="openrouter", choices=("openrouter", "agy_byom"),
-                    help="agy_byom = the free test gateway (tunnel to 127.0.0.1:24180), e.g. --model gemma-4-31b-it")
+    ap.add_argument("--provider", default="openrouter", choices=("openrouter", "agy_byom", "custom"),
+                    help="agy_byom = the free test gateway (tunnel to 127.0.0.1:24180), e.g. --model gemma-4-31b-it; "
+                         "custom = an OpenAI-compatible server (--base-url, key in CUSTOM_API_KEY)")
+    ap.add_argument("--base-url", default="", help="custom provider: API root, e.g. https://host/v1")
     ap.add_argument("--reasoning", default="medium")
     ap.add_argument("--retrieval-only", action="store_true")
     ap.add_argument("--suite", default="base", choices=("base", "sandbox", "all"),
@@ -341,9 +343,11 @@ def main() -> None:
         report["retrieval"] = ret
     if not args.retrieval_only:
         spec = {"provider": args.provider, "model": args.model, **({"api_key": key} if key else {})}
+        if args.provider == "custom":
+            spec.update(base_url=args.base_url, api_key=llm.env("CUSTOM_API_KEY"))
         gap = args.gap if args.gap is not None else (65.0 if args.provider == "agy_byom" else 0.0)
         run = lambda c: run_logic(c, key, spec, args.reasoning, embedder, args.director)  # noqa: E731
-        if gap > 0:
+        if gap > 0 or args.provider == "custom":  # one self-hosted GPU: one call at a time
             rows = []
             for i, c in enumerate(cases):
                 if i:

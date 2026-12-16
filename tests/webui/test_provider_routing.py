@@ -173,7 +173,9 @@ class ProviderRoutingTests(unittest.TestCase):
                 return {"candidates": [{"content": {"parts": [{"text": "<thought>ok</thought>{\"clock\":{\"hour\":9}}"}]}}]}
             return {"choices": [{"message": {"content": '{"place":"Cafe"}'}}], "usage": {"cost": 0.0001}}
 
-        with patch.object(decisions, "_post_headers", side_effect=fake_post_headers):
+        # The OpenAI-compatible provider streams its answer (decisions._custom_chat).
+        with patch.object(decisions, "_post_headers", side_effect=fake_post_headers), \
+                patch.object(decisions, "_custom_chat", side_effect=fake_post_headers):
             r_byom, c_byom = group.extract_json("", {"provider": "agy_byom", "model": "gpt-6-luna", "agy_byom_url": "http://127.0.0.1:24180"}, "sys", "usr")
             r_google, _ = group.extract_json("", {"provider": "google", "model": "gemini-2.5-flash", "gemini_api_key": "gk"}, "sys", "usr")
             r_custom, _ = group.extract_json("", {"provider": "custom", "model": "ds-chat", "base_url": "https://api.example.com/v1", "api_key": "ck"}, "sys", "usr")

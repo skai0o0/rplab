@@ -34,7 +34,7 @@ def _post_headers(url, headers, body, timeout=60):
     req = urllib.request.Request(
         url,
         data=json.dumps(body).encode(),
-        headers={"Content-Type": "application/json", **headers},
+        headers={"Content-Type": "application/json", "User-Agent": llm.USER_AGENT, **headers},
     )
     last = None
     for attempt in range(3):
@@ -56,10 +56,52 @@ def _post_headers(url, headers, body, timeout=60):
                 time.sleep(2 * (attempt + 1))
                 continue
             break
+        except urllib.error.URLError as e:
+            last = str(e)
+            if llm.connect_failed(e) and attempt < 2:
+                time.sleep(1 + attempt)
+                continue
+            break
         except Exception as e:
             last = str(e)
             break
     raise RuntimeError(last)
+
+
+def _custom_chat(url, headers, body):
+    """One chat completion from an OpenAI-compatible server, read as a stream, returned in the plain shape.
+
+    Self-hosted models sit behind tunnels and proxies that drop a request whose answer has not begun
+    within ~100 s (Cloudflare). Gemma thinking through a director-sized Logic call takes longer, so the
+    plain request died with a TLS EOF or a read timeout. Streamed, the tokens keep the connection alive
+    and the timeout bounds each silence instead of the whole answer.
+    """
+    from rplab.pipeline import request_budget as rb
+
+    resp = llm.open_stream(url, body, headers)
+    content, finish, usage, gen_id = [], None, {}, None
+    try:
+        for data in llm.sse_lines(resp):
+            if data == "[DONE]":
+                break
+            try:
+                j = json.loads(data)
+            except json.JSONDecodeError:
+                continue
+            if j.get("error"):
+                raise RuntimeError(json.dumps(j["error"], ensure_ascii=False)[:1500])
+            gen_id = j.get("id") or gen_id
+            for ch in j.get("choices") or []:
+                if (ch.get("delta") or {}).get("content"):
+                    content.append(ch["delta"]["content"])
+                finish = ch.get("finish_reason") or finish
+            usage = j.get("usage") or usage
+    except BaseException:
+        spend.record(usage, model=body.get("model"), provider="custom", kind="extract", ok=False, gen_id=gen_id)
+        raise
+    rb.record_usage(usage)
+    spend.record(usage, model=body.get("model"), provider="custom", kind="extract", gen_id=gen_id)
+    return {"choices": [{"message": {"content": "".join(content)}, "finish_reason": finish}], "usage": usage}
 
 
 def _post(url, api_key, body, timeout=60):
@@ -378,33 +420,51 @@ def extract_json(api_key, model, system_prompt, user_text, max_tokens=500, reaso
         return parsed, 0.0
 
     if prov == "custom":
-        base = (spec.get("base_url") or "").strip().rstrip("/")
-        if base.lower().endswith("/chat/completions"):
-            base = base[:-len("/chat/completions")].rstrip("/")
+        base = llm.custom_base_url(spec.get("base_url"))
         if not base:
             raise RuntimeError("Thiếu Base URL cho Extractor (OpenAI-compatible)")
         use_model = (spec.get("model") or "").strip()
         if not use_model:
             raise RuntimeError("Thiếu tên model cho Extractor")
-        ckey = (spec.get("api_key") or "").strip()
+        ckey = (spec.get("api_key") or spec.get("custom_api_key") or "").strip()
         headers = {"Authorization": f"Bearer {ckey}"} if ckey else {}
+        url = base + "/chat/completions"
         body = {
             "model": use_model,
             "messages": [{"role": "system", "content": sys_msg}, {"role": "user", "content": user_text}],
             "temperature": 0.1,
             "max_tokens": eff_max_tokens,
+            "stream": True,
+            "stream_options": {"include_usage": True},
+            # JSON mode (llama.cpp, vLLM, SGLang, DeepSeek): a parseable answer from smaller models too.
+            "response_format": {"type": "json_object"},
+            **llm.custom_reasoning_fields(eff_reasoning),
         }
-        if eff_reasoning == "off":
-            body["thinking"] = {"type": "disabled"}
-        elif eff_reasoning == "auto":
-            body["thinking"] = {"type": "enabled"}
-        else:
-            body["thinking"] = {"type": "enabled"}
-            body["reasoning_effort"] = eff_reasoning
-        res = _post_headers(base + "/chat/completions", headers, body, timeout=60)
-        raw = (((res.get("choices") or [{}])[0].get("message") or {}).get("content")) or "{}"
+
+        def ask(b):
+            try:
+                return _custom_chat(url, headers, b)
+            except RuntimeError as err:
+                if not str(err).startswith("HTTP 400") or b == llm.without_optional_fields(b):
+                    raise
+                return _custom_chat(url, headers, llm.without_optional_fields(b))
+
+        res = ask(body)
+        choice0 = (res.get("choices") or [{}])[0]
+        retry = None
+        if not ((choice0.get("message") or {}).get("content") or "").strip() and choice0.get("finish_reason") == "length":
+            if eff_reasoning == "off":
+                raise RuntimeError(f"Logic hết {eff_max_tokens} token trước khi trả JSON")
+            # Thinking used up the ceiling before any JSON: ask once more without it, as for OpenRouter.
+            retry = {"reason": "reasoning_truncated", "first_reasoning": eff_reasoning, "first_max_tokens": eff_max_tokens}
+            body = {**body, **llm.custom_reasoning_fields("off"), "max_tokens": max(int(max_tokens or 500), 2500)}
+            body.pop("reasoning_effort", None)
+            choice0 = (ask(body).get("choices") or [{}])[0]
+        raw = ((choice0.get("message") or {}).get("content")) or "{}"
         raw = re.sub(r"<(?:thought|think)>[\s\S]*?</(?:thought|think)>", "", raw, flags=re.I)
         parsed = _parse_or_repair_json(raw)
+        if retry and isinstance(parsed, dict):
+            parsed["_logic_retry"] = retry
         return parsed, 0.0
 
     if prov in ("agy_byom", "google", "vertex"):
@@ -600,10 +660,15 @@ def decision_models(options):
     if ex_prov == "openrouter":
         return director, ex_model or DEFAULT_LOGIC_MODEL
     fallback_default = "gpt-6-luna" if ex_prov == "agy_byom" else (options.get("model") or "")
+    # Logic on the Writer's OpenAI-compatible server needs no second Base URL or key. The Writer's key
+    # never goes to another server.
+    writer_base = llm.custom_base_url(options.get("base_url")) if (options.get("provider") or "") == "custom" else ""
+    ex_base = options.get("extract_base_url") or (writer_base if ex_prov == "custom" else "")
+    same_server = ex_prov == "custom" and bool(writer_base) and llm.custom_base_url(ex_base) == writer_base
     return director, {
         "provider": ex_prov,
         "model": ex_model or fallback_default,
-        "base_url": options.get("extract_base_url") or "",
-        "api_key": options.get("extract_api_key") or "",
+        "base_url": ex_base,
+        "api_key": options.get("extract_api_key") or ((options.get("api_key") or "") if same_server else ""),
         "agy_byom_url": options.get("agy_byom_url") or "",
     }

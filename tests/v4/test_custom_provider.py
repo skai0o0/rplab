@@ -1,0 +1,279 @@
+"""The OpenAI-compatible ("custom") provider: a self-hosted model such as Gemma 4 on llama.cpp behind a Cloudflare tunnel."""
+
+import io
+import json
+import urllib.error
+import urllib.request
+
+from rplab.providers import decisions, llm
+from rplab.storage import vault, vault_ctx
+
+SSE = (
+    'data: {"choices":[{"delta":{"reasoning_content":"nghĩ "},"index":0}]}\n\n'
+    'data: {"choices":[{"delta":{"content":"Chào."},"finish_reason":"stop","index":0}]}\n\n'
+    'data: {"choices":[],"usage":{"prompt_tokens":24,"completion_tokens":95}}\n\n'
+    "data: [DONE]\n\n"
+).encode("utf-8")
+
+
+class _Resp(io.BytesIO):
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+
+def _env(values):
+    return lambda name: values.get(name, "")
+
+
+# ---- request body -------------------------------------------------------------------------
+def test_reasoning_off_reaches_llama_cpp_and_deepseek_style_servers():
+    body = llm.build_openai_body([], {"provider": "custom", "model": "m", "reasoning": "off"})
+    assert body["thinking"] == {"type": "disabled"}
+    assert body["chat_template_kwargs"] == {"enable_thinking": False}
+    assert "reasoning_effort" not in body
+    assert body["stream_options"] == {"include_usage": True}
+
+
+def test_reasoning_levels_turn_thinking_on():
+    high = llm.build_openai_body([], {"provider": "custom", "model": "m", "reasoning": "high"})
+    assert high["chat_template_kwargs"] == {"enable_thinking": True}
+    assert high["thinking"] == {"type": "enabled"}
+    assert high["reasoning_effort"] == "high"
+    auto = llm.build_openai_body([], {"provider": "custom", "model": "m", "reasoning": "auto"})
+    assert auto["chat_template_kwargs"] == {"enable_thinking": True}
+    assert "reasoning_effort" not in auto
+
+
+def test_pasted_endpoint_is_reduced_to_the_api_root():
+    for raw in ("https://x.test/v1", "https://x.test/v1/", "https://x.test/v1/chat/completions", "https://x.test/v1/models"):
+        assert llm.custom_base_url(raw) == "https://x.test/v1"
+    assert llm.custom_base_url("  ") == ""
+
+
+# ---- writer stream ------------------------------------------------------------------------
+def test_writer_stream_uses_the_vault_key_and_names_the_provider():
+    calls = []
+
+    def fake_open(url, body, headers):
+        calls.append((url, body, headers))
+        return _Resp(SSE)
+
+    events = list(llm.stream_openai(
+        [{"role": "user", "content": "Hi"}],
+        {"provider": "custom", "model": "google/gemma-4-26B-A4B-it-Q5_K_M", "base_url": "https://x.test/v1/chat/completions"},
+        env_fn=_env({"CUSTOM_API_KEY": "ck-vault"}), open_stream_fn=fake_open,
+    ))
+    assert calls[0][0] == "https://x.test/v1/chat/completions"
+    assert calls[0][2]["Authorization"] == "Bearer ck-vault"
+    assert "".join(e["text"] for e in events if e["type"] == "content") == "Chào."
+    assert "".join(e["text"] for e in events if e["type"] == "reasoning") == "nghĩ "
+    usage = next(e for e in events if e["type"] == "usage")
+    assert usage["provider"] == "custom" and usage["completion_tokens"] == 95
+
+
+def test_key_typed_in_the_options_wins_over_the_vault():
+    assert llm.custom_api_key({"api_key": "typed"}, _env({"CUSTOM_API_KEY": "vault"})) == "typed"
+    assert llm.custom_api_key({}, _env({"CUSTOM_API_KEY": "vault"})) == "vault"
+
+
+def test_server_refusing_unknown_fields_is_asked_again_without_them():
+    bodies = []
+
+    def fake_open(url, body, headers):
+        bodies.append(body)
+        if len(bodies) == 1:
+            raise RuntimeError("HTTP 400: Unrecognized request argument supplied: thinking")
+        return _Resp(SSE)
+
+    events = list(llm.stream_openai([{"role": "user", "content": "Hi"}], {"provider": "custom", "model": "m", "base_url": "https://x.test/v1"},
+                                    env_fn=_env({}), open_stream_fn=fake_open))
+    assert "thinking" in bodies[0] and "chat_template_kwargs" in bodies[0]
+    assert not set(llm.CUSTOM_OPTIONAL_FIELDS) & set(bodies[1])
+    assert bodies[1]["messages"] == bodies[0]["messages"]
+    assert "".join(e["text"] for e in events if e["type"] == "content") == "Chào."
+
+
+def test_other_errors_are_not_retried():
+    def fake_open(url, body, headers):
+        raise RuntimeError("HTTP 401: bad key")
+
+    try:
+        list(llm.stream_openai([], {"provider": "custom", "model": "m", "base_url": "https://x.test/v1"}, env_fn=_env({}), open_stream_fn=fake_open))
+    except RuntimeError as err:
+        assert "401" in str(err)
+    else:
+        raise AssertionError("expected the 401 to surface")
+
+
+# ---- user agent ---------------------------------------------------------------------------
+def test_every_request_names_rp_lab_instead_of_python_urllib(monkeypatch):
+    """Cloudflare answers the default "Python-urllib/3.x" with 403 (error 1010)."""
+    seen = []
+
+    def fake_urlopen(req, timeout=None):
+        seen.append(req.get_header("User-agent"))
+        return _Resp(json.dumps({"choices": [{"message": {"content": "{}"}}], "data": []}).encode())
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    llm.open_stream("https://x.test/v1/chat/completions", {}, {})
+    decisions._post_headers("https://x.test/v1/chat/completions", {}, {"model": "m"})
+    llm.list_models_detailed("custom", base_url="https://x.test/v1", env_fn=_env({}))
+    assert seen == ["RP-Lab/4"] * 3
+
+
+def test_a_request_that_never_reached_the_server_is_sent_again(monkeypatch):
+    """A TLS handshake reset on the way to a Cloudflare tunnel; the answer itself is never retried."""
+    calls = []
+
+    def flaky(req, timeout=None):
+        calls.append(req.full_url)
+        if len(calls) == 1:
+            raise urllib.error.URLError(ConnectionResetError(10054, "forcibly closed"))
+        return _Resp(json.dumps({"choices": [{"message": {"content": "{}"}}]}).encode())
+
+    monkeypatch.setattr(urllib.request, "urlopen", flaky)
+    monkeypatch.setattr(llm.time, "sleep", lambda s: None)
+    monkeypatch.setattr(decisions.time, "sleep", lambda s: None)
+    llm.open_stream("https://x.test/v1/chat/completions", {}, {})
+    assert len(calls) == 2
+    calls.clear()
+    assert decisions._post_headers("https://x.test/v1/chat/completions", {}, {"model": "m"})["choices"]
+    assert len(calls) == 2
+
+    def refused(req, timeout=None):
+        calls.append(req.full_url)
+        raise urllib.error.HTTPError(req.full_url, 401, "Unauthorized", {}, io.BytesIO(b"bad key"))
+
+    calls.clear()
+    monkeypatch.setattr(urllib.request, "urlopen", refused)
+    try:
+        llm.open_stream("https://x.test/v1/chat/completions", {}, {})
+    except RuntimeError as err:
+        assert "HTTP 401" in str(err)
+    assert len(calls) == 1
+
+
+def test_model_list_reads_the_server_with_the_vault_key(monkeypatch):
+    seen = []
+
+    def fake_urlopen(req, timeout=None):
+        seen.append((req.full_url, req.get_header("Authorization")))
+        return _Resp(json.dumps({"object": "list", "data": [{"id": "google/gemma-4-26B-A4B-it-Q5_K_M"}]}).encode())
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    out = llm.list_models_detailed("custom", base_url="https://x.test/v1/", env_fn=_env({"CUSTOM_API_KEY": "ck"}))
+    assert out["models"] == ["google/gemma-4-26B-A4B-it-Q5_K_M"]
+    assert seen == [("https://x.test/v1/models", "Bearer ck")]
+
+
+def test_model_list_says_where_the_key_goes_when_refused(monkeypatch):
+    def fake_urlopen(req, timeout=None):
+        raise urllib.error.HTTPError(req.full_url, 401, "Unauthorized", {}, io.BytesIO(b""))
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    try:
+        llm.list_models_detailed("custom", base_url="https://x.test/v1", env_fn=_env({}))
+    except RuntimeError as err:
+        assert "401" in str(err) and "Vault" in str(err)
+    else:
+        raise AssertionError("expected the refusal to surface")
+
+
+# ---- Logic (extract_json) -----------------------------------------------------------------
+def _fake_post(replies):
+    sent = []
+
+    def post(url, headers, body):
+        sent.append({"url": url, "headers": headers, "body": body})
+        reply = replies[len(sent) - 1]
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+    return sent, post
+
+
+def _answer(content, finish="stop"):
+    return {"choices": [{"message": {"content": content, "reasoning_content": "..."}, "finish_reason": finish}]}
+
+
+def test_logic_asks_for_json_with_thinking_on_and_the_vault_key(monkeypatch):
+    sent, post = _fake_post([_answer('{"intent":"talk"}')])
+    monkeypatch.setattr(decisions, "_custom_chat", post)
+    spec = {"provider": "custom", "model": "g", "base_url": "https://x.test/v1", "api_key": "", "custom_api_key": "ck", "reasoning": "medium"}
+    parsed, cost = decisions.extract_json("", spec, "sys", "usr")
+    assert parsed == {"intent": "talk"} and cost == 0.0
+    body = sent[0]["body"]
+    assert body["response_format"] == {"type": "json_object"}
+    assert body["chat_template_kwargs"] == {"enable_thinking": True}
+    assert body["reasoning_effort"] == "medium"
+    assert sent[0]["headers"]["Authorization"] == "Bearer ck"
+    assert body["stream"] is True
+
+
+def test_logic_reply_is_read_as_a_stream_so_proxies_keep_the_connection(monkeypatch):
+    """Cloudflare drops a request with no answer after ~100 s; a thinking Logic call takes longer."""
+    sse = (
+        'data: {"id":"g1","choices":[{"delta":{"reasoning_content":"..."}}]}\n\n'
+        'data: {"id":"g1","choices":[{"delta":{"content":"{\\"a\\":"}}]}\n\n'
+        'data: {"id":"g1","choices":[{"delta":{"content":"3}"},"finish_reason":"stop"}]}\n\n'
+        'data: {"id":"g1","choices":[],"usage":{"prompt_tokens":8400,"completion_tokens":900}}\n\n'
+        "data: [DONE]\n\n"
+    ).encode("utf-8")
+    opened, rows = [], []
+    monkeypatch.setattr(llm, "open_stream", lambda url, body, headers: opened.append(body) or _Resp(sse))
+    monkeypatch.setattr(decisions.spend, "record", lambda usage, **kw: rows.append((usage, kw)))
+    parsed, _ = decisions.extract_json("", {"provider": "custom", "model": "g", "base_url": "https://x.test/v1"}, "sys", "usr")
+    assert parsed == {"a": 3}
+    assert opened[0]["stream"] is True
+    assert rows == [({"prompt_tokens": 8400, "completion_tokens": 900},
+                     {"model": "g", "provider": "custom", "kind": "extract", "gen_id": "g1"})]
+
+
+def test_logic_falls_back_without_json_mode_when_refused(monkeypatch):
+    sent, post = _fake_post([RuntimeError("HTTP 400: response_format not supported"), _answer('{"a":1}')])
+    monkeypatch.setattr(decisions, "_custom_chat", post)
+    parsed, _ = decisions.extract_json("", {"provider": "custom", "model": "g", "base_url": "https://x.test/v1"}, "sys", "usr")
+    assert parsed == {"a": 1}
+    assert "response_format" in sent[0]["body"] and "response_format" not in sent[1]["body"]
+
+
+def test_logic_thinking_past_the_ceiling_is_asked_again_without_thinking(monkeypatch):
+    sent, post = _fake_post([_answer("", finish="length"), _answer('{"a":2}')])
+    monkeypatch.setattr(decisions, "_custom_chat", post)
+    spec = {"provider": "custom", "model": "g", "base_url": "https://x.test/v1", "reasoning": "high"}
+    parsed, _ = decisions.extract_json("", spec, "sys", "usr")
+    assert parsed["a"] == 2 and parsed["_logic_retry"]["reason"] == "reasoning_truncated"
+    second = sent[1]["body"]
+    assert second["chat_template_kwargs"] == {"enable_thinking": False}
+    assert "reasoning_effort" not in second
+
+
+def test_logic_on_the_writers_server_needs_no_second_url_or_key():
+    _, spec = decisions.decision_models({
+        "provider": "custom", "model": "gemma", "base_url": "https://x.test/v1", "api_key": "wk",
+        "extract_provider": "custom", "extract_model": "",
+    })
+    assert spec["base_url"] == "https://x.test/v1" and spec["api_key"] == "wk" and spec["model"] == "gemma"
+    _, own = decisions.decision_models({
+        "provider": "venice", "base_url": "https://writer.test/v1",
+        "extract_provider": "custom", "extract_model": "m", "extract_base_url": "https://logic.test/v1",
+    })
+    assert own["base_url"] == "https://logic.test/v1" and own["api_key"] == ""
+    _, other = decisions.decision_models({
+        "provider": "custom", "base_url": "https://writer.test/v1", "api_key": "wk",
+        "extract_provider": "custom", "extract_model": "m", "extract_base_url": "https://logic.test/v1",
+    })
+    assert other["base_url"] == "https://logic.test/v1" and other["api_key"] == ""
+
+
+# ---- vault --------------------------------------------------------------------------------
+def test_vault_keeps_the_custom_key_and_serves_it_to_the_provider():
+    assert "CUSTOM_API_KEY" in vault.SECRET_NAMES
+    assert vault.SECRET_NAMES is vault_ctx.SECRET_NAMES
+    with vault_ctx.use({"id": "v_x", "name": "friend", "owner": False, "keys": {"CUSTOM_API_KEY": "ck-friend"}}):
+        assert llm.custom_api_key(None) == "ck-friend"
+        assert llm._attach_extract_env({"provider": "custom"})["custom_api_key"] == "ck-friend"

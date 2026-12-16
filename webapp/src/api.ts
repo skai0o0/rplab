@@ -44,7 +44,7 @@ export const api = {
   session: (id: string) => fetch(`/api/db/session?id=${encodeURIComponent(id)}`).then(r => json<{ session: Session } & Session>(r)).then(b => (b.session || b) as Session),
   saveSettings: (data: Record<string, unknown>) => post('/api/db/settings', { scope: 'group', data }).then(r => json<{ ok: boolean }>(r)),
   /** Model ids a provider offers (OpenRouter, Decision models on OpenRouter, agy-byom, Google…). */
-  models: (provider: string) => fetch(`/api/models?provider=${encodeURIComponent(provider)}`)
+  models: (provider: string, baseUrl = '') => fetch(`/api/models?provider=${encodeURIComponent(provider)}${baseUrl ? `&base_url=${encodeURIComponent(baseUrl)}` : ''}`)
     .then(r => json<{ models?: string[]; items?: { id: string; label?: string }[] }>(r))
     .then(b => (b.items && b.items.length ? b.items : (b.models || []).map(id => ({ id, label: id })))),
   lore4: () => fetch('/api/db/lore4').then(r => json<{ books: LoreBook[] }>(r)).then(b => b.books || []),

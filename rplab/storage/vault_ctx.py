@@ -6,6 +6,9 @@ import contextvars
 from contextlib import contextmanager
 from typing import Iterator
 
+# API keys a vault may hold (encrypted under its key). CUSTOM_API_KEY: the OpenAI-compatible provider.
+SECRET_NAMES = ("OPENROUTER_API_KEY", "GEMINI_API_KEY", "VERTEX_API_KEY", "VENICE_API_KEY", "CUSTOM_API_KEY")
+
 _CURRENT: contextvars.ContextVar[dict | None] = contextvars.ContextVar("rplab_vault", default=None)
 
 

@@ -1319,7 +1319,7 @@ class Handler(BaseHTTPRequestHandler):
             except Exception:
                 pass
             self._json({
-                "keys": {k: bool(env(k)) for k in ("OPENROUTER_API_KEY", "GEMINI_API_KEY", "VERTEX_API_KEY", "VENICE_API_KEY")},
+                "keys": {k: bool(env(k)) for k in vault_ctx.SECRET_NAMES},
                 "agy_byom": byom_info,
             })
         elif path_only in ("/api/group/sample", "/api/group/sample_world"):

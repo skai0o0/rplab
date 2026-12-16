@@ -4,6 +4,7 @@ import copy
 import hashlib
 import json
 import os
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -20,6 +21,12 @@ ENV_PATHS = [
 ]
 DEFAULT_AGY_BYOM_URL = "http://127.0.0.1:24180"
 VENICE_BASE_URL = "https://api.venice.ai/api/v1"
+# urllib names itself "Python-urllib/3.x", and Cloudflare's browser check answers that name with
+# 403 (error 1010). A self-hosted model behind a Cloudflare tunnel then failed on every call.
+USER_AGENT = "RP-Lab/4"
+# Fields an OpenAI-compatible server may not know. Most ignore them; one that refuses the request
+# (OpenAI itself does) is asked once more without them, so the turn still gets its answer.
+CUSTOM_OPTIONAL_FIELDS = ("thinking", "chat_template_kwargs", "reasoning_effort", "stream_options", "response_format")
 _DECISION_PINNED = [
     "openai/gpt-6-luna-decisions",
     "microsoft/microsoft-decision-1",
@@ -76,6 +83,41 @@ def agy_byom_base_url(o=None, env_fn=None):
             base = base[: -len(suffix)].rstrip("/")
             break
     return base or DEFAULT_AGY_BYOM_URL
+
+
+def custom_base_url(raw):
+    """Root of an OpenAI-compatible API (``.../v1``) from what a person may paste: the root or an endpoint under it."""
+    base = str(raw or "").strip().rstrip("/")
+    low = base.lower()
+    for suffix in ("/chat/completions", "/completions", "/models"):
+        if low.endswith(suffix):
+            base = base[: -len(suffix)].rstrip("/")
+            break
+    return base
+
+
+def custom_api_key(o=None, env_fn=None):
+    """Key of the OpenAI-compatible provider: the one given in the options, else CUSTOM_API_KEY (vault, then .env)."""
+    return str((o or {}).get("api_key") or (env_fn or env)("CUSTOM_API_KEY") or "").strip()
+
+
+def custom_reasoning_fields(reasoning):
+    """Thinking switches for an OpenAI-compatible server, in each dialect in use.
+
+    ModelArk and the DeepSeek API read ``thinking``. llama.cpp, vLLM and SGLang ignore it and read
+    the chat template's ``enable_thinking`` instead; Gemma 4 on llama.cpp thinks unless told not to,
+    so "off" used to cost a full reasoning pass on every call.
+    """
+    r = str(reasoning or "off").strip().lower()
+    on = r != "off"
+    fields = {"thinking": {"type": "enabled" if on else "disabled"}, "chat_template_kwargs": {"enable_thinking": on}}
+    if on and r != "auto":
+        fields["reasoning_effort"] = r
+    return fields
+
+
+def without_optional_fields(body):
+    return {k: v for k, v in body.items() if k not in CUSTOM_OPTIONAL_FIELDS}
 
 
 def is_gemini_provider(provider):
@@ -162,11 +204,28 @@ def sse_lines(resp):
 
 def open_stream(url, body, headers):
     rb.before_send()
-    req = urllib.request.Request(url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json", **headers})
-    try:
-        return urllib.request.urlopen(req, timeout=300)
-    except urllib.error.HTTPError as e:
-        raise RuntimeError(f"HTTP {e.code}: {e.read().decode(errors='replace')[:2000]}  [URL gọi: {url}]")
+    req = urllib.request.Request(
+        url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json", "User-Agent": USER_AGENT, **headers}
+    )
+    for attempt in range(3):
+        try:
+            return urllib.request.urlopen(req, timeout=300)
+        except urllib.error.HTTPError as e:
+            raise RuntimeError(f"HTTP {e.code}: {e.read().decode(errors='replace')[:2000]}  [URL gọi: {url}]")
+        except urllib.error.URLError:
+            if attempt == 2:
+                raise
+            time.sleep(1 + attempt)  # see connect_failed()
+
+
+def connect_failed(err) -> bool:
+    """True for an error raised while connecting or sending, never for one while reading the answer.
+
+    urllib wraps only connect/send failures in URLError (a TLS handshake reset or timeout on the way
+    to a Cloudflare tunnel happens a few times an hour). The server never got the request, so asking
+    again cannot run it twice. HTTPError subclasses URLError but is an answer, so it is excluded.
+    """
+    return isinstance(err, urllib.error.URLError) and not isinstance(err, urllib.error.HTTPError)
 
 
 def effective_writer_options(o):
@@ -220,13 +279,9 @@ def build_openai_body(msgs, o):
             body["reasoning_effort"] = r
         body["venice_parameters"] = venice_params
     else:
-        if r == "off":
-            body["thinking"] = {"type": "disabled"}
-        elif r == "auto":
-            body["thinking"] = {"type": "enabled"}
-        else:
-            body["thinking"] = {"type": "enabled"}
-            body["reasoning_effort"] = r
+        # Any other OpenAI-compatible server (llama.cpp, vLLM, ModelArk, DeepSeek API...).
+        body["stream_options"] = {"include_usage": True}
+        body.update(custom_reasoning_fields(r))
     return body
 
 
@@ -244,12 +299,10 @@ def stream_openai(msgs, o, env_fn=None, open_stream_fn=None):
         if not key:
             raise RuntimeError("Thiếu VENICE_API_KEY trong Vault hoặc .env")
     else:
-        base = (o.get("base_url") or "").strip().rstrip("/")
-        if base.lower().endswith("/chat/completions"):  # nguoi dung dan nham ca endpoint -> tranh path bi lap
-            base = base[: -len("/chat/completions")].rstrip("/")
+        base = custom_base_url(o.get("base_url"))
         if not base:
             raise RuntimeError("Chưa nhập Base URL")
-        url, key = base + "/chat/completions", o.get("api_key") or ""
+        url, key = base + "/chat/completions", custom_api_key(o, _env)
     body = build_openai_body(msgs, o)
     yield {"type": "request", "url": url, "body": body}
     headers = {"Authorization": f"Bearer {key}"} if key else {}
@@ -257,8 +310,14 @@ def stream_openai(msgs, o, env_fn=None, open_stream_fn=None):
         headers["X-Title"] = "RP Lab"
     elif prov == "venice":
         headers["User-Agent"] = "RP-Lab/4"
-    resp = _open_stream(url, body, headers)
-    usage, provider_name, gen_id = {}, ("venice" if prov == "venice" else None), None
+    try:
+        resp = _open_stream(url, body, headers)
+    except RuntimeError as err:
+        if prov in ("openrouter", "venice") or not str(err).startswith("HTTP 400"):
+            raise
+        body = without_optional_fields(body)
+        resp = _open_stream(url, body, headers)
+    usage, provider_name, gen_id = {}, (None if prov == "openrouter" else prov), None
     try:
         for data in sse_lines(resp):
             if data == "[DONE]":
@@ -518,6 +577,25 @@ def list_models_detailed(provider, base_url="", env_fn=None, judge_models=()):
             key=lambda x: x["id"],
         )
         return {"models": [x["id"] for x in items], "items": items}
+    if prov == "custom":
+        base = custom_base_url(base_url)
+        if not base:
+            raise RuntimeError("Chưa nhập Base URL")
+        headers = {"User-Agent": USER_AGENT}
+        if ckey := custom_api_key(None, _env):
+            headers["Authorization"] = f"Bearer {ckey}"
+        try:
+            with urllib.request.urlopen(urllib.request.Request(base + "/models", headers=headers), timeout=20) as r:
+                raw_models = json.loads(r.read()).get("data") or []
+        except urllib.error.HTTPError as e:
+            if e.code in (401, 403):
+                raise RuntimeError(f"Server từ chối key (HTTP {e.code}). Lưu API key ở ô OpenAI-compatible trong mục Vault.") from e
+            raise
+        items = sorted(
+            [{"id": m["id"], "label": m["id"], "description": ""} for m in raw_models if m.get("id")],
+            key=lambda x: x["id"],
+        )
+        return {"models": [x["id"] for x in items], "items": items}
     if prov in ("google", "vertex"):
         key = (_env("VERTEX_API_KEY") or _env("GEMINI_API_KEY")) if prov == "vertex" else _env("GEMINI_API_KEY")
         req = urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/models?pageSize=500",
@@ -550,4 +628,5 @@ def _attach_extract_env(extract_model, o=None, env_fn=None):
         "gemini_api_key": _env("GEMINI_API_KEY"),
         "vertex_api_key": _env("VERTEX_API_KEY") or _env("GEMINI_API_KEY"),
         "venice_api_key": _env("VENICE_API_KEY"),
+        "custom_api_key": _env("CUSTOM_API_KEY"),
     }
