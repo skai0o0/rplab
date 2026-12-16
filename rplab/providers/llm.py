@@ -97,8 +97,13 @@ def custom_base_url(raw):
 
 
 def custom_api_key(o=None, env_fn=None):
-    """Key of the OpenAI-compatible provider: the one given in the options, else CUSTOM_API_KEY (vault, then .env)."""
-    return str((o or {}).get("api_key") or (env_fn or env)("CUSTOM_API_KEY") or "").strip()
+    """Key of the OpenAI-compatible provider: CUSTOM_API_KEY (vault, then .env), else the key in the options.
+
+    The vault is the only place the app asks for this key. A key inside the options was saved by the
+    old settings page, which had a field for it, and no page shows it any more. Read first, a stale one
+    silently replaced the key just saved in the vault and every call was refused with 401.
+    """
+    return str((env_fn or env)("CUSTOM_API_KEY") or (o or {}).get("api_key") or "").strip()
 
 
 def custom_reasoning_fields(reasoning):

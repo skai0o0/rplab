@@ -99,7 +99,8 @@ function Text({ label, value, onChange, type = 'text', placeholder }: {
   return (
     <label className="field">
       <span>{label}</span>
-      <input type={type} value={value} placeholder={placeholder} autoComplete="off" spellCheck={false} onChange={e => onChange(e.target.value)} />
+      {/* new-password: browsers would otherwise fill the saved vault key into a key field. */}
+      <input type={type} value={value} placeholder={placeholder} autoComplete={type === 'password' ? 'new-password' : 'off'} spellCheck={false} onChange={e => onChange(e.target.value)} />
     </label>
   );
 }
@@ -214,8 +215,11 @@ export function ModelSettings({ onSaved }: { onSaved: (settings: S) => void }) {
         <>
           <Text label="Base URL Logic" value={form.extract_base_url || ''} onChange={set('extract_base_url')}
             placeholder={form.provider === 'custom' ? 'Để trống = dùng Base URL của Writer' : 'https://api.example.com/v1'} />
-          <Text label="API key Logic (tuỳ chọn)" type="password" value={form.extract_api_key || ''} onChange={set('extract_api_key')}
-            placeholder="Để trống = dùng key OpenAI-compatible trong Vault" />
+          {/* A key of its own only for a server of its own; the Writer's server uses the Vault key. */}
+          {(form.extract_base_url || '').trim() !== '' && (
+            <Text label="API key Logic (tuỳ chọn)" type="password" value={form.extract_api_key || ''} onChange={set('extract_api_key')}
+              placeholder="Để trống = dùng key OpenAI-compatible trong Vault" />
+          )}
         </>
       )}
       <ModelInput label="Model Logic" value={form.extract_model} onChange={set('extract_model')} provider={exProv} presets={LOGIC_PRESETS[exProv]}

@@ -397,7 +397,7 @@ export function WorldPanel({ vault, pack, sessionId, onPack, onVault, onLocked, 
       {Object.entries(KEY_LABELS).map(([k, label]) => (
         <label key={k} className="field">
           <span>{label} {vault.keys?.[k] ? <em className="ok">đã lưu</em> : null}</span>
-          <input type="password" autoComplete="off" placeholder={vault.keys?.[k] ? '•••••••• (nhập để thay)' : 'Dán key'} value={vals[k] || ''} onChange={e => setVals(v => ({ ...v, [k]: e.target.value }))} />
+          <input type="password" autoComplete="new-password" placeholder={vault.keys?.[k] ? '•••••••• (nhập để thay)' : 'Dán key'} value={vals[k] || ''} onChange={e => setVals(v => ({ ...v, [k]: e.target.value }))} />
         </label>
       ))}
       <div className="row-actions">

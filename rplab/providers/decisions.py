@@ -426,7 +426,8 @@ def extract_json(api_key, model, system_prompt, user_text, max_tokens=500, reaso
         use_model = (spec.get("model") or "").strip()
         if not use_model:
             raise RuntimeError("Thiếu tên model cho Extractor")
-        ckey = (spec.get("api_key") or spec.get("custom_api_key") or "").strip()
+        # A key typed for a Logic server of its own, else the vault's, else one saved in the settings.
+        ckey = (spec.get("own_api_key") or spec.get("custom_api_key") or spec.get("api_key") or "").strip()
         headers = {"Authorization": f"Bearer {ckey}"} if ckey else {}
         url = base + "/chat/completions"
         body = {
@@ -665,10 +666,12 @@ def decision_models(options):
     writer_base = llm.custom_base_url(options.get("base_url")) if (options.get("provider") or "") == "custom" else ""
     ex_base = options.get("extract_base_url") or (writer_base if ex_prov == "custom" else "")
     same_server = ex_prov == "custom" and bool(writer_base) and llm.custom_base_url(ex_base) == writer_base
+    own_server = ex_prov == "custom" and bool(options.get("extract_base_url")) and not same_server
     return director, {
         "provider": ex_prov,
         "model": ex_model or fallback_default,
         "base_url": ex_base,
         "api_key": options.get("extract_api_key") or ((options.get("api_key") or "") if same_server else ""),
+        "own_api_key": (options.get("extract_api_key") or "") if own_server else "",
         "agy_byom_url": options.get("agy_byom_url") or "",
     }

@@ -74,9 +74,23 @@ def test_writer_stream_uses_the_vault_key_and_names_the_provider():
     assert usage["provider"] == "custom" and usage["completion_tokens"] == 95
 
 
-def test_key_typed_in_the_options_wins_over_the_vault():
-    assert llm.custom_api_key({"api_key": "typed"}, _env({"CUSTOM_API_KEY": "vault"})) == "typed"
-    assert llm.custom_api_key({}, _env({"CUSTOM_API_KEY": "vault"})) == "vault"
+def test_the_vault_key_wins_over_a_key_left_in_the_settings():
+    """The old settings page saved its own key; a stale one sent instead of the vault's got 401."""
+    assert llm.custom_api_key({"api_key": "old-page"}, _env({"CUSTOM_API_KEY": "vault"})) == "vault"
+    assert llm.custom_api_key({"api_key": "old-page"}, _env({})) == "old-page"
+
+
+def test_writer_with_a_stale_settings_key_sends_the_vault_key():
+    calls = []
+
+    def fake_open(url, body, headers):
+        calls.append(headers)
+        return _Resp(SSE)
+
+    list(llm.stream_openai([{"role": "user", "content": "Hi"}],
+                           {"provider": "custom", "model": "m", "base_url": "https://x.test/v1", "api_key": "stale-from-dec-10"},
+                           env_fn=_env({"CUSTOM_API_KEY": "ck-vault"}), open_stream_fn=fake_open))
+    assert calls[0]["Authorization"] == "Bearer ck-vault"
 
 
 def test_server_refusing_unknown_fields_is_asked_again_without_them():
@@ -258,6 +272,7 @@ def test_logic_on_the_writers_server_needs_no_second_url_or_key():
         "extract_provider": "custom", "extract_model": "",
     })
     assert spec["base_url"] == "https://x.test/v1" and spec["api_key"] == "wk" and spec["model"] == "gemma"
+    assert spec["own_api_key"] == ""
     _, own = decisions.decision_models({
         "provider": "venice", "base_url": "https://writer.test/v1",
         "extract_provider": "custom", "extract_model": "m", "extract_base_url": "https://logic.test/v1",
@@ -268,6 +283,23 @@ def test_logic_on_the_writers_server_needs_no_second_url_or_key():
         "extract_provider": "custom", "extract_model": "m", "extract_base_url": "https://logic.test/v1",
     })
     assert other["base_url"] == "https://logic.test/v1" and other["api_key"] == ""
+    _, typed = decisions.decision_models({
+        "provider": "custom", "base_url": "https://writer.test/v1",
+        "extract_provider": "custom", "extract_base_url": "https://logic.test/v1", "extract_api_key": "lk",
+    })
+    assert typed["own_api_key"] == "lk"
+
+
+def test_logic_key_order_own_server_then_vault_then_settings(monkeypatch):
+    def key_sent(spec):
+        sent, post = _fake_post([_answer('{"a":1}')])
+        monkeypatch.setattr(decisions, "_custom_chat", post)
+        decisions.extract_json("", {"provider": "custom", "model": "g", "base_url": "https://x.test/v1", **spec}, "sys", "usr")
+        return sent[0]["headers"].get("Authorization")
+
+    assert key_sent({"api_key": "stale", "custom_api_key": "vault"}) == "Bearer vault"
+    assert key_sent({"api_key": "stale", "custom_api_key": "vault", "own_api_key": "own"}) == "Bearer own"
+    assert key_sent({"api_key": "saved", "custom_api_key": ""}) == "Bearer saved"
 
 
 # ---- vault --------------------------------------------------------------------------------
