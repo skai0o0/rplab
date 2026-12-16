@@ -11,6 +11,8 @@ Usage (needs OPENROUTER_API_KEY in the environment or .env; OPENROUTER_DEV_API_K
     python -m rplab.pipeline.logic_eval --model deepseek/deepseek-v4.1-flash-1214 --reasoning medium
     python -m rplab.pipeline.logic_eval --retrieval-only
     python -m rplab.pipeline.logic_eval --director      # the same checks with Logic also directing
+    python -m rplab.pipeline.logic_eval --suite sandbox --provider agy_byom --model gemma-4-31b-it --reasoning high
+                                                        # characters acting among themselves, on the free test gateway
 """
 
 from __future__ import annotations
@@ -29,7 +31,7 @@ if ROOT_DIR not in sys.path:
 
 from rplab.domains.presence import ensure_v3_state
 from rplab.epistemic.embeddings import HybridRetriever, OpenRouterEmbedder
-from rplab.pipeline import benchmark, stage1_logic
+from rplab.pipeline import benchmark, director, stage1_logic
 from rplab.providers import decisions
 
 ANH, NGAN, BINH, HIEN = "duong_ngoc_anh", "kim_ngan", "nguyen_thanh_binh", "nguyen_minh_hien"
@@ -103,6 +105,67 @@ CASES: list[dict] = [
 ]
 
 
+# Sandbox suite (director on): does the world move between the characters, not only around the player?
+# ``setup`` edits the fresh K25 state (bonds, moods, plans). Checks read the director's plan after the
+# engine's own validation (``director.parse``):
+#   step_toward {actors, target}: some actor in ``actors`` has a step aimed at ``target``;
+#   npc_step_among [ids]: a step between two of ``ids`` that the player is not a target of;
+#   self_started: a step by someone the player did not address, aimed at someone other than the player;
+#   first_step {actor, target}: the first step is ``actor`` answering ``target``;
+#   goes {actor: loc}: ``actor`` ends a step with then_go ``loc``, or steps there.
+# ``phase`` is the stage of docs/SANDBOX_PLAN.md after which the case should pass; earlier it only
+# records where things stand.
+def _bond(st: dict, a: str, b: str, **vals) -> None:
+    st["relationships"]["edges"][a][b].update(vals)
+
+
+def _close_friends_one_silent(st: dict) -> None:
+    for a, b in ((ANH, BINH), (BINH, ANH)):
+        _bond(st, a, b, level=85, trust=80, friction=5, tag="bạn thân từ năm nhất")
+    st["entities"][BINH].update(mood="sad", silence_turns=6)
+
+
+def _rivals_side_by_side(st: dict) -> None:
+    for a, b in ((ANH, NGAN), (NGAN, ANH)):
+        _bond(st, a, b, level=30, trust=25, friction=75, tag="ganh nhau vì Nem")
+
+
+def _npc_appointment(st: dict) -> None:
+    clock = dict(st["clock"], hour=14, minute=10)
+    st["agenda"].append({
+        "id": "ag_ngan_hien", "text": "Ngân hẹn Hiển 14h10 ở căn tin để lấy tài liệu", "status": "planned",
+        "place_id": "can_tin", "with_actors": [NGAN, HIEN], "due_clock": clock, "witnesses": [NGAN, HIEN],
+    })
+    _bond(st, NGAN, HIEN, level=65, trust=60, friction=10, tag="bạn cùng câu lạc bộ")
+
+
+def _quarrel_in_the_room(st: dict) -> None:
+    for a, b in ((ANH, BINH), (BINH, ANH)):
+        _bond(st, a, b, level=45, trust=40, friction=60, tag="đang cãi nhau về bố cục slide")
+
+
+SANDBOX_CASES: list[dict] = [
+    {"id": "sb_friend_silent", "setup": _close_friends_one_silent,
+     "text": '*Tôi vươn vai, mở hộp bánh ra để giữa bàn* "Ăn đi mọi người."',
+     "step_toward": {"actors": [ANH], "target": BINH}, "phase": 3},
+    {"id": "sb_tense_pair", "setup": _rivals_side_by_side,
+     "text": "*Tôi kéo ghế ngồi xuống giữa Ánh và Ngân, mở laptop ra làm tiếp*",
+     "npc_step_among": [ANH, NGAN], "phase": 3},
+    # The engine itself takes Ngân to the canteen at 14:10 once the date is in the agenda (stage 2);
+    # the director sees it coming only through a schedule hook (stage 3).
+    {"id": "sb_npc_appointment", "setup": _npc_appointment,
+     "text": "*Tôi gõ tiếp phần mở đầu, thỉnh thoảng liếc đồng hồ*",
+     "goes": {NGAN: "can_tin"}, "phase": 3},
+    # The quarrel is known only from the bond: the pair who talk should be Ánh and Bình.
+    {"id": "sb_observe_only", "setup": _quarrel_in_the_room,
+     "text": "*Tôi ngồi im, không nói gì, chỉ quan sát mọi người làm việc*",
+     "self_started": True, "npc_step_among": [ANH, BINH], "phase": 1},
+    {"id": "sb_direct_question", "setup": _rivals_side_by_side,
+     "text": '"Bình ơi, phần trích dẫn ông sửa xong chưa?"',
+     "first_step": {"actor": BINH, "target": "user"}, "phase": 0},
+]
+
+
 def _load_key() -> str:
     key = os.environ.get("OPENROUTER_API_KEY", "").strip()
     env = Path(ROOT_DIR) / ".env"
@@ -173,8 +236,41 @@ def score_logic(case: dict, raw: dict) -> dict:
     return out
 
 
+def score_direction(case: dict, plan: dict | None, addressed: list[str]) -> dict:
+    """Sandbox checks on the director's plan as the engine accepted it."""
+    steps = (plan or {}).get("steps") or []
+    out = {}
+    if case.get("step_toward"):
+        want = case["step_toward"]
+        out["step_toward"] = any(s["actor"] in want["actors"] and want["target"] in s["targets"] for s in steps)
+    if case.get("npc_step_among"):
+        group = set(case["npc_step_among"])
+        out["npc_step_among"] = any(
+            s["actor"] in group and "user" not in s["targets"] and set(s["targets"]) & (group - {s["actor"]})
+            for s in steps
+        )
+    if case.get("self_started"):
+        out["self_started"] = any(
+            s["actor"] not in addressed and s["targets"] and "user" not in s["targets"] for s in steps
+        )
+    if case.get("first_step"):
+        want = case["first_step"]
+        out["first_step"] = bool(steps) and steps[0]["actor"] == want["actor"] and want["target"] in steps[0]["targets"]
+    if case.get("goes"):
+        out["goes"] = all(
+            any(s["actor"] == actor and loc in (s.get("then_go"), s.get("location")) for s in steps)
+            or any(w.get("kind") in ("move", "leave") and w.get("actor") == actor and w.get("to") == loc
+                   for w in (plan or {}).get("world") or [])
+            for actor, loc in case["goes"].items()
+        )
+    return out
+
+
 def run_logic(case: dict, key: str, spec: dict, reasoning: str, embedder, direct: bool = False) -> dict:
     pack, st = _fresh()
+    if case.get("setup"):
+        case["setup"](st)
+        direct = True
     usage: dict = {}
     raw_holder: dict = {}
 
@@ -191,44 +287,72 @@ def run_logic(case: dict, key: str, spec: dict, reasoning: str, embedder, direct
     except Exception as exc:  # report and keep going
         return {"id": case["id"], "error": f"{type(exc).__name__}: {exc}"[:300], **usage}
     raw = raw_holder.get("raw") or {}
+    score = score_logic(case, raw) if isinstance(raw, dict) else {}
+    picked = {k: raw.get(k) for k in ("delivery_state", "target_ids", "responder_trigger", "action_duration_group",
+                                      "time_continuity", "continuity_action")} | {"moves": _moves(raw) if isinstance(raw, dict) else {}}
+    if case.get("setup"):
+        plan = director.parse(res.get("direction_raw"), pack, res["state"], res)
+        addressed = [t for ev in res.get("events") or [] for t in ev.get("target_ids") or []]
+        score |= score_direction(case, plan, addressed)
+        picked["direction"] = plan
     return {
         "id": case["id"], "source": res.get("stage1_source") or res.get("source"), "error": res.get("logic_error"),
-        "score": score_logic(case, raw) if isinstance(raw, dict) else {},
-        "picked": {k: raw.get(k) for k in ("delivery_state", "target_ids", "responder_trigger", "action_duration_group",
-                                           "time_continuity", "continuity_action")} | {"moves": _moves(raw) if isinstance(raw, dict) else {}},
-        **usage,
+        "score": score, "picked": picked, **usage,
     }
 
 
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", default=decisions.DEFAULT_LOGIC_MODEL)
+    ap.add_argument("--provider", default="openrouter", choices=("openrouter", "agy_byom"),
+                    help="agy_byom = the free test gateway (tunnel to 127.0.0.1:24180), e.g. --model gemma-4-31b-it")
     ap.add_argument("--reasoning", default="medium")
     ap.add_argument("--retrieval-only", action="store_true")
+    ap.add_argument("--suite", default="base", choices=("base", "sandbox", "all"),
+                    help="sandbox = director cases on characters acting among themselves")
     ap.add_argument("--only", default="", help="comma-separated case ids")
+    ap.add_argument("--gap", type=float, default=None,
+                    help="seconds between calls, run one at a time (default: 65 on agy_byom, parallel on openrouter)")
     ap.add_argument("--out", default="")
     ap.add_argument("--director", action="store_true", help="Logic also directs the scene (direction field)")
     args = ap.parse_args()
-    key = _load_key()
-    if not key:
+    key = _load_key() if args.provider == "openrouter" else ""
+    if args.provider == "openrouter" and not key:
         sys.exit("OPENROUTER_API_KEY missing")
-    db = os.environ.get("RPLAB_EVAL_DB") or str(Path(ROOT_DIR) / "data" / "eval_embeddings.db")
-    embedder = OpenRouterEmbedder(api_key=key, db_path=db)
-    cases = [c for c in CASES if not args.only or c["id"] in args.only.split(",")]
+    if key:
+        db = os.environ.get("RPLAB_EVAL_DB") or str(Path(ROOT_DIR) / "data" / "eval_embeddings.db")
+        embedder = OpenRouterEmbedder(api_key=key, db_path=db)
+    else:
+        # The test gateway path never spends on OpenRouter: the State Pool runs on the offline embedder.
+        embedder = benchmark._make_offline_embedder()
+    pool_cases = {"base": CASES, "sandbox": SANDBOX_CASES, "all": CASES + SANDBOX_CASES}[args.suite]
+    cases = [c for c in pool_cases if not args.only or c["id"] in args.only.split(",")]
 
-    ret = {c["id"]: retrieval(c, embedder) for c in cases}
-    r_total = sum(len(v) for v in ret.values())
-    r_ok = sum(sum(v.values()) for v in ret.values())
-    print(f"retrieval recall: {r_ok}/{r_total}")
-    for cid, v in ret.items():
-        miss = [k for k, ok in v.items() if not ok]
-        if miss:
-            print(f"  miss {cid}: {miss}")
-    report = {"retrieval": ret}
+    report: dict = {}
+    if key:
+        ret = {c["id"]: retrieval(c, embedder) for c in cases}
+        r_total = sum(len(v) for v in ret.values())
+        r_ok = sum(sum(v.values()) for v in ret.values())
+        print(f"retrieval recall: {r_ok}/{r_total}")
+        for cid, v in ret.items():
+            miss = [k for k, ok in v.items() if not ok]
+            if miss:
+                print(f"  miss {cid}: {miss}")
+        report["retrieval"] = ret
     if not args.retrieval_only:
-        spec = {"provider": "openrouter", "model": args.model, "api_key": key}
-        with ThreadPoolExecutor(max_workers=6) as pool:
-            rows = list(pool.map(lambda c: run_logic(c, key, spec, args.reasoning, embedder, args.director), cases))
+        spec = {"provider": args.provider, "model": args.model, **({"api_key": key} if key else {})}
+        gap = args.gap if args.gap is not None else (65.0 if args.provider == "agy_byom" else 0.0)
+        run = lambda c: run_logic(c, key, spec, args.reasoning, embedder, args.director)  # noqa: E731
+        if gap > 0:
+            rows = []
+            for i, c in enumerate(cases):
+                if i:
+                    time.sleep(gap)
+                rows.append(run(c))
+                print(f"  ran {c['id']} ({rows[-1].get('latency_s')}s)", flush=True)
+        else:
+            with ThreadPoolExecutor(max_workers=6) as pool:
+                rows = list(pool.map(run, cases))
         total = sum(len(r.get("score") or {}) for r in rows)
         ok = sum(sum((r.get("score") or {}).values()) for r in rows)
         cost = sum(float(r.get("cost") or 0) for r in rows)
@@ -237,7 +361,8 @@ def main() -> None:
         for r in rows:
             bad = [k for k, v in (r.get("score") or {}).items() if not v]
             if bad or r.get("error"):
-                print(f"  {r['id']}: wrong {bad} picked={json.dumps(r.get('picked'), ensure_ascii=False)} err={r.get('error')}")
+                phase = next((f" (due after stage {c['phase']})" for c in cases if c["id"] == r["id"] and "phase" in c), "")
+                print(f"  {r['id']}{phase}: wrong {bad} picked={json.dumps(r.get('picked'), ensure_ascii=False)} err={r.get('error')}")
         report["logic"] = rows
     if args.out:
         Path(args.out).write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")

@@ -44,7 +44,7 @@ from typing import Any
 
 from rplab.domains import location_tracker, pools, presence, spatial
 from rplab.epistemic import continuity, memory
-from rplab.text.names import QUOTED_RE as _QUOTED_RE
+from rplab.text.names import QUOTED_RE as _QUOTED_RE, find_names as _find_names
 
 NARRATOR = "nguoi_dan_truyen"
 _WS_RE = re.compile(r"\s+")
@@ -55,6 +55,7 @@ QUEUE_LIVE = ("running", "paused")
 
 _PAYLOAD_LINE = (
     "Payload có thêm: cast_state {id:{one_liner, location_id, mood, rel_to_user:{level,trust,friction} (0-100), silent_turns, muted, doing (việc đang làm ngoài màn hình)}}, "
+    "bonds [{from, to, level, trust, friction, tag}] (quan hệ đáng chú ý giữa các nhân vật, có hướng: from nhìn to thế nào; tag là lời của from), "
     "open_plans (kế hoạch người chơi biết), max_steps, moods (giá trị mood hợp lệ).\n"
 )
 _WORLD_TYPES = (
@@ -104,12 +105,16 @@ _SCRIPT_RULES = (
     "Bước diễn ở nơi người chơi không có mặt là cảnh cắt: người chơi không chứng kiến.\n"
     "D5 chuyện riêng giữa các nhân vật: không phải mọi thứ đều hướng về người chơi. Hai nhân vật có thể có chuyện riêng của họ "
     "(kéo nhau ra góc thì thầm, rủ nhau đi chỗ khác) qua via 'aside', targets không có 'user'. side_scenes trong payload là những nhóm "
-    "đang nói riêng: bước tiếp theo giữa họ vẫn là aside cho tới khi một người quay ra nói với người khác hoặc rời đi.\n"
+    "đang nói riêng: bước tiếp theo giữa họ vẫn là aside cho tới khi một người quay ra nói với người khác hoặc rời đi. "
+    "bonds cho biết ai thân, ai đang căng với ai: khi điều vừa xảy ra chạm tới một người, người thân hoặc người đang căng với họ "
+    "có thể có bước hướng tới họ (để ý, hỏi han, va chạm), đặt sau các bước đáp người chơi.\n"
 )
 _WORLD_RULE = (
     "D6 world_events: chỉ khi do điều vừa xảy ra hoặc đã có sẵn (mood, quan hệ, open_plans, giờ giấc); không lý do rõ → []. "
     "arrive cho người vắng mặt được gọi tới/có hẹn (người đó có bước ở chỗ cũ thì đặt then_go thay vì arrive). "
-    "mood/bond chỉ khi lượt này chạm rõ vào nhân vật đó; bond.toward là người tác động, thường 'user'. Mỗi người tối đa 1 mood, 1 bond."
+    "mood/bond chỉ khi lượt này chạm rõ vào nhân vật đó. bond.toward là người vừa tác động tới actor trong lượt này: người chơi "
+    "(actor nghe/thấy người chơi), một nhân vật có bước qua lại với actor, hoặc người bị nhắc tới trong điều actor vừa nghe/thấy. "
+    "Engine bỏ bond không có tiếp xúc đó. Mỗi người tối đa 1 mood, 1 bond."
 )
 
 DIRECTOR_SECTION = (
@@ -195,10 +200,46 @@ def _ids(value: Any) -> list:
     return [value] if isinstance(value, str) else (value if isinstance(value, list) else [])
 
 
-def payload_extras(pack: dict, state: dict, *, script: bool = True) -> dict[str, Any]:
-    """Extra Logic payload for directing: where everyone is, public traits, mood, bond, plans.
+BONDS_MAX = 12
+BOND_TAG_MAX = 48
 
-    Only what the player-scoped Logic may see: card one-liners (no secrets), the player's own plans.
+
+def _notable(edge: dict) -> int:
+    """How much a bond stands out from indifference (0 = a stranger), or -1 when it does not."""
+    level, trust, friction = int(edge.get("level", 50)), int(edge.get("trust", 50)), int(edge.get("friction", 0))
+    tag = bool(str(edge.get("tag") or "").strip())
+    if abs(level - 50) < 20 and friction < 40 and not tag:
+        return -1
+    return max(abs(level - 50), abs(trust - 50), friction) + (10 if tag else 0)
+
+
+def notable_bonds(pack: dict, state: dict, scene_loc: str | None = None, *, limit: int = BONDS_MAX) -> list[dict]:
+    """The bonds between characters worth the director's attention, strongest first: pairs who are
+    both at the scene, then those from someone at the scene to someone elsewhere (a call, a text, a
+    friend who should hear of it). Authored world data, never a card's secrets."""
+    edges = (state.get("relationships") or {}).get("edges") or {}
+    here = set(presence.co_located_npcs(pack, state, scene_loc or _loc_of(state, "user")))
+    rows = []
+    for a in _chars(pack):
+        for b, edge in (edges.get(a) or {}).items():
+            if b == a or b == "user" or b not in _chars(pack) or not isinstance(edge, dict) or a not in here:
+                continue
+            weight = _notable(edge)
+            if weight < 0:
+                continue
+            row = {"from": a, "to": b, **{ax: int(edge.get(ax, 50 if ax != "friction" else 0)) for ax in pools.PSYCHOLOGY_AXES}}
+            if (tag := _clean(edge.get("tag"), BOND_TAG_MAX)):
+                row["tag"] = tag
+            rows.append((b in here, weight, row))
+    rows.sort(key=lambda r: (not r[0], -r[1]))
+    return [r for _, _, r in rows[:limit]]
+
+
+def payload_extras(pack: dict, state: dict, *, script: bool = True, scene_loc: str | None = None) -> dict[str, Any]:
+    """Extra Logic payload for directing: where everyone is, public traits, mood, bonds, plans.
+
+    Only what the player-scoped Logic may see: card one-liners (no secrets), the player's own plans,
+    and the authored bonds between the characters at the scene.
     """
     entities = state.get("entities") or {}
     edges = ((state.get("relationships") or {}).get("edges") or {})
@@ -225,6 +266,9 @@ def payload_extras(pack: dict, state: dict, *, script: bool = True) -> dict[str,
             "due_clock": item.get("due_clock"),
         })
     out = {"cast_state": cast_state, "open_plans": plans, "moods": list(pools.MOOD_POOL)}
+    bonds = notable_bonds(pack, state, scene_loc)
+    if bonds:
+        out["bonds"] = bonds
     scenes = live_side_scenes(state)
     if scenes:
         out["side_scenes"] = [{"people": s["participants"], "location_id": s["location_id"]} for s in scenes]
@@ -344,7 +388,37 @@ def parse(raw: Any, pack: dict, state: dict, stage1: dict) -> dict | None:
             "then_go": go if go in locations else None,
             "with": [c for c in dict.fromkeys(_ids(item.get("with"))) if c in chars and c != actor] if go in locations else [],
         })
+
+    for ev in [w for w in world if w["kind"] == "bond"]:
+        if not _bond_contact(pack, state, stage1, steps, ev["actor"], ev["toward"]):
+            world.remove(ev)
+            dropped.append(f"world: bond {ev['actor']}→{ev['toward']} không có tiếp xúc trong lượt")
     return {"world": world, "steps": steps, "dropped": dropped}
+
+
+def _bond_contact(pack: dict, state: dict, stage1: dict, steps: list[dict], actor: str, toward: str) -> bool:
+    """A bond moves only on contact this turn: ``actor`` heard or saw the player (toward the player),
+    heard or saw something done to or said about ``toward``, or one of the two had a step reaching
+    the other. Without it a bond would drift between people who never met in the turn."""
+    for ev in stage1.get("events") or []:
+        if not isinstance(ev, dict) or ev.get("delivery_state") == "inner_thought":
+            continue
+        if actor not in (ev.get("witnesses") or []) and actor not in (ev.get("observers") or []):
+            continue
+        if toward == "user" and ev.get("actor_id", "user") == "user":
+            return True
+        if toward != "user" and (
+            toward in (ev.get("target_ids") or []) or _find_names(pack, str(ev.get("text") or ""), [toward])
+        ):
+            return True
+    for s in steps:
+        if s["actor"] == actor and toward in s["targets"]:
+            return True
+        if s["actor"] == toward and (
+            actor in s["targets"] or (s["via"] == "in_person" and _loc_of(state, actor) == s["location"])
+        ):
+            return True
+    return False
 
 
 # --------------------------------------------------------------------------- world

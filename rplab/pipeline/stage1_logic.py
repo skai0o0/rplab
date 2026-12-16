@@ -483,7 +483,7 @@ def run_stage1(
         )
         system = STAGE1_SYSTEM_PROMPT
         if direct:
-            payload.update(scene_director.payload_extras(pack, st, script=script))
+            payload.update(scene_director.payload_extras(pack, st, script=script, scene_loc=camera_location))
             system = scene_director.system_prompt(STAGE1_SYSTEM_PROMPT, script=script)
         try:
             with rb.role("logic"):
