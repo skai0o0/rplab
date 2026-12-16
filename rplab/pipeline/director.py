@@ -44,6 +44,7 @@ from typing import Any
 
 from rplab.domains import location_tracker, pools, presence, spatial
 from rplab.epistemic import continuity, memory
+from rplab.text.names import QUOTED_RE as _QUOTED_RE
 
 NARRATOR = "nguoi_dan_truyen"
 _WS_RE = re.compile(r"\s+")
@@ -662,18 +663,7 @@ def enter_step(pack: dict, state: dict, step: dict | None) -> list[dict]:
 # A side scene is a private group of characters, without the player, at one place: two people who
 # took each other aside. It lives next to the player's own frame instead of replacing it.
 
-
-def live_side_scenes(state: dict) -> list[dict]:
-    """Side scenes whose people are all still at the place."""
-    out = []
-    for sc in state.get("side_scenes") or []:
-        if not isinstance(sc, dict):
-            continue
-        ppl = [c for c in sc.get("participants") or [] if _loc_of(state, c) == sc.get("location_id")
-               and not ((state.get("entities") or {}).get(c) or {}).get("transit")]
-        if len(ppl) >= 2 and len(ppl) == len(sc.get("participants") or []):
-            out.append(sc)
-    return out
+live_side_scenes = presence.live_side_scenes
 
 
 def settle_side_scene(state: dict, step: dict | None) -> None:
@@ -687,9 +677,13 @@ def settle_side_scene(state: dict, step: dict | None) -> None:
             return
 
 
-def update_side_scenes(state: dict, step: dict | None) -> None:
+def update_side_scenes(state: dict, step: dict | None, events: list[dict] | None = None) -> None:
     """After a step: an aside without the player opens (or keeps) a side scene; a participant turning
-    to someone outside it, out loud, ends it; scenes whose people left are dropped."""
+    to someone outside it, out loud, ends it; scenes whose people left are dropped.
+
+    ``events`` = the reply as the engine read it from the prose. With no step, or a face-to-face one,
+    they decide too: a word in private between characters opens (or keeps) their scene, so the answer
+    to it goes back to them instead of to the player."""
     scenes = live_side_scenes(state)
     if step:
         actor = step["actor"]
@@ -699,6 +693,16 @@ def update_side_scenes(state: dict, step: dict | None) -> None:
             scenes.append({"participants": list(dict.fromkeys(group)), "location_id": step["location"], "state_id": "subgroup_aside"})
         elif step.get("via") in ("in_person", "aside") and step.get("mode") == "speak":
             scenes = [s for s in scenes if actor not in s["participants"]]
+    if not step or step.get("via") == "in_person":
+        for ev in events or []:
+            actor, ds = ev.get("actor_id"), ev.get("delivery_state")
+            to = [t for t in ev.get("target_ids") or [] if t != actor]
+            if ds in ("private_whisper", "subgroup_aside") and to and "user" not in to:
+                group = list(dict.fromkeys([actor, *to]))
+                scenes = [s for s in scenes if not set(s["participants"]) & set(group)]
+                scenes.append({"participants": group, "location_id": ev.get("location_id"), "state_id": "subgroup_aside"})
+            elif ds != "inner_thought" and ("user" in to or (ds == "public_room" and _QUOTED_RE.search(str(ev.get("text") or "")))):
+                scenes = [s for s in scenes if actor not in s["participants"]]
     if scenes:
         state["side_scenes"] = scenes
     else:

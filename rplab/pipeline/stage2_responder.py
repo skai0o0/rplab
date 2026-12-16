@@ -682,32 +682,24 @@ def strip_npc_raw_channel_tags(text: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", cleaned)
 
 
-def _resolve_npc_dm_targets(
+def _private_addressees(
     pack: dict,
     text: str,
-    speaker_id: str,
-    active_frame: dict,
+    cue_re: re.Pattern,
+    pool: list[str],
+    *fallbacks: list[str],
 ) -> list[str]:
-    """Resolve private DM recipient(s) for an NPC reply (always includes `user` unless targeting another)."""
-    chars = (pack or {}).get("characters") or {}
-    unquoted = _strip_quotes(text)
-    dm_npc = continuity.resolve_dm_recipient(pack, unquoted, [c for c in chars if c != speaker_id])
-    user_obj = (pack or {}).get("user") or {}
-    user_tokens = [str(user_obj.get("name") or "").strip()] + [
-        str(al or "").strip() for al in (user_obj.get("aliases") or [])
-    ]
-    explicit_user = any(
-        len(tok) >= 2 and re.search(r"(?<!\w)" + re.escape(tok) + r"(?!\w)", unquoted, re.I)
-        for tok in user_tokens
-    )
-    if dm_npc and not explicit_user:
-        return [dm_npc]
-    if active_frame.get("state_id") == "remote_dm":
-        base = [cid for cid in (active_frame.get("participants") or []) if cid != speaker_id]
-        if "user" not in base:
-            base = ["user"] + base
-        return base
-    return ["user"]
+    """Who an NPC's whisper, call or text goes to. A person the line itself names wins; then, in order,
+    ``fallbacks`` (the beat's own targets, the conversation already going on); then someone named just
+    before the cue; the player only when nothing else says who it is."""
+    ids, explicit = continuity.resolve_private_addressees(pack, text, pool, cue_re)
+    if explicit:
+        return ids
+    for cand in (*fallbacks, ids):
+        cand = [c for c in cand if c in pool]
+        if cand:
+            return cand
+    return ["user"] if "user" in pool else []
 
 
 def _split_npc_reply_blocks(text: str) -> list[dict]:
@@ -761,25 +753,58 @@ def segment_npc_reply_delivery(
     speaker_id: str,
     text: str,
     active_frame: dict,
+    *,
+    addressees: list[str] | tuple[str, ...] = (),
 ) -> list[dict[str, Any]]:
-    """Segment an NPC reply into 1+ isolated delivery events (`remote_dm`, `public_room`, `private_whisper`, ...)."""
+    """Segment an NPC reply into 1+ isolated delivery events (`remote_dm`, `public_room`, `private_whisper`, ...).
+
+    ``active_frame`` is the player's frame: it holds only for the people in it. ``addressees`` = who
+    the beat is for, when the engine already knows (a director step's targets)."""
     st = presence.ensure_v3_state(pack, state)
     present = presence.co_located_npcs(pack, st)
-    other_present = [cid for cid in present if cid != speaker_id]
     frame_state = active_frame.get("state_id", "public_room")
     if frame_state not in pools.INTERACTION_STATE_POOL:
         frame_state = "public_room"
-    private_frames = ("private_whisper", "remote_dm", "written_note", "nonverbal_signal", "voice_call", "video_call")
+    private_frames = (
+        "private_whisper", "subgroup_aside", "remote_dm", "written_note", "nonverbal_signal", "voice_call", "video_call",
+    )
+    # Who a private word of this speaker can reach: the people beside them for a whisper, anyone for a call or a text.
+    speaker_loc = ((st.get("entities") or {}).get(speaker_id) or {}).get("location_id")
+    beside = [c for c in presence.present_entities_at(pack, st, speaker_loc) if c != speaker_id]
+    reachable = ["user", *(c for c in (pack.get("characters") or {}) if c != speaker_id)]
+    hinted = [c for c in dict.fromkeys(addressees or ()) if c != speaker_id]
+
+    # The speaker's own conversation: their side scene with other characters, else the player's frame
+    # if they are part of it. Someone outside a private frame speaks to the room, not into the frame.
+    frame_parts = list(active_frame.get("participants") or [])
+    frame_spec = pools.INTERACTION_STATE_POOL[frame_state]
+    mates = presence.side_scene_partners(st, speaker_id)
+    if hinted and not set(hinted) <= set(mates):
+        mates = []  # the beat turns them to someone outside their side scene
+    if mates:
+        cur_state = "private_whisper" if len(mates) == 1 else "subgroup_aside"
+        cur_targets = list(mates)
+    elif (
+        frame_parts
+        and speaker_id not in frame_parts
+        and frame_spec["reception_scope"] in (
+            "targeted_only", "targeted_multi", "channel_dm", "call_remote_only", "channel_participants",
+        )
+    ):
+        cur_state, cur_targets = "public_room", []
+    else:
+        cur_state = frame_state
+        cur_targets = [cid for cid in frame_parts if cid != speaker_id]
+        if cur_state != "public_room" and "user" not in cur_targets:
+            cur_targets = ["user"] + cur_targets
+    # Turning to the room only makes sense where the speaker stands with others: in the player's room,
+    # or in their own side scene elsewhere.
+    in_room = speaker_id in present or bool(mates)
 
     blocks = _split_npc_reply_blocks(text)
     if not blocks:
         clean = strip_npc_raw_channel_tags(text) or str(text or "").strip()
-        return [{"delivery_state": frame_state, "target_ids": ["user"] if frame_state != "public_room" else [], "text": clean}]
-
-    cur_state = frame_state
-    cur_targets = [cid for cid in (active_frame.get("participants") or []) if cid != speaker_id]
-    if cur_state != "public_room" and "user" not in cur_targets:
-        cur_targets = ["user"] + cur_targets
+        return [{"delivery_state": cur_state, "target_ids": list(cur_targets) if cur_state != "public_room" else [], "text": clean}]
 
     segments: list[dict[str, Any]] = []
     for blk in blocks:
@@ -795,9 +820,12 @@ def segment_npc_reply_delivery(
         has_thought = bool(_NPC_THOUGHT_RE.search(unquoted)) and not has_quotes and not has_public_act
 
         has_speech_cue = has_quotes or bool(re.search(r"\b(?:nói|hỏi|đáp|gọi|quay\s+sang)\b|\bbảo\s+(?:với|rằng)\b", unquoted, re.I))
+        # Calling someone outside the conversation by name turns the speaker to the room; calling the
+        # person they are already talking to does not.
+        outsiders = [c for c in beside if c != "user" and c not in cur_targets]
         vocs_other_present = (
-            bool(continuity.resolve_vocative_addressees(pack, blk_txt, other_present))
-            if (other_present and has_speech_cue)
+            bool(continuity.resolve_vocative_addressees(pack, blk_txt, outsiders))
+            if (outsiders and has_speech_cue)
             else False
         )
 
@@ -814,12 +842,11 @@ def segment_npc_reply_delivery(
             and (cur_state in continuity.CALL_STATES or bool(_ACTIVE_CALL_START_RE.search(unquoted)))
         )
 
-        if tag_state in continuity.CALL_STATES:
-            seg_state = cur_state = tag_state
-            seg_targets = cur_targets = ["user"]
-        elif can_switch_call:
-            seg_state = cur_state = call_cue
-            seg_targets = cur_targets = ["user"]
+        if tag_state in continuity.CALL_STATES or can_switch_call:
+            on_call = list(cur_targets) if cur_state in continuity.CALL_STATES else []
+            seg_state = cur_state = tag_state if tag_state in continuity.CALL_STATES else call_cue
+            seg_targets = _private_addressees(pack, blk_txt, continuity.CALL_CUE_RE, reachable, hinted, on_call)[:1]
+            cur_targets = list(seg_targets)
         elif tag_state == "remote_group" or has_group_act:
             seg_state = "remote_group"
             seg_targets = ["user"]
@@ -830,13 +857,14 @@ def segment_npc_reply_delivery(
             if is_bq and not tag_state and cur_state == seg_state and cur_targets:
                 seg_targets = list(cur_targets)
             else:
-                seg_targets = _resolve_npc_dm_targets(pack, unquoted, speaker_id, active_frame)
+                in_dm = list(cur_targets) if cur_state == "remote_dm" else []
+                seg_targets = _private_addressees(pack, blk_txt, continuity.DM_CUE_RE, reachable, hinted, in_dm)[:1]
             cur_state = seg_state
             cur_targets = list(seg_targets)
         elif tag_state == "private_whisper" or (has_whisper and not has_public_act):
-            seg_state = "private_whisper"
-            seg_targets = ["user"]
-            cur_state = "private_whisper"
+            in_private = list(cur_targets) if cur_state in ("private_whisper", "subgroup_aside") else []
+            seg_targets = _private_addressees(pack, blk_txt, _NPC_WHISPER_RE, beside, hinted, in_private)
+            seg_state = cur_state = "subgroup_aside" if len(seg_targets) >= 2 else "private_whisper"
             cur_targets = list(seg_targets)
         elif has_thought:
             seg_state = "inner_thought"
@@ -846,11 +874,11 @@ def segment_npc_reply_delivery(
             seg_state = cur_state
             seg_targets = list(cur_targets)
             quote = _QUOTED_RE.search(blk_txt)
-            if quote and speaker_id in present and continuity.room_exit(blk_txt[:quote.start()], cur_state):
+            if quote and in_room and continuity.room_exit(blk_txt[:quote.start()], cur_state):
                 seg_state = cur_state = "public_room"
                 seg_targets = cur_targets = []
         elif cur_state in private_frames:
-            if speaker_id in present and (
+            if in_room and (
                 has_public_act
                 or continuity.room_exit(unquoted, cur_state)
                 or (vocs_other_present and not _NPC_PRIVATE_ACT_RE.search(unquoted))
@@ -862,8 +890,8 @@ def segment_npc_reply_delivery(
             else:
                 seg_state = cur_state
                 seg_targets = list(cur_targets)
-        elif cur_state in ("subgroup_aside", "remote_group", "intimate_secluded", "door_barrier"):
-            if speaker_id in present and cur_state == "remote_group" and (has_public_act or continuity.room_exit(unquoted, cur_state)):
+        elif cur_state in ("remote_group", "intimate_secluded", "door_barrier"):
+            if in_room and cur_state == "remote_group" and (has_public_act or continuity.room_exit(unquoted, cur_state)):
                 seg_state = "public_room"
                 seg_targets = []
                 cur_state = "public_room"

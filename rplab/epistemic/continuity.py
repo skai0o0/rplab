@@ -134,7 +134,7 @@ _VOC_END_RE = re.compile(r"(?:\s+ơi\b|\s*[,:;!]|\s+(?:này|nè|à|ạ|nhé|nha)
 _VOC_SEP_RE = re.compile(r"\s+ơi\b\s*[,;]?\s*|\s*[,;]\s*|\s+(?:với|và)\s+", re.I)
 
 
-def _leading_vocative_chain(pack: dict, text: str, allowed: list[str]) -> list[str]:
+def _leading_vocative_chain(pack: dict, text: str, allowed: list[str], aliases=_char_aliases) -> list[str]:
     """Names called at the start of a line: 'Vy ơi', 'Vy với Hân ơi,', 'Vy, Hân, lại đây'.
 
     Names are joined by 'với'/'và'/commas/'ơi'; the chain counts up to the last name that is
@@ -146,7 +146,7 @@ def _leading_vocative_chain(pack: dict, text: str, allowed: list[str]) -> list[s
     while True:
         best: tuple[str, int] | None = None
         for cid in allowed:
-            for alias in _char_aliases(pack, cid):
+            for alias in aliases(pack, cid):
                 m = re.match(re.escape(alias) + r"(?!\w)", text[pos:], re.I)
                 if m and (best is None or len(m.group(0)) > best[1]):
                     best = (cid, len(m.group(0)))
@@ -170,7 +170,7 @@ _VOC_PRE_RE = re.compile(
 _VOC_TAIL_RE = re.compile(r"^(?:\s+(?:ơi|nha|nhé|nhe|nè|à|ạ))?[\s!?.…~\"”'*)]*$", re.I)
 
 
-def _trailing_vocative_chain(pack: dict, text: str, allowed: list[str]) -> list[str]:
+def _trailing_vocative_chain(pack: dict, text: str, allowed: list[str], aliases=_char_aliases) -> list[str]:
     """Names called at the end of a line: 'Tôi về nha Vy, Hân!', 'Mai gặp lại, Khánh ơi'.
 
     The chain must follow a comma or a particle (nha/nhé/nghen/…) and run to the end of the
@@ -178,7 +178,7 @@ def _trailing_vocative_chain(pack: dict, text: str, allowed: list[str]) -> list[
     """
     starts: set[int] = set()
     for cid in allowed:
-        for alias in _char_aliases(pack, cid):
+        for alias in aliases(pack, cid):
             for m in re.finditer(r"(?<!\w)" + re.escape(alias) + r"(?!\w)", text, re.I):
                 starts.add(m.start())
     for start in sorted(starts):
@@ -189,7 +189,7 @@ def _trailing_vocative_chain(pack: dict, text: str, allowed: list[str]) -> list[
         while True:
             best: tuple[str, int] | None = None
             for cid in allowed:
-                for alias in _char_aliases(pack, cid):
+                for alias in aliases(pack, cid):
                     m = re.match(re.escape(alias) + r"(?!\w)", text[pos:], re.I)
                     if m and (best is None or len(m.group(0)) > best[1]):
                         best = (cid, len(m.group(0)))
@@ -293,6 +293,109 @@ def resolve_dm_recipient(pack: dict, text: str, allowed_ids: list[str] | set[str
         if best_cid:
             return best_cid
     return None
+
+
+# Cues that open a private beat, for reading who it is for.
+DM_CUE_RE = _DM_PREFIX_RE
+CALL_CUE_RE = re.compile(
+    "|".join(p.pattern for p in (_VIDEO_CALL_RE, _VOICE_CALL_RE, _SPEAKERPHONE_RE))
+    + r"|\bgọi\s+(?:lại\s+)?(?:cho|tới|đến)\b",
+    re.I,
+)
+# Words allowed between a cue and the person it is for: 'thì thầm với', 'ghé sát vào tai', 'nói nhỏ đủ cho',
+# 'gọi điện cho', an honorific. Anything else ('thì thầm chuyện của Vy') means the name is not the addressee.
+_ADDRESS_GAP_RE = re.compile(
+    r"^(?:\s*(?:với|cho|vào|tai|bên|sát|kề|lại|gần|sang|qua|tới|đến|về|phía|hướng|đủ|riêng|nhỏ|khẽ|cùng|"
+    r"gọi|điện|thoại|video|máy|số|bà|ông|anh|chị|em|cậu|cô|thằng|con|bạn)\b)*\s*$",
+    re.I,
+)
+# Further on in the same clause, 'với Vy' / 'cho Vy' / 'vào tai Vy' still names who it is for
+# ('thì thầm chuyện của Bình với Ánh' is for Ánh).
+_ADDRESS_LEAD_RE = re.compile(r"(?:với|cho|tai)\s+(?:(?:bà|ông|anh|chị|em|cậu|cô|thằng|con|bạn)\s+)?$", re.I)
+_CLAUSE_END_RE = re.compile(r"[.!?;:,*\n]")
+_ADDRESS_JOIN_RE = re.compile(r"^\s*(?:,|và|với|cùng)\s*(?:(?:bà|ông|anh|chị|em|cậu|cô|thằng|con|bạn)\s+)?$", re.I)
+_GLANCE_BEFORE_RE = re.compile(
+    r"(?:liếc|nhìn|ngó|lườm|trừng)(?:\s+(?:mắt|qua|sang|theo|lén|trộm|về\s+phía))*\s*$", re.I,
+)
+_VOC_FILLER_RE = re.compile(r'^[\s"“\'‘*>—-]*(?:(?:ê|này|nè|ơi|ủa|alo|a\s+lô)\b[\s,]*)*', re.I)
+
+
+def _person_mentions(pack: dict, text: str, ids: list[str]) -> list[tuple[int, int, str]]:
+    """(start, end, id) of every whole-word mention in ``text``, longest name first, no overlaps."""
+    hits = sorted(
+        (
+            (m.start(), m.end(), pid)
+            for pid in ids
+            for alias in names.person_aliases(pack, pid)
+            for m in re.finditer(r"(?<!\w)" + re.escape(alias) + r"(?!\w)", text, re.I)
+        ),
+        key=lambda h: (h[0], h[0] - h[1]),
+    )
+    out: list[tuple[int, int, str]] = []
+    for h in hits:
+        if not out or h[0] >= out[-1][1]:
+            out.append(h)
+    return out
+
+
+def resolve_private_addressees(
+    pack: dict,
+    text: str,
+    allowed_ids: list[str] | tuple[str, ...],
+    cue_re: re.Pattern,
+) -> tuple[list[str], bool]:
+    """Who a private beat (a whisper, a call, a text) is for, read from the line itself: (ids, explicit).
+
+    Explicit: the people named right after the cue ('ghé tai Khoa', 'thì thầm với Khoa và Vy',
+    'gọi điện cho Lan', 'nói nhỏ đủ cho Nem nghe'), or called by name in what is said ('"Khoa này, …"').
+    Implicit: the last person named before the cue in the same sentence ('kéo Khoa ra góc, thì thầm'),
+    unless they were only glanced at. ``allowed_ids`` may hold "user": here the player is one person
+    among the others, never the addressee by default."""
+    allowed = list(dict.fromkeys(allowed_ids))
+    if not allowed:
+        return [], False
+    raw = str(text or "")
+    narration = _strip_quotes(raw)
+    mentions = _person_mentions(pack, narration, allowed)
+    cues = list(cue_re.finditer(narration))
+
+    for cue in cues:
+        end = _CLAUSE_END_RE.search(narration, cue.end())
+        after = [h for h in mentions if cue.end() <= h[0] and (not end or h[0] < end.start())]
+        head = next(
+            (
+                i for i, h in enumerate(after)
+                if (_ADDRESS_GAP_RE.match(narration[cue.end():h[0]]) if i == 0 else _ADDRESS_LEAD_RE.search(narration[after[i - 1][1]:h[0]]))
+            ),
+            None,
+        )
+        if head is None:
+            continue
+        chain = [after[head]]
+        for nxt in [h for h in mentions if h[0] >= chain[0][1]]:
+            if not _ADDRESS_JOIN_RE.match(narration[chain[-1][1]:nxt[0]]):
+                break
+            chain.append(nxt)
+        return list(dict.fromkeys(h[2] for h in chain)), True
+
+    spans = [qm.group(0)[1:-1] for qm in _QUOTED_RE.finditer(raw)]
+    spans += [ln.lstrip()[1:] for ln in raw.splitlines() if ln.lstrip().startswith(">")]
+    for span in spans:
+        for seg in [span, *re.split(r"[.!?\n]+", span)]:
+            cleaned = _VOC_FILLER_RE.sub("", seg.strip())
+            called = (
+                _leading_vocative_chain(pack, cleaned, allowed, aliases=names.person_aliases)
+                or _trailing_vocative_chain(pack, cleaned, allowed, aliases=names.person_aliases)
+            )
+            if called:
+                return called, True
+
+    for cue in cues:
+        start = max(narration.rfind(c, 0, cue.start()) for c in ".!?\n") + 1
+        for h in reversed([h for h in mentions if start <= h[0] < cue.start()]):
+            if not _GLANCE_BEFORE_RE.search(narration[max(start, h[0] - 24):h[0]]):
+                return [h[2]], False
+    return [], False
 
 
 def strip_audience_phrases(text: str) -> str:
@@ -668,10 +771,12 @@ def compute_reception(
     if scope in ("targeted_only", "targeted_multi"):
         pool = [cid for cid in present_all if cid != actor_id]
         chosen = [cid for cid in targets if cid in pool]
+        if not chosen and actor_id != "user" and "user" in pool:
+            # A character's private word with no one else it can reach goes to the player beside them;
+            # one meant for another character stays between the two of them.
+            chosen = ["user"]
         if scope == "targeted_only":
             chosen = chosen[:1]
-        if actor_id != "user" and "user" in present_all and "user" not in chosen:
-            chosen = ["user"] + chosen
         witnesses = list(dict.fromkeys([actor_id] + chosen))
         if spec.get("watchable"):
             # Someone hidden right there watching these two sees and hears it all (they don't know).
@@ -698,6 +803,12 @@ def compute_reception(
         return witnesses, observers, (cue if observers else None)
 
     if scope == "call_plus_present":
+        frame = state.get("interaction_frame") or {}
+        on_players_speaker = frame.get("state_id") == "speakerphone_call" and actor_id in (frame.get("participants") or [])
+        if actor_id != "user" and not on_players_speaker:
+            # The character put their own phone on loudspeaker: the other end and everyone around them hear it.
+            remote = [cid for cid in targets if cid != actor_id][:1] or ["user"]
+            return list(dict.fromkeys([actor_id] + remote + present_all)), [], None
         remote = [cid for cid in targets if cid != actor_id] or [cid for cid in ch_npcs if cid != actor_id]
         # The loudspeaker is on the player's device, not in the remote caller's room.
         local = presence.co_located_npcs(pack, state)

@@ -247,11 +247,14 @@ def build_npc_reply_events(
     active_frame: dict | None = None,
     *,
     clock: dict | None = None,
+    addressees: list[str] | tuple[str, ...] = (),
 ) -> list[dict]:
-    """Create 1+ properly scoped NPC events preserving per-segment delivery_state, witnesses, and observers."""
+    """Create 1+ properly scoped NPC events preserving per-segment delivery_state, witnesses, and observers.
+
+    ``addressees`` = who the beat is for when the engine already knows (a director step's targets)."""
     st = presence.ensure_v3_state(pack, state)
     frame = active_frame or continuity.get_active_frame(pack, st)
-    segments = responder.segment_npc_reply_delivery(pack, st, speaker_id, text, frame)
+    segments = responder.segment_npc_reply_delivery(pack, st, speaker_id, text, frame, addressees=addressees)
     ent = (st.get("entities") or {}).get(speaker_id) or {}
     clk = copy.deepcopy(clock or st.get("clock") or {})
     events: list[dict] = []

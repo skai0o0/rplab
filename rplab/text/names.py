@@ -28,6 +28,17 @@ def char_aliases(pack: dict, cid: str) -> list[str]:
     return list(dict.fromkeys(a for a in aliases if a))
 
 
+def person_aliases(pack: dict, pid: str) -> list[str]:
+    """Every name someone in the scene answers to, the player ("user") included."""
+    if pid != "user":
+        return char_aliases(pack, pid)
+    user = pack.get("user") or {}
+    name = str(user.get("name") or "").strip()
+    parts = [p for p in name.split() if len(p) >= 2]
+    aliases = [name, *parts[-1:], *(str(a).strip() for a in user.get("aliases") or [] if isinstance(a, str))]
+    return list(dict.fromkeys(a for a in aliases if len(a) >= 2))
+
+
 def alias_position(pack: dict, text: str, cid: str) -> int | None:
     """Offset of the first whole-word mention of ``cid`` in ``text``, or None."""
     best: int | None = None

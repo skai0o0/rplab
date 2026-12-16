@@ -181,6 +181,34 @@ def hidden_from(state: dict, viewer: str, location_id: str | None) -> set[str]:
     return {w["id"] for w in live_watchers(state) if w["location_id"] == location_id and viewer in (w.get("watched") or [])}
 
 
+def live_side_scenes(state: dict) -> list[dict]:
+    """``state["side_scenes"]`` whose people are all still at the place.
+
+    A side scene is a private group of characters, without the player, at one place: two people who
+    took each other aside. It lives next to the player's own frame instead of replacing it."""
+    out = []
+    entities = state.get("entities") or {}
+    for sc in state.get("side_scenes") or []:
+        if not isinstance(sc, dict):
+            continue
+        ppl = [
+            c for c in sc.get("participants") or []
+            if (entities.get(c) or {}).get("location_id") == sc.get("location_id")
+            and not (entities.get(c) or {}).get("transit")
+        ]
+        if len(ppl) >= 2 and len(ppl) == len(sc.get("participants") or []):
+            out.append(sc)
+    return out
+
+
+def side_scene_partners(state: dict, cid: str) -> list[str]:
+    """The others in ``cid``'s live side scene: who a private word of theirs goes to by default."""
+    for sc in live_side_scenes(state):
+        if cid in (sc.get("participants") or []):
+            return [c for c in sc["participants"] if c != cid]
+    return []
+
+
 def start_watching(state: dict, watcher: str, location_id: str, watched: list[str]) -> None:
     rest = [w for w in (state.get("watchers") or []) if isinstance(w, dict) and w.get("id") != watcher]
     state["watchers"] = rest + [{"id": watcher, "location_id": location_id, "watched": [c for c in watched if c != watcher]}]

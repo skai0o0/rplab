@@ -1247,9 +1247,14 @@ def commit_v3_npc_reply(
         return turn_result, sync_legacy_fields(pack, st)
 
     # A scripted call or text is delivered to its other end by the engine, not guessed from the prose.
+    # A face-to-face step still tells who the beat is for, should the writer make it a whisper.
+    beat = decision.get("_script_beat") or {}
     reply_events = (
         scene_director.step_events(pack, st, speaker, text, decision.get("_script_beat"), clock=st.get("clock"))
-        or epistemic.build_npc_reply_events(pack, st, speaker, text, frame, clock=st.get("clock"))
+        or epistemic.build_npc_reply_events(
+            pack, st, speaker, text, frame, clock=st.get("clock"),
+            addressees=beat.get("targets") or () if beat.get("actor") == speaker else (),
+        )
     )
     non_thought_evs = [ev for ev in reply_events if ev.get("delivery_state") != "inner_thought"]
     last_ev = non_thought_evs[-1] if non_thought_evs else reply_events[-1]
@@ -1264,10 +1269,13 @@ def commit_v3_npc_reply(
     ended_call = last_state in continuity.CALL_STATES and lex.HANGUP_RE.search(
         names.strip_quotes(last_ev.get("text", "")),
     )
-    if ended_call or (
+    # Only someone in the player's private frame can end it: a third person speaking up in the room,
+    # or hanging up a call of their own, leaves the player's whisper or call as it was.
+    in_player_frame = speaker in (frame.get("participants") or [speaker])
+    if in_player_frame and (ended_call or (
         last_state == "public_room"
         and frame.get("state_id") in (*continuity.REMOTE_STATES, "private_whisper", "written_note", "nonverbal_signal")
-    ):
+    )):
         st["interaction_frame"] = {
             "state_id": "public_room",
             "participants": ["user"] + present_now,
@@ -1309,7 +1317,7 @@ def commit_v3_npc_reply(
             "participants": list(sticky_parts),
         }
     presence.prune_watchers(st, continuity.get_active_frame(pack, st))
-    scene_director.update_side_scenes(st, decision.get("_script_beat"))
+    scene_director.update_side_scenes(st, decision.get("_script_beat"), reply_events)
     entities = st.get("entities") or {}
     for cid in (pack.get("characters") or {}):
         ent = entities.get(cid)
