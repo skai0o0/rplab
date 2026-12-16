@@ -1,6 +1,7 @@
 """LLM streaming adapters (OpenAI-compatible, OpenRouter, Gemini, Vertex, agy-byom)."""
 
 import copy
+import hashlib
 import json
 import os
 import urllib.error
@@ -204,6 +205,14 @@ def build_openai_body(msgs, o):
             }
     elif o.get("provider") == "venice":
         body["stream_options"] = {"include_usage": True}
+        # Venice caches prompt prefixes per backend and, without a key, picks the backend from the
+        # first user message. Ours is the conversation, which grows every turn, so each call landed
+        # on a fresh backend and only ~6% of prompt tokens were ever cached. One key per session
+        # keeps a session's calls together, so the static world block and the shared history are
+        # read from cache ($0.05 instead of $0.12 per million for Gemma 4 31B).
+        sid = spend.current_session()
+        if sid:
+            body["prompt_cache_key"] = "rplab-" + hashlib.sha256(str(sid).encode("utf-8")).hexdigest()[:16]
         venice_params = {"include_venice_system_prompt": False}
         if r == "off":
             venice_params["disable_thinking"] = True

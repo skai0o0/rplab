@@ -54,6 +54,14 @@ def purpose(name: str) -> Iterator[None]:
         _purpose.reset(token)
 
 
+def current_purpose() -> str | None:
+    return _purpose.get()
+
+
+def current_session() -> str | None:
+    return _tag.get().get("session")
+
+
 def set_purpose(name: str) -> None:
     """Label the rest of the current context (a background worker running in its own copied context)."""
     _purpose.set(name)

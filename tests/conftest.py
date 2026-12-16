@@ -9,3 +9,13 @@ def _background_jobs_run_inline(monkeypatch):
 
     monkeypatch.setattr(v3_pipeline, "_in_background", lambda job: job())
     yield
+
+
+@pytest.fixture(autouse=True)
+def _no_endpoint_lookups(monkeypatch):
+    """OpenRouter JSON calls look up the model's endpoint list in a background thread. Tests never
+    reach the network for it; the routing tests patch the list in themselves."""
+    from rplab.providers import or_routing
+
+    monkeypatch.setattr(or_routing, "_fetch", lambda model, api_key: [])
+    yield

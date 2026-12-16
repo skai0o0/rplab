@@ -19,7 +19,7 @@ from rplab.domains.constants import (
 )
 from rplab.domains.pronouns import cast_by_id, user_name_of
 from rplab.domains.relationships import relationship_evidence
-from rplab.providers import llm, spend
+from rplab.providers import llm, or_routing, spend
 from rplab.storage import prompts
 from rplab import schemas as rpformat
 
@@ -307,7 +307,20 @@ def extract_json(api_key, model, system_prompt, user_text, max_tokens=500, reaso
         if "deepseek" in use_model.lower():
             # DeepSeek's JSON mode: guarantees parseable output (thinking mode ignores temperature anyway).
             body["response_format"] = {"type": "json_object"}
-        res = _post(OPENROUTER_CHAT_URL, or_key, body, timeout=90)
+        route = or_routing.provider_prefs(
+            use_model, or_key, purpose=spend.current_purpose(), reasoning=eff_reasoning != "off",
+            json_mode="response_format" in body, max_tokens=eff_max_tokens,
+        )
+        if route:
+            body["provider"] = route
+        try:
+            res = _post(OPENROUTER_CHAT_URL, or_key, body, timeout=90)
+        except RuntimeError as err:
+            # A routing preference must never cost a turn: if OpenRouter refuses it, ask without it.
+            if not route or not str(err).startswith(("HTTP 400", "HTTP 404")):
+                raise
+            body.pop("provider", None)
+            res = _post(OPENROUTER_CHAT_URL, or_key, body, timeout=90)
         cost = float((res.get("usage") or {}).get("cost") or 0)
         choice0 = (res.get("choices") or [{}])[0]
         retry = None
@@ -348,6 +361,8 @@ def extract_json(api_key, model, system_prompt, user_text, max_tokens=500, reaso
             "temperature": 0.1,
             "max_tokens": eff_max_tokens,
             "venice_parameters": venice_params,
+            # Same system prompt for every call of one purpose: keep them on one Venice backend so it is cached.
+            "prompt_cache_key": f"rplab-{spend.current_purpose() or 'json'}",
         }
         if eff_reasoning not in ("off", "auto"):
             body["reasoning_effort"] = eff_reasoning
