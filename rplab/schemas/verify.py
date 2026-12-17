@@ -81,8 +81,12 @@ class VerifyCollector:
 
 
 def _check_voice(voice: dict, col: VerifyCollector, label: str, at: str) -> None:
-    ip = ((voice.get("modes") or {}).get("in_person") or {})
-    for idx, raw_t in enumerate(ip.get("tics") or []):
+    if not isinstance(voice, dict):
+        return
+    modes = voice.get("modes") if isinstance(voice.get("modes"), dict) else {}
+    ip = modes.get("in_person") if isinstance(modes.get("in_person"), dict) else {}
+    raw_tics = ip.get("tics") if isinstance(ip.get("tics"), list) else []
+    for idx, raw_t in enumerate(raw_tics):
         t = str(raw_t).strip().strip('"')
         if ELLIPSIS.search(t[:1] + t[-3:]):
             col.warn(
@@ -93,7 +97,8 @@ def _check_voice(voice: dict, col: VerifyCollector, label: str, at: str) -> None
                 suggestion="Cắt dấu ... ở đầu/cuối câu cửa miệng.",
                 fix={"label": "Cắt dấu ... ở câu cửa miệng", "op": "strip_tic_ellipsis", "at": at, "index": idx},
             )
-    samples = [str(x) for x in ip.get("samples") or []]
+    raw_samples = ip.get("samples") if isinstance(ip.get("samples"), list) else []
+    samples = [str(x) for x in raw_samples]
     if sum(len(ELLIPSIS.findall(x)) for x in samples) > 1:
         col.warn(
             "voice_sample_ellipsis_count",
@@ -124,7 +129,7 @@ def _check_voice(voice: dict, col: VerifyCollector, label: str, at: str) -> None
     if clash:
         hits = sorted({
             m.group(1).lower()
-            for x in samples + [str(t) for t in ip.get("tics") or []]
+            for x in samples + [str(t) for t in raw_tics]
             for m in clash.finditer(x)
         })
         if hits:
@@ -138,13 +143,13 @@ def _check_voice(voice: dict, col: VerifyCollector, label: str, at: str) -> None
 
 
 def _check_char_into(c: dict, col: VerifyCollector, *, where: str = "", at: str = "char") -> None:
-    p = where or str(c.get("id") or "?")
+    p = where or str((c.get("id") if isinstance(c, dict) else None) or "?")
     if not isinstance(c, dict):
         col.err("char_not_object", f"{p}: dữ liệu nhân vật phải là object JSON.", at=at)
         return
     try:
         validate_char_v2(c)
-    except FormatError as exc:
+    except (FormatError, TypeError, AttributeError) as exc:
         msg = str(exc)
         fix = None
         if "fictional" in msg:
@@ -154,7 +159,8 @@ def _check_char_into(c: dict, col: VerifyCollector, *, where: str = "", at: str 
         col.err("char_schema", f"{p}: {msg}", at=at, fix=fix)
         return
 
-    meta, core = c.get("meta") or {}, c.get("core") or {}
+    meta = c.get("meta") if isinstance(c.get("meta"), dict) else {}
+    core = c.get("core") if isinstance(c.get("core"), dict) else {}
     age = meta.get("age")
     if not isinstance(age, int) or isinstance(age, bool):
         col.warn(
@@ -171,7 +177,7 @@ def _check_char_into(c: dict, col: VerifyCollector, *, where: str = "", at: str 
             field="meta.age",
         )
 
-    one_liner = core.get("one_liner") or ""
+    one_liner = str(core.get("one_liner") or "")
     if len(one_liner) > 140:
         col.warn(
             "char_one_liner_len",
@@ -188,9 +194,12 @@ def _check_char_into(c: dict, col: VerifyCollector, *, where: str = "", at: str 
             field="meta.aliases",
         )
 
-    modes = (c.get("voice") or {}).get("modes") or {}
+    voice = c.get("voice") if isinstance(c.get("voice"), dict) else {}
+    modes = voice.get("modes") if isinstance(voice.get("modes"), dict) else {}
     for mode in ("in_person", "texting"):
-        n = len((modes.get(mode) or {}).get("samples") or [])
+        m_obj = modes.get(mode) if isinstance(modes.get(mode), dict) else {}
+        s_list = m_obj.get("samples") if isinstance(m_obj.get("samples"), list) else []
+        n = len(s_list)
         if n < 3:
             col.warn(
                 "voice_samples_count",
@@ -198,9 +207,9 @@ def _check_char_into(c: dict, col: VerifyCollector, *, where: str = "", at: str 
                 at=at,
                 field=f"voice.modes.{mode}.samples",
             )
-    _check_voice(c.get("voice") or {}, col, p, at)
+    _check_voice(voice, col, p, at)
 
-    mods = c.get("modules") or []
+    mods = c.get("modules") if isinstance(c.get("modules"), list) else []
     if len(mods) > 3:
         col.warn(
             "char_modules_count",
@@ -218,7 +227,7 @@ def _check_char_into(c: dict, col: VerifyCollector, *, where: str = "", at: str 
             col.err("module_id_invalid", f"{p}.modules[{mid}]: id chỉ gồm a-z, 0-9, _", at=at, field="modules")
         if mids.count(mid) > 1:
             col.err("module_id_dup", f"{p}.modules: trùng id {mid}", at=at, field="modules")
-        content = m.get("content") or ""
+        content = str(m.get("content") or "")
         if len(content) > 300:
             col.warn(
                 "module_content_len",
@@ -246,17 +255,21 @@ def _check_char_into(c: dict, col: VerifyCollector, *, where: str = "", at: str 
 def verify_char(c: dict) -> dict[str, Any]:
     """Validate and voice-lint a standalone ``char-v2`` character card."""
     col = VerifyCollector()
-    _check_char_into(c, col, where=str((c or {}).get("id") or "?"), at="general")
-    core = (c or {}).get("core") or {}
-    voice = (c or {}).get("voice") or {}
-    ip = (voice.get("modes") or {}).get("in_person") or {}
-    mods = (c or {}).get("modules") or []
+    cd = c if isinstance(c, dict) else {}
+    _check_char_into(c, col, where=str(cd.get("id") or "?"), at="general")
+    core = cd.get("core") if isinstance(cd.get("core"), dict) else {}
+    voice = cd.get("voice") if isinstance(cd.get("voice"), dict) else {}
+    modes = voice.get("modes") if isinstance(voice.get("modes"), dict) else {}
+    ip = modes.get("in_person") if isinstance(modes.get("in_person"), dict) else {}
+    mods = cd.get("modules") if isinstance(cd.get("modules"), list) else []
+    pers = core.get("personality") if isinstance(core.get("personality"), list) else []
+    samples = ip.get("samples") if isinstance(ip.get("samples"), list) else []
     profile_text = "\n".join([
         str(core.get("one_liner") or ""),
-        "\n".join(str(x) for x in (core.get("personality") or [])),
+        "\n".join(str(x) for x in pers),
         str(core.get("values") or ""),
         str(voice.get("tone") or ""),
-        "\n".join(str(x) for x in (ip.get("samples") or [])),
+        "\n".join(str(x) for x in samples),
     ])
     stats = {
         "modules": len(mods),
@@ -272,26 +285,53 @@ def verify_world(w: dict) -> dict[str, Any]:
         col.err("world_not_object", "Thế giới phải là một object JSON.", at="general")
         return col.report()
 
-    cast = w.get("cast") or []
-    chars_map = w.get("characters") or {}
+    raw_cast = w.get("cast")
+    if raw_cast is not None and not isinstance(raw_cast, list):
+        col.err("world_cast_type", "cast phải là mảng danh sách nhân vật.", at="chars")
+        cast: list[Any] = []
+    else:
+        cast = raw_cast or []
+
+    raw_chars = w.get("characters")
+    if raw_chars is not None and not isinstance(raw_chars, dict):
+        col.err("world_characters_type", "characters phải là object map {char_id: char_v2}.", at="chars")
+        chars_map: dict[str, Any] = {}
+    else:
+        chars_map = raw_chars or {}
+
+    raw_locs = w.get("locations")
+    if raw_locs is not None and not isinstance(raw_locs, dict):
+        col.err("world_locations_type", "locations phải là object map {loc_id: {...}}.", at="places")
+        locs: dict[str, Any] = {}
+    else:
+        locs = raw_locs or {}
+
+    raw_lore = w.get("lore")
+    if raw_lore is not None and not isinstance(raw_lore, list):
+        col.err("world_lore_type", "lore phải là mảng danh sách mục lore.", at="lore")
+        lore_list: list[Any] = []
+    else:
+        lore_list = raw_lore or []
+
     cast_index = {c.get("char_id"): i for i, c in enumerate(cast) if isinstance(c, dict) and c.get("char_id")}
 
-    if isinstance(chars_map, dict):
-        for cid, c in chars_map.items():
-            if isinstance(c, dict):
-                at = f"char:{cast_index[cid]}" if cid in cast_index else "chars"
-                _check_char_into(c, col, where=f"characters.{cid}", at=at)
-                if c.get("id") and c["id"] != cid:
-                    col.err(
-                        "char_id_key_mismatch",
-                        f"characters.{cid}: id bên trong là {c['id']}, phải trùng khóa",
-                        at=at,
-                        field="id",
-                    )
+    for cid, c in chars_map.items():
+        if isinstance(c, dict):
+            at = f"char:{cast_index[cid]}" if cid in cast_index else "chars"
+            _check_char_into(c, col, where=f"characters.{cid}", at=at)
+            if c.get("id") and c["id"] != cid:
+                col.err(
+                    "char_id_key_mismatch",
+                    f"characters.{cid}: id bên trong là {c['id']}, phải trùng khóa",
+                    at=at,
+                    field="id",
+                )
+        else:
+            col.err("char_not_object", f"characters.{cid}: phải là object JSON.", at="chars")
 
     try:
         pack, warnings = load_world(w)
-    except FormatError as exc:
+    except (FormatError, ValueError, TypeError, KeyError, AttributeError) as exc:
         col.err("world_load_error", str(exc), at="general")
         pack, warnings = None, []
     for x in warnings:
@@ -305,10 +345,14 @@ def verify_world(w: dict) -> dict[str, Any]:
             field="meta.name",
             fix={"label": "Chuẩn hóa id thế giới", "op": "slugify_world_id", "at": "general"},
         )
-    if not str((w.get("meta") or {}).get("name") or "").strip():
+    meta = w.get("meta") if isinstance(w.get("meta"), dict) else {}
+    if w.get("meta") is not None and not isinstance(w.get("meta"), dict):
+        col.err("world_meta_type", "meta phải là object JSON.", at="general")
+    if not str(meta.get("name") or "").strip():
         col.err("world_missing_name", "Thế giới chưa có tên.", at="general", field="meta.name")
 
-    style_txt = (w.get("rules") or {}).get("writing_style") or ""
+    rules = w.get("rules") if isinstance(w.get("rules"), dict) else {}
+    style_txt = str(rules.get("writing_style") or "")
     if len(style_txt) > 500:
         col.warn(
             "world_writing_style_len",
@@ -317,7 +361,6 @@ def verify_world(w: dict) -> dict[str, Any]:
             field="rules.writing_style",
         )
 
-    locs = w.get("locations") or {}
     if not locs:
         col.err("world_no_locations", "Chưa có địa điểm nào.", at="places")
     if len(locs) > 20:
@@ -326,11 +369,11 @@ def verify_world(w: dict) -> dict[str, Any]:
             f"locations có {len(locs)} nơi; 5–15 nơi cảnh thật sự diễn ra là đủ, engine tự tạo nơi mới khi cần",
             at="places",
         )
-    if len(w.get("lore") or []) > 8:
-        col.warn("world_lore_count", f"lore có {len(w['lore'])} mục; thường 2–6 mục là đủ", at="lore")
+    if len(lore_list) > 8:
+        col.warn("world_lore_count", f"lore có {len(lore_list)} mục; thường 2–6 mục là đủ", at="lore")
 
     if locs:
-        roots = [k for k, v in locs.items() if not (v or {}).get("parent")]
+        roots = [str(k) for k, v in locs.items() if not (v if isinstance(v, dict) else {}).get("parent")]
         if len(roots) != 1:
             col.err(
                 "world_location_roots",
@@ -338,21 +381,22 @@ def verify_world(w: dict) -> dict[str, Any]:
                 at="places",
             )
 
-    lore_ids = {e.get("id") for e in (w.get("lore") or []) if isinstance(e, dict)}
+    lore_ids = {e.get("id") for e in lore_list if isinstance(e, dict)}
     for lid, node in locs.items():
         node = node if isinstance(node, dict) else {}
-        if not ID_RE.match(lid):
+        if not isinstance(lid, str) or not ID_RE.match(lid):
             col.err("loc_id_invalid", f"locations.{lid}: id chỉ gồm a-z, 0-9, _", at="places")
         par = node.get("parent")
-        if par and par not in locs:
+        if par and (not isinstance(par, str) or par not in locs):
             col.err("loc_parent_missing", f"locations.{lid}.parent: {par} không tồn tại", at="places")
         seen, cur = set(), lid
-        while cur and cur in locs and cur not in seen:
+        while isinstance(cur, str) and cur in locs and cur not in seen:
             seen.add(cur)
-            cur = (locs[cur] or {}).get("parent")
+            cur_node = locs[cur]
+            cur = cur_node.get("parent") if isinstance(cur_node, dict) else None
         if cur in seen:
             col.err("loc_parent_cycle", f"locations.{lid}: parent tạo thành vòng lặp", at="places")
-        tags = node.get("tags") or []
+        tags = node.get("tags") if isinstance(node.get("tags"), list) else []
         if "public" in tags and "private_possible" in tags:
             col.warn(
                 "loc_public_private_clash",
@@ -361,13 +405,15 @@ def verify_world(w: dict) -> dict[str, Any]:
                 suggestion="Gỡ nhãn public nếu muốn cho phép xưng hô riêng tư tại đây.",
                 fix={"label": "Gỡ nhãn public", "op": "remove_public_tag", "at": "places", "location_id": lid},
             )
-        for x in node.get("lore_ids") or []:
-            if x not in lore_ids:
+        lore_refs = node.get("lore_ids") if isinstance(node.get("lore_ids"), list) else []
+        for x in lore_refs:
+            if not isinstance(x, str) or x not in lore_ids:
                 col.err("loc_lore_missing", f"locations.{lid}.lore_ids: {x} không có trong lore", at="places")
         for kind in ("adjacent", "routes"):
-            for e in node.get(kind) or []:
+            edges_list = node.get(kind) if isinstance(node.get(kind), list) else []
+            for e in edges_list:
                 to = e.get("to") if isinstance(e, dict) else e
-                if to not in locs:
+                if not isinstance(to, str) or to not in locs:
                     col.err("loc_link_missing", f"locations.{lid}.{kind}: {to} không tồn tại", at="places")
                 if kind == "adjacent" and isinstance(e, dict) and e.get("barrier") and e["barrier"] not in BARRIER_POOL:
                     col.err(
@@ -376,9 +422,10 @@ def verify_world(w: dict) -> dict[str, Any]:
                         at="places",
                     )
 
-    ids = [e.get("id") for e in (w.get("lore") or []) if isinstance(e, dict)]
-    for e in w.get("lore") or []:
+    ids = [e.get("id") for e in lore_list if isinstance(e, dict)]
+    for idx_l, e in enumerate(lore_list):
         if not isinstance(e, dict):
+            col.err("lore_not_object", f"lore[{idx_l}]: phải là object JSON", at="lore")
             continue
         eid = e.get("id") or "?"
         if ids.count(eid) > 1:
@@ -386,24 +433,25 @@ def verify_world(w: dict) -> dict[str, Any]:
         act = e.get("activation") or ("keyword" if e.get("keys") else "director")
         if act == "keyword" and not e.get("keys"):
             col.err("lore_missing_keys", f"lore[{eid}]: activation keyword nhưng không có keys", at="lore")
-        if act == "director" and not (e.get("when") or "").strip():
+        if act == "director" and not str(e.get("when") or "").strip():
             col.warn("lore_missing_when", f"lore[{eid}]: activation director nên có when (câu hỏi Decision dùng để bật)", at="lore")
 
     if not cast:
         col.err("world_no_cast", "Chưa có nhân vật nào.", at="chars")
 
-    people = set(chars_map) | {c.get("char_id") for c in cast if isinstance(c, dict)}
+    people = set(chars_map) | {c.get("char_id") for c in cast if isinstance(c, dict) and isinstance(c.get("char_id"), str)}
     for idx, c in enumerate(cast):
         if not isinstance(c, dict):
+            col.err("cast_not_object", f"cast[{idx}]: phải là object JSON", at="chars")
             continue
         cid = c.get("char_id")
         at = f"char:{idx}"
         sl = c.get("start_location")
         if not sl:
             col.warn("cast_missing_start_loc", f"cast.{cid}: chưa có start_location", at=at, field="start_location")
-        elif sl not in locs:
+        elif not isinstance(sl, str) or sl not in locs:
             col.err("cast_invalid_start_loc", f"cast.{cid}.start_location: {sl} không tồn tại", at=at, field="start_location")
-        if len((c.get("goal") or "").split()) > 25:
+        if len(str(c.get("goal") or "").split()) > 25:
             col.warn("cast_goal_len", f"cast.{cid}.goal: nên là 1 câu ngắn (việc nền dễ gác lại)", at=at, field="goal")
         sched = c.get("schedule_hint")
         if sched is not None and not isinstance(sched, dict):
@@ -411,29 +459,50 @@ def verify_world(w: dict) -> dict[str, Any]:
         for slot, loc in (sched.items() if isinstance(sched, dict) else ()):
             if slot not in SCHEDULE_SLOTS:
                 col.err("cast_schedule_slot", f"cast.{cid}.schedule_hint.{slot}: buổi chỉ là morning, afternoon, evening, night", at=at, field="schedule_hint")
-            elif loc not in locs:
+            elif not isinstance(loc, str) or loc not in locs:
                 col.err("cast_schedule_loc", f"cast.{cid}.schedule_hint.{slot}: {loc} không tồn tại", at=at, field="schedule_hint")
-        for s in c.get("secrets") or []:
+        raw_secrets = c.get("secrets")
+        if raw_secrets is not None and not isinstance(raw_secrets, list):
+            col.err("secret_type_invalid", f"cast.{cid}.secrets: phải là danh sách object", at=at, field="secrets")
+            raw_secrets = []
+        for s_idx, s in enumerate(raw_secrets or []):
+            if not isinstance(s, dict):
+                col.err("secret_not_object", f"cast.{cid}.secrets[{s_idx}]: phải là object {{id, text, known_by, reveal_when}}", at=at, field="secrets")
+                continue
             if not s.get("known_by"):
                 col.err("secret_missing_known_by", f"cast.{cid}.secrets[{s.get('id')}]: thiếu known_by", at=at, field="secrets")
             if not s.get("reveal_when"):
                 col.warn("secret_missing_reveal_when", f"cast.{cid}.secrets[{s.get('id')}]: thiếu reveal_when", at=at, field="secrets")
 
     allowed = people | {"user", "all"}
-    for a, row in ((w.get("relationships") or {}).get("edges") or {}).items():
+    rel = w.get("relationships") if isinstance(w.get("relationships"), dict) else {}
+    raw_edges = rel.get("edges")
+    if raw_edges is not None and not isinstance(raw_edges, dict):
+        col.err("rel_edges_type", "relationships.edges phải là object map {<src>: {<dst>: {...}}}.", at="rel")
+        edges_map: dict[str, Any] = {}
+    else:
+        edges_map = raw_edges or {}
+    for a, row in edges_map.items():
         if a not in allowed:
             col.err("rel_src_unknown", f"relationships.edges.{a}: không phải nhân vật hay user", at="rel")
-        for b, edge in (row or {}).items():
+        if not isinstance(row, dict):
+            col.err("rel_row_not_object", f"relationships.edges.{a}: phải là object map", at="rel")
+            continue
+        for b, edge in row.items():
             if b not in allowed:
                 col.err("rel_dst_unknown", f"relationships.edges.{a}.{b}: không phải nhân vật hay user", at="rel")
-            tag = str((edge or {}).get("tag") or "")
+            if not isinstance(edge, dict):
+                col.err("rel_edge_not_object", f"relationships.edges.{a}.{b}: phải là object JSON", at="rel")
+                continue
+            tag = str(edge.get("tag") or "")
             if len(tag) > 140:
                 col.warn(
                     "rel_tag_len",
                     f"relationships.edges.{a}.{b}.tag dài {len(tag)} ký tự; tag hiện ở mọi lượt hai người có mặt, giữ một câu ngắn",
                     at="rel",
                 )
-            if not ((edge or {}).get("default") or {}).get("ref_3rd"):
+            d_obj = edge.get("default") if isinstance(edge.get("default"), dict) else {}
+            if not d_obj.get("ref_3rd"):
                 col.warn(
                     "rel_missing_ref3rd",
                     f"relationships.edges.{a}.{b}: thiếu default.ref_3rd",
@@ -441,17 +510,20 @@ def verify_world(w: dict) -> dict[str, Any]:
                     fix={"label": "Điền tự động ref_3rd", "op": "fill_ref_3rd", "at": "rel", "src": a, "dst": b},
                 )
 
-    for f in w.get("initial_facts") or []:
+    facts = w.get("initial_facts") if isinstance(w.get("initial_facts"), list) else []
+    for f in facts:
         if not isinstance(f, dict):
+            col.err("init_fact_not_object", "initial_facts: mỗi mục phải là object JSON", at="opening")
             continue
-        if len((f.get("text") or "").split()) >= 25:
+        if len(str(f.get("text") or "").split()) >= 25:
             col.warn("init_fact_len", f"initial_facts[{f.get('id')}]: text nên dưới 25 từ", at="opening")
-        for k in f.get("known_by") or []:
-            if k not in allowed:
+        kb_list = f.get("known_by") if isinstance(f.get("known_by"), list) else []
+        for k in kb_list:
+            if not isinstance(k, str) or k not in allowed:
                 col.err("init_fact_known_by", f"initial_facts[{f.get('id')}].known_by: {k} không tồn tại", at="opening")
 
-    op = w.get("opening") or {}
-    if op.get("user_start_location") and op["user_start_location"] not in locs:
+    op = w.get("opening") if isinstance(w.get("opening"), dict) else {}
+    if op.get("user_start_location") and (not isinstance(op["user_start_location"], str) or op["user_start_location"] not in locs):
         col.err("opening_loc_missing", f"opening.user_start_location: {op['user_start_location']} không tồn tại", at="opening")
     elif not op.get("user_start_location"):
         col.warn("opening_loc_empty", "Chưa chọn vị trí bắt đầu của người chơi.", at="opening")
@@ -467,14 +539,14 @@ def verify_world(w: dict) -> dict[str, Any]:
             col.err("world_bootstrap_error", f"Không tạo được phiên từ world này: {exc}", at="general")
 
     const_lore_tokens = sum(
-        _est_tokens(e.get("content") or "")
-        for e in (w.get("lore") or [])
+        _est_tokens(str(e.get("content") or ""))
+        for e in lore_list
         if isinstance(e, dict) and e.get("activation") == "constant"
     )
     stats = {
         "chars": len(cast),
         "locations": len(locs),
-        "lore_count": len(w.get("lore") or []),
+        "lore_count": len(lore_list),
         "est_always_lore_tokens": const_lore_tokens,
     }
     return col.report(stats)

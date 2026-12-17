@@ -254,6 +254,25 @@ export const api = {
     post('/v4/creator/preview', body).then(r => json<Record<string, any>>(r)),
   creatorAssist: (body: Record<string, unknown>) =>
     post('/v4/creator/assist', body).then(r => json<Record<string, any>>(r)),
+  creatorAssistStream: async (
+    body: Record<string, unknown>,
+    onPhase?: (label: string) => void,
+    signal?: AbortSignal,
+  ): Promise<Record<string, any>> => {
+    let result: Record<string, any> | null = null;
+    await streamSse(
+      '/v4/creator/assist-stream',
+      body,
+      ev => {
+        if (ev.type === 'phase' && ev.label) onPhase?.(String(ev.label));
+        else if (ev.type === 'done' && ev.result) result = ev.result as Record<string, any>;
+        else if (ev.type === 'error') throw new ApiError(String(ev.text || 'Lỗi tạo bằng AI.'), 400);
+      },
+      { signal },
+    );
+    if (!result) throw new ApiError('Server không trả về kết quả từ AI.', 500);
+    return result;
+  },
   lore4SaveBook: async (book: unknown, prevId?: string) => {
     const res = await post('/v4/lore4/save-book', { book, ...(prevId ? { prev_id: prevId } : {}) });
     const body = await res.json().catch(() => null);

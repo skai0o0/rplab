@@ -43,7 +43,7 @@ export function Studio({
   const [worlds, setWorlds] = useState<LibraryItemMeta[]>([]);
   const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState('');
-  const [flash, setFlash] = useState('');
+  const [flash, setFlash] = useState<{ text: string; error?: boolean } | null>(null);
 
   // Active editing state
   const [active, setActive] = useState<LibraryItem | null>(null);
@@ -56,6 +56,7 @@ export function Studio({
   const [inspOpen, setInspOpen] = useState(false);
   const [report, setReport] = useState<VerifyReport | null>(null);
   const [playBusy, setPlayBusy] = useState(false);
+  const [playWorldId, setPlayWorldId] = useState('');
 
   // Brief modal for AI creation straight from Shelf
   const [aiModalKind, setAiModalKind] = useState<'char' | 'world' | null>(null);
@@ -65,6 +66,8 @@ export function Studio({
   const [aiSelectedChars, setAiSelectedChars] = useState<string[]>([]);
   const [aiNsfw, setAiNsfw] = useState(false);
   const [aiBusy, setAiBusy] = useState(false);
+  const [aiErr, setAiErr] = useState('');
+  const [aiPhase, setAiPhase] = useState('');
   const reduce = useReducedMotion();
   const wideStudio = useMedia(STUDIO_DOCK_QUERY);
 
@@ -73,32 +76,49 @@ export function Studio({
   const fileRef = useRef<HTMLInputElement>(null);
   const worldCharFileRef = useRef<HTMLInputElement>(null);
 
+  const showFlash = useCallback((text: string, error = false) => {
+    setFlash(text ? { text, error } : null);
+  }, []);
+
+  const openAiModal = useCallback((kind: 'char' | 'world') => {
+    setAiErr('');
+    setAiPhase('');
+    setAiModalKind(kind);
+  }, []);
+
+  const closeAiModal = useCallback(() => {
+    if (aiBusy) return;
+    setAiErr('');
+    setAiPhase('');
+    setAiModalKind(null);
+  }, [aiBusy]);
+
   const loadLibrary = useCallback(async () => {
     try {
       const [cList, wList] = await Promise.all([api.libraryList('char'), api.libraryList('world')]);
       setChars(cList);
       setWorlds(wList);
     } catch (e) {
-      setFlash((e as Error).message);
+      showFlash((e as Error).message, true);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [showFlash]);
 
   useEffect(() => { loadLibrary(); }, [loadLibrary]);
 
   useEffect(() => {
     if (!flash) return;
-    const t = window.setTimeout(() => setFlash(''), 5500);
+    const t = window.setTimeout(() => setFlash(null), flash.error ? 8000 : 5500);
     return () => clearTimeout(t);
   }, [flash]);
 
   useEffect(() => {
     if (!aiModalKind) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !aiBusy) setAiModalKind(null); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !aiBusy) closeAiModal(); };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [aiModalKind, aiBusy]);
+  }, [aiModalKind, aiBusy, closeAiModal]);
 
   const runVerify = useCallback(async (kind: 'char' | 'world', payload: World) => {
     try {
@@ -119,9 +139,9 @@ export function Studio({
       setTick(v => v + 1);
       runVerify(item.kind, norm);
     } catch (e) {
-      setFlash((e as Error).message);
+      showFlash((e as Error).message, true);
     }
-  }, [runVerify]);
+  }, [runVerify, showFlash]);
 
   useEffect(() => {
     if (initialEditId) {
@@ -169,7 +189,7 @@ export function Studio({
     if (saveTimer.current) clearTimeout(saveTimer.current);
     flushSave(active.id, norm);
     runVerify(active.kind, norm);
-    if (label) setFlash(label);
+    if (label) showFlash(label);
   };
 
   const createBlank = async (kind: 'char' | 'world') => {
@@ -179,7 +199,7 @@ export function Studio({
       await loadLibrary();
       await openItem(item.id);
     } catch (e) {
-      setFlash((e as Error).message);
+      showFlash((e as Error).message, true);
     }
   };
 
@@ -187,9 +207,9 @@ export function Studio({
     try {
       const item = await api.libraryCreate({ clone_from: id });
       await loadLibrary();
-      setFlash(`Đã nhân bản “${item.name}”.`);
+      showFlash(`Đã nhân bản “${item.name}”.`);
     } catch (e) {
-      setFlash((e as Error).message);
+      showFlash((e as Error).message, true);
     }
   };
 
@@ -200,7 +220,7 @@ export function Studio({
       if (active?.id === item.id) setActive(null);
       await loadLibrary();
     } catch (e) {
-      setFlash((e as Error).message);
+      showFlash((e as Error).message, true);
     }
   };
 
@@ -221,10 +241,10 @@ export function Studio({
         }
         await loadLibrary();
         setShelfTab(res.kind);
-        setFlash(`Đã nhập ${res.kind === 'char' ? 'nhân vật' : 'thế giới'} “${item.name}”.`);
+        showFlash(`Đã nhập ${res.kind === 'char' ? 'nhân vật' : 'thế giới'} “${item.name}”.`);
         await openItem(item.id);
       } catch (e) {
-        setFlash(`${f.name}: ${(e as Error).message}`);
+        showFlash(`${f.name}: ${(e as Error).message}`, true);
       }
     }
     if (fileRef.current) fileRef.current.value = '';
@@ -237,7 +257,7 @@ export function Studio({
         const buf = await f.arrayBuffer();
         const res = await api.libraryImport(buf, false);
         if (res.kind !== 'char') {
-          setFlash(`${f.name}: không phải file nhân vật.`);
+          showFlash(`${f.name}: không phải file nhân vật.`, true);
           continue;
         }
         const v2 = normalizeChar(res.item.data);
@@ -255,9 +275,9 @@ export function Studio({
           }
           Object.assign(x, normalize(x));
         });
-        setFlash(`Đã thêm ${v2.meta?.name || v2.id} vào thế giới.`);
+        showFlash(`Đã thêm ${v2.meta?.name || v2.id} vào thế giới.`);
       } catch (e) {
-        setFlash(`${f.name}: ${(e as Error).message}`);
+        showFlash(`${f.name}: ${(e as Error).message}`, true);
       }
     }
     if (worldCharFileRef.current) worldCharFileRef.current.value = '';
@@ -271,7 +291,7 @@ export function Studio({
       setShelfTab('world');
       await openItem(item.id);
     } catch (e) {
-      setFlash((e as Error).message);
+      showFlash((e as Error).message, true);
     }
   };
 
@@ -279,32 +299,46 @@ export function Studio({
     e.preventDefault();
     if (!aiModalKind || !aiBrief.trim()) return;
     setAiBusy(true);
+    setAiErr('');
+    setAiPhase(aiModalKind === 'char' ? 'Đang kết nối AI tạo nhân vật…' : 'Đang kết nối AI dựng thế giới…');
     try {
       let data: Record<string, any>;
       let rep: VerifyReport;
       let cost = 0;
+      let repairNote = '';
       if (aiModalKind === 'char') {
-        const r = await api.creatorAssist({ action: 'draft_char', brief: aiBrief, dialect: aiDialect, nsfw: aiNsfw, prefer_model: 'logic' });
+        const r = await api.creatorAssistStream(
+          { action: 'draft_char', brief: aiBrief, dialect: aiDialect, nsfw: aiNsfw, prefer_model: 'logic' },
+          setAiPhase,
+        );
         data = r.char as Record<string, any>;
         rep = r.report as VerifyReport;
         cost = Number(r.cost || 0);
+        if (r.repair_error) repairNote = ' · lượt tự sửa bỏ qua, bạn có thể xem chi tiết ở tab Kiểm';
       } else {
-        const r = await api.creatorAssist({ action: 'draft_world', brief: aiBrief, char_ids: aiSelectedChars, char_count: aiCharCount, nsfw: aiNsfw, prefer_model: 'logic' });
+        const r = await api.creatorAssistStream(
+          { action: 'draft_world', brief: aiBrief, char_ids: aiSelectedChars, char_count: aiCharCount, nsfw: aiNsfw, prefer_model: 'logic' },
+          setAiPhase,
+        );
         data = r.world as Record<string, any>;
         rep = r.report as VerifyReport;
         cost = Number(r.cost || 0);
+        if (r.repair_error) repairNote = ' · lượt tự sửa bỏ qua, bạn có thể xem chi tiết ở tab Kiểm';
       }
+      setAiPhase('Đang lưu vào thư viện…');
       const saved = await api.libraryCreate({ kind: aiModalKind, data });
       setAiModalKind(null);
       setAiBrief('');
+      setAiErr('');
       await loadLibrary();
       setShelfTab(aiModalKind);
       await openItem(saved.id);
-      setFlash(`Đã tạo bằng AI (${rep.errors.length} lỗi, ${rep.warnings.length} cảnh báo${cost ? `, $${cost.toFixed(4)}` : ''}).`);
+      showFlash(`Đã tạo bằng AI (${rep.errors.length} lỗi, ${rep.warnings.length} cảnh báo${cost ? `, $${cost.toFixed(4)}` : ''}${repairNote}).`);
     } catch (err) {
-      setFlash((err as Error).message);
+      setAiErr((err as Error).message || 'Không tạo được bằng AI.');
     } finally {
       setAiBusy(false);
+      setAiPhase('');
     }
   };
 
@@ -314,7 +348,7 @@ export function Studio({
     if (errs.length) {
       setInspTab('verify');
       setInspOpen(true);
-      setFlash('Còn lỗi trong thế giới, hãy sửa trước khi chơi.');
+      showFlash('Còn lỗi trong thế giới, hãy sửa trước khi chơi.', true);
       return;
     }
     setPlayBusy(true);
@@ -323,7 +357,7 @@ export function Studio({
       const r = await api.loadWorld(dataRef.current);
       await onPlayWorld(r.pack, dataRef.current.meta?.name || 'Thế giới mới');
     } catch (e) {
-      setFlash((e as Error).message);
+      showFlash((e as Error).message, true);
     } finally {
       setPlayBusy(false);
     }
@@ -348,9 +382,9 @@ export function Studio({
       await loadLibrary();
       setShelfTab('world');
       await openItem(created.id);
-      setFlash('Đã tạo World mới từ Card này.');
+      showFlash('Đã tạo World mới từ Card này.');
     } catch (e) {
-      setFlash((e as Error).message);
+      showFlash((e as Error).message, true);
     }
   };
 
@@ -443,14 +477,14 @@ export function Studio({
           <AnimatePresence>
             {flash && (
               <motion.p
-                className="system-note st-flash"
-                role="status"
+                className={`system-note st-flash${flash.error ? ' error' : ''}`}
+                role={flash.error ? 'alert' : 'status'}
                 initial={{ opacity: 0, y: -6 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -6 }}
                 transition={{ duration: 0.16 }}
               >
-                {flash}
+                {flash.text}
               </motion.p>
             )}
           </AnimatePresence>
@@ -512,7 +546,7 @@ export function Studio({
             <div className="row-actions">
               {shelfTab !== 'lore' && (
                 <>
-                  <button type="button" onClick={() => setAiModalKind(shelfTab)}><IconWand size={15} /> Tạo bằng AI</button>
+                  <button type="button" onClick={() => openAiModal(shelfTab)}><IconWand size={15} /> Tạo bằng AI</button>
                   <button type="button" onClick={() => fileRef.current?.click()}><IconUpload size={15} /> Nhập file</button>
                   <button type="button" className="primary pill-btn" onClick={() => createBlank(shelfTab)}><IconPlus size={15} /> Tạo mới</button>
                 </>
@@ -523,8 +557,15 @@ export function Studio({
 
           <AnimatePresence>
             {flash && (
-              <motion.p className="system-note" role="status" initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.16 }}>
-                {flash}
+              <motion.p
+                className={`system-note${flash.error ? ' error' : ''}`}
+                role={flash.error ? 'alert' : 'status'}
+                initial={{ opacity: 0, y: -6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.16 }}
+              >
+                {flash.text}
               </motion.p>
             )}
           </AnimatePresence>
@@ -577,7 +618,7 @@ export function Studio({
                     {!q && (
                       <div className="row-actions">
                         <button type="button" className="primary" onClick={() => createBlank('char')}><IconPlus size={15} /> Tạo mới</button>
-                        <button type="button" onClick={() => setAiModalKind('char')}><IconWand size={15} /> Tạo bằng AI</button>
+                        <button type="button" onClick={() => openAiModal('char')}><IconWand size={15} /> Tạo bằng AI</button>
                       </div>
                     )}
                   </div>
@@ -639,7 +680,7 @@ export function Studio({
                     {!q && (
                       <div className="row-actions">
                         <button type="button" className="primary" onClick={() => createBlank('world')}><IconPlus size={15} /> Tạo thế giới</button>
-                        <button type="button" onClick={() => setAiModalKind('world')}><IconWand size={15} /> Tạo bằng AI</button>
+                        <button type="button" onClick={() => openAiModal('world')}><IconWand size={15} /> Tạo bằng AI</button>
                       </div>
                     )}
                   </div>
@@ -675,13 +716,21 @@ export function Studio({
                         <button
                           type="button"
                           className="primary"
+                          disabled={playWorldId === w.id}
                           onClick={async () => {
-                            const full = await api.libraryGet(w.id);
-                            const loaded = await api.loadWorld(full.data);
-                            await onPlayWorld(loaded.pack, w.name);
+                            setPlayWorldId(w.id);
+                            try {
+                              const full = await api.libraryGet(w.id);
+                              const loaded = await api.loadWorld(full.data);
+                              await onPlayWorld(loaded.pack, w.name);
+                            } catch (e) {
+                              showFlash((e as Error).message, true);
+                            } finally {
+                              setPlayWorldId('');
+                            }
                           }}
                         >
-                          <IconPlay size={14} /> Chơi nhóm
+                          <IconPlay size={14} /> {playWorldId === w.id ? 'Đang mở…' : 'Chơi nhóm'}
                         </button>
                         <button type="button" className="icon-btn" title="Nhân bản" aria-label={`Nhân bản ${w.name}`} onClick={() => cloneItem(w.id)}>
                           <IconCopy size={15} />
@@ -710,7 +759,7 @@ export function Studio({
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
-                onClick={() => !aiBusy && setAiModalKind(null)}
+                onClick={closeAiModal}
               >
                 <motion.form
                   className="sheet st-ai-modal"
@@ -725,7 +774,7 @@ export function Studio({
                 >
                   <div className="sheet-head">
                     <strong>{aiModalKind === 'char' ? 'Tạo Nhân vật bằng AI' : 'Tạo Thế giới bằng AI'}</strong>
-                    <button type="button" className="icon-btn" disabled={aiBusy} onClick={() => setAiModalKind(null)} aria-label="Đóng">
+                    <button type="button" className="icon-btn" disabled={aiBusy} onClick={closeAiModal} aria-label="Đóng">
                       <IconClose size={18} />
                     </button>
                   </div>
@@ -779,9 +828,10 @@ export function Studio({
                     <input type="checkbox" checked={aiNsfw} onChange={e => setAiNsfw(e.target.checked)} />
                     <span>Cho phép bối cảnh lãng mạn / 18+</span>
                   </label>
+                  {aiErr && <p className="error-text st-modal-err" role="alert">{aiErr}</p>}
                   <div className="row-actions">
                     <button type="submit" className="primary" disabled={aiBusy || !aiBrief.trim()}>
-                      <IconWand size={15} /> {aiBusy ? 'Đang tạo & kiểm tra qua Verify…' : 'Tạo & Mở chỉnh sửa'}
+                      <IconWand size={15} /> {aiBusy ? (aiPhase || 'Đang tạo & kiểm tra qua Verify…') : 'Tạo & Mở chỉnh sửa'}
                     </button>
                   </div>
                 </motion.form>

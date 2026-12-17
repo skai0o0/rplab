@@ -912,6 +912,12 @@ button.ed-issue:hover { transform: translateX(2px); }
 .st-sb-ai-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 4px; }
 .st-sb-lore { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
 .st-ai-modal { max-width: 540px; }
+.st-modal-err {
+  margin: 8px 0 4px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+}
 
 /* ---- Single-Character Chat (.sg-*) ---- */
 .sg-badge {

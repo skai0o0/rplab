@@ -8,16 +8,22 @@ from __future__ import annotations
 
 import copy
 import json
+import logging
 import queue
+import re
 import threading
 from typing import Any, Callable, Iterator
 
 from rplab import schemas as rpformat
+from rplab.domains.pools import BARRIER_POOL
+from rplab.domains.pronouns import DEFAULT_PRONOUN_DEFAULTS
 from rplab.epistemic import lorebook as lore4
 from rplab.pipeline import orchestrator, pronoun_fix, writer as turn_writer
 from rplab.providers import decisions, endpoints, llm, spend
 from rplab.schemas import verify
 from rplab.storage import db
+
+logger = logging.getLogger(__name__)
 
 
 CREATOR_RULES = """Bạn là trợ lý soạn nội dung cho RP Lab V4 (nhập vai tiếng Việt).
@@ -68,14 +74,31 @@ def _call_json_llm(
         w_opts["json_mode"] = True
     fn = _stream_for_provider(w_opts["provider"])
     msgs = [{"role": "system", "content": sys_prompt}, {"role": "user", "content": user_prompt}]
-    chunks: list[str] = []
-    cost = 0.0
-    for ev in fn(msgs, w_opts):
-        if ev.get("type") == "content":
-            chunks.append(ev.get("text") or "")
-        elif ev.get("type") == "usage" and ev.get("cost") is not None:
-            cost = float(ev["cost"] or 0.0)
-    parsed = decisions._parse_or_repair_json("".join(chunks) or "{}")
+
+    def _run_stream(opts: dict) -> tuple[str, float]:
+        chunks: list[str] = []
+        cost = 0.0
+        for ev in fn(msgs, opts):
+            if ev.get("type") == "content":
+                chunks.append(ev.get("text") or "")
+            elif ev.get("type") == "usage" and ev.get("cost") is not None:
+                cost = float(ev["cost"] or 0.0)
+        return "".join(chunks), cost
+
+    try:
+        raw_text, cost = _run_stream(w_opts)
+    except RuntimeError as err:
+        low = str(err).lower()
+        if w_opts.get("json_mode") and (
+            "structured_output_failed" in low
+            or "json_validate_failed" in low
+            or "did not return valid json" in low
+        ):
+            no_json_opts = {**w_opts, "json_mode": False}
+            raw_text, cost = _run_stream(no_json_opts)
+        else:
+            raise
+    parsed = decisions._parse_or_repair_json(raw_text or "{}")
     return (parsed if isinstance(parsed, dict) else {}), cost
 
 
@@ -106,6 +129,622 @@ def _char_schema_hint() -> str:
     }, ensure_ascii=False)
 
 
+def _world_schema_hint() -> str:
+    return json.dumps({
+        "format": "world-v2",
+        "id": "ten_the_gioi",
+        "meta": {"name": "Tên thế giới", "genre": "Đời thường"},
+        "rules": {"writing_style": "<=500 chars", "world_rules": ["Quy tắc ngắn"]},
+        "user": {"id": "user", "name": "Nem", "aliases": ["Nem"], "gender": "nam", "persona": ""},
+        "clock": {"mode": "calendar", "start": {"year": 2027, "month": 9, "day": 15, "hour": 9, "minute": 0}},
+        "locations": {
+            "khu_chinh": {"name": "Khu chính (gốc)", "parent": None, "desc": "Mô tả", "tags": ["outdoor", "public"], "travel_min": 0, "lore_ids": []},
+            "phong_rieng": {"name": "Phòng riêng", "parent": "khu_chinh", "desc": "Mô tả", "tags": ["indoor", "private_possible"], "travel_min": 2, "lore_ids": []},
+        },
+        "lore": [
+            {"id": "lore_1", "title": "Tiêu đề", "activation": "keyword", "keys": ["từ khóa"], "when": "", "content": "Nội dung"}
+        ],
+        "characters": {
+            "nhan_vat_1": {
+                "format": "char-v2",
+                "id": "nhan_vat_1",
+                "meta": {"name": "Họ Tên", "aliases": ["Tên"], "age": 22, "gender": "nữ", "fictional": True},
+                "core": {"one_liner": "<=140 chars", "personality": ["nét 1", "nét 2"], "values": "...", "boundaries": []},
+                "voice": {
+                    "dialect": "Nam Bộ | Bắc Bộ | Trung Bộ | Trung tính",
+                    "tone": "Nhịp câu ngắn gọn, tự nhiên",
+                    "pronoun_defaults": {
+                        "close_peer": {"self": "tui", "call": "ông/bà"},
+                        "acquaintance": {"self": "mình", "call": "bạn"},
+                        "elder_formal": {"self": "em", "call": "anh/chị"},
+                        "angry": {"self": "tôi", "call": "ông/bà"},
+                    },
+                    "modes": {
+                        "in_person": {"style": "Văn nói trực tiếp.", "tics": ["Câu cửa miệng"], "samples": ["\"Câu 1\"", "\"Câu 2\"", "\"Câu 3\""]},
+                        "texting": {"style": "Tin nhắn ngắn.", "samples": ["tin 1", "tin 2", "tin 3"]},
+                    },
+                },
+                "appearance": {"summary": "...", "outfits": {"default": "Trang phục thường ngày"}},
+                "modules": [],
+            }
+        },
+        "cast": [
+            {
+                "char_id": "nhan_vat_1",
+                "role_in_world": "Vai trò",
+                "start_location": "khu_chinh",
+                "start_outfit": "default",
+                "goal": "Một câu ngắn (<25 từ)",
+                "schedule_hint": {"morning": "khu_chinh", "afternoon": "khu_chinh", "evening": "phong_rieng", "night": "phong_rieng"},
+                "secrets": [{"id": "sec_1", "text": "Bí mật", "known_by": ["nhan_vat_1"], "reveal_when": "khi bị hỏi thẳng"}],
+            }
+        ],
+        "relationships": {
+            "auto_bootstrap": True,
+            "edges": {
+                "nhan_vat_1": {"user": {"tag": "bạn quen", "level": 60, "default": {"self": "tui", "call": "ông", "ref_3rd": "Nem"}}}
+            },
+        },
+        "initial_facts": [{"id": "fact_1", "time": "trước mở đầu", "text": "Sự kiện ngắn <25 từ", "entities": ["nhan_vat_1"], "known_by": ["all"]}],
+        "opening": {"user_start_location": "khu_chinh", "tension": 1, "channel_type": "in_person", "narration": "Lời dẫn mở đầu."},
+    }, ensure_ascii=False)
+
+
+def _safe_int(val: Any, default: int) -> int:
+    if val is None or isinstance(val, bool):
+        return default
+    try:
+        return int(float(val))
+    except (TypeError, ValueError):
+        return default
+
+
+def _uniq_id(base: str, taken: set[str], fallback: str = "item") -> str:
+    stem = rpformat.slug(base or fallback)
+    cand = stem
+    idx = 2
+    while cand in taken:
+        cand = f"{stem}_{idx}"
+        idx += 1
+    taken.add(cand)
+    return cand
+
+
+def _coerce_char_draft(raw: Any, fallback_id: str = "") -> dict[str, Any]:
+    """Coerce common LLM JSON variations into a consistent ``char-v2`` shape."""
+    if isinstance(raw, dict) and isinstance(raw.get("char"), dict):
+        src = raw["char"]
+    elif isinstance(raw, dict):
+        src = raw
+    else:
+        src = {}
+    card = copy.deepcopy(src)
+    meta = dict(card.get("meta")) if isinstance(card.get("meta"), dict) else {}
+    name = str(meta.get("name") or card.get("name") or card.get("ten") or fallback_id or "Nhân vật mới").strip()
+    meta["name"] = name
+    aliases = meta.get("aliases")
+    if isinstance(aliases, str):
+        aliases = [x.strip() for x in re.split(r"[,;\n]+", aliases) if x.strip()]
+    elif not isinstance(aliases, list):
+        aliases = [name.split()[-1]] if name else []
+    else:
+        aliases = [str(x).strip() for x in aliases if str(x).strip()]
+    meta["aliases"] = aliases
+    age = meta.get("age")
+    if isinstance(age, str) and age.strip().isdigit():
+        meta["age"] = int(age.strip())
+    elif isinstance(age, float):
+        meta["age"] = int(age)
+    meta["gender"] = str(meta.get("gender") or "nữ").strip()
+    meta["fictional"] = True
+    meta.pop("avatar", None)
+
+    core = dict(card.get("core")) if isinstance(card.get("core"), dict) else {}
+    core["one_liner"] = str(core.get("one_liner") or name).strip()
+    pers = core.get("personality")
+    if isinstance(pers, str):
+        pers = [x.strip(" -•\t") for x in re.split(r"[;\n,]+", pers) if x.strip(" -•\t")]
+    elif isinstance(pers, list):
+        pers = [str(x).strip() for x in pers if str(x).strip()]
+    else:
+        pers = []
+    if not pers:
+        pers = ["Tự nhiên, linh hoạt"]
+    core["personality"] = pers
+    core["values"] = str(core.get("values") or "").strip()
+    bounds = core.get("boundaries")
+    core["boundaries"] = [str(x).strip() for x in bounds if str(x).strip()] if isinstance(bounds, list) else []
+
+    voice = dict(card.get("voice")) if isinstance(card.get("voice"), dict) else {}
+    voice["dialect"] = str(voice.get("dialect") or "Trung tính").strip()
+    voice["tone"] = str(voice.get("tone") or "").strip()
+    raw_pd = voice.get("pronoun_defaults") if isinstance(voice.get("pronoun_defaults"), dict) else {}
+    pd = copy.deepcopy(DEFAULT_PRONOUN_DEFAULTS)
+    for k, v in raw_pd.items():
+        if isinstance(v, dict):
+            pd[k] = {"self": str(v.get("self") or "tui"), "call": str(v.get("call") or "ông/bà")}
+    voice["pronoun_defaults"] = pd
+
+    raw_modes = voice.get("modes") if isinstance(voice.get("modes"), dict) else {}
+    ip_raw = raw_modes.get("in_person") if isinstance(raw_modes.get("in_person"), dict) else {}
+    tx_raw = raw_modes.get("texting") if isinstance(raw_modes.get("texting"), dict) else {}
+    ip_tics = ip_raw.get("tics") if isinstance(ip_raw.get("tics"), list) else []
+    ip_samples = ip_raw.get("samples") if isinstance(ip_raw.get("samples"), list) else []
+    tx_samples = tx_raw.get("samples") if isinstance(tx_raw.get("samples"), list) else []
+    voice["modes"] = {
+        "in_person": {
+            "style": str(ip_raw.get("style") or "Văn nói trực tiếp, lồng cử chỉ vào văn xuôi.").strip(),
+            "tics": [str(x).strip() for x in ip_tics if str(x).strip()],
+            "samples": [str(x).strip() for x in ip_samples if str(x).strip()],
+        },
+        "texting": {
+            "style": str(tx_raw.get("style") or "Tin nhắn ngắn tách dòng.").strip(),
+            "samples": [str(x).strip() for x in tx_samples if str(x).strip()],
+        },
+    }
+
+    app = dict(card.get("appearance")) if isinstance(card.get("appearance"), dict) else {}
+    app["summary"] = str(app.get("summary") or "").strip()
+    outfits = app.get("outfits") if isinstance(app.get("outfits"), dict) else {}
+    if not outfits.get("default"):
+        outfits = {**outfits, "default": "Trang phục thường ngày"}
+    app["outfits"] = outfits
+
+    raw_mods = card.get("modules") if isinstance(card.get("modules"), list) else []
+    mods_out = []
+    used_mids: set[str] = set()
+    for idx, m in enumerate(raw_mods):
+        if isinstance(m, str) and m.strip():
+            mid = _uniq_id(f"mod_{idx + 1}", used_mids, "mod")
+            mods_out.append({"id": mid, "type": "backstory", "activation": "constant", "when": "", "keywords": [], "content": m.strip()})
+        elif isinstance(m, dict):
+            mid = _uniq_id(str(m.get("id") or f"mod_{idx + 1}"), used_mids, "mod")
+            kws = m.get("keywords")
+            kw_list = [str(x).strip() for x in kws if str(x).strip()] if isinstance(kws, list) else []
+            act = str(m.get("activation") or ("keyword" if kw_list else "constant")).strip()
+            if act == "keyword" and not kw_list:
+                act = "constant"
+            mods_out.append({
+                "id": mid,
+                "type": str(m.get("type") or "backstory").strip(),
+                "activation": act,
+                "when": str(m.get("when") or "").strip(),
+                "keywords": kw_list,
+                "content": str(m.get("content") or "").strip(),
+            })
+
+    cid = rpformat.slug(str(card.get("id") or fallback_id or name or "nv"))
+    out: dict[str, Any] = {
+        **card,
+        "format": "char-v2",
+        "id": cid,
+        "meta": meta,
+        "core": core,
+        "voice": voice,
+        "appearance": app,
+        "modules": mods_out,
+    }
+    if isinstance(card.get("greetings"), list):
+        out["greetings"] = [str(g).strip() for g in card["greetings"] if str(g).strip()]
+    if card.get("scenario") is not None:
+        out["scenario"] = str(card.get("scenario") or "").strip()
+    return out
+
+
+def _coerce_world_draft(raw: Any, preserved: dict[str, dict] | None = None) -> dict[str, Any]:
+    """Coerce common LLM JSON shape glitches into a normalized ``world-v2`` draft."""
+    if isinstance(raw, dict) and isinstance(raw.get("world"), dict):
+        src = raw["world"]
+    elif isinstance(raw, dict):
+        src = raw
+    else:
+        src = {}
+    world = copy.deepcopy(src)
+    preserved = preserved or {}
+
+    meta = dict(world.get("meta")) if isinstance(world.get("meta"), dict) else {}
+    wname = str(meta.get("name") or world.get("name") or world.get("title") or "Thế giới mới").strip()
+    meta["name"] = wname
+    meta["genre"] = str(meta.get("genre") or "Đời thường").strip()
+
+    rules = dict(world.get("rules")) if isinstance(world.get("rules"), dict) else {}
+    wr = rules.get("world_rules")
+    rules_list = [str(x).strip() for x in wr if str(x).strip()] if isinstance(wr, list) else ([str(wr).strip()] if isinstance(wr, str) and wr.strip() else [])
+    rules = {"writing_style": str(rules.get("writing_style") or "").strip(), "world_rules": rules_list}
+
+    u_raw = world.get("user") if isinstance(world.get("user"), dict) else {}
+    u_aliases = u_raw.get("aliases")
+    user_obj = {
+        "id": "user",
+        "name": str(u_raw.get("name") or "Nem").strip(),
+        "aliases": [str(x).strip() for x in u_aliases if str(x).strip()] if isinstance(u_aliases, list) else [],
+        "gender": str(u_raw.get("gender") or "nam").strip(),
+        "persona": str(u_raw.get("persona") or "").strip(),
+    }
+
+    clk = world.get("clock") if isinstance(world.get("clock"), dict) else {}
+    st_clk = clk.get("start") if isinstance(clk.get("start"), dict) else {}
+    clock = {
+        "mode": str(clk.get("mode") or "calendar"),
+        "start": {
+            "year": _safe_int(st_clk.get("year"), 2027),
+            "month": max(1, min(12, _safe_int(st_clk.get("month"), 9))),
+            "day": max(1, min(31, _safe_int(st_clk.get("day"), 15))),
+            "hour": _safe_int(st_clk.get("hour"), 9) % 24,
+            "minute": _safe_int(st_clk.get("minute"), 0) % 60,
+        },
+    }
+
+    # Coerce locations (dict or list) and keep id remapping for downstream references
+    raw_locs = world.get("locations")
+    loc_entries: list[tuple[str, Any]] = []
+    if isinstance(raw_locs, dict):
+        loc_entries = list(raw_locs.items())
+    elif isinstance(raw_locs, list):
+        for idx, item in enumerate(raw_locs):
+            if isinstance(item, dict):
+                raw_lid = str(item.get("id") or item.get("slug") or item.get("name") or f"dia_diem_{idx + 1}")
+                loc_entries.append((raw_lid, item))
+            elif isinstance(item, str) and item.strip():
+                loc_entries.append((item.strip(), {"name": item.strip()}))
+
+    locs_out: dict[str, dict[str, Any]] = {}
+    loc_remap: dict[str, str] = {}
+    used_lids: set[str] = set()
+    for idx, (raw_lid, node) in enumerate(loc_entries):
+        nd = dict(node) if isinstance(node, dict) else {"name": str(node or raw_lid), "desc": ""}
+        cid = _uniq_id(str(nd.get("id") or raw_lid or nd.get("name") or f"noi_{idx + 1}"), used_lids, "noi")
+        loc_remap[str(raw_lid)] = cid
+        if nd.get("id"):
+            loc_remap[str(nd["id"])] = cid
+        locs_out[cid] = {
+            "name": str(nd.get("name") or cid).strip(),
+            "parent": nd.get("parent"),
+            "desc": str(nd.get("desc") or nd.get("description") or "").strip(),
+            "tags": [str(t).strip() for t in (nd.get("tags") or []) if str(t).strip()] if isinstance(nd.get("tags"), list) else [],
+            "travel_min": max(0, _safe_int(nd.get("travel_min"), 0)),
+            "lore_ids": [str(x).strip() for x in (nd.get("lore_ids") or []) if str(x).strip()] if isinstance(nd.get("lore_ids"), list) else [],
+            **({"adjacent": nd["adjacent"]} if isinstance(nd.get("adjacent"), list) else {}),
+            **({"routes": nd["routes"]} if isinstance(nd.get("routes"), list) else {}),
+        }
+
+    # Remap parent / adjacent / routes and enforce exactly 1 acyclic root
+    for lid, nd in locs_out.items():
+        par = nd.get("parent")
+        if par is not None:
+            mapped = loc_remap.get(str(par), str(par))
+            nd["parent"] = mapped if (mapped in locs_out and mapped != lid) else None
+    if locs_out:
+        roots = [k for k, v in locs_out.items() if not v.get("parent")]
+        if not roots:
+            first_k = next(iter(locs_out))
+            locs_out[first_k]["parent"] = None
+            roots = [first_k]
+        main_root = roots[0]
+        for extra_root in roots[1:]:
+            locs_out[extra_root]["parent"] = main_root
+        # Break any cycle among non-root nodes
+        for lid, nd in locs_out.items():
+            seen: set[str] = {lid}
+            cur = nd.get("parent")
+            while isinstance(cur, str) and cur in locs_out:
+                if cur in seen:
+                    nd["parent"] = main_root if lid != main_root else None
+                    break
+                seen.add(cur)
+                cur = locs_out[cur].get("parent")
+        for lid, nd in locs_out.items():
+            if "adjacent" in nd:
+                adj_clean = []
+                for e in nd["adjacent"]:
+                    if isinstance(e, dict):
+                        to = loc_remap.get(str(e.get("to") or ""), str(e.get("to") or ""))
+                        if to in locs_out and to != lid:
+                            bar = str(e.get("barrier") or "").strip()
+                            adj_clean.append({"to": to, **({"barrier": bar} if bar in BARRIER_POOL else {})})
+                    elif isinstance(e, str):
+                        to = loc_remap.get(e, e)
+                        if to in locs_out and to != lid:
+                            adj_clean.append({"to": to})
+                nd["adjacent"] = adj_clean
+            if "routes" in nd:
+                rt_clean = []
+                for e in nd["routes"]:
+                    if isinstance(e, dict):
+                        to = loc_remap.get(str(e.get("to") or ""), str(e.get("to") or ""))
+                        if to in locs_out and to != lid:
+                            rt_clean.append({**e, "to": to})
+                    elif isinstance(e, str):
+                        to = loc_remap.get(e, e)
+                        if to in locs_out and to != lid:
+                            rt_clean.append(to)
+                nd["routes"] = rt_clean
+
+    # Coerce lore
+    raw_lore = world.get("lore")
+    lore_items: list[Any] = []
+    if isinstance(raw_lore, list):
+        lore_items = raw_lore
+    elif isinstance(raw_lore, dict):
+        lore_items = [{"id": k, **(v if isinstance(v, dict) else {"content": str(v)})} for k, v in raw_lore.items()]
+    lore_out: list[dict[str, Any]] = []
+    used_lore_ids: set[str] = set()
+    lore_remap: dict[str, str] = {}
+    for idx, e in enumerate(lore_items):
+        if isinstance(e, str) and e.strip():
+            eid = _uniq_id(f"lore_{idx + 1}", used_lore_ids, "lore")
+            lore_out.append({
+                "id": eid,
+                "title": f"Mục {idx + 1}",
+                "activation": "director",
+                "keys": [],
+                "when": "Khi tình huống nhắc tới bối cảnh liên quan.",
+                "content": e.strip(),
+            })
+        elif isinstance(e, dict):
+            raw_eid = str(e.get("id") or e.get("title") or f"lore_{idx + 1}")
+            eid = _uniq_id(raw_eid, used_lore_ids, "lore")
+            lore_remap[raw_eid] = eid
+            keys_raw = e.get("keys") if isinstance(e.get("keys"), list) else (e.get("keywords") if isinstance(e.get("keywords"), list) else [])
+            keys = [str(k).strip() for k in keys_raw if str(k).strip()]
+            act = str(e.get("activation") or ("constant" if e.get("constant") else "keyword" if keys else "director")).strip()
+            if act == "keyword" and not keys:
+                act = "director"
+            lore_out.append({
+                "id": eid,
+                "title": str(e.get("title") or eid).strip(),
+                "activation": act,
+                "keys": keys,
+                "when": str(e.get("when") or ("Khi nhắc tới chủ đề liên quan." if act == "director" else "")).strip(),
+                "content": str(e.get("content") or "").strip(),
+            })
+    valid_lore_ids = {e["id"] for e in lore_out}
+    for nd in locs_out.values():
+        nd["lore_ids"] = [lore_remap.get(x, x) for x in nd.get("lore_ids", []) if lore_remap.get(x, x) in valid_lore_ids]
+
+    # Collect characters (dict, list, embedded in cast, and preserved)
+    raw_chars = world.get("characters")
+    raw_cast = world.get("cast")
+    cast_entries: list[tuple[str, Any]] = []
+    if isinstance(raw_cast, list):
+        for idx, item in enumerate(raw_cast):
+            if isinstance(item, dict):
+                raw_cid = str(item.get("char_id") or item.get("id") or f"nv_{idx + 1}")
+                cast_entries.append((raw_cid, item))
+    elif isinstance(raw_cast, dict):
+        for raw_cid, item in raw_cast.items():
+            if isinstance(item, dict):
+                cast_entries.append((str(item.get("char_id") or raw_cid), item))
+
+    char_sources: list[tuple[str, dict]] = []
+    if isinstance(raw_chars, dict):
+        for raw_cid, cobj in raw_chars.items():
+            if isinstance(cobj, dict):
+                char_sources.append((str(raw_cid), cobj))
+    elif isinstance(raw_chars, list):
+        for idx, cobj in enumerate(raw_chars):
+            if isinstance(cobj, dict):
+                raw_cid = str(cobj.get("id") or ((cobj.get("meta") or {}).get("name") if isinstance(cobj.get("meta"), dict) else "") or f"nv_{idx + 1}")
+                char_sources.append((raw_cid, cobj))
+    for raw_cid, entry in cast_entries:
+        emb = entry.get("char") or entry.get("character")
+        if isinstance(emb, dict):
+            char_sources.append((raw_cid, emb))
+
+    chars_out: dict[str, dict[str, Any]] = {}
+    char_remap: dict[str, str] = {}
+    used_cids: set[str] = set()
+    # Reserve preserved IDs first so preserved characters keep their exact IDs
+    for pid, pobj in preserved.items():
+        used_cids.add(pid)
+        char_remap[pid] = pid
+        chars_out[pid] = copy.deepcopy(pobj)
+
+    for raw_cid, cobj in char_sources:
+        if raw_cid in preserved or str(cobj.get("id") or "") in preserved:
+            pid = raw_cid if raw_cid in preserved else str(cobj.get("id"))
+            char_remap[raw_cid] = pid
+            continue
+        coerced_c = _coerce_char_draft(cobj, fallback_id=raw_cid)
+        cid = _uniq_id(coerced_c["id"], used_cids, "nv")
+        coerced_c["id"] = cid
+        char_remap[raw_cid] = cid
+        if cobj.get("id"):
+            char_remap[str(cobj["id"])] = cid
+        chars_out[cid] = coerced_c
+
+    # Coerce cast
+    first_loc = next(iter(locs_out), "")
+    cast_out: list[dict[str, Any]] = []
+    seen_cast_cids: set[str] = set()
+    for raw_cid, entry in cast_entries:
+        cid = char_remap.get(raw_cid)
+        if not cid or cid not in chars_out or cid in seen_cast_cids:
+            continue
+        seen_cast_cids.add(cid)
+        sl_raw = str(entry.get("start_location") or "").strip()
+        sl = loc_remap.get(sl_raw, sl_raw)
+        if sl not in locs_out:
+            sl = first_loc
+        sched_out = {}
+        if isinstance(entry.get("schedule_hint"), dict):
+            for slot, loc in entry["schedule_hint"].items():
+                if slot in ("morning", "afternoon", "evening", "night") and isinstance(loc, str):
+                    mloc = loc_remap.get(loc, loc)
+                    if mloc in locs_out:
+                        sched_out[slot] = mloc
+        secrets_out = []
+        raw_sec = entry.get("secrets")
+        sec_list = raw_sec if isinstance(raw_sec, list) else ([raw_sec] if isinstance(raw_sec, str) and raw_sec.strip() else [])
+        for s_idx, s in enumerate(sec_list):
+            if isinstance(s, str) and s.strip():
+                secrets_out.append({
+                    "id": f"sec_{cid}_{s_idx + 1:02d}",
+                    "text": s.strip(),
+                    "known_by": [cid],
+                    "reveal_when": "khi bị hỏi thẳng hoặc tình huống ép buộc",
+                })
+            elif isinstance(s, dict) and str(s.get("text") or "").strip():
+                kb_raw = s.get("known_by") if isinstance(s.get("known_by"), list) else []
+                kb = [char_remap.get(str(k), str(k)) for k in kb_raw if str(k) == "user" or char_remap.get(str(k), str(k)) in chars_out]
+                if not kb:
+                    kb = [cid]
+                secrets_out.append({
+                    "id": rpformat.slug(str(s.get("id") or f"sec_{cid}_{s_idx + 1:02d}")),
+                    "text": str(s.get("text") or "").strip(),
+                    "known_by": kb,
+                    "reveal_when": str(s.get("reveal_when") or "khi bị hỏi thẳng hoặc tình huống ép buộc").strip(),
+                })
+        cast_out.append({
+            "char_id": cid,
+            "role_in_world": str(entry.get("role_in_world") or chars_out[cid]["core"].get("one_liner") or "").strip(),
+            "start_location": sl,
+            "start_outfit": str(entry.get("start_outfit") or "default").strip(),
+            "goal": str(entry.get("goal") or "").strip(),
+            **({"schedule_hint": sched_out} if sched_out else {}),
+            "secrets": secrets_out,
+        })
+
+    for cid, ch in chars_out.items():
+        if cid not in seen_cast_cids:
+            seen_cast_cids.add(cid)
+            cast_out.append({
+                "char_id": cid,
+                "role_in_world": str((ch.get("core") or {}).get("one_liner") or "").strip(),
+                "start_location": first_loc,
+                "start_outfit": "default",
+                "goal": "",
+                "secrets": [],
+            })
+
+    # Coerce relationships.edges (nested dict or edge list)
+    allowed_people = set(chars_out) | {"user"}
+    rel_raw = world.get("relationships") if isinstance(world.get("relationships"), dict) else {}
+    edges_in = rel_raw.get("edges")
+    edges_out: dict[str, dict[str, dict[str, Any]]] = {}
+
+    def _put_edge(src_raw: str, dst_raw: str, e_val: Any) -> None:
+        src_id = "user" if src_raw == "user" else char_remap.get(src_raw, src_raw)
+        dst_id = "user" if dst_raw == "user" else char_remap.get(dst_raw, dst_raw)
+        if src_id not in allowed_people or dst_id not in allowed_people or src_id == dst_id:
+            return
+        dst_name = user_obj["name"] if dst_id == "user" else (str(((chars_out[dst_id].get("meta") or {}).get("name") or dst_id)).split() or [dst_id])[-1]
+        if isinstance(e_val, str):
+            ed: dict[str, Any] = {
+                "tag": e_val.strip()[:120],
+                "level": 55,
+                "default": {"self": "tui", "call": dst_name, "ref_3rd": dst_name},
+            }
+        elif isinstance(e_val, dict):
+            ed = copy.deepcopy(e_val)
+            d = dict(ed.get("default")) if isinstance(ed.get("default"), dict) else {}
+            d.setdefault("self", "tui")
+            d.setdefault("call", dst_name)
+            if not d.get("ref_3rd"):
+                d["ref_3rd"] = dst_name
+            ed["default"] = d
+            if "level" in ed:
+                ed["level"] = max(0, min(100, _safe_int(ed.get("level"), 55)))
+            if "tag" in ed:
+                ed["tag"] = str(ed.get("tag") or "").strip()
+        else:
+            return
+        edges_out.setdefault(src_id, {})[dst_id] = ed
+
+    if isinstance(edges_in, dict):
+        for a, row in edges_in.items():
+            if isinstance(row, dict):
+                for b, eval_obj in row.items():
+                    _put_edge(str(a), str(b), eval_obj)
+    elif isinstance(edges_in, list):
+        for item in edges_in:
+            if isinstance(item, dict):
+                s = str(item.get("from") or item.get("src") or item.get("source") or "")
+                t = str(item.get("to") or item.get("dst") or item.get("target") or "")
+                if s and t:
+                    _put_edge(s, t, item)
+
+    # Coerce initial_facts
+    raw_facts = world.get("initial_facts")
+    facts_in = raw_facts if isinstance(raw_facts, list) else []
+    facts_out: list[dict[str, Any]] = []
+    for idx, f in enumerate(facts_in):
+        if isinstance(f, str) and f.strip():
+            facts_out.append({
+                "id": f"fact_{idx + 1}",
+                "time": "trước mở đầu",
+                "text": f.strip(),
+                "entities": [],
+                "known_by": ["all"],
+            })
+        elif isinstance(f, dict) and str(f.get("text") or "").strip():
+            ents_raw = f.get("entities") if isinstance(f.get("entities"), list) else []
+            ents = [e if e == "user" else char_remap.get(str(e), str(e)) for e in ents_raw if e == "user" or char_remap.get(str(e), str(e)) in chars_out]
+            kb_raw = f.get("known_by") if isinstance(f.get("known_by"), list) else ["all"]
+            kb = [k if k in ("all", "user") else char_remap.get(str(k), str(k)) for k in kb_raw if k in ("all", "user") or char_remap.get(str(k), str(k)) in chars_out]
+            if not kb:
+                kb = ["all"]
+            facts_out.append({
+                "id": rpformat.slug(str(f.get("id") or f"fact_{idx + 1}")),
+                "time": str(f.get("time") or "trước mở đầu").strip(),
+                "text": str(f.get("text") or "").strip(),
+                "entities": ents,
+                "known_by": kb,
+            })
+
+    # Coerce opening
+    op_raw = world.get("opening") if isinstance(world.get("opening"), dict) else {}
+    u_loc_raw = str(op_raw.get("user_start_location") or "").strip()
+    u_loc = loc_remap.get(u_loc_raw, u_loc_raw)
+    if u_loc not in locs_out:
+        u_loc = first_loc
+    ch_type = str(op_raw.get("channel_type") or "in_person").strip()
+    if ch_type not in verify.CHANNELS:
+        ch_type = "in_person"
+    opening = {
+        "user_start_location": u_loc,
+        "tension": max(0, min(4, _safe_int(op_raw.get("tension"), 1))),
+        "channel_type": ch_type,
+        "narration": str(op_raw.get("narration") or "").strip(),
+    }
+
+    wid = rpformat.slug(str(world.get("id") or wname or "the_gioi"))
+    return {
+        "format": "world-v2",
+        "id": wid,
+        "meta": meta,
+        "rules": rules,
+        "user": user_obj,
+        "clock": clock,
+        "locations": locs_out,
+        "lore": lore_out,
+        "characters": chars_out,
+        "cast": cast_out,
+        "relationships": {"auto_bootstrap": bool(rel_raw.get("auto_bootstrap", True)), "edges": edges_out},
+        "initial_facts": facts_out,
+        "opening": opening,
+    }
+
+
+def _apply_mechanical_fixes(kind: str, data: dict[str, Any], report: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Apply deterministic ``verify`` quick-fixes before deciding if an LLM repair pass is needed."""
+    cur = data
+    rep = report
+    seen_fixes: set[tuple[str, str, str, str]] = set()
+    for _ in range(12):
+        fix_issue = next((it for it in (rep.get("issues") or []) if isinstance(it, dict) and isinstance(it.get("fix"), dict)), None)
+        if not fix_issue:
+            break
+        fix = fix_issue["fix"]
+        sig = (str(fix.get("op") or ""), str(fix.get("at") or ""), str(fix.get("location_id") or fix.get("index") or ""), f"{fix.get('src')}:{fix.get('dst')}")
+        if sig in seen_fixes:
+            break
+        seen_fixes.add(sig)
+        cur = verify.apply_quick_fix(kind, cur, fix)
+        rep = verify.verify_char(cur) if kind == "char" else verify.verify_world(cur)
+    return cur, rep
+
+
 def _needs_repair(report: dict) -> bool:
     if not report.get("ok"):
         return True
@@ -124,9 +763,12 @@ def draft_char(
     age_hint: str = "",
     nsfw: bool = False,
     prefer_model: str = "logic",
+    emit: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
     """Generate a ``char-v2`` card from a short brief, then auto-verify and repair once if needed."""
     with spend.purpose("creator"):
+        if emit:
+            emit({"type": "phase", "label": "AI đang phác thảo hồ sơ nhân vật…"})
         sys_p = CREATOR_RULES + "\n\nSchema char-v2 chuẩn:\n" + _char_schema_hint()
         user_p = (
             f"Hãy tạo một nhân vật char-v2 hoàn chỉnh bằng tiếng Việt từ mô tả sau:\n{brief.strip()}\n"
@@ -135,16 +777,14 @@ def draft_char(
             + (f"- Mức nội dung: {'18+ / lãng mạn người lớn (tuổi >= 20)' if nsfw else 'Đời thường'}\n")
         )
         raw, cost = _call_json_llm(options, sys_p, user_p, prefer=prefer_model, max_tokens=3600)
-        card = raw.get("char") if isinstance(raw.get("char"), dict) else raw
-        if not isinstance(card, dict):
-            card = {}
-        card["format"] = "char-v2"
-        if isinstance(card.get("meta"), dict):
-            card["meta"].pop("avatar", None)
+        card = _coerce_char_draft(raw)
         report = verify.verify_char(card)
+        card, report = _apply_mechanical_fixes("char", card, report)
         repaired = False
+        repair_error = ""
         if _needs_repair(report):
-            repaired = True
+            if emit:
+                emit({"type": "phase", "label": "Đang nhờ AI tự sửa theo Engine Verify…"})
             fix_p = (
                 "Bản nháp char-v2 vừa tạo còn các lỗi/cảnh báo sau:\n"
                 + json.dumps(report["issues"], ensure_ascii=False, indent=2)
@@ -152,15 +792,24 @@ def draft_char(
                 "Trả về nguyên object char-v2 JSON:\n"
                 + json.dumps(card, ensure_ascii=False)
             )
-            raw2, c2 = _call_json_llm(options, sys_p, fix_p, prefer=prefer_model, max_tokens=3600)
-            cost += c2
-            cand = raw2.get("char") if isinstance(raw2.get("char"), dict) else raw2
-            if isinstance(cand, dict) and cand.get("meta"):
-                cand["format"] = "char-v2"
-                cand["meta"].pop("avatar", None)
-                card = cand
-                report = verify.verify_char(card)
-        return {"char": card, "report": report, "repaired": repaired, "cost": round(cost, 7)}
+            try:
+                raw2, c2 = _call_json_llm(options, sys_p, fix_p, prefer=prefer_model, max_tokens=3600)
+                cost += c2
+                cand = _coerce_char_draft(raw2, fallback_id=card.get("id") or "")
+                if cand.get("meta"):
+                    cand_rep = verify.verify_char(cand)
+                    cand, cand_rep = _apply_mechanical_fixes("char", cand, cand_rep)
+                    if len(cand_rep["errors"]) <= len(report["errors"]):
+                        card = cand
+                        report = cand_rep
+                        repaired = True
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("draft_char repair pass failed (keeping initial draft): %s", exc)
+                repair_error = str(exc)
+        out: dict[str, Any] = {"char": card, "report": report, "repaired": repaired, "cost": round(cost, 7)}
+        if repair_error:
+            out["repair_error"] = repair_error
+        return out
 
 
 def draft_world(
@@ -171,9 +820,12 @@ def draft_world(
     char_count: int = 3,
     nsfw: bool = False,
     prefer_model: str = "logic",
+    emit: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
     """Generate a ``world-v2`` draft (reusing provided library characters if any) + verify & repair."""
     with spend.purpose("creator"):
+        if emit:
+            emit({"type": "phase", "label": "AI đang dựng thế giới & các địa điểm…"})
         preserved = {c["id"]: copy.deepcopy(c) for c in (existing_chars or []) if isinstance(c, dict) and c.get("id")}
         existing_desc = ""
         if preserved:
@@ -186,51 +838,46 @@ def draft_world(
                 + "\n".join(lines)
                 + "\n"
             )
-        sys_p = (
-            CREATOR_RULES
-            + "\n\nTrả về một object world-v2 hoàn chỉnh gồm: format='world-v2', id, meta {name, genre}, "
-            "rules {writing_style, world_rules}, user {id:'user', name, aliases, gender, persona}, "
-            "clock {mode:'calendar', start:{year,month,day,hour,minute}}, locations (5-10 nơi, đúng 1 node parent:null), "
-            "lore (2-5 mục), characters (map char-v2), cast (role_in_world, start_location, start_outfit:'default', goal, schedule_hint, secrets), "
-            "relationships {auto_bootstrap:true, edges}, initial_facts, opening {user_start_location, tension, channel_type, narration}."
-        )
+        sys_p = CREATOR_RULES + "\n\nSchema world-v2 chuẩn:\n" + _world_schema_hint()
         user_p = (
             f"Hãy dựng thế giới world-v2 tiếng Việt từ ý tưởng:\n{brief.strip()}\n"
             f"- Tổng số nhân vật dự kiến: {max(1, int(char_count))}\n"
-            f"- Mức nội dung: {'18+ / lãng mạn người lớn' if nsfw else 'Đời thường'}\n"
+            f"- Mức nội dung: {'18+ / lãng mạn người lớn (tuổi >= 20)' if nsfw else 'Đời thường'}\n"
             + existing_desc
         )
         raw, cost = _call_json_llm(options, sys_p, user_p, prefer=prefer_model, max_tokens=5500)
-        world = raw.get("world") if isinstance(raw.get("world"), dict) else raw
-        if not isinstance(world, dict):
-            world = {}
-        world["format"] = "world-v2"
-        if preserved:
-            chars = world.setdefault("characters", {})
-            for cid, cobj in preserved.items():
-                chars[cid] = copy.deepcopy(cobj)
+        world = _coerce_world_draft(raw, preserved)
         report = verify.verify_world(world)
+        world, report = _apply_mechanical_fixes("world", world, report)
         repaired = False
+        repair_error = ""
         if _needs_repair(report):
-            repaired = True
+            if emit:
+                emit({"type": "phase", "label": "Đang nhờ AI tự sửa theo Engine Verify…"})
             fix_p = (
                 "Thế giới world-v2 vừa tạo còn lỗi/cảnh báo sau:\n"
                 + json.dumps(report["issues"], ensure_ascii=False, indent=2)
                 + "\n\nHãy sửa bản JSON bên dưới cho sạch lỗi và cảnh báo, giữ nguyên các id nhân vật có sẵn:\n"
                 + json.dumps(world, ensure_ascii=False)
             )
-            raw2, c2 = _call_json_llm(options, sys_p, fix_p, prefer=prefer_model, max_tokens=5500)
-            cost += c2
-            cand = raw2.get("world") if isinstance(raw2.get("world"), dict) else raw2
-            if isinstance(cand, dict) and cand.get("locations"):
-                cand["format"] = "world-v2"
-                if preserved:
-                    chars = cand.setdefault("characters", {})
-                    for cid, cobj in preserved.items():
-                        chars[cid] = copy.deepcopy(cobj)
-                world = cand
-                report = verify.verify_world(world)
-        return {"world": world, "report": report, "repaired": repaired, "cost": round(cost, 7)}
+            try:
+                raw2, c2 = _call_json_llm(options, sys_p, fix_p, prefer=prefer_model, max_tokens=5500)
+                cost += c2
+                cand = _coerce_world_draft(raw2, preserved)
+                if cand.get("locations"):
+                    cand_rep = verify.verify_world(cand)
+                    cand, cand_rep = _apply_mechanical_fixes("world", cand, cand_rep)
+                    if len(cand_rep["errors"]) <= len(report["errors"]):
+                        world = cand
+                        report = cand_rep
+                        repaired = True
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("draft_world repair pass failed (keeping initial draft): %s", exc)
+                repair_error = str(exc)
+        out: dict[str, Any] = {"world": world, "report": report, "repaired": repaired, "cost": round(cost, 7)}
+        if repair_error:
+            out["repair_error"] = repair_error
+        return out
 
 
 def assist_field(
@@ -279,13 +926,15 @@ def assist_field(
                 + json.dumps(data, ensure_ascii=False)
             )
             res, cost = _call_json_llm(options, sys_p, user_p, prefer=prefer, max_tokens=5000)
-            patched = res.get("data") if isinstance(res.get("data"), dict) else res
-            if kind == "char" and isinstance(patched, dict):
-                patched["format"] = "char-v2"
+            raw_patched = res.get("data") if isinstance(res.get("data"), dict) else res
+            if kind == "char" and isinstance(raw_patched, dict):
+                patched = _coerce_char_draft(raw_patched, fallback_id=str(data.get("id") or ""))
                 rep = verify.verify_char(patched)
-            elif kind == "world" and isinstance(patched, dict):
-                patched["format"] = "world-v2"
+                patched, rep = _apply_mechanical_fixes("char", patched, rep)
+            elif kind == "world" and isinstance(raw_patched, dict):
+                patched = _coerce_world_draft(raw_patched)
                 rep = verify.verify_world(patched)
+                patched, rep = _apply_mechanical_fixes("world", patched, rep)
             else:
                 rep = {"ok": False, "errors": ["AI không trả về dữ liệu hợp lệ."], "warnings": [], "issues": []}
                 patched = data
@@ -300,14 +949,15 @@ def assist_field(
             )
             user_p = "Dữ liệu card hiện tại:\n" + json.dumps(data, ensure_ascii=False)
             res, cost = _call_json_llm(options, sys_p, user_p, prefer=p.get("prefer_model") or "logic", max_tokens=3600)
-            card = res.get("char") if isinstance(res.get("char"), dict) else res
-            if isinstance(card, dict):
-                card["format"] = "char-v2"
+            raw_card = res.get("char") if isinstance(res.get("char"), dict) else res
+            if isinstance(raw_card, dict):
+                card = _coerce_char_draft(raw_card, fallback_id=str(data.get("id") or ""))
                 if (data.get("meta") or {}).get("avatar"):
                     card.setdefault("meta", {})["avatar"] = data["meta"]["avatar"]
                 if data.get("greetings") and not card.get("greetings"):
                     card["greetings"] = data["greetings"]
                 rep = verify.verify_char(card)
+                card, rep = _apply_mechanical_fixes("char", card, rep)
             else:
                 card = data
                 rep = verify.verify_char(card)

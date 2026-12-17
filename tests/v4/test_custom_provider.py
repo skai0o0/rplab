@@ -335,6 +335,36 @@ def test_an_unknown_model_lists_what_the_server_runs(monkeypatch):
     assert "Server đang chạy: google/gemma-4-26B-A4B-it." in text
 
 
+def test_logic_retries_without_response_format_on_structured_output_failed(monkeypatch):
+    err = RuntimeError(
+        '{"type": "structured_output_failed", "code": "structured_output_failed", '
+        '"message": "model did not return valid JSON: Expecting \',\' delimiter"}'
+    )
+    sent, post = _fake_post([err, _answer('{"ok":true}')])
+    monkeypatch.setattr(decisions, "_custom_chat", post)
+    spec = {"provider": "custom", "model": "g", "base_url": "https://x.test/v1", "reasoning": "medium"}
+    parsed, _ = decisions.extract_json("", spec, "sys", "usr")
+    assert parsed == {"ok": True}
+    assert len(sent) == 2
+    assert "response_format" in sent[0]["body"]
+    assert "response_format" not in sent[1]["body"]
+    assert sent[1]["body"]["chat_template_kwargs"] == {"enable_thinking": True}
+
+
+def test_logic_shrinks_max_tokens_on_context_limit_400(monkeypatch):
+    err = RuntimeError('HTTP 400: {"detail":"max_tokens outside configured context"}')
+    sent, post = _fake_post([err, _answer('{"ok":2}')])
+    monkeypatch.setattr(decisions, "_custom_chat", post)
+    spec = {"provider": "custom", "model": "g", "base_url": "https://x.test/v1", "reasoning": "auto"}
+    parsed, _ = decisions.extract_json("", spec, "sys", "usr", max_tokens=5500)
+    assert parsed == {"ok": 2}
+    assert len(sent) == 2
+    assert sent[0]["body"]["max_tokens"] == 6000
+    assert sent[1]["body"]["max_tokens"] == 3072
+    assert sent[1]["body"]["chat_template_kwargs"] == {"enable_thinking": False}
+    assert "reasoning_effort" not in sent[1]["body"]
+
+
 def test_openrouter_errors_keep_their_shape():
     text = llm.http_error_text(404, '{"error":{"message":"model not found"}}', "https://openrouter.ai/api/v1/chat/completions")
     assert text.startswith("HTTP 404")

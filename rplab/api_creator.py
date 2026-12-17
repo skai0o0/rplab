@@ -5,19 +5,23 @@ from __future__ import annotations
 import base64
 import copy
 import json
+import logging
 import struct
-from typing import Any
+from typing import Any, Callable
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, Response
+from starlette.concurrency import run_in_threadpool
 
 from rplab import schemas as rpformat
 from rplab.api_sse import require_vault, sse_response, vault_ctx_dict
 from rplab.epistemic import lorebook as lore4
 from rplab.pipeline import creator_assist, creator_preview
+from rplab.providers import spend
 from rplab.schemas import verify
 from rplab.storage import db, vault
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/v4", tags=["creator"])
 LORE4_SCOPE = "lore4"
 
@@ -317,6 +321,53 @@ async def creator_preview_route(request: Request) -> Response:
         return JSONResponse({"error": str(exc)}, 400)
 
 
+def _run_assist_action(b: dict, emit: Callable[[dict[str, Any]], None] | None = None) -> dict:
+    action = str(b.get("action") or "").strip()
+    prefer_model = str(b.get("prefer_model") or "logic").strip()
+    options = db.get_settings("group")
+    if action == "draft_char":
+        brief = str(b.get("brief") or "").strip()
+        if not brief:
+            raise ValueError("Vui lòng nhập mô tả ngắn ý tưởng.")
+        return creator_assist.draft_char(
+            brief,
+            options,
+            dialect=str(b.get("dialect") or ""),
+            age_hint=str(b.get("age_hint") or ""),
+            nsfw=bool(b.get("nsfw")),
+            prefer_model=prefer_model,
+            emit=emit,
+        )
+    if action == "draft_world":
+        brief = str(b.get("brief") or "").strip()
+        if not brief:
+            raise ValueError("Vui lòng nhập mô tả ngắn ý tưởng.")
+        existing_ids = list(b.get("char_ids") or [])
+        existing_chars = []
+        for cid in existing_ids:
+            it = db.get_library_item(str(cid))
+            if it and it["kind"] == "char":
+                existing_chars.append(it["data"])
+        return creator_assist.draft_world(
+            brief,
+            options,
+            existing_chars=existing_chars,
+            char_count=int(b.get("char_count") or 3),
+            nsfw=bool(b.get("nsfw")),
+            prefer_model=prefer_model,
+            emit=emit,
+        )
+    kind = str(b.get("kind") or "char").strip()
+    data = b.get("data")
+    if not isinstance(data, dict):
+        raise ValueError("Thiếu data.")
+    if emit and action == "fix_issues":
+        emit({"type": "phase", "label": "AI đang phân tích và sửa lỗi Verify…"})
+    return creator_assist.assist_field(
+        action, kind, data, options, payload=b.get("payload") if isinstance(b.get("payload"), dict) else {},
+    )
+
+
 @router.post("/creator/assist")
 async def creator_assist_route(request: Request) -> Response:
     v, err = require_vault(request)
@@ -327,45 +378,39 @@ async def creator_assist_route(request: Request) -> Response:
     except ValueError:
         body = {}
     b = body if isinstance(body, dict) else {}
-    action = str(b.get("action") or "").strip()
-    prefer_model = str(b.get("prefer_model") or "logic").strip()
+
+    def _work() -> dict:
+        with vault.use(vault_ctx_dict(v)), spend.tag(route="/v4/creator/assist"):
+            return _run_assist_action(b)
+
     try:
-        with vault.use(vault_ctx_dict(v)):
-            options = db.get_settings("group")
-            if action == "draft_char":
-                res = creator_assist.draft_char(
-                    str(b.get("brief") or ""), options,
-                    dialect=str(b.get("dialect") or ""),
-                    age_hint=str(b.get("age_hint") or ""),
-                    nsfw=bool(b.get("nsfw")),
-                    prefer_model=prefer_model,
-                )
-                return JSONResponse(res)
-            if action == "draft_world":
-                existing_ids = list(b.get("char_ids") or [])
-                existing_chars = []
-                for cid in existing_ids:
-                    it = db.get_library_item(str(cid))
-                    if it and it["kind"] == "char":
-                        existing_chars.append(it["data"])
-                res = creator_assist.draft_world(
-                    str(b.get("brief") or ""), options,
-                    existing_chars=existing_chars,
-                    char_count=int(b.get("char_count") or 3),
-                    nsfw=bool(b.get("nsfw")),
-                    prefer_model=prefer_model,
-                )
-                return JSONResponse(res)
-            kind = str(b.get("kind") or "char").strip()
-            data = b.get("data")
-            if not isinstance(data, dict):
-                return JSONResponse({"error": "Thiếu data."}, 400)
-            res = creator_assist.assist_field(
-                action, kind, data, options, payload=b.get("payload") if isinstance(b.get("payload"), dict) else {},
-            )
-            return JSONResponse(res)
+        res = await run_in_threadpool(_work)
+        return JSONResponse(res)
     except Exception as exc:  # noqa: BLE001
+        logger.warning("POST /v4/creator/assist action=%s failed: %s", b.get("action"), exc)
         return JSONResponse({"error": str(exc)}, 400)
+
+
+@router.post("/creator/assist-stream")
+async def creator_assist_stream_route(request: Request) -> Response:
+    v, err = require_vault(request)
+    if err:
+        return err
+    try:
+        body = await request.json()
+    except ValueError:
+        body = {}
+    b = body if isinstance(body, dict) else {}
+
+    def _work(emit: Callable[[dict[str, Any]], None]) -> None:
+        try:
+            res = _run_assist_action(b, emit=emit)
+            emit({"type": "done", "result": res})
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("POST /v4/creator/assist-stream action=%s failed: %s", b.get("action"), exc)
+            emit({"type": "error", "text": str(exc)})
+
+    return sse_response(v, route="/v4/creator/assist-stream", purpose="creator", worker=_work)
 
 
 @router.post("/creator/sandbox-turn")

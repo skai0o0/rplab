@@ -184,7 +184,7 @@ class CreatorStudioTests(unittest.TestCase):
 
     def test_ai_copilot_repair_and_ephemeral_sandbox(self):
         bad_card = _sample_char()
-        bad_card["voice"]["modes"]["in_person"]["tics"] = ["Ờ..."]
+        bad_card["voice"]["tone"] = "Phát âm tròn chữ."
         fixed_card = _sample_char()
 
         with patch.object(
@@ -241,6 +241,135 @@ class CreatorStudioTests(unittest.TestCase):
             self.assertEqual(db.list_sessions(), [])
             rep = db.spend_summary(since=0, vault_id=self.owner_id, owner=True)
             self.assertTrue(any(r["name"] == "creator" for r in rep["by_purpose"]))
+
+    def test_verify_world_handles_malformed_llm_shapes_without_crashing(self):
+        malformed = {
+            "format": "world-v2",
+            "id": "Bad-Id!",
+            "meta": {"name": ""},
+            "locations": [{"id": "loc1", "name": "Phố"}],
+            "characters": [{"id": "nv1"}],
+            "cast": {"nv1": {"role_in_world": "bạn", "secrets": ["bí mật chuỗi"]}},
+            "lore": "bad",
+            "relationships": {"edges": [{"from": "nv1", "to": "user", "tag": "bạn"}]},
+            "initial_facts": ["fact chuỗi"],
+        }
+        rep = verify.verify_world(malformed)
+        self.assertFalse(rep["ok"])
+        codes = {it["code"] for it in rep["issues"]}
+        self.assertIn("world_locations_type", codes)
+        self.assertIn("world_characters_type", codes)
+        self.assertIn("world_cast_type", codes)
+        self.assertIn("rel_edges_type", codes)
+
+    def test_draft_world_coerces_messy_llm_output_and_survives_repair_failure(self):
+        messy_world = {
+            "meta": {"name": "Quán Cà Phê Sách", "genre": "Đời thường"},
+            "locations": [
+                {"id": "Sân Vườn", "name": "Sân Vườn", "parent": None, "desc": "Sân thoáng.", "tags": ["outdoor", "public"]},
+                {"id": "Quầy Pha", "name": "Quầy Pha", "parent": "Sân Vườn", "desc": "Quầy gỗ.", "tags": ["indoor"]},
+            ],
+            "characters": [
+                {
+                    "meta": {"name": "Ngọc Minh", "age": "24", "gender": "nữ"},
+                    "core": {"one_liner": "Cô chủ tiệm sách nhỏ.", "personality": "Nhẹ nhàng; hay cười"},
+                    "voice": {
+                        "dialect": "Trung tính",
+                        "tone": "Chậm rãi.",
+                        "modes": {
+                            "in_person": {"style": "Tự nhiên.", "tics": ["À ha..."], "samples": ["\"Ngồi đây nha.\"", "\"Trà mới pha đó.\"", "\"Thôi đừng giận mà.\""]},
+                            "texting": {"style": "Ngắn.", "samples": ["đợi chút nha", "tới chưa", "ngủ ngon"]},
+                        },
+                    },
+                }
+            ],
+            "cast": {
+                "ngoc_minh": {
+                    "role_in_world": "Chủ quán",
+                    "start_location": "Sân Vườn",
+                    "goal": "Giữ tiệm sách yên ấm",
+                    "secrets": ["Từng bỏ việc văn phòng để mở tiệm."],
+                }
+            },
+            "relationships": {
+                "edges": [{"from": "ngoc_minh", "to": "user", "tag": "bạn cũ", "level": 70}]
+            },
+            "initial_facts": ["Quán mới mở lại cuối tuần trước."],
+            "opening": {"user_start_location": "Sân Vườn", "tension": "1", "narration": "Chuông cửa khẽ reo."},
+        }
+        # Also force repair pass via a warning and make Call #2 fail with context-size error
+        messy_world["characters"][0]["voice"]["tone"] = "Phát âm nhẹ nhàng."
+        lib_ch = _sample_char()
+        lib_ch["id"] = "custom_lan"
+
+        with patch.object(
+            creator_assist.decisions,
+            "extract_json",
+            side_effect=[
+                (messy_world, 0.0),
+                RuntimeError('HTTP 400: {"detail":"max_tokens outside configured context"}'),
+            ],
+        ):
+            res = creator_assist.draft_world(
+                "Tiệm cà phê sách Đà Lạt",
+                {
+                    "provider": "custom",
+                    "model": "google/gemma-4-26B-A4B-it",
+                    "base_url": "https://x.test/v1",
+                    "extract_provider": "custom",
+                    "extract_model": "",
+                },
+                existing_chars=[lib_ch],
+                char_count=2,
+            )
+
+        w = res["world"]
+        self.assertEqual(w["format"], "world-v2")
+        self.assertIn("san_vuon", w["locations"])
+        self.assertIn("ngoc_minh", w["characters"])
+        self.assertIn("custom_lan", w["characters"])
+        self.assertTrue(w["characters"]["ngoc_minh"]["meta"]["fictional"])
+        self.assertEqual(w["characters"]["ngoc_minh"]["meta"]["age"], 24)
+        # Mechanical quick-fix stripped trailing "..." from tic automatically
+        self.assertEqual(w["characters"]["ngoc_minh"]["voice"]["modes"]["in_person"]["tics"], ["À ha"])
+        self.assertTrue(res["report"]["ok"], res["report"]["errors"])
+        self.assertFalse(res["repaired"])
+        self.assertIn("max_tokens outside configured context", res.get("repair_error", ""))
+
+    def test_creator_assist_routes_and_spend_route_tag(self):
+        owner = self._client(OWNER_KEY)
+        pack, _ = golden.load_golden()
+        spend.enable(self.db_path)
+        self.addCleanup(spend.disable)
+
+        def _fake_extract(api_key, model, sys_p, user_p, **kw):
+            spend.record({"prompt_tokens": 100, "completion_tokens": 200, "cost": 0.001}, model="m-logic", provider="openrouter", kind="extract")
+            return copy.deepcopy(pack), 0.001
+
+        with patch.object(creator_assist.decisions, "extract_json", side_effect=_fake_extract):
+            # Sync POST /v4/creator/assist tags spend route
+            r1 = owner.post("/v4/creator/assist", json={"action": "draft_world", "brief": "ĐH Bến Nghé", "char_count": 2})
+            self.assertEqual(r1.status_code, 200, r1.text)
+            self.assertIn("world", r1.json())
+
+            # Streaming SSE POST /v4/creator/assist-stream emits phase + done
+            r2 = owner.post("/v4/creator/assist-stream", json={"action": "draft_world", "brief": "ĐH Bến Nghé", "char_count": 2})
+            self.assertEqual(r2.status_code, 200)
+            self.assertIn('"type": "phase"', r2.text)
+            self.assertIn('"type": "done"', r2.text)
+
+        # Error case over stream returns an error SSE frame rather than crashing
+        with patch.object(creator_assist.decisions, "extract_json", side_effect=RuntimeError("Model overloaded")):
+            r_err = owner.post("/v4/creator/assist-stream", json={"action": "draft_world", "brief": "ĐH Bến Nghé"})
+            self.assertEqual(r_err.status_code, 200)
+            self.assertIn('"type": "error"', r_err.text)
+            self.assertIn("Model overloaded", r_err.text)
+
+        with vault_ctx.use({"id": self.owner_id, "owner": True, "keys": {}}):
+            rep = db.spend_summary(since=0, vault_id=self.owner_id, owner=True)
+            routes = {r["name"] for r in rep["by_route"]}
+            self.assertIn("/v4/creator/assist", routes)
+            self.assertIn("/v4/creator/assist-stream", routes)
 
     def test_lore4_save_book_endpoint(self):
         owner = self._client(OWNER_KEY)

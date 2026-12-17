@@ -308,6 +308,24 @@ def has_extract_auth(api_key, extract_model):
 DEFAULT_LOGIC_MODEL = endpoints.DEFAULT_LOGIC_MODEL
 
 
+def _is_structured_output_error(err: BaseException) -> bool:
+    low = str(err).lower()
+    return (
+        "structured_output_failed" in low
+        or "json_validate_failed" in low
+        or "did not return valid json" in low
+    )
+
+
+def _is_context_limit_error(err: BaseException) -> bool:
+    low = str(err).lower()
+    return (
+        "max_tokens outside configured context" in low
+        or "exceed_context_size_error" in low
+        or ("max_tokens" in low and "context" in low)
+    )
+
+
 def extract_json(api_key, model, system_prompt, user_text, max_tokens=500, reasoning=None):
     """Tang 3 — Small JSON LLM goi co dieu kien (explicit_time, new_place, mem_worthy, bootstrap)."""
     spec = _extract_spec(api_key, model)
@@ -442,6 +460,20 @@ def extract_json(api_key, model, system_prompt, user_text, max_tokens=500, reaso
             try:
                 return _custom_chat(url, headers, b)
             except RuntimeError as err:
+                if "response_format" in b and _is_structured_output_error(err):
+                    no_rf = {k: v for k, v in b.items() if k != "response_format"}
+                    return ask(no_rf)
+                if str(err).startswith("HTTP 400") and _is_context_limit_error(err):
+                    cur_max = int(b.get("max_tokens") or 4096)
+                    if cur_max > 2048:
+                        smaller = {
+                            **b,
+                            **llm.custom_reasoning_fields("off"),
+                            "max_tokens": min(cur_max, 3072) if cur_max > 3072 else 2048,
+                        }
+                        smaller.pop("reasoning_effort", None)
+                        return ask(smaller)
+                    raise
                 if not str(err).startswith("HTTP 400") or b == llm.without_optional_fields(b):
                     raise
                 return _custom_chat(url, headers, llm.without_optional_fields(b))

@@ -45,6 +45,8 @@ export function Inspector({
   // ---- Verify state ----
   const [filter, setFilter] = useState<'all' | 'err' | 'warn'>('all');
   const [fixBusy, setFixBusy] = useState('');
+  const [fixPhase, setFixPhase] = useState('');
+  const [verifyErr, setVerifyErr] = useState('');
   const [aiPatch, setAiPatch] = useState<{ summary: string; data: Record<string, any>; report: VerifyReport; cost?: number } | null>(null);
 
   // ---- Dry-run state ----
@@ -68,6 +70,7 @@ export function Inspector({
   const [nsfw, setNsfw] = useState(false);
   const [preferModel, setPreferModel] = useState<'logic' | 'writer'>('logic');
   const [aiBusy, setAiBusy] = useState(false);
+  const [aiPhase, setAiPhase] = useState('');
   const [aiDraft, setAiDraft] = useState<{ data: Record<string, any>; report: VerifyReport; repaired?: boolean; cost?: number } | null>(null);
   const [aiErr, setAiErr] = useState('');
 
@@ -116,11 +119,12 @@ export function Inspector({
   const runQuickFix = async (issue: VerifyIssue) => {
     if (!issue.fix) return;
     setFixBusy(issue.code);
+    setVerifyErr('');
     try {
       const r = await api.creatorQuickFix(kind, data, issue.fix);
       onReplaceData(r.data, `Đã áp dụng: ${issue.fix.label}`);
     } catch (e) {
-      setDryErr((e as Error).message);
+      setVerifyErr((e as Error).message);
     } finally {
       setFixBusy('');
     }
@@ -129,14 +133,19 @@ export function Inspector({
   const runAiFix = async () => {
     if (!report?.issues?.length) return;
     setFixBusy('ai_fix');
+    setFixPhase('AI đang sửa…');
+    setVerifyErr('');
     setAiPatch(null);
     try {
-      const r = await api.creatorAssist({
-        action: 'fix_issues',
-        kind,
-        data,
-        payload: { issues: report.issues.slice(0, 10) },
-      });
+      const r = await api.creatorAssistStream(
+        {
+          action: 'fix_issues',
+          kind,
+          data,
+          payload: { issues: report.issues.slice(0, 10) },
+        },
+        setFixPhase,
+      );
       setAiPatch({
         summary: String(r.summary || 'Đã tạo bản sửa'),
         data: r.data as Record<string, any>,
@@ -144,9 +153,10 @@ export function Inspector({
         cost: Number(r.cost || 0),
       });
     } catch (e) {
-      setDryErr((e as Error).message);
+      setVerifyErr((e as Error).message);
     } finally {
       setFixBusy('');
+      setFixPhase('');
     }
   };
 
@@ -179,32 +189,40 @@ export function Inspector({
     if (!brief.trim()) return;
     setAiBusy(true);
     setAiErr('');
+    setAiPhase('Đang kết nối AI…');
     setAiDraft(null);
     try {
       if (kind === 'char') {
-        const r = await api.creatorAssist({
-          action: 'draft_char',
-          brief,
-          dialect,
-          nsfw,
-          prefer_model: preferModel,
-        });
+        const r = await api.creatorAssistStream(
+          {
+            action: 'draft_char',
+            brief,
+            dialect,
+            nsfw,
+            prefer_model: preferModel,
+          },
+          setAiPhase,
+        );
         setAiDraft({ data: r.char as Record<string, any>, report: r.report as VerifyReport, repaired: !!r.repaired, cost: Number(r.cost || 0) });
       } else {
-        const r = await api.creatorAssist({
-          action: 'draft_world',
-          brief,
-          char_ids: selectedChars,
-          char_count: charCount,
-          nsfw,
-          prefer_model: preferModel,
-        });
+        const r = await api.creatorAssistStream(
+          {
+            action: 'draft_world',
+            brief,
+            char_ids: selectedChars,
+            char_count: charCount,
+            nsfw,
+            prefer_model: preferModel,
+          },
+          setAiPhase,
+        );
         setAiDraft({ data: r.world as Record<string, any>, report: r.report as VerifyReport, repaired: !!r.repaired, cost: Number(r.cost || 0) });
       }
     } catch (e) {
       setAiErr((e as Error).message);
     } finally {
       setAiBusy(false);
+      setAiPhase('');
     }
   };
 
@@ -352,10 +370,11 @@ export function Inspector({
             {(errCount + warnCount > 0) && (
               <div className="row-actions">
                 <button type="button" disabled={!!fixBusy} onClick={runAiFix}>
-                  <IconWand size={15} /> {fixBusy === 'ai_fix' ? 'AI đang sửa…' : 'AI đề xuất sửa hết'}
+                  <IconWand size={15} /> {fixBusy === 'ai_fix' ? (fixPhase || 'AI đang sửa…') : 'AI đề xuất sửa hết'}
                 </button>
               </div>
             )}
+            {verifyErr && <p className="error-text" role="alert">{verifyErr}</p>}
             <AnimatePresence>
               {aiPatch && (
                 <motion.div
@@ -457,7 +476,7 @@ export function Inspector({
                 <IconPlay size={14} /> {dryBusy ? 'Đang chạy engine…' : 'Chạy mô phỏng (0$)'}
               </button>
             </div>
-            {dryErr && <p className="error-text">{dryErr}</p>}
+            {dryErr && <p className="error-text" role="alert">{dryErr}</p>}
 
             {dryResult && dryMode === 'pronouns' && (
               <div className="st-dry-out">
@@ -620,10 +639,10 @@ export function Inspector({
             </label>
             <div className="row-actions">
               <button type="button" className="primary" disabled={aiBusy || !brief.trim()} onClick={runDraft}>
-                <IconWand size={15} /> {aiBusy ? 'Đang tạo & kiểm tra…' : 'Sinh nháp qua Verify'}
+                <IconWand size={15} /> {aiBusy ? (aiPhase || 'Đang tạo & kiểm tra…') : 'Sinh nháp qua Verify'}
               </button>
             </div>
-            {aiErr && <p className="error-text">{aiErr}</p>}
+            {aiErr && <p className="error-text" role="alert">{aiErr}</p>}
             {aiDraft && (
               <div className="ed-card st-diff">
                 <div className="ed-card-head">
@@ -783,7 +802,7 @@ export function Inspector({
                   </div>
                 </div>
               )}
-              {sbErr && <p className="error-text">{sbErr}</p>}
+              {sbErr && <p className="error-text" role="alert">{sbErr}</p>}
             </div>
 
             <form

@@ -288,9 +288,25 @@ def upgrade_world_v1_to_v2(obj, search_dirs=()):
     }
 
 
+def _safe_int(val, default):
+    if val is None or isinstance(val, bool):
+        return default
+    try:
+        return int(val)
+    except (TypeError, ValueError):
+        return default
+
+
 def _normalize_world_v2(w, search_dirs=()):
     """Chuan hoa 1 world-v2 hoan chinh -> pack noi bo."""
     warn = []
+    raw_locs = w.get("locations")
+    if raw_locs is not None and not isinstance(raw_locs, dict):
+        raise FormatError("locations phải là object map {id: {...}}")
+    raw_cast = w.get("cast")
+    if raw_cast is not None and not isinstance(raw_cast, list):
+        raise FormatError("cast phải là mảng danh sách nhân vật")
+
     # Ho tro nhieu cach cung cap character card trong world-v2:
     # 1) w["characters"] (dict hoac list)  2) cast[].char  3) file tren dia
     chars_raw = {}
@@ -306,33 +322,50 @@ def _normalize_world_v2(w, search_dirs=()):
 
     characters = {}
     cast_out = []
-    for entry in (w.get("cast") or []):
+    for entry in (raw_cast or []):
+        if not isinstance(entry, dict):
+            raise FormatError("Mỗi phần tử trong cast phải là object JSON")
         cid = entry.get("char_id")
         if not cid:
             raise FormatError("Mục cast thiếu char_id")
         c_obj = entry.get("char") or entry.get("character") or chars_raw.get(cid) or _resolve_char_from_disk(cid, search_dirs)
-        if not c_obj:
+        if not c_obj or not isinstance(c_obj, dict):
             raise FormatError(f"Không tìm thấy dữ liệu nhân vật cho char_id '{cid}'")
         v2_c = upgrade_char_v1_to_v2(c_obj)
         characters[cid] = v2_c
         if v2_c["meta"].get("age") is None:
             warn.append(f"{v2_c['meta']['name']}: chưa ghi tuổi.")
+        secrets_out = []
+        raw_secrets = entry.get("secrets") if isinstance(entry.get("secrets"), list) else []
+        for i, s in enumerate(raw_secrets):
+            if isinstance(s, str):
+                stxt = s.strip()
+                if stxt:
+                    secrets_out.append({
+                        "id": f"sec_{cid}_{i + 1:02d}",
+                        "text": stxt,
+                        "known_by": [cid],
+                        "reveal_when": "",
+                        "keywords": _auto_keywords(stxt),
+                    })
+            elif isinstance(s, dict) and str(s.get("text") or "").strip():
+                stxt = str(s.get("text") or "").strip()
+                rwhen = str(s.get("reveal_when") or "").strip()
+                kb = s.get("known_by")
+                secrets_out.append({
+                    "id": s.get("id") or f"sec_{cid}_{i + 1:02d}",
+                    "text": stxt,
+                    "known_by": list(kb) if isinstance(kb, list) and kb else [cid],
+                    "reveal_when": rwhen,
+                    "keywords": list(s.get("keywords") or _auto_keywords(stxt, rwhen)),
+                })
         cast_entry = {
             "char_id": cid,
-            "role_in_world": (entry.get("role_in_world") or v2_c["core"]["one_liner"]).strip(),
+            "role_in_world": str(entry.get("role_in_world") or v2_c["core"]["one_liner"] or "").strip(),
             "start_location": entry.get("start_location") or "",
             "start_outfit": entry.get("start_outfit") or "default",
-            "goal": (entry.get("goal") or "").strip(),
-            "secrets": [
-                {
-                    "id": s.get("id") or f"sec_{cid}_{i + 1:02d}",
-                    "text": (s.get("text") or "").strip(),
-                    "known_by": list(s.get("known_by") or [cid]),
-                    "reveal_when": (s.get("reveal_when") or "").strip(),
-                    "keywords": list(s.get("keywords") or _auto_keywords(s.get("text"), s.get("reveal_when"))),
-                }
-                for i, s in enumerate(entry.get("secrets") or []) if (s.get("text") or "").strip()
-            ],
+            "goal": str(entry.get("goal") or "").strip(),
+            "secrets": secrets_out,
         }
         if entry.get("reciprocate") is not None:
             cast_entry["reciprocate"] = entry.get("reciprocate")
@@ -341,7 +374,7 @@ def _normalize_world_v2(w, search_dirs=()):
         cast_out.append(cast_entry)
 
     # Chuan hoa locations
-    locations = {lid: _norm_location_node(lid, lval) for lid, lval in (w.get("locations") or {}).items()}
+    locations = {lid: _norm_location_node(lid, lval) for lid, lval in (raw_locs or {}).items()}
     first_loc = next(iter(locations), "")
     for c in cast_out:
         if not c["start_location"] or c["start_location"] not in locations:
@@ -359,36 +392,38 @@ def _normalize_world_v2(w, search_dirs=()):
                 del c["schedule_hint"]
 
     # Chuan hoa clock
-    clk = w.get("clock") or {}
-    st_clk = clk.get("start") or {}
+    clk = w.get("clock") if isinstance(w.get("clock"), dict) else {}
+    st_clk = clk.get("start") if isinstance(clk.get("start"), dict) else {}
     clock = {
         "mode": clk.get("mode", "calendar"),
         "start": {
-            "year": int(st_clk.get("year") or 2027),
-            "month": int(st_clk.get("month") or 8),
-            "day": int(st_clk.get("day") or 28),
-            "hour": int(st_clk.get("hour") if st_clk.get("hour") is not None else 12),
-            "minute": int(st_clk.get("minute") if st_clk.get("minute") is not None else 30),
+            "year": _safe_int(st_clk.get("year"), 2027),
+            "month": _safe_int(st_clk.get("month"), 8),
+            "day": _safe_int(st_clk.get("day"), 28),
+            "hour": _safe_int(st_clk.get("hour"), 12),
+            "minute": _safe_int(st_clk.get("minute"), 30),
         },
     }
 
     # Chuan hoa lore (cuu truong hop file dat nham 'modules' / 'keywords' o cap world)
-    raw_lore = list(w.get("lore") or [])
+    raw_lore = list(w.get("lore") or []) if isinstance(w.get("lore"), list) else []
     if not raw_lore and isinstance(w.get("modules"), list):
         raw_lore = list(w.get("modules") or [])
         if raw_lore:
             warn.append("File dùng 'modules' ở cấp world thay vì 'lore'; đã tự động chuyển sang 'lore'.")
     lore = []
     for e in raw_lore:
-        keys = list(e.get("keys") or e.get("keywords") or [])
-        title = (e.get("title") or e.get("when") or e.get("id") or "").strip()
+        if not isinstance(e, dict):
+            continue
+        keys = list(e.get("keys") or e.get("keywords") or []) if isinstance(e.get("keys") or e.get("keywords"), list) else []
+        title = str(e.get("title") or e.get("when") or e.get("id") or "").strip()
         lore.append({
             "id": e.get("id") or slug(title or "lore"),
             "title": title,
             "activation": e.get("activation") or ("constant" if e.get("constant") else "keyword" if keys else "director"),
             "keys": keys,
-            "when": (e.get("when") or "").strip(),
-            "content": (e.get("content") or "").strip(),
+            "when": str(e.get("when") or "").strip(),
+            "content": str(e.get("content") or "").strip(),
             **({"entities": list(e["entities"])} if isinstance(e.get("entities"), list) else {}),
             **({"known_by": list(e["known_by"])} if isinstance(e.get("known_by"), list) else {}),
             **({"status": e["status"]} if isinstance(e.get("status"), str) else {}),
@@ -415,41 +450,57 @@ def _normalize_world_v2(w, search_dirs=()):
             "content": "\n".join(core_bits),
         })
 
-    user_raw = w.get("user") or {}
+    user_raw = w.get("user") if isinstance(w.get("user"), dict) else {}
     user_obj = {
         "id": "user",
-        "name": (user_raw.get("name") or "User").strip(),
-        "aliases": list(user_raw.get("aliases") or []),
+        "name": str(user_raw.get("name") or "User").strip(),
+        "aliases": list(user_raw.get("aliases") or []) if isinstance(user_raw.get("aliases"), list) else [],
         "gender": norm_gender(user_raw.get("gender")),
-        "persona": (user_raw.get("persona") or "").strip(),
+        "persona": str(user_raw.get("persona") or "").strip(),
     }
 
-    op_raw = w.get("opening") or {}
+    op_raw = w.get("opening") if isinstance(w.get("opening"), dict) else {}
     opening = {
         "user_start_location": op_raw.get("user_start_location") if op_raw.get("user_start_location") in locations else first_loc,
-        "tension": int(op_raw.get("tension") if op_raw.get("tension") is not None else 1),
+        "tension": _safe_int(op_raw.get("tension"), 1),
         "channel_type": op_raw.get("channel_type") or "in_person",
-        "narration": (op_raw.get("narration") or "").strip(),
+        "narration": str(op_raw.get("narration") or "").strip(),
     }
 
-    rel_raw = w.get("relationships") or {}
-    edges = copy.deepcopy(rel_raw.get("edges") or {})
+    rel_raw = w.get("relationships") if isinstance(w.get("relationships"), dict) else {}
+    raw_edges = rel_raw.get("edges") if isinstance(rel_raw.get("edges"), dict) else {}
+    edges = copy.deepcopy(raw_edges)
     # Dien lai ref_3rd neu bi trung id
-    name_map = {"user": user_obj["name"], **{cid: characters[cid]["meta"]["name"].split()[-1] for cid in characters}}
-    for src_id, targets in edges.items():
-        for tgt_id, edge in (targets or {}).items():
-            d = edge.setdefault("default", {"self": "tui", "call": name_map.get(tgt_id, tgt_id)})
+    name_map = {
+        "user": user_obj["name"],
+        **{
+            cid: (str(((characters[cid].get("meta") or {}).get("name") or cid)).split() or [cid])[-1]
+            for cid in characters
+        },
+    }
+    for src_id, targets in list(edges.items()):
+        if not isinstance(targets, dict):
+            edges.pop(src_id, None)
+            continue
+        for tgt_id, edge in list(targets.items()):
+            if not isinstance(edge, dict):
+                targets.pop(tgt_id, None)
+                continue
+            if not isinstance(edge.get("default"), dict):
+                edge["default"] = {"self": "tui", "call": name_map.get(tgt_id, tgt_id)}
+            d = edge["default"]
             if not d.get("ref_3rd") or d.get("ref_3rd") == tgt_id:
                 d["ref_3rd"] = name_map.get(tgt_id, tgt_id)
 
-    rules = w.get("rules") or {}
-    meta = w.get("meta") or {}
+    rules = w.get("rules") if isinstance(w.get("rules"), dict) else {}
+    meta = w.get("meta") if isinstance(w.get("meta"), dict) else {}
+    raw_facts = w.get("initial_facts") if isinstance(w.get("initial_facts"), list) else []
     pack = {
         "format": "world-v2",
         "id": w.get("id") or slug(meta.get("name", "world")),
-        "meta": {"name": (meta.get("name") or "Thế giới").strip(), "genre": (meta.get("genre") or "").strip()},
+        "meta": {"name": str(meta.get("name") or "Thế giới").strip(), "genre": str(meta.get("genre") or "").strip()},
         "rules": {
-            "writing_style": (rules.get("writing_style") or "").strip(),
+            "writing_style": str(rules.get("writing_style") or "").strip(),
             "world_rules": list(rules.get("world_rules") or core_w.get("world_rules") or []),
         },
         "user": user_obj,
@@ -466,13 +517,13 @@ def _normalize_world_v2(w, search_dirs=()):
             {
                 "id": f.get("id") or f"fact_init_{i + 1}",
                 "time": f.get("time") or "trước mở đầu",
-                "text": (f.get("text") or "").strip(),
-                "entities": list(f.get("entities") or []),
+                "text": str(f.get("text") or "").strip(),
+                "entities": list(f.get("entities") or []) if isinstance(f.get("entities"), list) else [],
                 "known_by": list(f["known_by"]) if isinstance(f.get("known_by"), list) else ["all"],
                 "keywords": list(f.get("keywords") or _auto_keywords(f.get("text"))),
                 "status": f.get("status") or "active",
             }
-            for i, f in enumerate(w.get("initial_facts") or []) if (f.get("text") or "").strip()
+            for i, f in enumerate(raw_facts) if isinstance(f, dict) and str(f.get("text") or "").strip()
         ],
         "opening": opening,
     }
