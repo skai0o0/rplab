@@ -704,7 +704,8 @@ def run_stage1(
 
     # Ground optional natural plans into agenda
     plans: list[dict] = []
-    for pl in (proposal.get("plans") or []) if isinstance(proposal, dict) else []:
+    raw_plans = proposal.get("plans") if isinstance(proposal, dict) else None
+    for pl in (raw_plans if isinstance(raw_plans, list) else []):
         if not isinstance(pl, dict):
             continue
         quote = str(pl.get("evidence_quote") or "").strip()
@@ -719,11 +720,13 @@ def run_stage1(
         due_hours = pl.get("due_hours")
         if isinstance(due_hours, (int, float)) and not isinstance(due_hours, bool) and 0 < float(due_hours) <= 720:
             due_clock = advance_clock(result["state"]["clock"], int(round(float(due_hours) * 60)))
-        place_id = pl.get("place_id") if pl.get("place_id") in (result["state"].get("locations") or {}) else None
+        raw_place = pl.get("place_id")
+        place_id = raw_place if isinstance(raw_place, str) and raw_place in (result["state"].get("locations") or {}) else None
+        raw_with = pl.get("with_actors")
         plans.append({
             "text": text[:240],
             "place_id": place_id,
-            "with_actors": [a for a in (pl.get("with_actors") or []) if a in (pack.get("characters") or {})],
+            "with_actors": [a for a in (raw_with if isinstance(raw_with, list) else []) if isinstance(a, str) and a in (pack.get("characters") or {})],
             "due_clock": due_clock,
             "evidence_quote": quote,
             "status": "planned",

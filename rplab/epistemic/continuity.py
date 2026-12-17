@@ -669,6 +669,24 @@ def split_user_mixed_segments(
     return out if len(out) >= 2 else []
 
 
+def _opt_str(value: Any) -> str | None:
+    return value.strip() if isinstance(value, str) and value.strip() else None
+
+
+def _str_list(value: Any) -> list[str]:
+    if isinstance(value, str):
+        return [value.strip()] if value.strip() else []
+    if not isinstance(value, (list, tuple)):
+        return []
+    out: list[str] = []
+    for item in value:
+        if isinstance(item, str) and item.strip():
+            out.append(item.strip())
+        elif isinstance(item, (list, tuple)):
+            out.extend(sub.strip() for sub in item if isinstance(sub, str) and sub.strip())
+    return out
+
+
 def get_active_frame(pack: dict, state: dict) -> dict:
     """Return the validated active interaction frame, auto-resetting if physical conditions broke."""
     st = presence.ensure_v3_state(pack, state)
@@ -680,8 +698,8 @@ def get_active_frame(pack: dict, state: dict) -> dict:
     present = presence.co_located_npcs(pack, st, user_loc)
 
     frame = copy.deepcopy(st.get("interaction_frame") or {})
-    state_id = frame.get("state_id")
-    if state_id not in pools.INTERACTION_STATE_POOL:
+    state_id = _opt_str(frame.get("state_id"))
+    if not state_id or state_id not in pools.INTERACTION_STATE_POOL:
         state_id = default_state_for_channel(ch_type)
     spec = pools.INTERACTION_STATE_POOL[state_id]
 
@@ -704,7 +722,7 @@ def get_active_frame(pack: dict, state: dict) -> dict:
         state_id = default_state_for_channel(ch_type)
 
     spec = pools.INTERACTION_STATE_POOL[state_id]
-    raw_parts = [cid for cid in (frame.get("participants") or []) if cid == "user" or cid in (pack.get("characters") or {})]
+    raw_parts = [cid for cid in (frame.get("participants") or []) if isinstance(cid, str) and (cid == "user" or cid in (pack.get("characters") or {}))]
     if spec["channel"] == "in_person":
         if spec["reception_scope"] in ("targeted_only", "targeted_multi"):
             valid_npcs = [cid for cid in raw_parts if cid != "user" and cid in present]
@@ -749,14 +767,17 @@ def compute_reception(
     barrier_id: str | None = None,
 ) -> tuple[list[str], list[str], str | None]:
     """Compute (witnesses, observers, observer_cue) uniformly from INTERACTION_STATE_POOL."""
-    spec = pools.INTERACTION_STATE_POOL.get(state_id) or pools.INTERACTION_STATE_POOL["public_room"]
+    sid = state_id if isinstance(state_id, str) else "public_room"
+    spec = pools.INTERACTION_STATE_POOL.get(sid) or pools.INTERACTION_STATE_POOL["public_room"]
+    bid = barrier_id if isinstance(barrier_id, str) and barrier_id else "door_ajar"
     entities = state.get("entities") or {}
     actor_ent = entities.get(actor_id) or {}
     loc_id = actor_ent.get("location_id") or (entities.get("user") or {}).get("location_id")
     present_npcs = presence.co_located_npcs(pack, state, loc_id)
     present_all = (["user"] if (entities.get("user") or {}).get("location_id") == loc_id and not (entities.get("user") or {}).get("transit") else []) + present_npcs
-    ch_npcs = [cid for cid in ((state.get("active_channel") or {}).get("participants") or []) if cid in (pack.get("characters") or {})]
-    targets = [cid for cid in dict.fromkeys(target_ids or ()) if cid in (pack.get("characters") or {}) or cid == "user"]
+    ch_npcs = [cid for cid in ((state.get("active_channel") or {}).get("participants") or []) if isinstance(cid, str) and cid in (pack.get("characters") or {})]
+    targets = [cid for cid in dict.fromkeys(_str_list(target_ids)) if cid in (pack.get("characters") or {}) or cid == "user"]
+    eaves = _str_list(eavesdroppers)
 
     scope = spec["reception_scope"]
     cue = spec.get("observer_cue")
@@ -817,7 +838,7 @@ def compute_reception(
 
     if scope == "door_filtered":
         at_door = presence.at_door_npcs(pack, state, loc_id)
-        barrier_spec = pools.BARRIER_POOL.get(barrier_id or "door_ajar") or pools.BARRIER_POOL["door_ajar"]
+        barrier_spec = pools.BARRIER_POOL.get(bid) or pools.BARRIER_POOL["door_ajar"]
         inside = list(dict.fromkeys([actor_id] + present_all))
         if barrier_spec["acoustic_pass"] == "clear":
             witnesses = list(dict.fromkeys(inside + at_door))
@@ -828,7 +849,7 @@ def compute_reception(
 
     if scope == "eavesdrop_unannounced":
         at_door = presence.at_door_npcs(pack, state, loc_id)
-        listeners = [cid for cid in eavesdroppers if cid in (pack.get("characters") or {}) or cid == "user"]
+        listeners = [cid for cid in eaves if cid in (pack.get("characters") or {}) or cid == "user"]
         if not listeners:
             listeners = at_door
         witnesses = list(dict.fromkeys([actor_id] + present_all + listeners))
@@ -1062,8 +1083,8 @@ def validate_stage1_proposal(
     if not isinstance(raw_events, list) or not raw_events:
         raw_events = [{
             "text": user_text,
-            "delivery_state": proposal.get("delivery_state") or active_frame["state_id"],
-            "target_ids": proposal.get("target_ids") or [],
+            "delivery_state": _opt_str(proposal.get("delivery_state")) or active_frame["state_id"],
+            "target_ids": _str_list(proposal.get("target_ids")),
         }]
 
     auto_splits = split_user_mixed_segments(pack, st, user_text, active_frame)
@@ -1078,8 +1099,8 @@ def validate_stage1_proposal(
     elif not _covers_input(raw_events, user_text):
         raw_events = auto_splits if len(auto_splits) >= 2 else [{
             "text": user_text,
-            "delivery_state": proposal.get("delivery_state") or active_frame["state_id"],
-            "target_ids": proposal.get("target_ids") or [],
+            "delivery_state": _opt_str(proposal.get("delivery_state")) or active_frame["state_id"],
+            "target_ids": _str_list(proposal.get("target_ids")),
         }]
 
     hist_dm_partner = recent_dm_partner_from_history(pack, history)
@@ -1093,8 +1114,8 @@ def validate_stage1_proposal(
         ev_text = str(item.get("text") or "").strip()
         if not ev_text:
             continue
-        state_id = item.get("delivery_state")
-        if state_id not in pools.INTERACTION_STATE_POOL:
+        state_id = _opt_str(item.get("delivery_state"))
+        if not state_id or state_id not in pools.INTERACTION_STATE_POOL:
             state_id = default_state_for_channel(ch_type)
 
         ev_cues, ev_dm_rec = detect_explicit_state_cues(pack, ev_text, present=present)
@@ -1130,10 +1151,9 @@ def validate_stage1_proposal(
             state_id = "public_room"
             spec = pools.INTERACTION_STATE_POOL[state_id]
 
-        raw_targets = item.get("target_ids")
-        if not isinstance(raw_targets, list):
-            single = item.get("target_id")
-            raw_targets = [single] if isinstance(single, str) else []
+        raw_targets = _str_list(item.get("target_ids"))
+        if not raw_targets:
+            raw_targets = _str_list(item.get("target_id"))
         if state_id == "public_room" and active_id in REMOTE_STATES:
             raw_targets = resolve_vocative_addressees(pack, ev_text, present)
         if not forced_state and state_id in CALL_STATES:
@@ -1173,8 +1193,8 @@ def validate_stage1_proposal(
         else:
             witnesses, observers, cue = compute_reception(
                 pack, st, state_id, "user", targets,
-                eavesdroppers=item.get("eavesdroppers") or (),
-                barrier_id=item.get("barrier_id") or active_frame.get("barrier_id"),
+                eavesdroppers=_str_list(item.get("eavesdroppers")),
+                barrier_id=_opt_str(item.get("barrier_id")) or active_frame.get("barrier_id"),
             )
 
         ev = {
@@ -1206,7 +1226,7 @@ def validate_stage1_proposal(
             "sub_zone": sub_zone,
             "location_id": user_loc,
             "channel_type": ch_type,
-            "barrier_id": proposal.get("barrier_id") or active_frame.get("barrier_id"),
+            "barrier_id": _opt_str(proposal.get("barrier_id")) or active_frame.get("barrier_id"),
             "sticky": True,
         }
     else:
@@ -1253,19 +1273,20 @@ def validate_stage1_proposal(
         for w in (ev.get("witnesses") or [])
         if w in chars
     }
-    raw_trigger = proposal.get("responder_trigger")
-    validated_trigger = raw_trigger if raw_trigger in pools.RESPONDER_TRIGGER_POOL else None
+    raw_trigger = _opt_str(proposal.get("responder_trigger"))
+    validated_trigger = raw_trigger if raw_trigger and raw_trigger in pools.RESPONDER_TRIGGER_POOL else None
 
     validated_roles: list[dict] = []
     seen_role_cids: set[str] = set()
-    for item in proposal.get("participant_roles") or []:
+    raw_roles = proposal.get("participant_roles")
+    for item in (raw_roles if isinstance(raw_roles, list) else []):
         if not isinstance(item, dict):
             continue
-        cid = item.get("id")
-        role = item.get("role")
-        if cid not in chars or cid in seen_role_cids:
+        cid = _opt_str(item.get("id"))
+        role = _opt_str(item.get("role"))
+        if not cid or cid not in chars or cid in seen_role_cids:
             continue
-        if role not in pools.RESPONDER_ROLE_POOL:
+        if not role or role not in pools.RESPONDER_ROLE_POOL:
             role = "bystander_witness" if cid in beat1_witnesses else "mentioned_only"
         if cid not in beat1_witnesses:
             role_spec = pools.RESPONDER_ROLE_POOL[role]
@@ -1288,7 +1309,8 @@ def validate_stage1_proposal(
 
     # 7. Ground any proposed claims or plans strictly to substrings of user_text
     claims: list[dict] = []
-    for cl in proposal.get("claims") or []:
+    raw_claims = proposal.get("claims")
+    for cl in (raw_claims if isinstance(raw_claims, list) else []):
         if not isinstance(cl, dict):
             continue
         quote = str(cl.get("evidence_quote") or "").strip()

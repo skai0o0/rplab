@@ -573,31 +573,34 @@ def extract_chat_movements(
     seen_actors: dict[str, int] = {}
 
     def _record(
-        aid: str,
-        transition: str,
-        to_loc: str | None = None,
+        aid: Any,
+        transition: Any,
+        to_loc: Any = None,
         *,
         new_place_spec: dict | None = None,
-        sub_zone: str | None = None,
-        reason: str = "",
+        sub_zone: Any = None,
+        reason: Any = "",
         source: str = "deterministic",
     ) -> None:
+        if not isinstance(aid, str) or not isinstance(transition, str):
+            return
         if aid != "user" and aid not in chars:
             return
         if aid in stay_set:
             return
         if transition not in pools.SPATIAL_TRANSITION_POOL or transition == "stay_here":
             return
+        to_loc = to_loc if isinstance(to_loc, str) else None
         cur_loc = (entities.get(aid) or {}).get("location_id")
         if transition == "arrive_known" and (not to_loc or to_loc == cur_loc):
             return
-        clean_reason = presence.sanitize_move_reason(reason)
+        clean_reason = presence.sanitize_move_reason(str(reason or ""))
         entry = {
             "actor_id": aid,
             "transition": transition,
             "to_location_id": to_loc,
             "new_location": new_place_spec,
-            "sub_zone": sub_zone,
+            "sub_zone": sub_zone if isinstance(sub_zone, str) else None,
             "reason": clean_reason[:120],
             "source": source,
         }
@@ -637,7 +640,8 @@ def extract_chat_movements(
             "depart_unspecified": "depart_unspecified",
             "shift_subzone": "shift_subzone",
         }
-        for raw_lu in prop.get("location_updates") or []:
+        raw_lu_list = prop.get("location_updates")
+        for raw_lu in (raw_lu_list if isinstance(raw_lu_list, list) else []):
             lu = llm_io.coerce_location_update(raw_lu)
             if lu is None:
                 continue
@@ -691,16 +695,18 @@ def extract_chat_movements(
                 _record("user", "arrive_known", prop_move, source="stage1_move_to")
                 user_loc = (entities.get("user") or {}).get("location_id")
                 co_now = set(presence.co_located_npcs(pack, state, user_loc))
-                for comp in prop.get("moving_companions") or []:
+                raw_comps = prop.get("moving_companions")
+                for comp in (raw_comps if isinstance(raw_comps, list) else []):
                     if isinstance(comp, str) and comp in co_now and comp not in seen_actors:
                         _record(comp, "arrive_known", prop_move, reason="đi cùng người chơi", source="stage1_move_to")
-        for em in prop.get("entity_moves") or []:
+        raw_em_list = prop.get("entity_moves")
+        for em in (raw_em_list if isinstance(raw_em_list, list) else []):
             if not isinstance(em, dict):
                 continue
             aid = em.get("actor_id")
-            if aid in seen_actors:
+            if not isinstance(aid, str) or aid in seen_actors:
                 continue
-            trans = em.get("transition") or "arrive_known"
+            trans = em.get("transition") if isinstance(em.get("transition"), str) else "arrive_known"
             dest = em.get("to_location_id")
             new_loc = em.get("new_location") if isinstance(em.get("new_location"), dict) else None
             if isinstance(em.get("new_location_name"), str) and em["new_location_name"].strip() and not new_loc:

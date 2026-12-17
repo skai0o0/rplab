@@ -241,12 +241,12 @@ def resolve_turn_duration(
     prop = proposal if isinstance(proposal, dict) else {}
     prop_tc = prop.get("time_continuity")
     prop_group = prop.get("action_duration_group")
-    if prop_group in pools.ACTION_DURATION_POOL and prop_tc not in ("simultaneous", "future_mention_only"):
+    if isinstance(prop_group, str) and prop_group in pools.ACTION_DURATION_POOL and prop_tc not in ("simultaneous", "future_mention_only"):
         mins = pools.clamp_duration(prop_group, prop.get("duration_minutes"))
         # Monotonic floor for real spoken/action turns so dialogue doesn't freeze the clock at +0m
         if mins <= 0:
             mins = 2 if (prop_group == "dialogue_turn" and len(str(user_text or "").strip()) >= 40) else 1
-        return (prop_tc if prop_tc in ("sequential", "ongoing_activity", "time_skip") else "sequential"), prop_group, mins, "stage1_duration"
+        return (prop_tc if isinstance(prop_tc, str) and prop_tc in ("sequential", "ongoing_activity", "time_skip") else "sequential"), prop_group, mins, "stage1_duration"
 
     group_id, mins, reason = infer_activity_duration(user_text, last_state_id)
     tc = "ongoing_activity" if group_id in ("work_study_block", "meal_break", "rest_sleep") else "sequential"

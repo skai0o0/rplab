@@ -128,6 +128,8 @@ def list_models(provider, base_url=""):
 
 def _log_turn_error(session_id, endpoint, options, error_text, extra=None):
     """Append failed-turn diagnostics to data/errors.log (JSONL) without secrets."""
+    import traceback
+
     o = options or {}
     rec = {
         "ts": time.strftime("%Y-%m-%dT%H:%M:%S"),
@@ -139,6 +141,8 @@ def _log_turn_error(session_id, endpoint, options, error_text, extra=None):
         "reasoning": o.get("reasoning") or "",
         "error": str(error_text),
     }
+    if isinstance(error_text, BaseException) and not isinstance(error_text, (RuntimeError, ValueError)):
+        rec["tb"] = "".join(traceback.format_exception(type(error_text), error_text, error_text.__traceback__)[-4:])[-800:]
     if extra:
         rec["extra"] = extra
     line = json.dumps(rec, ensure_ascii=False)

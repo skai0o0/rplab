@@ -147,15 +147,17 @@ def _witnesses_for(quote: str, events: list[dict]) -> list[str]:
 def _new(state: dict, pack: dict, op: dict, *, user_text: str, events: list[dict], turn_id: Any,
          clock: dict | None, dropped: list[str]) -> dict | None:
     chars = _chars(pack)
-    owner = op.get("owner")
-    requester = op.get("for") or ("user" if owner != "user" else None)
+    raw_owner = op.get("owner")
+    owner = raw_owner if isinstance(raw_owner, str) else ""
+    raw_req = op.get("for")
+    requester = raw_req if isinstance(raw_req, str) and raw_req else ("user" if owner and owner != "user" else "")
     task = " ".join(str(op.get("task") or "").split())[:TASK_MAX].strip(_STRIP)
     quote = str(op.get("evidence_quote") or "").strip()
     if owner != "user" and owner not in chars:
-        dropped.append(f"việc mới: người làm lạ '{owner}'")
+        dropped.append(f"việc mới: người làm lạ '{raw_owner}'")
         return None
     if (requester != "user" and requester not in chars) or requester == owner or "user" not in (owner, requester):
-        dropped.append(f"việc mới: người nhờ không hợp lệ '{requester}'")
+        dropped.append(f"việc mới: người nhờ không hợp lệ '{raw_req if raw_req is not None else requester}'")
         return None
     if len(task) < 4:
         dropped.append("việc mới: không ghi việc gì")
@@ -189,13 +191,15 @@ def _new(state: dict, pack: dict, op: dict, *, user_text: str, events: list[dict
 
 def _update(state: dict, op: dict, *, user_text: str, history: list[dict], turn_id: Any,
             dropped: list[str]) -> dict | None:
-    item = get(state, op.get("id"))
-    status = op.get("status")
+    raw_cid = op.get("id")
+    item = get(state, raw_cid) if isinstance(raw_cid, str) else None
+    raw_status = op.get("status")
+    status = raw_status if isinstance(raw_status, str) else ""
     if not item or item.get("status") not in OPEN:
-        dropped.append(f"cập nhật việc: '{op.get('id')}' không còn mở")
+        dropped.append(f"cập nhật việc: '{raw_cid}' không còn mở")
         return None
     if status not in UPDATE_STATUSES or (status == "accepted" and item["status"] != "open"):
-        dropped.append(f"cập nhật {item['id']}: trạng thái '{status}' không hợp lệ")
+        dropped.append(f"cập nhật {item['id']}: trạng thái '{raw_status}' không hợp lệ")
         return None
     quote = str(op.get("evidence_quote") or "").strip()
     by_player = _quote_in(quote, user_text)

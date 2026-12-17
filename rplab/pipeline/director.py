@@ -205,8 +205,22 @@ def _muted(state: dict) -> set[str]:
     return {c for c in (state.get("director_muted") or []) if isinstance(c, str)}
 
 
-def _ids(value: Any) -> list:
-    return [value] if isinstance(value, str) else (value if isinstance(value, list) else [])
+def _str_id(value: Any) -> str | None:
+    return value if isinstance(value, str) and value else None
+
+
+def _ids(value: Any) -> list[str]:
+    if isinstance(value, str):
+        return [value] if value else []
+    if not isinstance(value, list):
+        return []
+    out: list[str] = []
+    for item in value:
+        if isinstance(item, str) and item:
+            out.append(item)
+        elif isinstance(item, list):
+            out.extend(sub for sub in item if isinstance(sub, str) and sub)
+    return out
 
 
 BONDS_MAX = 12
@@ -305,7 +319,8 @@ def parse(raw: Any, pack: dict, state: dict, stage1: dict) -> dict | None:
 
     world: list[dict] = []
     seen: set[tuple[str, str]] = set()
-    for item in raw.get("world_events") or []:
+    raw_world_events = raw.get("world_events")
+    for item in (raw_world_events if isinstance(raw_world_events, list) else []):
         if len(world) >= pools.DIRECTOR_MAX_WORLD_CHANGES:
             break
         if not isinstance(item, dict):
@@ -321,9 +336,10 @@ def parse(raw: Any, pack: dict, state: dict, stage1: dict) -> dict | None:
             else:
                 world.append({"kind": kind, "text": text})
             continue
-        actor = item.get("actor")
-        if actor not in chars:
-            dropped.append(f"world: {kind} với actor lạ '{actor}'")
+        raw_actor = item.get("actor")
+        actor = _str_id(raw_actor)
+        if not actor or actor not in chars:
+            dropped.append(f"world: {kind} với actor lạ '{raw_actor}'")
             continue
         if (kind, actor) in seen:
             continue
@@ -338,12 +354,13 @@ def parse(raw: Any, pack: dict, state: dict, stage1: dict) -> dict | None:
             if actor not in present:
                 dropped.append(f"world: leave {actor} không có mặt")
                 continue
-            to = item.get("to")
-            ev["to"] = to if to in locations and to != scene_loc else None
+            to = _str_id(item.get("to"))
+            ev["to"] = to if to and to in locations and to != scene_loc else None
         elif kind == "move":
-            to = item.get("to")
-            if to not in locations or to == _loc_of(state, actor) or to == scene_loc:
-                dropped.append(f"world: move {actor} tới nơi không hợp lệ '{to}'")
+            raw_to = item.get("to")
+            to = _str_id(raw_to)
+            if not to or to not in locations or to == _loc_of(state, actor) or to == scene_loc:
+                dropped.append(f"world: move {actor} tới nơi không hợp lệ '{raw_to}'")
                 continue
             ev["to"] = to
         elif kind == "watch":
@@ -361,9 +378,17 @@ def parse(raw: Any, pack: dict, state: dict, stage1: dict) -> dict | None:
                 continue
             ev["mood"] = mood
         elif kind == "bond":
-            toward = item.get("toward") or "user"
-            axis, direction = item.get("axis"), item.get("dir")
-            if (toward != "user" and toward not in chars) or toward == actor or axis not in pools.PSYCHOLOGY_AXES or direction not in ("up", "down"):
+            toward = _str_id(item.get("toward")) or ("user" if item.get("toward") is None else None)
+            axis = _str_id(item.get("axis"))
+            direction = _str_id(item.get("dir"))
+            if (
+                not toward
+                or (toward != "user" and toward not in chars)
+                or toward == actor
+                or not axis
+                or axis not in pools.PSYCHOLOGY_AXES
+                or direction not in ("up", "down")
+            ):
                 dropped.append(f"world: bond {actor} không hợp lệ")
                 continue
             ev.update(toward=toward, axis=axis, dir=direction)
@@ -371,41 +396,48 @@ def parse(raw: Any, pack: dict, state: dict, stage1: dict) -> dict | None:
         seen.add((kind, actor))
 
     steps: list[dict] = []
-    raw_steps = [s for s in raw.get("steps") or [] if isinstance(s, dict)]
+    raw_steps_val = raw.get("steps")
+    raw_steps = [s for s in (raw_steps_val if isinstance(raw_steps_val, list) else []) if isinstance(s, dict)]
     raw_steps.sort(key=lambda s: s.get("step_id") if isinstance(s.get("step_id"), (int, float)) else 1e9)
     for item in raw_steps:
         if len(steps) >= pools.DIRECTOR_MAX_BEATS:
             break
-        actor = item.get("actor")
-        if actor not in chars:
-            dropped.append(f"bước: actor lạ '{actor}'")
+        raw_actor = item.get("actor")
+        actor = _str_id(raw_actor)
+        if not actor or actor not in chars:
+            dropped.append(f"bước: actor lạ '{raw_actor}'")
             continue
-        loc = item.get("location")
-        go = item.get("then_go")
-        action = item.get("action_type")
-        if action not in pools.STEP_ACTIONS:
-            if action is not None:
-                dropped.append(f"bước {actor}: action_type lạ '{action}', coi là react")
+        loc = _str_id(item.get("location"))
+        go = _str_id(item.get("then_go"))
+        raw_action = item.get("action_type")
+        action = _str_id(raw_action)
+        if not action or action not in pools.STEP_ACTIONS:
+            if raw_action is not None:
+                dropped.append(f"bước {actor}: action_type lạ '{raw_action}', coi là react")
             action = "react"
+        commit_id = _str_id(item.get("commitment"))
         # The commitment id is what names the task; a step of its owner that answers in place and carries
         # one is the owner doing it, whatever verb came with it (live Logic wrote 'reply' + commitment).
-        owed = commitments.work_target(state, item.get("commitment"), actor) if item.get("commitment") else None
+        owed = commitments.work_target(state, commit_id, actor) if commit_id else None
         if owed and action in WORK_ACTIONS:
             action = "work_on"
         elif action == "work_on":
-            dropped.append(f"bước {actor}: work_on cho việc '{item.get('commitment')}' không phải của {actor} hoặc không còn mở, coi là react")
+            dropped.append(f"bước {actor}: work_on cho việc '{commit_id or item.get('commitment')}' không phải của {actor} hoặc không còn mở, coi là react")
             action, owed = "react", None
         else:
             owed = None
+        via = _str_id(item.get("via"))
+        mode = _str_id(item.get("mode"))
+        go_valid = go if go and go in locations else None
         steps.append({
             "actor": actor,
-            "location": loc if loc in locations else _loc_of(state, actor),
-            "via": item.get("via") if item.get("via") in pools.BEAT_VIA else "in_person",
+            "location": loc if loc and loc in locations else _loc_of(state, actor),
+            "via": via if via and via in pools.BEAT_VIA else "in_person",
             "targets": [t for t in dict.fromkeys(_ids(item.get("targets"))) if (t == "user" or t in chars) and t != actor],
-            "mode": item.get("mode") if item.get("mode") in pools.BEAT_MODES else "speak",
+            "mode": mode if mode and mode in pools.BEAT_MODES else "speak",
             "action_type": action,
-            "then_go": go if go in locations else None,
-            "with": [c for c in dict.fromkeys(_ids(item.get("with"))) if c in chars and c != actor] if go in locations else [],
+            "then_go": go_valid,
+            "with": [c for c in dict.fromkeys(_ids(item.get("with"))) if c in chars and c != actor] if go_valid else [],
             **({"commitment": owed["id"], "task": owed["task"]} if owed else {}),
         })
 

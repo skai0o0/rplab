@@ -248,8 +248,9 @@ def validate_and_create_location(
         return None, None, "unknown_adjacent_anchor"
 
     route_list: list[dict] = []
-    for rt in proposal.get("routes") or []:
-        if isinstance(rt, dict) and rt.get("to") in locations:
+    raw_routes = proposal.get("routes")
+    for rt in (raw_routes if isinstance(raw_routes, list) else []):
+        if isinstance(rt, dict) and isinstance(rt.get("to"), str) and rt.get("to") in locations:
             w = rt.get("travel_min", 5)
             w = 5 if isinstance(w, bool) or not isinstance(w, (int, float)) else max(1, min(180, int(round(w))))
             route_list.append({"to": rt["to"], "travel_min": w})
@@ -277,7 +278,8 @@ def validate_and_create_location(
     if not tags:
         tags = ["indoor"]
     desc = _clean_text(proposal.get("desc") or f"Khu vực mở rộng: {name}.", 300)
-    barrier = proposal.get("barrier") if proposal.get("barrier") in BARRIER_POOL else "door_ajar"
+    raw_barrier = proposal.get("barrier")
+    barrier = raw_barrier if isinstance(raw_barrier, str) and raw_barrier in BARRIER_POOL else "door_ajar"
 
     node = {
         "name": name,
