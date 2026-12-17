@@ -35,6 +35,7 @@ CHECKED_CALL = ("ông", "bà", "cậu", "mày")
 _PRONOUN_CALLS = set(CALL_REGISTER) | set(KIN_TERMS) | {"cưng", "bé", "nhóc", "con"}
 
 _UTTERANCE_RE = re.compile(r'["“]([^"”]+)["”]|^[ \t]*>[ \t]?(.*\S.*)$', re.M)
+_SPLIT_BUBBLE_RE = re.compile(r"(?m)^\s*---\s*$")
 _TEXTING_CUE_RE = re.compile(
     r"\((?:dm_text|tin nhắn|nhắn tin|sms)\)|\bnhắn\b|\btin nhắn\b|\bgõ\b|\breply\b|\bmàn hình\b", re.I,
 )
@@ -200,12 +201,24 @@ def find_pronoun_slip(draft, pack, state, speaker_id, participants, focus_id):
 
     focus = focus_id if focus_id in pairs else None
     evidence, texting = set(), False
+    prev_bubble_audiences: set[str] = set()
+    cur_bubble_audiences: set[str] = set()
+    in_split_bubble = False
     for kind, line, narration in split_utterances(draft):
-        if narration.strip():
-            narr_names = _named(narration, all_ids, names)
+        if _SPLIT_BUBBLE_RE.search(narration):
+            prev_bubble_audiences |= cur_bubble_audiences
+            cur_bubble_audiences = set()
+            evidence = set()
+            texting = False
+            in_split_bubble = True
+            active_narr = _SPLIT_BUBBLE_RE.split(narration)[-1]
+        else:
+            active_narr = narration
+        if active_narr.strip():
+            narr_names = _named(active_narr, all_ids, names)
             if narr_names:
                 evidence = narr_names
-            texting = bool(_TEXTING_CUE_RE.search(narration))
+            texting = bool(_TEXTING_CUE_RE.search(active_narr))
         is_text = kind == "text" or (texting and bool(partners))
         # A message goes to the chat partner or whoever the narration says it is sent to.
         reachable = (partners | evidence) if is_text else hearers
@@ -217,12 +230,24 @@ def find_pronoun_slip(draft, pack, state, speaker_id, participants, focus_id):
         audience = set(pointed)
         if is_text:
             audience |= partners
+        elif in_split_bubble and not pointed and prev_bubble_audiences:
+            other_hearers = hearers - prev_bubble_audiences - third
+            if other_hearers:
+                if other_hearers - set(rules):
+                    continue  # another present hearer has no strict rule, not ours to judge
+                audience = other_hearers & set(rules)
+            elif focus and focus not in third:
+                if not pointed and hearers - set(pairs):
+                    continue
+                audience.add(focus)
         elif focus and focus not in third:
             if not pointed and hearers - set(pairs):
                 continue  # a bystander the writer was given no pair for may be the listener
             audience.add(focus)
         if not audience:
             audience = (set(rules) & hearers) - third  # the line talks ABOUT the focus: someone else hears it
+        if audience:
+            cur_bubble_audiences |= audience
         if not audience or any(a not in rules for a in audience):
             continue  # a listener the writer was given no rule for, or no idea who: not ours to judge
 

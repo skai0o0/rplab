@@ -718,7 +718,6 @@
    "body": {
     "model": "qwen/qwen3-embedding-8b",
     "input": [
-     "*Hai tiếng sau, tôi quay lại gian hàng.*",
      "*gật đầu, mắt vẫn nhìn xấp giấy.* \"Ừ, mình nghe rồi. Để mình tính tiếp nha.\""
     ]
    },
@@ -1472,77 +1471,10 @@
    "body": {
     "model": "qwen/qwen3-embedding-8b",
     "input": [
-     "\"Vy ơi, nhờ Khánh mang thêm ghế ra đây giúp mình nha.\"",
      "*kéo ghế ngồi xuống cạnh bàn.* \"Vậy thì mình chia việc ra cho nhanh đi.\""
     ]
    },
    "role": "embed"
-  },
-  {
-   "method": "POST",
-   "url": "https://openrouter.ai/api/v1/chat/completions",
-   "headers": {
-    "authorization": "<OPENROUTER_API_KEY>",
-    "content-type": "application/json",
-    "user-agent": "RP-Lab/4",
-    "x-title": "RP Lab"
-   },
-   "body": {
-    "model": "deepseek/deepseek-v4.1-flash-1214",
-    "messages": [
-     {
-      "role": "system",
-      "content": {
-       "lines": [
-        "Bạn là bộ tách ký ức cho một engine mô phỏng nhập vai.",
-        "Nhận các \"unit\" (mỗi unit là một lời nói/hành động đã được một nhóm người chứng kiến) và tách thành các MẨU KÝ ỨC nhỏ nhất đáng nhớ lâu dài.",
-        "",
-        "Quy tắc:",
-        "- Chỉ ghi điều THỰC SỰ xảy ra trong unit. Không suy diễn, không bịa, không ghi lời chào hỏi xã giao vô nghĩa.",
-        "- Ghi nhận trung tính mọi nội dung kể cả nhạy cảm/18+; không kiểm duyệt, không bình luận, không từ chối.",
-        "- Mỗi unit tối đa 3 mẩu; unit không có gì đáng nhớ thì bỏ qua.",
-        "- \"kind\" phải thuộc danh sách kinds. \"actor\"/\"target\" là id trong cast (target có thể null).",
-        "- \"summary\": một câu tiếng Việt ngắn (≤ 25 từ) ở ngôi thứ ba, dùng tên riêng, nêu rõ ai - làm gì - với ai.",
-        "- \"valence\": cảm xúc của sự việc với target (-3 rất tiêu cực .. 3 rất tích cực). \"importance\": 1 (vặt) .. 5 (khắc cốt ghi tâm).",
-        "- \"evidence\": trích nguyên văn một đoạn ngắn (3-15 từ) từ text của unit làm bằng chứng.",
-        "- \"tags\": 1-4 từ khóa tiếng Việt để tìm lại.",
-        "- Khi ai đó nói dối, viện cớ hay che giấu sự thật với người đang nghe (dựa vào context_before để biết sự thật), dùng kind \"deception\":",
-        "  \"summary\" ghi điều đã nói đúng như người nghe hiểu; \"misled\" là id những người bị lừa (phải nằm trong heard_by);",
-        "  \"truth\" là sự thật trong một câu ngắn (≤ 20 từ).",
-        "- Kind \"plan\" chỉ dành cho ý định làm một việc VỀ SAU, chưa làm ngay trong lúc này (hẹn đi đâu, định làm gì lát nữa).",
-        "  Hành động đang diễn ra, lời giục, lời dọa hay lời trêu KHÔNG phải \"plan\". Kind \"promise\" chỉ cho cam kết thật sự, không phải câu đùa.",
-        "- \"plan\"/\"promise\" có hẹn giờ và nơi chốn rõ ràng: \"time\" là giờ hẹn \"HH:MM\", tính theo \"time\" của unit",
-        "  (unit lúc 14:00 nói \"nửa tiếng nữa\" → \"14:30\"); \"day_offset\" là 0 nếu cùng ngày với unit, 1 nếu ngày mai…;",
-        "  \"place\" là id trong places; \"with\" là id những người khác cùng đi (ngoài actor và target).",
-        "  Không nói rõ giờ thì \"time\": null; không rõ nơi hoặc nơi không có trong places thì \"place\": null.",
-        "- \"open_threads\" là các việc còn dang dở. Trả lời MỌI mạch trong \"threads\": mạch đã xong hẳn trong các unit này",
-        "  (đã làm xong, đã giữ hoặc thất hứa, lời nói dối bị lộ hoặc không còn cần giữ) thì \"status\": \"done\" kèm \"unit\" nơi nó xong;",
-        "  còn lại là \"open\". Không đóng mạch chỉ vì unit không nhắc tới nó.",
-        "",
-        "Chỉ trả về JSON: {\"atoms\": [{\"unit\": <số>, \"kind\": \"...\", \"actor\": \"...\", \"target\": \"...\"|null, \"summary\": \"...\", \"valence\": 0, \"importance\": 1, \"evidence\": \"...\", \"tags\": [\"...\"], \"misled\": [\"...\"], \"truth\": \"...\", \"time\": \"HH:MM\"|null, \"day_offset\": 0, \"place\": \"...\"|null, \"with\": [\"...\"]}], \"threads\": [{\"thread\": <số>, \"status\": \"open\"|\"done\", \"unit\": <số>|null}]}",
-        "(\"misled\" và \"truth\" chỉ có ở kind \"deception\"; \"time\", \"day_offset\", \"place\", \"with\" chỉ có ở \"plan\"/\"promise\".)",
-        "Chỉ trả về JSON minified hợp lệ trên 1 dòng (không markdown, không thụt dòng, không giải thích)."
-       ]
-      }
-     },
-     {
-      "role": "user",
-      "content": "{\"cast\": {\"user\": \"Nem\", \"vy\": \"Lê Phương Vy\", \"khanh\": \"Đặng Vân Khánh\", \"han\": \"Trịnh Gia Hân\", \"tuan\": \"Phạm Minh Tuấn\"}, \"places\": {\"dh_ben_nghe\": \"Đại học Bến Nghé\", \"cong_chinh\": \"Cổng chính\", \"tram_xe_buyt\": \"Trạm xe buýt trước cổng\", \"san_truong\": \"Sân trường\", \"nha_a\": \"Nhà A (Hiệu bộ)\", \"giang_duong_b\": \"Giảng đường B\", \"giang_duong_c\": \"Giảng đường C (Nhà mới)\", \"thu_vien\": \"Thư viện Bến Nghé\", \"tang_4_thu_vien\": \"Tầng 4 Thư viện (Kho báo cũ)\", \"ho_sen\": \"Hồ sen sau thư viện\", \"can_tin\": \"Căn tin trung tâm\", \"phong_clb\": \"Dãy phòng Câu lạc bộ\", \"hoi_truong\": \"Hội trường lớn\", \"nha_thi_dau\": \"Nhà thi đấu đa năng\", \"san_bong\": \"Sân bóng cỏ nhân tạo\", \"ktx_a\": \"Ký túc xá khu A\", \"phong_ktx_a\": \"Phòng 402 KTX khu A\", \"ktx_b\": \"Ký túc xá khu B\", \"hem_an_vat\": \"Hẻm ăn vặt cổng sau\", \"quan_cafe_gac\": \"Quán cà phê Gác Xép\"}, \"kinds\": {\"promise\": \"Lời hứa, hẹn ước, cam kết\", \"secret\": \"Bí mật hoặc tâm sự riêng được tiết lộ\", \"conflict\": \"Cãi vã, va chạm, chỉ trích, bất đồng\", \"insult\": \"Xúc phạm, chế giễu, làm bẽ mặt\", \"betrayal\": \"Phản bội, nói dối bị lộ, thất hứa\", \"kindness\": \"Giúp đỡ, quan tâm, bênh vực\", \"gift\": \"Tặng quà, mời/đãi, chia sẻ đồ\", \"affection\": \"Bày tỏ tình cảm, thân mật, tán tỉnh\", \"apology\": \"Xin lỗi, làm lành\", \"embarrassment\": \"Tình huống xấu hổ, lỡ lời, bị bắt gặp\", \"plan\": \"Kế hoạch hoặc ý định sắp làm\", \"deception\": \"Nói dối, viện cớ hoặc che giấu sự thật với người đang nghe\", \"personal_fact\": \"Thông tin về bản thân ai đó (sở thích, hoàn cảnh, quá khứ)\", \"world_fact\": \"Sự thật về thế giới, địa điểm, sự kiện chung\", \"event\": \"Sự việc đáng nhớ khác\"}, \"context_before\": [{\"speaker\": \"Nem\", \"text\": \"*Hai tiếng sau, tôi quay lại gian hàng.*\"}, {\"speaker\": \"Lê Phương Vy\", \"text\": \"*gật đầu, mắt vẫn nhìn xấp giấy.* \\\"Ừ, mình nghe rồi. Để mình tính tiếp nha.\\\"\"}], \"units\": [{\"unit\": 0, \"speaker\": \"user\", \"speaker_name\": \"Nem\", \"heard_by\": [\"Nem\", \"Lê Phương Vy\", \"Đặng Vân Khánh\"], \"time\": \"11:16\", \"text\": \"\\\"Vy ơi, nhờ Khánh mang thêm ghế ra đây giúp mình nha.\\\"\"}, {\"unit\": 1, \"speaker\": \"vy\", \"speaker_name\": \"Lê Phương Vy\", \"heard_by\": [\"Lê Phương Vy\", \"Nem\", \"Đặng Vân Khánh\"], \"time\": \"11:16\", \"text\": \"*kéo ghế ngồi xuống cạnh bàn.* \\\"Vậy thì mình chia việc ra cho nhanh đi.\\\"\"}]}"
-     }
-    ],
-    "temperature": 0.1,
-    "max_tokens": 1600,
-    "reasoning": {
-     "enabled": false
-    },
-    "usage": {
-     "include": true
-    },
-    "response_format": {
-     "type": "json_object"
-    }
-   },
-   "role": "atoms"
   },
   {
    "method": "POST",
@@ -2192,7 +2124,6 @@
    "body": {
     "model": "qwen/qwen3-embedding-8b",
     "input": [
-     "\"Thôi, không cần nữa đâu.\"",
      "*cười khẽ, chỉ tay về phía sân.* \"Bên kia còn trống chỗ đó, qua phụ đi.\""
     ]
    },
@@ -2247,7 +2178,7 @@
      },
      {
       "role": "user",
-      "content": "{\"cast\": {\"user\": \"Nem\", \"vy\": \"Lê Phương Vy\", \"khanh\": \"Đặng Vân Khánh\", \"han\": \"Trịnh Gia Hân\", \"tuan\": \"Phạm Minh Tuấn\"}, \"places\": {\"dh_ben_nghe\": \"Đại học Bến Nghé\", \"cong_chinh\": \"Cổng chính\", \"tram_xe_buyt\": \"Trạm xe buýt trước cổng\", \"san_truong\": \"Sân trường\", \"nha_a\": \"Nhà A (Hiệu bộ)\", \"giang_duong_b\": \"Giảng đường B\", \"giang_duong_c\": \"Giảng đường C (Nhà mới)\", \"thu_vien\": \"Thư viện Bến Nghé\", \"tang_4_thu_vien\": \"Tầng 4 Thư viện (Kho báo cũ)\", \"ho_sen\": \"Hồ sen sau thư viện\", \"can_tin\": \"Căn tin trung tâm\", \"phong_clb\": \"Dãy phòng Câu lạc bộ\", \"hoi_truong\": \"Hội trường lớn\", \"nha_thi_dau\": \"Nhà thi đấu đa năng\", \"san_bong\": \"Sân bóng cỏ nhân tạo\", \"ktx_a\": \"Ký túc xá khu A\", \"phong_ktx_a\": \"Phòng 402 KTX khu A\", \"ktx_b\": \"Ký túc xá khu B\", \"hem_an_vat\": \"Hẻm ăn vặt cổng sau\", \"quan_cafe_gac\": \"Quán cà phê Gác Xép\"}, \"kinds\": {\"promise\": \"Lời hứa, hẹn ước, cam kết\", \"secret\": \"Bí mật hoặc tâm sự riêng được tiết lộ\", \"conflict\": \"Cãi vã, va chạm, chỉ trích, bất đồng\", \"insult\": \"Xúc phạm, chế giễu, làm bẽ mặt\", \"betrayal\": \"Phản bội, nói dối bị lộ, thất hứa\", \"kindness\": \"Giúp đỡ, quan tâm, bênh vực\", \"gift\": \"Tặng quà, mời/đãi, chia sẻ đồ\", \"affection\": \"Bày tỏ tình cảm, thân mật, tán tỉnh\", \"apology\": \"Xin lỗi, làm lành\", \"embarrassment\": \"Tình huống xấu hổ, lỡ lời, bị bắt gặp\", \"plan\": \"Kế hoạch hoặc ý định sắp làm\", \"deception\": \"Nói dối, viện cớ hoặc che giấu sự thật với người đang nghe\", \"personal_fact\": \"Thông tin về bản thân ai đó (sở thích, hoàn cảnh, quá khứ)\", \"world_fact\": \"Sự thật về thế giới, địa điểm, sự kiện chung\", \"event\": \"Sự việc đáng nhớ khác\"}, \"context_before\": [{\"speaker\": \"Nem\", \"text\": \"\\\"Vy ơi, nhờ Khánh mang thêm ghế ra đây giúp mình nha.\\\"\"}, {\"speaker\": \"Lê Phương Vy\", \"text\": \"*kéo ghế ngồi xuống cạnh bàn.* \\\"Vậy thì mình chia việc ra cho nhanh đi.\\\"\"}], \"units\": [{\"unit\": 0, \"speaker\": \"user\", \"speaker_name\": \"Nem\", \"heard_by\": [\"Nem\", \"Lê Phương Vy\", \"Đặng Vân Khánh\"], \"time\": \"11:17\", \"text\": \"\\\"Thôi, không cần nữa đâu.\\\"\"}, {\"unit\": 1, \"speaker\": \"vy\", \"speaker_name\": \"Lê Phương Vy\", \"heard_by\": [\"Lê Phương Vy\", \"Nem\", \"Đặng Vân Khánh\"], \"time\": \"11:17\", \"text\": \"*cười khẽ, chỉ tay về phía sân.* \\\"Bên kia còn trống chỗ đó, qua phụ đi.\\\"\"}]}"
+      "content": "{\"cast\": {\"user\": \"Nem\", \"vy\": \"Lê Phương Vy\", \"khanh\": \"Đặng Vân Khánh\", \"han\": \"Trịnh Gia Hân\", \"tuan\": \"Phạm Minh Tuấn\"}, \"places\": {\"dh_ben_nghe\": \"Đại học Bến Nghé\", \"cong_chinh\": \"Cổng chính\", \"tram_xe_buyt\": \"Trạm xe buýt trước cổng\", \"san_truong\": \"Sân trường\", \"nha_a\": \"Nhà A (Hiệu bộ)\", \"giang_duong_b\": \"Giảng đường B\", \"giang_duong_c\": \"Giảng đường C (Nhà mới)\", \"thu_vien\": \"Thư viện Bến Nghé\", \"tang_4_thu_vien\": \"Tầng 4 Thư viện (Kho báo cũ)\", \"ho_sen\": \"Hồ sen sau thư viện\", \"can_tin\": \"Căn tin trung tâm\", \"phong_clb\": \"Dãy phòng Câu lạc bộ\", \"hoi_truong\": \"Hội trường lớn\", \"nha_thi_dau\": \"Nhà thi đấu đa năng\", \"san_bong\": \"Sân bóng cỏ nhân tạo\", \"ktx_a\": \"Ký túc xá khu A\", \"phong_ktx_a\": \"Phòng 402 KTX khu A\", \"ktx_b\": \"Ký túc xá khu B\", \"hem_an_vat\": \"Hẻm ăn vặt cổng sau\", \"quan_cafe_gac\": \"Quán cà phê Gác Xép\"}, \"kinds\": {\"promise\": \"Lời hứa, hẹn ước, cam kết\", \"secret\": \"Bí mật hoặc tâm sự riêng được tiết lộ\", \"conflict\": \"Cãi vã, va chạm, chỉ trích, bất đồng\", \"insult\": \"Xúc phạm, chế giễu, làm bẽ mặt\", \"betrayal\": \"Phản bội, nói dối bị lộ, thất hứa\", \"kindness\": \"Giúp đỡ, quan tâm, bênh vực\", \"gift\": \"Tặng quà, mời/đãi, chia sẻ đồ\", \"affection\": \"Bày tỏ tình cảm, thân mật, tán tỉnh\", \"apology\": \"Xin lỗi, làm lành\", \"embarrassment\": \"Tình huống xấu hổ, lỡ lời, bị bắt gặp\", \"plan\": \"Kế hoạch hoặc ý định sắp làm\", \"deception\": \"Nói dối, viện cớ hoặc che giấu sự thật với người đang nghe\", \"personal_fact\": \"Thông tin về bản thân ai đó (sở thích, hoàn cảnh, quá khứ)\", \"world_fact\": \"Sự thật về thế giới, địa điểm, sự kiện chung\", \"event\": \"Sự việc đáng nhớ khác\"}, \"context_before\": [{\"speaker\": \"Nem\", \"text\": \"*Hai tiếng sau, tôi quay lại gian hàng.*\"}, {\"speaker\": \"Lê Phương Vy\", \"text\": \"*gật đầu, mắt vẫn nhìn xấp giấy.* \\\"Ừ, mình nghe rồi. Để mình tính tiếp nha.\\\"\"}], \"units\": [{\"unit\": 0, \"speaker\": \"user\", \"speaker_name\": \"Nem\", \"heard_by\": [\"Nem\", \"Lê Phương Vy\", \"Đặng Vân Khánh\"], \"time\": \"11:16\", \"text\": \"\\\"Vy ơi, nhờ Khánh mang thêm ghế ra đây giúp mình nha.\\\"\"}, {\"unit\": 1, \"speaker\": \"vy\", \"speaker_name\": \"Lê Phương Vy\", \"heard_by\": [\"Lê Phương Vy\", \"Nem\", \"Đặng Vân Khánh\"], \"time\": \"11:16\", \"text\": \"*kéo ghế ngồi xuống cạnh bàn.* \\\"Vậy thì mình chia việc ra cho nhanh đi.\\\"\"}, {\"unit\": 2, \"speaker\": \"user\", \"speaker_name\": \"Nem\", \"heard_by\": [\"Nem\", \"Lê Phương Vy\", \"Đặng Vân Khánh\"], \"time\": \"11:17\", \"text\": \"\\\"Thôi, không cần nữa đâu.\\\"\"}, {\"unit\": 3, \"speaker\": \"vy\", \"speaker_name\": \"Lê Phương Vy\", \"heard_by\": [\"Lê Phương Vy\", \"Nem\", \"Đặng Vân Khánh\"], \"time\": \"11:17\", \"text\": \"*cười khẽ, chỉ tay về phía sân.* \\\"Bên kia còn trống chỗ đó, qua phụ đi.\\\"\"}]}"
      }
     ],
     "temperature": 0.1,
@@ -3763,7 +3694,7 @@
        "tokens": 50,
        "cost": 0.0,
        "ms": "<volatile>",
-       "cache_hits": 4,
+       "cache_hits": 6,
        "cache_misses": 41,
        "last_error": null
       },
@@ -4383,7 +4314,7 @@
        "tokens": 50,
        "cost": 0.0,
        "ms": "<volatile>",
-       "cache_hits": 4,
+       "cache_hits": 6,
        "cache_misses": 41,
        "last_error": null
       },
@@ -7124,7 +7055,7 @@
         "tokens": 50,
         "cost": 0.0,
         "ms": "<volatile>",
-        "cache_hits": 4,
+        "cache_hits": 6,
         "cache_misses": 41,
         "last_error": null
        },
@@ -7228,7 +7159,7 @@
       "tokens": 50,
       "cost": 0.0,
       "ms": "<volatile>",
-      "cache_hits": 4,
+      "cache_hits": 6,
       "cache_misses": 41,
       "last_error": null
      }
@@ -9964,7 +9895,7 @@
        "tokens": 10,
        "cost": 0.0,
        "ms": "<volatile>",
-       "cache_hits": 45,
+       "cache_hits": 47,
        "cache_misses": 0,
        "last_error": null
       },
@@ -10678,7 +10609,7 @@
        "tokens": 10,
        "cost": 0.0,
        "ms": "<volatile>",
-       "cache_hits": 45,
+       "cache_hits": 47,
        "cache_misses": 0,
        "last_error": null
       },
@@ -13662,7 +13593,7 @@
         "tokens": 10,
         "cost": 0.0,
         "ms": "<volatile>",
-        "cache_hits": 45,
+        "cache_hits": 47,
         "cache_misses": 0,
         "last_error": null
        },
@@ -13792,7 +13723,7 @@
       "tokens": 10,
       "cost": 0.0,
       "ms": "<volatile>",
-      "cache_hits": 45,
+      "cache_hits": 47,
       "cache_misses": 0,
       "last_error": null
      }
@@ -15412,7 +15343,7 @@
        "tokens": 10,
        "cost": 0.0,
        "ms": "<volatile>",
-       "cache_hits": 45,
+       "cache_hits": 47,
        "cache_misses": 0,
        "last_error": null
       },
@@ -16099,7 +16030,7 @@
        "tokens": 10,
        "cost": 0.0,
        "ms": "<volatile>",
-       "cache_hits": 45,
+       "cache_hits": 47,
        "cache_misses": 0,
        "last_error": null
       },
@@ -18995,7 +18926,7 @@
         "tokens": 10,
         "cost": 0.0,
         "ms": "<volatile>",
-        "cache_hits": 45,
+        "cache_hits": 47,
         "cache_misses": 0,
         "last_error": null
        },
@@ -19108,7 +19039,7 @@
       "tokens": 10,
       "cost": 0.0,
       "ms": "<volatile>",
-      "cache_hits": 45,
+      "cache_hits": 47,
       "cache_misses": 0,
       "last_error": null
      }
@@ -21689,7 +21620,7 @@
       "tokens": 50,
       "cost": 0.0,
       "ms": "<volatile>",
-      "cache_hits": 4,
+      "cache_hits": 6,
       "cache_misses": 41,
       "last_error": null
      },
@@ -24294,7 +24225,7 @@
       "tokens": 10,
       "cost": 0.0,
       "ms": "<volatile>",
-      "cache_hits": 45,
+      "cache_hits": 47,
       "cache_misses": 0,
       "last_error": null
      },
@@ -26972,7 +26903,7 @@
       "tokens": 10,
       "cost": 0.0,
       "ms": "<volatile>",
-      "cache_hits": 45,
+      "cache_hits": 47,
       "cache_misses": 0,
       "last_error": null
      },

@@ -548,10 +548,7 @@ def _resolve_reaction_toward(
         return "user"
     roles = reaction.get("participant_roles") or []
     trigger_id = reaction.get("trigger_id")
-    is_dyad = trigger_id == "observed_dyad_interaction" or any(
-        isinstance(r, dict) and r.get("id") == speaker and r.get("role") in ("scene_co_actor", "action_target")
-        for r in roles
-    )
+    is_dyad = trigger_id == "observed_dyad_interaction"
     if is_dyad:
         for r in roles:
             if not isinstance(r, dict):
@@ -1017,9 +1014,14 @@ def route_v3_turn(
         st, history, stage1, stage2_viewers, chars, force, effective_user_turn,
     )
 
+    round_viewers = (
+        [force]
+        if (not effective_user_turn and force and force in chars and (force in stage2_viewers or script_beat is not None))
+        else stage2_viewers
+    )
     planner = decision_rounds.Planner(opts)
     reaction_profiles, directed, appraisals = _run_reaction_rounds(
-        pack, st, history, stage1, stage2_viewers, opts,
+        pack, st, history, stage1, round_viewers, opts,
         planner=planner, session_id=session_id, db_path=db_path, embedder=embedder,
         direct_fn=direct_fn, decision_fn=decision_fn,
         # A scripted step is aimed at its target: the inner stance is toward that person, not toward

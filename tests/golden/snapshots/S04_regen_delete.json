@@ -731,7 +731,6 @@
    "body": {
     "model": "qwen/qwen3-embedding-8b",
     "input": [
-     "\"Khánh ơi, chị có thấy Hân đâu không?\"",
      "*gật đầu, mắt vẫn nhìn xấp giấy.* \"Ừ, mình nghe rồi. Để mình tính tiếp nha.\""
     ]
    },
@@ -3082,7 +3081,7 @@
        "tokens": 50,
        "cost": 0.0,
        "ms": "<volatile>",
-       "cache_hits": 4,
+       "cache_hits": 6,
        "cache_misses": 41,
        "last_error": null
       },
@@ -3750,7 +3749,7 @@
        "tokens": 50,
        "cost": 0.0,
        "ms": "<volatile>",
-       "cache_hits": 4,
+       "cache_hits": 6,
        "cache_misses": 41,
        "last_error": null
       },
@@ -6569,7 +6568,7 @@
         "tokens": 50,
         "cost": 0.0,
         "ms": "<volatile>",
-        "cache_hits": 4,
+        "cache_hits": 6,
         "cache_misses": 41,
         "last_error": null
        },
@@ -6686,7 +6685,7 @@
       "tokens": 50,
       "cost": 0.0,
       "ms": "<volatile>",
-      "cache_hits": 4,
+      "cache_hits": 6,
       "cache_misses": 41,
       "last_error": null
      }
@@ -9359,7 +9358,7 @@
        "tokens": 0,
        "cost": 0.0,
        "ms": "<volatile>",
-       "cache_hits": 45,
+       "cache_hits": 47,
        "cache_misses": 0,
        "last_error": null
       },
@@ -10027,7 +10026,7 @@
        "tokens": 0,
        "cost": 0.0,
        "ms": "<volatile>",
-       "cache_hits": 45,
+       "cache_hits": 47,
        "cache_misses": 0,
        "last_error": null
       },
@@ -12921,7 +12920,7 @@
         "tokens": 0,
         "cost": 0.0,
         "ms": "<volatile>",
-        "cache_hits": 45,
+        "cache_hits": 47,
         "cache_misses": 0,
         "last_error": null
        },
@@ -15492,7 +15491,7 @@
          "tokens": 0,
          "cost": 0.0,
          "ms": "<volatile>",
-         "cache_hits": 45,
+         "cache_hits": 47,
          "cache_misses": 0,
          "last_error": null
         },
@@ -16602,7 +16601,7 @@
       "tokens": 0,
       "cost": 0.0,
       "ms": "<volatile>",
-      "cache_hits": 45,
+      "cache_hits": 47,
       "cache_misses": 0,
       "last_error": null
      }

@@ -139,7 +139,7 @@
    },
    "body": {
     "model": "qwen/qwen3-embedding-8b",
-    "input": "<2 items>"
+    "input": "<1 items>"
    },
    "role": "embed"
   },

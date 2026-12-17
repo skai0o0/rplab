@@ -266,38 +266,7 @@
     "model": "qwen/qwen3-embedding-8b",
     "input": [
      "Hôm nay sân trường Đại học Bến Nghé đang dựng gian hàng chuẩn bị cho Ngày hội Câu lạc bộ.",
-     "Nhóm của Hân, Nem và Tuấn phải nộp đồ án môn Kinh tế lượng lên e-learning trước 23h59 tối nay."
-    ]
-   },
-   "role": "embed"
-  },
-  {
-   "method": "POST",
-   "url": "https://openrouter.ai/api/v1/embeddings",
-   "headers": {
-    "authorization": "<OPENROUTER_API_KEY>",
-    "content-type": "application/json",
-    "x-title": "RP Lab V3"
-   },
-   "body": {
-    "model": "qwen/qwen3-embedding-8b",
-    "input": [
-     "\"Vy ơi, để mình phụ một tay nha.\" Đang cúi xuống bấm điện thoại nhắn tin riêng."
-    ]
-   },
-   "role": "embed"
-  },
-  {
-   "method": "POST",
-   "url": "https://openrouter.ai/api/v1/embeddings",
-   "headers": {
-    "authorization": "<OPENROUTER_API_KEY>",
-    "content-type": "application/json",
-    "x-title": "RP Lab V3"
-   },
-   "body": {
-    "model": "qwen/qwen3-embedding-8b",
-    "input": [
+     "Nhóm của Hân, Nem và Tuấn phải nộp đồ án môn Kinh tế lượng lên e-learning trước 23h59 tối nay.",
      "Hân đã lên ngồi giữ bàn ở tầng 3 thư viện và vừa nhắn vào nhóm nhắc cả nhóm có mặt sớm."
     ]
    },
@@ -314,6 +283,7 @@
    "body": {
     "model": "qwen/qwen3-embedding-8b",
     "input": [
+     "\"Vy ơi, để mình phụ một tay nha.\" Đang cúi xuống bấm điện thoại nhắn tin riêng.",
      "*Tôi lén rút điện thoại nhắn cho Tuấn:* \"Ông ra sân trường liền đi.\""
     ]
    },
@@ -798,121 +768,10 @@
     "model": "qwen/qwen3-embedding-8b",
     "input": [
      "\"Vy ơi, để mình phụ một tay nha.\"",
-     "*Tôi lén rút điện thoại nhắn cho Tuấn:* \"Ông ra sân trường liền đi.\"",
      "*gật đầu, mắt vẫn nhìn xấp giấy.* \"Ừ, mình nghe rồi. Để mình tính tiếp nha.\""
     ]
    },
    "role": "embed"
-  },
-  {
-   "method": "POST",
-   "url": "https://openrouter.ai/api/v1/chat/completions",
-   "headers": {
-    "authorization": "<OPENROUTER_API_KEY>",
-    "content-type": "application/json",
-    "user-agent": "RP-Lab/4",
-    "x-title": "RP Lab"
-   },
-   "body": {
-    "model": "deepseek/deepseek-v4.1-flash-1214",
-    "messages": [
-     {
-      "role": "system",
-      "content": {
-       "lines": [
-        "Bạn là bộ tách ký ức cho một engine mô phỏng nhập vai.",
-        "Nhận các \"unit\" (mỗi unit là một lời nói/hành động đã được một nhóm người chứng kiến) và tách thành các MẨU KÝ ỨC nhỏ nhất đáng nhớ lâu dài.",
-        "",
-        "Quy tắc:",
-        "- Chỉ ghi điều THỰC SỰ xảy ra trong unit. Không suy diễn, không bịa, không ghi lời chào hỏi xã giao vô nghĩa.",
-        "- Ghi nhận trung tính mọi nội dung kể cả nhạy cảm/18+; không kiểm duyệt, không bình luận, không từ chối.",
-        "- Mỗi unit tối đa 3 mẩu; unit không có gì đáng nhớ thì bỏ qua.",
-        "- \"kind\" phải thuộc danh sách kinds. \"actor\"/\"target\" là id trong cast (target có thể null).",
-        "- \"summary\": một câu tiếng Việt ngắn (≤ 25 từ) ở ngôi thứ ba, dùng tên riêng, nêu rõ ai - làm gì - với ai.",
-        "- \"valence\": cảm xúc của sự việc với target (-3 rất tiêu cực .. 3 rất tích cực). \"importance\": 1 (vặt) .. 5 (khắc cốt ghi tâm).",
-        "- \"evidence\": trích nguyên văn một đoạn ngắn (3-15 từ) từ text của unit làm bằng chứng.",
-        "- \"tags\": 1-4 từ khóa tiếng Việt để tìm lại.",
-        "- Khi ai đó nói dối, viện cớ hay che giấu sự thật với người đang nghe (dựa vào context_before để biết sự thật), dùng kind \"deception\":",
-        "  \"summary\" ghi điều đã nói đúng như người nghe hiểu; \"misled\" là id những người bị lừa (phải nằm trong heard_by);",
-        "  \"truth\" là sự thật trong một câu ngắn (≤ 20 từ).",
-        "- Kind \"plan\" chỉ dành cho ý định làm một việc VỀ SAU, chưa làm ngay trong lúc này (hẹn đi đâu, định làm gì lát nữa).",
-        "  Hành động đang diễn ra, lời giục, lời dọa hay lời trêu KHÔNG phải \"plan\". Kind \"promise\" chỉ cho cam kết thật sự, không phải câu đùa.",
-        "- \"plan\"/\"promise\" có hẹn giờ và nơi chốn rõ ràng: \"time\" là giờ hẹn \"HH:MM\", tính theo \"time\" của unit",
-        "  (unit lúc 14:00 nói \"nửa tiếng nữa\" → \"14:30\"); \"day_offset\" là 0 nếu cùng ngày với unit, 1 nếu ngày mai…;",
-        "  \"place\" là id trong places; \"with\" là id những người khác cùng đi (ngoài actor và target).",
-        "  Không nói rõ giờ thì \"time\": null; không rõ nơi hoặc nơi không có trong places thì \"place\": null.",
-        "- \"open_threads\" là các việc còn dang dở. Trả lời MỌI mạch trong \"threads\": mạch đã xong hẳn trong các unit này",
-        "  (đã làm xong, đã giữ hoặc thất hứa, lời nói dối bị lộ hoặc không còn cần giữ) thì \"status\": \"done\" kèm \"unit\" nơi nó xong;",
-        "  còn lại là \"open\". Không đóng mạch chỉ vì unit không nhắc tới nó.",
-        "",
-        "Chỉ trả về JSON: {\"atoms\": [{\"unit\": <số>, \"kind\": \"...\", \"actor\": \"...\", \"target\": \"...\"|null, \"summary\": \"...\", \"valence\": 0, \"importance\": 1, \"evidence\": \"...\", \"tags\": [\"...\"], \"misled\": [\"...\"], \"truth\": \"...\", \"time\": \"HH:MM\"|null, \"day_offset\": 0, \"place\": \"...\"|null, \"with\": [\"...\"]}], \"threads\": [{\"thread\": <số>, \"status\": \"open\"|\"done\", \"unit\": <số>|null}]}",
-        "(\"misled\" và \"truth\" chỉ có ở kind \"deception\"; \"time\", \"day_offset\", \"place\", \"with\" chỉ có ở \"plan\"/\"promise\".)",
-        "Chỉ trả về JSON minified hợp lệ trên 1 dòng (không markdown, không thụt dòng, không giải thích)."
-       ]
-      }
-     },
-     {
-      "role": "user",
-      "content": "{\"cast\": {\"user\": \"Nem\", \"vy\": \"Lê Phương Vy\", \"khanh\": \"Đặng Vân Khánh\", \"han\": \"Trịnh Gia Hân\", \"tuan\": \"Phạm Minh Tuấn\"}, \"places\": {\"dh_ben_nghe\": \"Đại học Bến Nghé\", \"cong_chinh\": \"Cổng chính\", \"tram_xe_buyt\": \"Trạm xe buýt trước cổng\", \"san_truong\": \"Sân trường\", \"nha_a\": \"Nhà A (Hiệu bộ)\", \"giang_duong_b\": \"Giảng đường B\", \"giang_duong_c\": \"Giảng đường C (Nhà mới)\", \"thu_vien\": \"Thư viện Bến Nghé\", \"tang_4_thu_vien\": \"Tầng 4 Thư viện (Kho báo cũ)\", \"ho_sen\": \"Hồ sen sau thư viện\", \"can_tin\": \"Căn tin trung tâm\", \"phong_clb\": \"Dãy phòng Câu lạc bộ\", \"hoi_truong\": \"Hội trường lớn\", \"nha_thi_dau\": \"Nhà thi đấu đa năng\", \"san_bong\": \"Sân bóng cỏ nhân tạo\", \"ktx_a\": \"Ký túc xá khu A\", \"phong_ktx_a\": \"Phòng 402 KTX khu A\", \"ktx_b\": \"Ký túc xá khu B\", \"hem_an_vat\": \"Hẻm ăn vặt cổng sau\", \"quan_cafe_gac\": \"Quán cà phê Gác Xép\"}, \"kinds\": {\"promise\": \"Lời hứa, hẹn ước, cam kết\", \"secret\": \"Bí mật hoặc tâm sự riêng được tiết lộ\", \"conflict\": \"Cãi vã, va chạm, chỉ trích, bất đồng\", \"insult\": \"Xúc phạm, chế giễu, làm bẽ mặt\", \"betrayal\": \"Phản bội, nói dối bị lộ, thất hứa\", \"kindness\": \"Giúp đỡ, quan tâm, bênh vực\", \"gift\": \"Tặng quà, mời/đãi, chia sẻ đồ\", \"affection\": \"Bày tỏ tình cảm, thân mật, tán tỉnh\", \"apology\": \"Xin lỗi, làm lành\", \"embarrassment\": \"Tình huống xấu hổ, lỡ lời, bị bắt gặp\", \"plan\": \"Kế hoạch hoặc ý định sắp làm\", \"deception\": \"Nói dối, viện cớ hoặc che giấu sự thật với người đang nghe\", \"personal_fact\": \"Thông tin về bản thân ai đó (sở thích, hoàn cảnh, quá khứ)\", \"world_fact\": \"Sự thật về thế giới, địa điểm, sự kiện chung\", \"event\": \"Sự việc đáng nhớ khác\"}, \"context_before\": [], \"units\": [{\"unit\": 0, \"speaker\": \"user\", \"speaker_name\": \"Nem\", \"heard_by\": [\"Nem\", \"Lê Phương Vy\", \"Đặng Vân Khánh\"], \"time\": \"08:46\", \"text\": \"\\\"Vy ơi, để mình phụ một tay nha.\\\"\"}, {\"unit\": 1, \"speaker\": \"user\", \"speaker_name\": \"Nem\", \"heard_by\": [\"Nem\", \"Phạm Minh Tuấn\"], \"time\": \"08:46\", \"text\": \"*Tôi lén rút điện thoại nhắn cho Tuấn:* \\\"Ông ra sân trường liền đi.\\\"\"}, {\"unit\": 2, \"speaker\": \"vy\", \"speaker_name\": \"Lê Phương Vy\", \"heard_by\": [\"Lê Phương Vy\", \"Nem\", \"Đặng Vân Khánh\"], \"time\": \"08:46\", \"text\": \"*gật đầu, mắt vẫn nhìn xấp giấy.* \\\"Ừ, mình nghe rồi. Để mình tính tiếp nha.\\\"\"}]}"
-     }
-    ],
-    "temperature": 0.1,
-    "max_tokens": 1600,
-    "reasoning": {
-     "enabled": false
-    },
-    "usage": {
-     "include": true
-    },
-    "response_format": {
-     "type": "json_object"
-    }
-   },
-   "role": "atoms"
-  },
-  {
-   "method": "POST",
-   "url": "https://openrouter.ai/api/v1/chat/completions",
-   "headers": {
-    "authorization": "<OPENROUTER_API_KEY>",
-    "content-type": "application/json",
-    "user-agent": "RP-Lab/4",
-    "x-title": "RP Lab"
-   },
-   "body": {
-    "model": "deepseek/deepseek-v4.1-flash-1214",
-    "messages": [
-     {
-      "role": "system",
-      "content": {
-       "lines": [
-        "Bạn mô phỏng đời sống NGOÀI MÀN HÌNH của một thế giới nhập vai: những nhân vật không ở cạnh người chơi vẫn sống tiếp.",
-        "Payload: clock (bây giờ), elapsed_min (thời gian đã trôi kể từ lần trước), player_location (KHÔNG được cho ai tới đây), locations [{id,name}], characters [{id, name, one_liner, mood, location_id, doing_before, bonds {tên: quan hệ}, recent: điều họ vừa chứng kiến}].",
-        "Với MỖI nhân vật trong characters, cho biết lúc này họ đang làm gì, theo tính cách, giờ giấc, tâm trạng và chuyện họ vừa chứng kiến (vừa thấy chuyện gây sốc thì có hệ quả: kể với bạn thân, bỏ đi chỗ khác, ngồi một mình...). continues=true nếu vẫn đang tiếp tục việc doing_before; false nếu đổi việc. Có thể đổi chỗ: location_id là một id trong locations (giữ nguyên nếu không đi đâu). Hai người có thể làm chung một việc ở cùng chỗ.",
-        "doing: 1 câu ngắn (tối đa 20 từ), ngôi thứ ba, thì hiện tại, tả việc đang làm (không tả suy nghĩ dài, không thoại).",
-        "Trả về JSON: {\"updates\":[{\"id\":\"...\",\"doing\":\"...\",\"continues\":true,\"location_id\":\"...\"}]}",
-        "Chỉ trả về JSON minified hợp lệ trên 1 dòng (không markdown, không thụt dòng, không giải thích)."
-       ]
-      }
-     },
-     {
-      "role": "user",
-      "content": "{\"clock\": \"Thứ Tư, 15/09/2027 · 08:46 (buổi sáng — trời sáng rõ)\", \"elapsed_min\": null, \"player_location\": {\"id\": \"san_truong\", \"name\": \"Sân trường\"}, \"locations\": [{\"id\": \"dh_ben_nghe\", \"name\": \"Đại học Bến Nghé\"}, {\"id\": \"cong_chinh\", \"name\": \"Cổng chính\"}, {\"id\": \"tram_xe_buyt\", \"name\": \"Trạm xe buýt trước cổng\"}, {\"id\": \"san_truong\", \"name\": \"Sân trường\"}, {\"id\": \"nha_a\", \"name\": \"Nhà A (Hiệu bộ)\"}, {\"id\": \"giang_duong_b\", \"name\": \"Giảng đường B\"}, {\"id\": \"giang_duong_c\", \"name\": \"Giảng đường C (Nhà mới)\"}, {\"id\": \"thu_vien\", \"name\": \"Thư viện Bến Nghé\"}, {\"id\": \"tang_4_thu_vien\", \"name\": \"Tầng 4 Thư viện (Kho báo cũ)\"}, {\"id\": \"ho_sen\", \"name\": \"Hồ sen sau thư viện\"}, {\"id\": \"can_tin\", \"name\": \"Căn tin trung tâm\"}, {\"id\": \"phong_clb\", \"name\": \"Dãy phòng Câu lạc bộ\"}, {\"id\": \"hoi_truong\", \"name\": \"Hội trường lớn\"}, {\"id\": \"nha_thi_dau\", \"name\": \"Nhà thi đấu đa năng\"}, {\"id\": \"san_bong\", \"name\": \"Sân bóng cỏ nhân tạo\"}, {\"id\": \"ktx_a\", \"name\": \"Ký túc xá khu A\"}, {\"id\": \"phong_ktx_a\", \"name\": \"Phòng 402 KTX khu A\"}, {\"id\": \"ktx_b\", \"name\": \"Ký túc xá khu B\"}, {\"id\": \"hem_an_vat\", \"name\": \"Hẻm ăn vặt cổng sau\"}, {\"id\": \"quan_cafe_gac\", \"name\": \"Quán cà phê Gác Xép\"}], \"characters\": [{\"id\": \"han\", \"name\": \"Trịnh Gia Hân\", \"one_liner\": \"Lớp trưởng lớp Kinh tế - Quản trị năm 2, nghiêm túc, cầu toàn, chung nhóm đồ án với Nem.\", \"mood\": \"normal\", \"location_id\": \"thu_vien\", \"doing_before\": \"\", \"bonds\": {\"Nem\": \"bạn cùng lớp, đồng đội làm đồ án đáng tin\", \"Lê Phương Vy\": \"bạn thân ban cán sự, hay cằn nhằn nhưng quý\", \"Đặng Vân Khánh\": \"nể tài thiết kế của đàn chị năm 3\", \"Phạm Minh Tuấn\": \"đang dí file biểu đồ đồ án\"}, \"recent\": []}, {\"id\": \"tuan\", \"name\": \"Phạm Minh Tuấn\", \"one_liner\": \"Sinh viên CNTT năm 2, bạn cùng phòng KTX khu A với Nem, mê game, code giỏi nhưng chúa trễ deadline.\", \"mood\": \"normal\", \"location_id\": \"phong_ktx_a\", \"doing_before\": \"\", \"bonds\": {\"Nem\": \"bạn cùng phòng KTX khu A chí cốt\", \"Lê Phương Vy\": \"hay bị Vy dụ đi khuân đồ lấy điểm rèn luyện\", \"Đặng Vân Khánh\": \"đàn chị hay nhờ Tuấn cài phần mềm đồ họa\", \"Trịnh Gia Hân\": \"sợ lớp trưởng một phép vì nợ deadline\"}, \"recent\": [\"*Tôi lén rút điện thoại nhắn cho Tuấn:* \\\"Ông ra sân trường liền đi.\\\"\"]}]}"
-     }
-    ],
-    "temperature": 0.1,
-    "max_tokens": 1500,
-    "reasoning": {
-     "enabled": false
-    },
-    "usage": {
-     "include": true
-    },
-    "response_format": {
-     "type": "json_object"
-    }
-   },
-   "role": "offscreen"
   },
   {
    "method": "POST",
@@ -1140,7 +999,6 @@
         "Lời Nem về quần áo của ai đó có thể sai; tả và phản ứng theo trang phục thật ở trên, trừ khi cảnh đã thay hoặc cởi đồ rõ ràng.",
         "",
         "[GÓC NHÌN CỦA MINH TUẤN NGAY LÚC NÀY — sự thật trong thế giới, để diễn chứ không đọc lại]",
-        "- Trước lúc này Minh Tuấn đang: đang nghỉ",
         "- Minh Tuấn có mặt từ lúc những tin trên diễn ra nhưng chưa lên tiếng: đây là lần đầu Minh Tuấn góp lời, đi ra từ việc Minh Tuấn đang làm và điều vừa xảy ra trước mắt, không chào như người mới tới.",
         "- Nội tâm lượt này (ẩn, chỉ để diễn): thái độ với Nem — ấm áp, quý mến, muốn gần gũi; mức thể hiện: nhẹ, thoáng lộ qua cử chỉ/giọng.",
         "Diễn từ chỗ đứng đó: điều Minh Tuấn thấy, điều Minh Tuấn muốn, điều Minh Tuấn không nói ra. Quan hệ với từng người quyết định cách nhìn, cách nói, ai được để ý; không kể lại những dòng trên thành lời.",
@@ -1246,7 +1104,7 @@
      },
      {
       "role": "user",
-      "content": "{\"cast\": {\"user\": \"Nem\", \"vy\": \"Lê Phương Vy\", \"khanh\": \"Đặng Vân Khánh\", \"han\": \"Trịnh Gia Hân\", \"tuan\": \"Phạm Minh Tuấn\"}, \"places\": {\"dh_ben_nghe\": \"Đại học Bến Nghé\", \"cong_chinh\": \"Cổng chính\", \"tram_xe_buyt\": \"Trạm xe buýt trước cổng\", \"san_truong\": \"Sân trường\", \"nha_a\": \"Nhà A (Hiệu bộ)\", \"giang_duong_b\": \"Giảng đường B\", \"giang_duong_c\": \"Giảng đường C (Nhà mới)\", \"thu_vien\": \"Thư viện Bến Nghé\", \"tang_4_thu_vien\": \"Tầng 4 Thư viện (Kho báo cũ)\", \"ho_sen\": \"Hồ sen sau thư viện\", \"can_tin\": \"Căn tin trung tâm\", \"phong_clb\": \"Dãy phòng Câu lạc bộ\", \"hoi_truong\": \"Hội trường lớn\", \"nha_thi_dau\": \"Nhà thi đấu đa năng\", \"san_bong\": \"Sân bóng cỏ nhân tạo\", \"ktx_a\": \"Ký túc xá khu A\", \"phong_ktx_a\": \"Phòng 402 KTX khu A\", \"ktx_b\": \"Ký túc xá khu B\", \"hem_an_vat\": \"Hẻm ăn vặt cổng sau\", \"quan_cafe_gac\": \"Quán cà phê Gác Xép\"}, \"kinds\": {\"promise\": \"Lời hứa, hẹn ước, cam kết\", \"secret\": \"Bí mật hoặc tâm sự riêng được tiết lộ\", \"conflict\": \"Cãi vã, va chạm, chỉ trích, bất đồng\", \"insult\": \"Xúc phạm, chế giễu, làm bẽ mặt\", \"betrayal\": \"Phản bội, nói dối bị lộ, thất hứa\", \"kindness\": \"Giúp đỡ, quan tâm, bênh vực\", \"gift\": \"Tặng quà, mời/đãi, chia sẻ đồ\", \"affection\": \"Bày tỏ tình cảm, thân mật, tán tỉnh\", \"apology\": \"Xin lỗi, làm lành\", \"embarrassment\": \"Tình huống xấu hổ, lỡ lời, bị bắt gặp\", \"plan\": \"Kế hoạch hoặc ý định sắp làm\", \"deception\": \"Nói dối, viện cớ hoặc che giấu sự thật với người đang nghe\", \"personal_fact\": \"Thông tin về bản thân ai đó (sở thích, hoàn cảnh, quá khứ)\", \"world_fact\": \"Sự thật về thế giới, địa điểm, sự kiện chung\", \"event\": \"Sự việc đáng nhớ khác\"}, \"context_before\": [{\"speaker\": \"Nem\", \"text\": \"\\\"Vy ơi, để mình phụ một tay nha.\\\" *Tôi lén rút điện thoại nhắn cho Tuấn:* \\\"Ông ra sân trường liền đi.\\\"\"}, {\"speaker\": \"Lê Phương Vy\", \"text\": \"*gật đầu, mắt vẫn nhìn xấp giấy.* \\\"Ừ, mình nghe rồi. Để mình tính tiếp nha.\\\"\"}], \"units\": [{\"unit\": 0, \"speaker\": \"tuan\", \"speaker_name\": \"Phạm Minh Tuấn\", \"heard_by\": [\"Phạm Minh Tuấn\", \"Nem\"], \"time\": \"08:48\", \"text\": \"*kéo ghế ngồi xuống cạnh bàn.* \\\"Vậy thì mình chia việc ra cho nhanh đi.\\\"\"}]}"
+      "content": "{\"cast\": {\"user\": \"Nem\", \"vy\": \"Lê Phương Vy\", \"khanh\": \"Đặng Vân Khánh\", \"han\": \"Trịnh Gia Hân\", \"tuan\": \"Phạm Minh Tuấn\"}, \"places\": {\"dh_ben_nghe\": \"Đại học Bến Nghé\", \"cong_chinh\": \"Cổng chính\", \"tram_xe_buyt\": \"Trạm xe buýt trước cổng\", \"san_truong\": \"Sân trường\", \"nha_a\": \"Nhà A (Hiệu bộ)\", \"giang_duong_b\": \"Giảng đường B\", \"giang_duong_c\": \"Giảng đường C (Nhà mới)\", \"thu_vien\": \"Thư viện Bến Nghé\", \"tang_4_thu_vien\": \"Tầng 4 Thư viện (Kho báo cũ)\", \"ho_sen\": \"Hồ sen sau thư viện\", \"can_tin\": \"Căn tin trung tâm\", \"phong_clb\": \"Dãy phòng Câu lạc bộ\", \"hoi_truong\": \"Hội trường lớn\", \"nha_thi_dau\": \"Nhà thi đấu đa năng\", \"san_bong\": \"Sân bóng cỏ nhân tạo\", \"ktx_a\": \"Ký túc xá khu A\", \"phong_ktx_a\": \"Phòng 402 KTX khu A\", \"ktx_b\": \"Ký túc xá khu B\", \"hem_an_vat\": \"Hẻm ăn vặt cổng sau\", \"quan_cafe_gac\": \"Quán cà phê Gác Xép\"}, \"kinds\": {\"promise\": \"Lời hứa, hẹn ước, cam kết\", \"secret\": \"Bí mật hoặc tâm sự riêng được tiết lộ\", \"conflict\": \"Cãi vã, va chạm, chỉ trích, bất đồng\", \"insult\": \"Xúc phạm, chế giễu, làm bẽ mặt\", \"betrayal\": \"Phản bội, nói dối bị lộ, thất hứa\", \"kindness\": \"Giúp đỡ, quan tâm, bênh vực\", \"gift\": \"Tặng quà, mời/đãi, chia sẻ đồ\", \"affection\": \"Bày tỏ tình cảm, thân mật, tán tỉnh\", \"apology\": \"Xin lỗi, làm lành\", \"embarrassment\": \"Tình huống xấu hổ, lỡ lời, bị bắt gặp\", \"plan\": \"Kế hoạch hoặc ý định sắp làm\", \"deception\": \"Nói dối, viện cớ hoặc che giấu sự thật với người đang nghe\", \"personal_fact\": \"Thông tin về bản thân ai đó (sở thích, hoàn cảnh, quá khứ)\", \"world_fact\": \"Sự thật về thế giới, địa điểm, sự kiện chung\", \"event\": \"Sự việc đáng nhớ khác\"}, \"context_before\": [], \"units\": [{\"unit\": 0, \"speaker\": \"user\", \"speaker_name\": \"Nem\", \"heard_by\": [\"Nem\", \"Lê Phương Vy\", \"Đặng Vân Khánh\"], \"time\": \"08:46\", \"text\": \"\\\"Vy ơi, để mình phụ một tay nha.\\\"\"}, {\"unit\": 1, \"speaker\": \"user\", \"speaker_name\": \"Nem\", \"heard_by\": [\"Nem\", \"Phạm Minh Tuấn\"], \"time\": \"08:46\", \"text\": \"*Tôi lén rút điện thoại nhắn cho Tuấn:* \\\"Ông ra sân trường liền đi.\\\"\"}, {\"unit\": 2, \"speaker\": \"vy\", \"speaker_name\": \"Lê Phương Vy\", \"heard_by\": [\"Lê Phương Vy\", \"Nem\", \"Đặng Vân Khánh\"], \"time\": \"08:46\", \"text\": \"*gật đầu, mắt vẫn nhìn xấp giấy.* \\\"Ừ, mình nghe rồi. Để mình tính tiếp nha.\\\"\"}, {\"unit\": 3, \"speaker\": \"tuan\", \"speaker_name\": \"Phạm Minh Tuấn\", \"heard_by\": [\"Phạm Minh Tuấn\", \"Nem\"], \"time\": \"08:48\", \"text\": \"*kéo ghế ngồi xuống cạnh bàn.* \\\"Vậy thì mình chia việc ra cho nhanh đi.\\\"\"}]}"
      }
     ],
     "temperature": 0.1,
@@ -1262,6 +1120,50 @@
     }
    },
    "role": "atoms"
+  },
+  {
+   "method": "POST",
+   "url": "https://openrouter.ai/api/v1/chat/completions",
+   "headers": {
+    "authorization": "<OPENROUTER_API_KEY>",
+    "content-type": "application/json",
+    "user-agent": "RP-Lab/4",
+    "x-title": "RP Lab"
+   },
+   "body": {
+    "model": "deepseek/deepseek-v4.1-flash-1214",
+    "messages": [
+     {
+      "role": "system",
+      "content": {
+       "lines": [
+        "Bạn mô phỏng đời sống NGOÀI MÀN HÌNH của một thế giới nhập vai: những nhân vật không ở cạnh người chơi vẫn sống tiếp.",
+        "Payload: clock (bây giờ), elapsed_min (thời gian đã trôi kể từ lần trước), player_location (KHÔNG được cho ai tới đây), locations [{id,name}], characters [{id, name, one_liner, mood, location_id, doing_before, bonds {tên: quan hệ}, recent: điều họ vừa chứng kiến}].",
+        "Với MỖI nhân vật trong characters, cho biết lúc này họ đang làm gì, theo tính cách, giờ giấc, tâm trạng và chuyện họ vừa chứng kiến (vừa thấy chuyện gây sốc thì có hệ quả: kể với bạn thân, bỏ đi chỗ khác, ngồi một mình...). continues=true nếu vẫn đang tiếp tục việc doing_before; false nếu đổi việc. Có thể đổi chỗ: location_id là một id trong locations (giữ nguyên nếu không đi đâu). Hai người có thể làm chung một việc ở cùng chỗ.",
+        "doing: 1 câu ngắn (tối đa 20 từ), ngôi thứ ba, thì hiện tại, tả việc đang làm (không tả suy nghĩ dài, không thoại).",
+        "Trả về JSON: {\"updates\":[{\"id\":\"...\",\"doing\":\"...\",\"continues\":true,\"location_id\":\"...\"}]}",
+        "Chỉ trả về JSON minified hợp lệ trên 1 dòng (không markdown, không thụt dòng, không giải thích)."
+       ]
+      }
+     },
+     {
+      "role": "user",
+      "content": "{\"clock\": \"Thứ Tư, 15/09/2027 · 08:48 (buổi sáng — trời sáng rõ)\", \"elapsed_min\": null, \"player_location\": {\"id\": \"san_truong\", \"name\": \"Sân trường\"}, \"locations\": [{\"id\": \"dh_ben_nghe\", \"name\": \"Đại học Bến Nghé\"}, {\"id\": \"cong_chinh\", \"name\": \"Cổng chính\"}, {\"id\": \"tram_xe_buyt\", \"name\": \"Trạm xe buýt trước cổng\"}, {\"id\": \"san_truong\", \"name\": \"Sân trường\"}, {\"id\": \"nha_a\", \"name\": \"Nhà A (Hiệu bộ)\"}, {\"id\": \"giang_duong_b\", \"name\": \"Giảng đường B\"}, {\"id\": \"giang_duong_c\", \"name\": \"Giảng đường C (Nhà mới)\"}, {\"id\": \"thu_vien\", \"name\": \"Thư viện Bến Nghé\"}, {\"id\": \"tang_4_thu_vien\", \"name\": \"Tầng 4 Thư viện (Kho báo cũ)\"}, {\"id\": \"ho_sen\", \"name\": \"Hồ sen sau thư viện\"}, {\"id\": \"can_tin\", \"name\": \"Căn tin trung tâm\"}, {\"id\": \"phong_clb\", \"name\": \"Dãy phòng Câu lạc bộ\"}, {\"id\": \"hoi_truong\", \"name\": \"Hội trường lớn\"}, {\"id\": \"nha_thi_dau\", \"name\": \"Nhà thi đấu đa năng\"}, {\"id\": \"san_bong\", \"name\": \"Sân bóng cỏ nhân tạo\"}, {\"id\": \"ktx_a\", \"name\": \"Ký túc xá khu A\"}, {\"id\": \"phong_ktx_a\", \"name\": \"Phòng 402 KTX khu A\"}, {\"id\": \"ktx_b\", \"name\": \"Ký túc xá khu B\"}, {\"id\": \"hem_an_vat\", \"name\": \"Hẻm ăn vặt cổng sau\"}, {\"id\": \"quan_cafe_gac\", \"name\": \"Quán cà phê Gác Xép\"}], \"characters\": [{\"id\": \"han\", \"name\": \"Trịnh Gia Hân\", \"one_liner\": \"Lớp trưởng lớp Kinh tế - Quản trị năm 2, nghiêm túc, cầu toàn, chung nhóm đồ án với Nem.\", \"mood\": \"normal\", \"location_id\": \"thu_vien\", \"doing_before\": \"\", \"bonds\": {\"Nem\": \"bạn cùng lớp, đồng đội làm đồ án đáng tin\", \"Lê Phương Vy\": \"bạn thân ban cán sự, hay cằn nhằn nhưng quý\", \"Đặng Vân Khánh\": \"nể tài thiết kế của đàn chị năm 3\", \"Phạm Minh Tuấn\": \"đang dí file biểu đồ đồ án\"}, \"recent\": []}, {\"id\": \"tuan\", \"name\": \"Phạm Minh Tuấn\", \"one_liner\": \"Sinh viên CNTT năm 2, bạn cùng phòng KTX khu A với Nem, mê game, code giỏi nhưng chúa trễ deadline.\", \"mood\": \"normal\", \"location_id\": \"phong_ktx_a\", \"doing_before\": \"\", \"bonds\": {\"Nem\": \"bạn cùng phòng KTX khu A chí cốt\", \"Lê Phương Vy\": \"hay bị Vy dụ đi khuân đồ lấy điểm rèn luyện\", \"Đặng Vân Khánh\": \"đàn chị hay nhờ Tuấn cài phần mềm đồ họa\", \"Trịnh Gia Hân\": \"sợ lớp trưởng một phép vì nợ deadline\"}, \"recent\": [\"*Tôi lén rút điện thoại nhắn cho Tuấn:* \\\"Ông ra sân trường liền đi.\\\"\", \"*kéo ghế ngồi xuống cạnh bàn.* \\\"Vậy thì mình chia việc ra cho nhanh đi.\\\"\"]}]}"
+     }
+    ],
+    "temperature": 0.1,
+    "max_tokens": 1500,
+    "reasoning": {
+     "enabled": false
+    },
+    "usage": {
+     "include": true
+    },
+    "response_format": {
+     "type": "json_object"
+    }
+   },
+   "role": "offscreen"
   },
   {
    "method": "POST",
@@ -1846,7 +1748,6 @@
    "body": {
     "model": "qwen/qwen3-embedding-8b",
     "input": [
-     "*Tôi bấm gọi cho Tuấn.* \"Alo, ông đang ở đâu đó?\"",
      "*cười khẽ, chỉ tay về phía sân.* \"Bên kia còn trống chỗ đó, qua phụ đi.\""
     ]
    },
@@ -3542,11 +3443,11 @@
       },
       "embedding": {
        "model": "qwen/qwen3-embedding-8b",
-       "calls": 8,
-       "tokens": 80,
+       "calls": 6,
+       "tokens": 60,
        "cost": 0.0,
        "ms": "<volatile>",
-       "cache_hits": 6,
+       "cache_hits": 9,
        "cache_misses": 42,
        "last_error": null
       },
@@ -4289,11 +4190,11 @@
       },
       "embedding": {
        "model": "qwen/qwen3-embedding-8b",
-       "calls": 8,
-       "tokens": 80,
+       "calls": 6,
+       "tokens": 60,
        "cost": 0.0,
        "ms": "<volatile>",
-       "cache_hits": 6,
+       "cache_hits": 9,
        "cache_misses": 42,
        "last_error": null
       },
@@ -7245,11 +7146,11 @@
        },
        "embedding": {
         "model": "qwen/qwen3-embedding-8b",
-        "calls": 8,
-        "tokens": 80,
+        "calls": 6,
+        "tokens": 60,
         "cost": 0.0,
         "ms": "<volatile>",
-        "cache_hits": 6,
+        "cache_hits": 9,
         "cache_misses": 42,
         "last_error": null
        },
@@ -7401,11 +7302,11 @@
      },
      "embedding": {
       "model": "qwen/qwen3-embedding-8b",
-      "calls": 8,
-      "tokens": 80,
+      "calls": 6,
+      "tokens": 60,
       "cost": 0.0,
       "ms": "<volatile>",
-      "cache_hits": 6,
+      "cache_hits": 9,
       "cache_misses": 42,
       "last_error": null
      }
@@ -7421,1121 +7322,6 @@
    },
    "depth": 1,
    "events": [
-    {
-     "type": "state",
-     "state": {
-      "clock": {
-       "mode": "calendar",
-       "year": 2027,
-       "month": 9,
-       "day": 15,
-       "hour": 8,
-       "minute": 46
-      },
-      "locations": {
-       "dh_ben_nghe": {
-        "name": "Đại học Bến Nghé",
-        "parent": null,
-        "desc": "Khuôn viên trường đại học đa ngành ở quận 1, Sài Gòn, nhiều cây me tây cổ thụ.",
-        "tags": [
-         "campus"
-        ],
-        "travel_min": 0,
-        "lore_ids": [
-         "gioi_thieu_truong",
-         "lich_hoc"
-        ],
-        "adjacent": [],
-        "routes": [],
-        "dynamic": false
-       },
-       "cong_chinh": {
-        "name": "Cổng chính",
-        "parent": "dh_ben_nghe",
-        "desc": "Cổng sắt sơn xanh trên đường Tôn Đức Thắng, có bảng tên trường bằng đồng, nhà bảo vệ và bãi xe máy tầng hầm.",
-        "tags": [
-         "public"
-        ],
-        "travel_min": 4,
-        "lore_ids": [
-         "thay_hieu_pho"
-        ],
-        "adjacent": [],
-        "routes": [],
-        "dynamic": false
-       },
-       "tram_xe_buyt": {
-        "name": "Trạm xe buýt trước cổng",
-        "parent": "cong_chinh",
-        "desc": "Mái che xanh, tuyến 19 và 52 chạy về trung tâm và làng đại học, giờ cao điểm chen chúc.",
-        "tags": [
-         "public"
-        ],
-        "travel_min": 2,
-        "lore_ids": [],
-        "adjacent": [],
-        "routes": [],
-        "dynamic": false
-       },
-       "san_truong": {
-        "name": "Sân trường",
-        "parent": "dh_ben_nghe",
-        "desc": "Sân lát gạch đỏ giữa ba dãy nhà, hàng me tây già, ghế đá, nơi dựng gian hàng Ngày hội CLB.",
-        "tags": [
-         "public"
-        ],
-        "travel_min": 2,
-        "lore_ids": [
-         "cau_lac_bo",
-         "su_kien_nam_hoc",
-         "meo_bot"
-        ],
-        "adjacent": [],
-        "routes": [],
-        "dynamic": false
-       },
-       "nha_a": {
-        "name": "Nhà A (Hiệu bộ)",
-        "parent": "dh_ben_nghe",
-        "desc": "Phòng đào tạo, phòng công tác sinh viên, phòng tài vụ; hành lang luôn có hàng người chờ nộp đơn.",
-        "tags": [
-         "indoor",
-         "public"
-        ],
-        "travel_min": 3,
-        "lore_ids": [
-         "hoc_bong",
-         "doan_hoi"
-        ],
-        "adjacent": [],
-        "routes": [],
-        "dynamic": false
-       },
-       "giang_duong_b": {
-        "name": "Giảng đường B",
-        "parent": "dh_ben_nghe",
-        "desc": "Dãy năm tầng, phòng học lớn có máy chiếu hay chập chờn, tầng 5 là xưởng của khoa Thiết kế.",
-        "tags": [
-         "indoor",
-         "public"
-        ],
-        "travel_min": 3,
-        "lore_ids": [
-         "khoa_nganh",
-         "do_an_nhom"
-        ],
-        "adjacent": [],
-        "routes": [],
-        "dynamic": false
-       },
-       "giang_duong_c": {
-        "name": "Giảng đường C (Nhà mới)",
-        "parent": "dh_ben_nghe",
-        "desc": "Phòng lab máy tính khoa CNTT, phòng thực hành ngôn ngữ, thang máy chỉ dành cho giảng viên.",
-        "tags": [
-         "indoor",
-         "public"
-        ],
-        "travel_min": 4,
-        "lore_ids": [
-         "khoa_nganh"
-        ],
-        "adjacent": [],
-        "routes": [],
-        "dynamic": false
-       },
-       "thu_vien": {
-        "name": "Thư viện Bến Nghé",
-        "parent": "dh_ben_nghe",
-        "desc": "Bốn tầng: tầng trệt mượn trả sách, tầng 2 tự học im lặng, tầng 3 phòng học nhóm đặt trước.",
-        "tags": [
-         "indoor",
-         "public"
-        ],
-        "travel_min": 4,
-        "lore_ids": [
-         "co_thu_thu",
-         "meo_bot"
-        ],
-        "adjacent": [],
-        "routes": [],
-        "dynamic": false
-       },
-       "tang_4_thu_vien": {
-        "name": "Tầng 4 Thư viện (Kho báo cũ)",
-        "parent": "thu_vien",
-        "desc": "Kho báo cũ ít người lên, đèn hành lang chập chờn, yên tĩnh tuyệt đối, nơi mèo Bột hay ngủ.",
-        "tags": [
-         "indoor",
-         "private_possible"
-        ],
-        "travel_min": 2,
-        "lore_ids": [
-         "tang_4_thu_vien",
-         "meo_bot"
-        ],
-        "adjacent": [],
-        "routes": [],
-        "dynamic": false
-       },
-       "ho_sen": {
-        "name": "Hồ sen sau thư viện",
-        "parent": "dh_ben_nghe",
-        "desc": "Hồ nhỏ có cầu gỗ và chòi lá yên tĩnh khuất sau thư viện, chỗ ngồi tâm sự quen thuộc.",
-        "tags": [
-         "private_possible"
-        ],
-        "travel_min": 3,
-        "lore_ids": [
-         "ho_sen_tin_don"
-        ],
-        "adjacent": [],
-        "routes": [],
-        "dynamic": false
-       },
-       "can_tin": {
-        "name": "Căn tin trung tâm",
-        "parent": "dh_ben_nghe",
-        "desc": "Dãy quầy cơm phần cô Năm, bún, bánh mì, nước mía; bàn inox dài, tivi treo tường.",
-        "tags": [
-         "indoor",
-         "public"
-        ],
-        "travel_min": 4,
-        "lore_ids": [
-         "co_nam_can_tin"
-        ],
-        "adjacent": [],
-        "routes": [],
-        "dynamic": false
-       },
-       "phong_clb": {
-        "name": "Dãy phòng Câu lạc bộ",
-        "parent": "dh_ben_nghe",
-        "desc": "Tầng trệt nhà D cũ, mỗi CLB một phòng nhỏ chật, tường dán đầy poster, mở đèn tới khuya.",
-        "tags": [
-         "indoor",
-         "private_possible"
-        ],
-        "travel_min": 4,
-        "lore_ids": [
-         "cau_lac_bo"
-        ],
-        "adjacent": [],
-        "routes": [],
-        "dynamic": false
-       },
-       "hoi_truong": {
-        "name": "Hội trường lớn",
-        "parent": "dh_ben_nghe",
-        "desc": "Sân khấu gỗ, 600 ghế bọc nỉ đỏ, dùng cho lễ khai giảng, văn nghệ và hội thảo.",
-        "tags": [
-         "indoor",
-         "public"
-        ],
-        "travel_min": 4,
-        "lore_ids": [
-         "su_kien_nam_hoc"
-        ],
-        "adjacent": [],
-        "routes": [],
-        "dynamic": false
-       },
-       "nha_thi_dau": {
-        "name": "Nhà thi đấu đa năng",
-        "parent": "dh_ben_nghe",
-        "desc": "Sân bóng rổ, cầu lông, sàn tập võ; buổi tối các CLB thể thao thay nhau mượn sân.",
-        "tags": [
-         "indoor",
-         "public"
-        ],
-        "travel_min": 5,
-        "lore_ids": [
-         "cau_lac_bo"
-        ],
-        "adjacent": [],
-        "routes": [],
-        "dynamic": false
-       },
-       "san_bong": {
-        "name": "Sân bóng cỏ nhân tạo",
-        "parent": "dh_ben_nghe",
-        "desc": "Sân sau trường, lưới thủng một góc, đèn pha bật tới 21h, khán đài xi măng nhỏ.",
-        "tags": [
-         "public"
-        ],
-        "travel_min": 5,
-        "lore_ids": [],
-        "adjacent": [],
-        "routes": [],
-        "dynamic": false
-       },
-       "ktx_a": {
-        "name": "Ký túc xá khu A",
-        "parent": "dh_ben_nghe",
-        "desc": "Tòa sáu tầng gần cổng sau, phòng sinh hoạt chung tầng trệt có tivi và máy giặt xu, chú Ba trực cổng.",
-        "tags": [
-         "indoor",
-         "public"
-        ],
-        "travel_min": 6,
-        "lore_ids": [
-         "luat_ktx",
-         "chu_ba_bao_ve"
-        ],
-        "adjacent": [],
-        "routes": [],
-        "dynamic": false
-       },
-       "phong_ktx_a": {
-        "name": "Phòng 402 KTX khu A",
-        "parent": "ktx_a",
-        "desc": "Phòng giường tầng của Nem, Tuấn và mấy đứa bạn; bàn học lộn xộn dây sạc và sách vở.",
-        "tags": [
-         "indoor",
-         "private_possible"
-        ],
-        "travel_min": 2,
-        "lore_ids": [
-         "luat_ktx"
-        ],
-        "adjacent": [],
-        "routes": [],
-        "dynamic": false
-       },
-       "ktx_b": {
-        "name": "Ký túc xá khu B",
-        "parent": "dh_ben_nghe",
-        "desc": "Tòa mới hơn, phòng bốn người có máy lạnh, cổng quẹt thẻ, ban quản lý khó tính.",
-        "tags": [
-         "indoor",
-         "public"
-        ],
-        "travel_min": 6,
-        "lore_ids": [
-         "luat_ktx"
-        ],
-        "adjacent": [],
-        "routes": [],
-        "dynamic": false
-       },
-       "hem_an_vat": {
-        "name": "Hẻm ăn vặt cổng sau",
-        "parent": "dh_ben_nghe",
-        "desc": "Con hẻm dài bán bánh tráng trộn bà Tư, xiên que, trà sữa Mây, cơm tấm đêm anh Lộc.",
-        "tags": [
-         "public"
-        ],
-        "travel_min": 5,
-        "lore_ids": [
-         "hem_an_vat_lore"
-        ],
-        "adjacent": [],
-        "routes": [],
-        "dynamic": false
-       },
-       "quan_cafe_gac": {
-        "name": "Quán cà phê Gác Xép",
-        "parent": "hem_an_vat",
-        "desc": "Quán nhỏ trên gác căn nhà cũ đối diện trường, wifi mạnh, bàn gỗ thấp, hay ngồi chạy deadline.",
-        "tags": [
-         "indoor",
-         "private_possible"
-        ],
-        "travel_min": 2,
-        "lore_ids": [
-         "hem_an_vat_lore",
-         "do_an_nhom"
-        ],
-        "adjacent": [],
-        "routes": [],
-        "dynamic": false
-       }
-      },
-      "entities": {
-       "user": {
-        "location_id": "san_truong",
-        "mood": "normal",
-        "outfit": "default",
-        "activity": "",
-        "silence_turns": 0,
-        "entered_turn": 0,
-        "sub_zone": "main_area",
-        "presence_mode": "present",
-        "physical_state": {}
-       },
-       "vy": {
-        "location_id": "san_truong",
-        "mood": "normal",
-        "outfit": "default",
-        "activity": "",
-        "silence_turns": 0,
-        "entered_turn": 0,
-        "sub_zone": "main_area",
-        "presence_mode": "present",
-        "mood_intensity": 1,
-        "reaction_goal": "auto",
-        "activity_until": null,
-        "physical_state": {}
-       },
-       "khanh": {
-        "location_id": "san_truong",
-        "mood": "normal",
-        "outfit": "default",
-        "activity": "",
-        "silence_turns": 1,
-        "entered_turn": 0,
-        "sub_zone": "main_area",
-        "presence_mode": "present",
-        "mood_intensity": 1,
-        "reaction_goal": "auto",
-        "activity_until": null,
-        "physical_state": {}
-       },
-       "han": {
-        "location_id": "thu_vien",
-        "mood": "normal",
-        "outfit": "default",
-        "activity": "",
-        "silence_turns": 1,
-        "entered_turn": 0,
-        "sub_zone": "main_area",
-        "presence_mode": "present",
-        "mood_intensity": 1,
-        "reaction_goal": "auto",
-        "activity_until": null,
-        "physical_state": {}
-       },
-       "tuan": {
-        "location_id": "phong_ktx_a",
-        "mood": "normal",
-        "outfit": "casual",
-        "activity": "",
-        "silence_turns": 1,
-        "entered_turn": 0,
-        "sub_zone": "main_area",
-        "presence_mode": "present",
-        "mood_intensity": 1,
-        "reaction_goal": "auto",
-        "activity_until": null,
-        "physical_state": {}
-       }
-      },
-      "active_channel": {
-       "channel_type": "dm_text",
-       "medium": "texting",
-       "participants": [
-        "user",
-        "tuan"
-       ]
-      },
-      "tension": 0,
-      "scene_vibe": "relaxed",
-      "relationships": {
-       "edges": {
-        "user": {
-         "vy": {
-          "tag": "bạn thân",
-          "level": 85,
-          "default": {
-           "self": "tui",
-           "call": "bà",
-           "ref_3rd": "Vy"
-          },
-          "overrides": {},
-          "is_fallback": false,
-          "lock": null,
-          "trust": 50,
-          "friction": 0
-         },
-         "khanh": {
-          "tag": "đàn chị năm 3 CLB Nhiếp ảnh",
-          "level": 72,
-          "default": {
-           "self": "em",
-           "call": "chị Khánh",
-           "ref_3rd": "chị Khánh"
-          },
-          "overrides": {},
-          "is_fallback": false,
-          "lock": null,
-          "trust": 50,
-          "friction": 0
-         },
-         "han": {
-          "tag": "lớp trưởng cùng nhóm đồ án",
-          "level": 62,
-          "default": {
-           "self": "tui",
-           "call": "Hân",
-           "ref_3rd": "Hân"
-          },
-          "overrides": {},
-          "is_fallback": false,
-          "lock": null,
-          "trust": 50,
-          "friction": 0
-         },
-         "tuan": {
-          "tag": "bạn cùng phòng KTX",
-          "level": 84,
-          "default": {
-           "self": "tao",
-           "call": "mày",
-           "ref_3rd": "Tuấn"
-          },
-          "overrides": {},
-          "is_fallback": false,
-          "lock": null,
-          "trust": 50,
-          "friction": 0
-         }
-        },
-        "vy": {
-         "user": {
-          "tag": "bạn thân từ năm nhất",
-          "level": 85,
-          "default": {
-           "self": "tui",
-           "call": "ông",
-           "ref_3rd": "Nem"
-          },
-          "overrides": {
-           "private": {
-            "self": "tui",
-            "call": "ông"
-           },
-           "public_formal": {
-            "self": "tui",
-            "call": "ông"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "ông"
-           }
-          },
-          "is_fallback": false,
-          "lock": null,
-          "trust": 50,
-          "friction": 0
-         },
-         "khanh": {
-          "tag": "đàn chị cùng chạy sự kiện CLB",
-          "level": 74,
-          "default": {
-           "self": "em",
-           "call": "chị Khánh",
-           "ref_3rd": "chị Khánh"
-          },
-          "overrides": {
-           "public_formal": {
-            "self": "em",
-            "call": "chị"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "chị"
-           }
-          },
-          "is_fallback": false,
-          "lock": null,
-          "trust": 50,
-          "friction": 0
-         },
-         "han": {
-          "tag": "đồng nghiệp ban cán sự lớp - đoàn",
-          "level": 78,
-          "default": {
-           "self": "tui",
-           "call": "bà",
-           "ref_3rd": "Hân"
-          },
-          "overrides": {
-           "public_formal": {
-            "self": "mình",
-            "call": "bạn"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "bà"
-           }
-          },
-          "is_fallback": false,
-          "lock": null,
-          "trust": 50,
-          "friction": 0
-         },
-         "tuan": {
-          "tag": "bạn hay bị Vy sai vặt kéo dây điện, khuân bàn",
-          "level": 68,
-          "default": {
-           "self": "tui",
-           "call": "ông",
-           "ref_3rd": "Tuấn"
-          },
-          "overrides": {
-           "tense": {
-            "self": "tôi",
-            "call": "ông"
-           }
-          },
-          "is_fallback": false,
-          "lock": null,
-          "trust": 50,
-          "friction": 0
-         }
-        },
-        "khanh": {
-         "user": {
-          "tag": "đàn em năm 2 hay qua phụ CLB, hợp gu nói chuyện",
-          "level": 72,
-          "default": {
-           "self": "chị",
-           "call": "em",
-           "ref_3rd": "Nem"
-          },
-          "overrides": {
-           "private": {
-            "self": "chị",
-            "call": "cưng"
-           },
-           "public_formal": {
-            "self": "mình",
-            "call": "bạn"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "cậu"
-           }
-          },
-          "is_fallback": false,
-          "lock": null,
-          "trust": 50,
-          "friction": 0
-         },
-         "vy": {
-          "tag": "đàn em năng nổ bên Đoàn khoa",
-          "level": 74,
-          "default": {
-           "self": "chị",
-           "call": "em",
-           "ref_3rd": "Vy"
-          },
-          "overrides": {
-           "private": {
-            "self": "chị",
-            "call": "cưng"
-           },
-           "public_formal": {
-            "self": "mình",
-            "call": "bạn"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "cậu"
-           }
-          },
-          "is_fallback": false,
-          "lock": null,
-          "trust": 50,
-          "friction": 0
-         },
-         "han": {
-          "tag": "đàn em nghiêm túc, hay gặp ở thư viện",
-          "level": 62,
-          "default": {
-           "self": "chị",
-           "call": "em",
-           "ref_3rd": "Hân"
-          },
-          "overrides": {
-           "public_formal": {
-            "self": "mình",
-            "call": "bạn"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "cậu"
-           }
-          },
-          "is_fallback": false,
-          "lock": null,
-          "trust": 50,
-          "friction": 0
-         },
-         "tuan": {
-          "tag": "cậu em CNTT chuyên sửa laptop giùm",
-          "level": 66,
-          "default": {
-           "self": "chị",
-           "call": "em",
-           "ref_3rd": "Tuấn"
-          },
-          "overrides": {
-           "private": {
-            "self": "chị",
-            "call": "cưng"
-           },
-           "public_formal": {
-            "self": "mình",
-            "call": "bạn"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "cậu"
-           }
-          },
-          "is_fallback": false,
-          "lock": null,
-          "trust": 50,
-          "friction": 0
-         }
-        },
-        "han": {
-         "user": {
-          "tag": "bạn cùng lớp, đồng đội làm đồ án đáng tin",
-          "level": 62,
-          "default": {
-           "self": "tui",
-           "call": "ông",
-           "ref_3rd": "Nem"
-          },
-          "overrides": {
-           "private": {
-            "self": "mình",
-            "call": "Nem"
-           },
-           "public_formal": {
-            "self": "mình",
-            "call": "bạn"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "bạn"
-           }
-          },
-          "is_fallback": false,
-          "lock": null,
-          "trust": 50,
-          "friction": 0
-         },
-         "vy": {
-          "tag": "bạn thân ban cán sự, hay cằn nhằn nhưng quý",
-          "level": 78,
-          "default": {
-           "self": "tui",
-           "call": "bà",
-           "ref_3rd": "Vy"
-          },
-          "overrides": {
-           "public_formal": {
-            "self": "mình",
-            "call": "bà"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "bà"
-           }
-          },
-          "is_fallback": false,
-          "lock": null,
-          "trust": 50,
-          "friction": 0
-         },
-         "khanh": {
-          "tag": "nể tài thiết kế của đàn chị năm 3",
-          "level": 60,
-          "default": {
-           "self": "em",
-           "call": "chị Khánh",
-           "ref_3rd": "chị Khánh"
-          },
-          "overrides": {
-           "tense": {
-            "self": "tôi",
-            "call": "chị"
-           }
-          },
-          "is_fallback": false,
-          "lock": null,
-          "trust": 50,
-          "friction": 0
-         },
-         "tuan": {
-          "tag": "đang dí file biểu đồ đồ án",
-          "level": 42,
-          "default": {
-           "self": "tui",
-           "call": "ông",
-           "ref_3rd": "Tuấn"
-          },
-          "overrides": {
-           "public_formal": {
-            "self": "mình",
-            "call": "Tuấn"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "ông Tuấn"
-           }
-          },
-          "is_fallback": false,
-          "lock": null,
-          "trust": 50,
-          "friction": 0
-         }
-        },
-        "tuan": {
-         "user": {
-          "tag": "bạn cùng phòng KTX khu A chí cốt",
-          "level": 84,
-          "default": {
-           "self": "tao",
-           "call": "mày",
-           "ref_3rd": "Nem"
-          },
-          "overrides": {
-           "public_formal": {
-            "self": "tui",
-            "call": "ông"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "ông"
-           }
-          },
-          "is_fallback": false,
-          "lock": null,
-          "trust": 50,
-          "friction": 0
-         },
-         "vy": {
-          "tag": "hay bị Vy dụ đi khuân đồ lấy điểm rèn luyện",
-          "level": 65,
-          "default": {
-           "self": "tui",
-           "call": "bà",
-           "ref_3rd": "Vy"
-          },
-          "overrides": {
-           "tense": {
-            "self": "tôi",
-            "call": "bà"
-           }
-          },
-          "is_fallback": false,
-          "lock": null,
-          "trust": 50,
-          "friction": 0
-         },
-         "khanh": {
-          "tag": "đàn chị hay nhờ Tuấn cài phần mềm đồ họa",
-          "level": 66,
-          "default": {
-           "self": "em",
-           "call": "chị Khánh",
-           "ref_3rd": "chị Khánh"
-          },
-          "overrides": {
-           "tense": {
-            "self": "tôi",
-            "call": "chị"
-           }
-          },
-          "is_fallback": false,
-          "lock": null,
-          "trust": 50,
-          "friction": 0
-         },
-         "han": {
-          "tag": "sợ lớp trưởng một phép vì nợ deadline",
-          "level": 44,
-          "default": {
-           "self": "tui",
-           "call": "bà",
-           "ref_3rd": "Hân"
-          },
-          "overrides": {
-           "public_formal": {
-            "self": "tui",
-            "call": "lớp trưởng"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "bà"
-           }
-          },
-          "is_fallback": false,
-          "lock": null,
-          "trust": 50,
-          "friction": 0
-         }
-        }
-       }
-      },
-      "hard_memory": [
-       {
-        "id": "fact_bn_01",
-        "time": "sáng thứ Tư",
-        "text": "Hôm nay sân trường Đại học Bến Nghé đang dựng gian hàng chuẩn bị cho Ngày hội Câu lạc bộ.",
-        "entities": [
-         "user",
-         "vy",
-         "khanh"
-        ],
-        "known_by": [
-         "all"
-        ],
-        "keywords": [
-         "Ngày hội",
-         "CLB",
-         "gian hàng",
-         "sân trường"
-        ],
-        "status": "active"
-       },
-       {
-        "id": "fact_bn_02",
-        "time": "trước mở đầu",
-        "text": "Nhóm của Hân, Nem và Tuấn phải nộp đồ án môn Kinh tế lượng lên e-learning trước 23h59 tối nay.",
-        "entities": [
-         "han",
-         "user",
-         "tuan"
-        ],
-        "known_by": [
-         "all"
-        ],
-        "keywords": [
-         "đồ án",
-         "23h59",
-         "e-learning",
-         "Kinh tế lượng"
-        ],
-        "status": "active"
-       },
-       {
-        "id": "fact_bn_03",
-        "time": "08:30 sáng thứ Tư",
-        "text": "Hân đã lên ngồi giữ bàn ở tầng 3 thư viện và vừa nhắn vào nhóm nhắc cả nhóm có mặt sớm.",
-        "entities": [
-         "han",
-         "user",
-         "tuan"
-        ],
-        "known_by": [
-         "han",
-         "user",
-         "tuan"
-        ],
-        "keywords": [
-         "thư viện",
-         "tầng 3",
-         "nhắn",
-         "nhóm"
-        ],
-        "status": "active"
-       },
-       {
-        "id": "sec_vy_bn_01",
-        "time": "trước mở đầu",
-        "text": "Tờ danh sách điểm rèn luyện đợt trước bị Vy làm ướt nhòe mấy dòng cuối, đang phải lén đối chiếu lại với Nhà A.",
-        "entities": [
-         "vy"
-        ],
-        "known_by": [
-         "vy"
-        ],
-        "reveal_when": "Bị hỏi thẳng về danh sách điểm rèn luyện hoặc thấy Vy giấu xấp giấy bìa xanh.",
-        "keywords": [
-         "điểm rèn luyện",
-         "danh sách",
-         "bìa xanh",
-         "nhòe"
-        ],
-        "status": "secret"
-       },
-       {
-        "id": "sec_khanh_bn_01",
-        "time": "trước mở đầu",
-        "text": "Khánh sắp phải nộp đề cương triển lãm ảnh cá nhân nhưng bị bí ý tưởng cả tuần nay, hay trốn lên tầng 4 thư viện.",
-        "entities": [
-         "khanh"
-        ],
-        "known_by": [
-         "khanh"
-        ],
-        "reveal_when": "Được hỏi về triển lãm ảnh, áp lực khoa Thiết kế hoặc gặp ở tầng 4 thư viện.",
-        "keywords": [
-         "triển lãm",
-         "đề cương",
-         "tầng 4",
-         "bí ý tưởng"
-        ],
-        "status": "secret"
-       },
-       {
-        "id": "sec_han_bn_01",
-        "time": "trước mở đầu",
-        "text": "Hân rất sợ đứng thuyết trình trước cả giảng đường dù bề ngoài luôn tỏ ra cứng rắn, điềm tĩnh.",
-        "entities": [
-         "han"
-        ],
-        "known_by": [
-         "han"
-        ],
-        "reveal_when": "Phải phân công ai lên thuyết trình đồ án nhóm vào tuần sau.",
-        "keywords": [
-         "thuyết trình",
-         "trình bày",
-         "nói trước lớp"
-        ],
-        "status": "secret"
-       },
-       {
-        "id": "sec_tuan_bn_01",
-        "time": "trước mở đầu",
-        "text": "Tuấn lỡ xóa nhầm file dữ liệu mẫu tối qua lúc cài lại máy và đang phải cày phục hồi lại từ đầu.",
-        "entities": [
-         "tuan"
-        ],
-        "known_by": [
-         "tuan"
-        ],
-        "reveal_when": "Bị Hân hoặc Nem gặng hỏi xem file biểu đồ đã chạy xong chưa.",
-        "keywords": [
-         "file",
-         "biểu đồ",
-         "dữ liệu",
-         "mất file",
-         "laptop"
-        ],
-        "status": "secret"
-       }
-      ],
-      "recent_scenes": [],
-      "story_arc": "",
-      "summarized_upto": 0,
-      "owed": [],
-      "simulation_revision": 1,
-      "state_version": 1,
-      "interaction_frame": {
-       "state_id": "remote_dm",
-       "participants": [
-        "user",
-        "tuan"
-       ],
-       "sub_zone": "main_area",
-       "location_id": "san_truong",
-       "channel_type": "dm_text",
-       "barrier_id": null,
-       "sticky": true
-      },
-      "claims": [],
-      "agenda": [],
-      "scene_capsules": [],
-      "arc_summaries": [],
-      "living_world": {
-       "enabled": true,
-       "queue": [],
-       "log": [],
-       "seen": [],
-       "last_clock": {
-        "mode": "calendar",
-        "year": 2027,
-        "month": 9,
-        "day": 15,
-        "hour": 8,
-        "minute": 46
-       }
-      },
-      "v3_turn_queue": {
-       "pending_responders": [],
-       "deferred_audience": [],
-       "trigger_id": "open_group_prompt",
-       "collective_all": false,
-       "scene_location_id": "san_truong"
-      },
-      "script_queue": {
-       "id": "00005eed0000",
-       "steps": [
-        {
-         "actor": "vy",
-         "location": "san_truong",
-         "via": "in_person",
-         "targets": [
-          "user"
-         ],
-         "mode": "speak",
-         "action_type": "reply",
-         "then_go": null,
-         "with": [],
-         "engine": "direct_addressee",
-         "step_id": 1,
-         "label": "Phương Vy · Sân trường → đáp Nem"
-        },
-        {
-         "actor": "tuan",
-         "location": "phong_ktx_a",
-         "via": "text",
-         "targets": [
-          "user"
-         ],
-         "mode": "speak",
-         "action_type": "reply",
-         "then_go": null,
-         "with": [],
-         "step_id": 2,
-         "label": "Minh Tuấn · nhắn tin → đáp Nem"
-        }
-       ],
-       "cursor": 1,
-       "status": "running"
-      },
-      "scene_vibe_loc": "san_truong",
-      "offscreen": {
-       "doing": {
-        "han": {
-         "text": "đang sắp xếp lại giấy tờ",
-         "location_id": "thu_vien",
-         "clock": {
-          "mode": "calendar",
-          "year": 2027,
-          "month": 9,
-          "day": 15,
-          "hour": 8,
-          "minute": 46
-         },
-         "continues": false
-        },
-        "tuan": {
-         "text": "đang nghỉ",
-         "location_id": "phong_ktx_a",
-         "clock": {
-          "mode": "calendar",
-          "year": 2027,
-          "month": 9,
-          "day": 15,
-          "hour": 8,
-          "minute": 46
-         },
-         "continues": true
-        }
-       },
-       "last_clock": {
-        "mode": "calendar",
-        "year": 2027,
-        "month": 9,
-        "day": 15,
-        "hour": 8,
-        "minute": 46
-       }
-      }
-     },
-     "info": {
-      "offscreen_pulse": true
-     }
-    },
     {
      "type": "phase",
      "phase": "1",
@@ -9074,7 +7860,6 @@
           "Lời Nem về quần áo của ai đó có thể sai; tả và phản ứng theo trang phục thật ở trên, trừ khi cảnh đã thay hoặc cởi đồ rõ ràng.",
           "",
           "[GÓC NHÌN CỦA MINH TUẤN NGAY LÚC NÀY — sự thật trong thế giới, để diễn chứ không đọc lại]",
-          "- Trước lúc này Minh Tuấn đang: đang nghỉ",
           "- Minh Tuấn có mặt từ lúc những tin trên diễn ra nhưng chưa lên tiếng: đây là lần đầu Minh Tuấn góp lời, đi ra từ việc Minh Tuấn đang làm và điều vừa xảy ra trước mắt, không chào như người mới tới.",
           "- Nội tâm lượt này (ẩn, chỉ để diễn): thái độ với Nem — ấm áp, quý mến, muốn gần gũi; mức thể hiện: nhẹ, thoáng lộ qua cử chỉ/giọng.",
           "Diễn từ chỗ đứng đó: điều Minh Tuấn thấy, điều Minh Tuấn muốn, điều Minh Tuấn không nói ra. Quan hệ với từng người quyết định cách nhìn, cách nói, ai được để ý; không kể lại những dòng trên thành lời.",
@@ -10554,45 +9339,7 @@
        "cursor": 2,
        "status": "done"
       },
-      "scene_vibe_loc": "san_truong",
-      "offscreen": {
-       "doing": {
-        "han": {
-         "text": "đang sắp xếp lại giấy tờ",
-         "location_id": "thu_vien",
-         "clock": {
-          "mode": "calendar",
-          "year": 2027,
-          "month": 9,
-          "day": 15,
-          "hour": 8,
-          "minute": 46
-         },
-         "continues": false
-        },
-        "tuan": {
-         "text": "đang nghỉ",
-         "location_id": "phong_ktx_a",
-         "clock": {
-          "mode": "calendar",
-          "year": 2027,
-          "month": 9,
-          "day": 15,
-          "hour": 8,
-          "minute": 46
-         },
-         "continues": true
-        }
-       },
-       "last_clock": {
-        "mode": "calendar",
-        "year": 2027,
-        "month": 9,
-        "day": 15,
-        "hour": 8,
-        "minute": 46
-       }
-      }
+      "scene_vibe_loc": "san_truong"
      },
      "info": {
       "engine": "v3",
@@ -11762,45 +10509,7 @@
        "cursor": 2,
        "status": "done"
       },
-      "scene_vibe_loc": "san_truong",
-      "offscreen": {
-       "doing": {
-        "han": {
-         "text": "đang sắp xếp lại giấy tờ",
-         "location_id": "thu_vien",
-         "clock": {
-          "mode": "calendar",
-          "year": 2027,
-          "month": 9,
-          "day": 15,
-          "hour": 8,
-          "minute": 46
-         },
-         "continues": false
-        },
-        "tuan": {
-         "text": "đang nghỉ",
-         "location_id": "phong_ktx_a",
-         "clock": {
-          "mode": "calendar",
-          "year": 2027,
-          "month": 9,
-          "day": 15,
-          "hour": 8,
-          "minute": 46
-         },
-         "continues": true
-        }
-       },
-       "last_clock": {
-        "mode": "calendar",
-        "year": 2027,
-        "month": 9,
-        "day": 15,
-        "hour": 8,
-        "minute": 46
-       }
-      }
+      "scene_vibe_loc": "san_truong"
      },
      "info": {
       "engine": "v3",
@@ -12277,7 +10986,7 @@
      "cache_status": "hit",
      "prefix_hash": "c5de9eb826b7",
      "prefix_tokens": 1117,
-     "total_tokens": 3960
+     "total_tokens": 3948
     },
     {
      "type": "phase",
@@ -12291,9 +11000,9 @@
      "cached_tokens": null,
      "completion_tokens": 60,
      "reasoning_tokens": null,
-     "cost": 0.00035,
+     "cost": 0.00025,
      "secs": "<volatile>",
-     "extra_cost": 0.00015,
+     "extra_cost": 5e-05,
      "cost_breakdown": {
       "logic": 0.0,
       "decision": 5e-05,
@@ -12322,6 +11031,1121 @@
    },
    "depth": 0,
    "events": [
+    {
+     "type": "state",
+     "state": {
+      "clock": {
+       "mode": "calendar",
+       "year": 2027,
+       "month": 9,
+       "day": 15,
+       "hour": 8,
+       "minute": 48
+      },
+      "locations": {
+       "dh_ben_nghe": {
+        "name": "Đại học Bến Nghé",
+        "parent": null,
+        "desc": "Khuôn viên trường đại học đa ngành ở quận 1, Sài Gòn, nhiều cây me tây cổ thụ.",
+        "tags": [
+         "campus"
+        ],
+        "travel_min": 0,
+        "lore_ids": [
+         "gioi_thieu_truong",
+         "lich_hoc"
+        ],
+        "adjacent": [],
+        "routes": [],
+        "dynamic": false
+       },
+       "cong_chinh": {
+        "name": "Cổng chính",
+        "parent": "dh_ben_nghe",
+        "desc": "Cổng sắt sơn xanh trên đường Tôn Đức Thắng, có bảng tên trường bằng đồng, nhà bảo vệ và bãi xe máy tầng hầm.",
+        "tags": [
+         "public"
+        ],
+        "travel_min": 4,
+        "lore_ids": [
+         "thay_hieu_pho"
+        ],
+        "adjacent": [],
+        "routes": [],
+        "dynamic": false
+       },
+       "tram_xe_buyt": {
+        "name": "Trạm xe buýt trước cổng",
+        "parent": "cong_chinh",
+        "desc": "Mái che xanh, tuyến 19 và 52 chạy về trung tâm và làng đại học, giờ cao điểm chen chúc.",
+        "tags": [
+         "public"
+        ],
+        "travel_min": 2,
+        "lore_ids": [],
+        "adjacent": [],
+        "routes": [],
+        "dynamic": false
+       },
+       "san_truong": {
+        "name": "Sân trường",
+        "parent": "dh_ben_nghe",
+        "desc": "Sân lát gạch đỏ giữa ba dãy nhà, hàng me tây già, ghế đá, nơi dựng gian hàng Ngày hội CLB.",
+        "tags": [
+         "public"
+        ],
+        "travel_min": 2,
+        "lore_ids": [
+         "cau_lac_bo",
+         "su_kien_nam_hoc",
+         "meo_bot"
+        ],
+        "adjacent": [],
+        "routes": [],
+        "dynamic": false
+       },
+       "nha_a": {
+        "name": "Nhà A (Hiệu bộ)",
+        "parent": "dh_ben_nghe",
+        "desc": "Phòng đào tạo, phòng công tác sinh viên, phòng tài vụ; hành lang luôn có hàng người chờ nộp đơn.",
+        "tags": [
+         "indoor",
+         "public"
+        ],
+        "travel_min": 3,
+        "lore_ids": [
+         "hoc_bong",
+         "doan_hoi"
+        ],
+        "adjacent": [],
+        "routes": [],
+        "dynamic": false
+       },
+       "giang_duong_b": {
+        "name": "Giảng đường B",
+        "parent": "dh_ben_nghe",
+        "desc": "Dãy năm tầng, phòng học lớn có máy chiếu hay chập chờn, tầng 5 là xưởng của khoa Thiết kế.",
+        "tags": [
+         "indoor",
+         "public"
+        ],
+        "travel_min": 3,
+        "lore_ids": [
+         "khoa_nganh",
+         "do_an_nhom"
+        ],
+        "adjacent": [],
+        "routes": [],
+        "dynamic": false
+       },
+       "giang_duong_c": {
+        "name": "Giảng đường C (Nhà mới)",
+        "parent": "dh_ben_nghe",
+        "desc": "Phòng lab máy tính khoa CNTT, phòng thực hành ngôn ngữ, thang máy chỉ dành cho giảng viên.",
+        "tags": [
+         "indoor",
+         "public"
+        ],
+        "travel_min": 4,
+        "lore_ids": [
+         "khoa_nganh"
+        ],
+        "adjacent": [],
+        "routes": [],
+        "dynamic": false
+       },
+       "thu_vien": {
+        "name": "Thư viện Bến Nghé",
+        "parent": "dh_ben_nghe",
+        "desc": "Bốn tầng: tầng trệt mượn trả sách, tầng 2 tự học im lặng, tầng 3 phòng học nhóm đặt trước.",
+        "tags": [
+         "indoor",
+         "public"
+        ],
+        "travel_min": 4,
+        "lore_ids": [
+         "co_thu_thu",
+         "meo_bot"
+        ],
+        "adjacent": [],
+        "routes": [],
+        "dynamic": false
+       },
+       "tang_4_thu_vien": {
+        "name": "Tầng 4 Thư viện (Kho báo cũ)",
+        "parent": "thu_vien",
+        "desc": "Kho báo cũ ít người lên, đèn hành lang chập chờn, yên tĩnh tuyệt đối, nơi mèo Bột hay ngủ.",
+        "tags": [
+         "indoor",
+         "private_possible"
+        ],
+        "travel_min": 2,
+        "lore_ids": [
+         "tang_4_thu_vien",
+         "meo_bot"
+        ],
+        "adjacent": [],
+        "routes": [],
+        "dynamic": false
+       },
+       "ho_sen": {
+        "name": "Hồ sen sau thư viện",
+        "parent": "dh_ben_nghe",
+        "desc": "Hồ nhỏ có cầu gỗ và chòi lá yên tĩnh khuất sau thư viện, chỗ ngồi tâm sự quen thuộc.",
+        "tags": [
+         "private_possible"
+        ],
+        "travel_min": 3,
+        "lore_ids": [
+         "ho_sen_tin_don"
+        ],
+        "adjacent": [],
+        "routes": [],
+        "dynamic": false
+       },
+       "can_tin": {
+        "name": "Căn tin trung tâm",
+        "parent": "dh_ben_nghe",
+        "desc": "Dãy quầy cơm phần cô Năm, bún, bánh mì, nước mía; bàn inox dài, tivi treo tường.",
+        "tags": [
+         "indoor",
+         "public"
+        ],
+        "travel_min": 4,
+        "lore_ids": [
+         "co_nam_can_tin"
+        ],
+        "adjacent": [],
+        "routes": [],
+        "dynamic": false
+       },
+       "phong_clb": {
+        "name": "Dãy phòng Câu lạc bộ",
+        "parent": "dh_ben_nghe",
+        "desc": "Tầng trệt nhà D cũ, mỗi CLB một phòng nhỏ chật, tường dán đầy poster, mở đèn tới khuya.",
+        "tags": [
+         "indoor",
+         "private_possible"
+        ],
+        "travel_min": 4,
+        "lore_ids": [
+         "cau_lac_bo"
+        ],
+        "adjacent": [],
+        "routes": [],
+        "dynamic": false
+       },
+       "hoi_truong": {
+        "name": "Hội trường lớn",
+        "parent": "dh_ben_nghe",
+        "desc": "Sân khấu gỗ, 600 ghế bọc nỉ đỏ, dùng cho lễ khai giảng, văn nghệ và hội thảo.",
+        "tags": [
+         "indoor",
+         "public"
+        ],
+        "travel_min": 4,
+        "lore_ids": [
+         "su_kien_nam_hoc"
+        ],
+        "adjacent": [],
+        "routes": [],
+        "dynamic": false
+       },
+       "nha_thi_dau": {
+        "name": "Nhà thi đấu đa năng",
+        "parent": "dh_ben_nghe",
+        "desc": "Sân bóng rổ, cầu lông, sàn tập võ; buổi tối các CLB thể thao thay nhau mượn sân.",
+        "tags": [
+         "indoor",
+         "public"
+        ],
+        "travel_min": 5,
+        "lore_ids": [
+         "cau_lac_bo"
+        ],
+        "adjacent": [],
+        "routes": [],
+        "dynamic": false
+       },
+       "san_bong": {
+        "name": "Sân bóng cỏ nhân tạo",
+        "parent": "dh_ben_nghe",
+        "desc": "Sân sau trường, lưới thủng một góc, đèn pha bật tới 21h, khán đài xi măng nhỏ.",
+        "tags": [
+         "public"
+        ],
+        "travel_min": 5,
+        "lore_ids": [],
+        "adjacent": [],
+        "routes": [],
+        "dynamic": false
+       },
+       "ktx_a": {
+        "name": "Ký túc xá khu A",
+        "parent": "dh_ben_nghe",
+        "desc": "Tòa sáu tầng gần cổng sau, phòng sinh hoạt chung tầng trệt có tivi và máy giặt xu, chú Ba trực cổng.",
+        "tags": [
+         "indoor",
+         "public"
+        ],
+        "travel_min": 6,
+        "lore_ids": [
+         "luat_ktx",
+         "chu_ba_bao_ve"
+        ],
+        "adjacent": [],
+        "routes": [],
+        "dynamic": false
+       },
+       "phong_ktx_a": {
+        "name": "Phòng 402 KTX khu A",
+        "parent": "ktx_a",
+        "desc": "Phòng giường tầng của Nem, Tuấn và mấy đứa bạn; bàn học lộn xộn dây sạc và sách vở.",
+        "tags": [
+         "indoor",
+         "private_possible"
+        ],
+        "travel_min": 2,
+        "lore_ids": [
+         "luat_ktx"
+        ],
+        "adjacent": [],
+        "routes": [],
+        "dynamic": false
+       },
+       "ktx_b": {
+        "name": "Ký túc xá khu B",
+        "parent": "dh_ben_nghe",
+        "desc": "Tòa mới hơn, phòng bốn người có máy lạnh, cổng quẹt thẻ, ban quản lý khó tính.",
+        "tags": [
+         "indoor",
+         "public"
+        ],
+        "travel_min": 6,
+        "lore_ids": [
+         "luat_ktx"
+        ],
+        "adjacent": [],
+        "routes": [],
+        "dynamic": false
+       },
+       "hem_an_vat": {
+        "name": "Hẻm ăn vặt cổng sau",
+        "parent": "dh_ben_nghe",
+        "desc": "Con hẻm dài bán bánh tráng trộn bà Tư, xiên que, trà sữa Mây, cơm tấm đêm anh Lộc.",
+        "tags": [
+         "public"
+        ],
+        "travel_min": 5,
+        "lore_ids": [
+         "hem_an_vat_lore"
+        ],
+        "adjacent": [],
+        "routes": [],
+        "dynamic": false
+       },
+       "quan_cafe_gac": {
+        "name": "Quán cà phê Gác Xép",
+        "parent": "hem_an_vat",
+        "desc": "Quán nhỏ trên gác căn nhà cũ đối diện trường, wifi mạnh, bàn gỗ thấp, hay ngồi chạy deadline.",
+        "tags": [
+         "indoor",
+         "private_possible"
+        ],
+        "travel_min": 2,
+        "lore_ids": [
+         "hem_an_vat_lore",
+         "do_an_nhom"
+        ],
+        "adjacent": [],
+        "routes": [],
+        "dynamic": false
+       }
+      },
+      "entities": {
+       "user": {
+        "location_id": "san_truong",
+        "mood": "normal",
+        "outfit": "default",
+        "activity": "",
+        "silence_turns": 0,
+        "entered_turn": 0,
+        "sub_zone": "main_area",
+        "presence_mode": "present",
+        "physical_state": {}
+       },
+       "vy": {
+        "location_id": "san_truong",
+        "mood": "normal",
+        "outfit": "default",
+        "activity": "",
+        "silence_turns": 1,
+        "entered_turn": 0,
+        "sub_zone": "main_area",
+        "presence_mode": "present",
+        "mood_intensity": 1,
+        "reaction_goal": "auto",
+        "activity_until": null,
+        "physical_state": {}
+       },
+       "khanh": {
+        "location_id": "san_truong",
+        "mood": "normal",
+        "outfit": "default",
+        "activity": "",
+        "silence_turns": 2,
+        "entered_turn": 0,
+        "sub_zone": "main_area",
+        "presence_mode": "present",
+        "mood_intensity": 1,
+        "reaction_goal": "auto",
+        "activity_until": null,
+        "physical_state": {}
+       },
+       "han": {
+        "location_id": "thu_vien",
+        "mood": "normal",
+        "outfit": "default",
+        "activity": "",
+        "silence_turns": 2,
+        "entered_turn": 0,
+        "sub_zone": "main_area",
+        "presence_mode": "present",
+        "mood_intensity": 1,
+        "reaction_goal": "auto",
+        "activity_until": null,
+        "physical_state": {}
+       },
+       "tuan": {
+        "location_id": "phong_ktx_a",
+        "mood": "normal",
+        "outfit": "casual",
+        "activity": "",
+        "silence_turns": 0,
+        "entered_turn": 0,
+        "sub_zone": "main_area",
+        "presence_mode": "present",
+        "mood_intensity": 1,
+        "reaction_goal": "auto",
+        "activity_until": null,
+        "physical_state": {}
+       }
+      },
+      "active_channel": {
+       "channel_type": "dm_text",
+       "medium": "texting",
+       "participants": [
+        "user",
+        "tuan"
+       ]
+      },
+      "tension": 0,
+      "scene_vibe": "relaxed",
+      "relationships": {
+       "edges": {
+        "user": {
+         "vy": {
+          "tag": "bạn thân",
+          "level": 85,
+          "default": {
+           "self": "tui",
+           "call": "bà",
+           "ref_3rd": "Vy"
+          },
+          "overrides": {},
+          "is_fallback": false,
+          "lock": null,
+          "trust": 50,
+          "friction": 0
+         },
+         "khanh": {
+          "tag": "đàn chị năm 3 CLB Nhiếp ảnh",
+          "level": 72,
+          "default": {
+           "self": "em",
+           "call": "chị Khánh",
+           "ref_3rd": "chị Khánh"
+          },
+          "overrides": {},
+          "is_fallback": false,
+          "lock": null,
+          "trust": 50,
+          "friction": 0
+         },
+         "han": {
+          "tag": "lớp trưởng cùng nhóm đồ án",
+          "level": 62,
+          "default": {
+           "self": "tui",
+           "call": "Hân",
+           "ref_3rd": "Hân"
+          },
+          "overrides": {},
+          "is_fallback": false,
+          "lock": null,
+          "trust": 50,
+          "friction": 0
+         },
+         "tuan": {
+          "tag": "bạn cùng phòng KTX",
+          "level": 84,
+          "default": {
+           "self": "tao",
+           "call": "mày",
+           "ref_3rd": "Tuấn"
+          },
+          "overrides": {},
+          "is_fallback": false,
+          "lock": null,
+          "trust": 50,
+          "friction": 0
+         }
+        },
+        "vy": {
+         "user": {
+          "tag": "bạn thân từ năm nhất",
+          "level": 85,
+          "default": {
+           "self": "tui",
+           "call": "ông",
+           "ref_3rd": "Nem"
+          },
+          "overrides": {
+           "private": {
+            "self": "tui",
+            "call": "ông"
+           },
+           "public_formal": {
+            "self": "tui",
+            "call": "ông"
+           },
+           "tense": {
+            "self": "tôi",
+            "call": "ông"
+           }
+          },
+          "is_fallback": false,
+          "lock": null,
+          "trust": 50,
+          "friction": 0
+         },
+         "khanh": {
+          "tag": "đàn chị cùng chạy sự kiện CLB",
+          "level": 74,
+          "default": {
+           "self": "em",
+           "call": "chị Khánh",
+           "ref_3rd": "chị Khánh"
+          },
+          "overrides": {
+           "public_formal": {
+            "self": "em",
+            "call": "chị"
+           },
+           "tense": {
+            "self": "tôi",
+            "call": "chị"
+           }
+          },
+          "is_fallback": false,
+          "lock": null,
+          "trust": 50,
+          "friction": 0
+         },
+         "han": {
+          "tag": "đồng nghiệp ban cán sự lớp - đoàn",
+          "level": 78,
+          "default": {
+           "self": "tui",
+           "call": "bà",
+           "ref_3rd": "Hân"
+          },
+          "overrides": {
+           "public_formal": {
+            "self": "mình",
+            "call": "bạn"
+           },
+           "tense": {
+            "self": "tôi",
+            "call": "bà"
+           }
+          },
+          "is_fallback": false,
+          "lock": null,
+          "trust": 50,
+          "friction": 0
+         },
+         "tuan": {
+          "tag": "bạn hay bị Vy sai vặt kéo dây điện, khuân bàn",
+          "level": 68,
+          "default": {
+           "self": "tui",
+           "call": "ông",
+           "ref_3rd": "Tuấn"
+          },
+          "overrides": {
+           "tense": {
+            "self": "tôi",
+            "call": "ông"
+           }
+          },
+          "is_fallback": false,
+          "lock": null,
+          "trust": 50,
+          "friction": 0
+         }
+        },
+        "khanh": {
+         "user": {
+          "tag": "đàn em năm 2 hay qua phụ CLB, hợp gu nói chuyện",
+          "level": 72,
+          "default": {
+           "self": "chị",
+           "call": "em",
+           "ref_3rd": "Nem"
+          },
+          "overrides": {
+           "private": {
+            "self": "chị",
+            "call": "cưng"
+           },
+           "public_formal": {
+            "self": "mình",
+            "call": "bạn"
+           },
+           "tense": {
+            "self": "tôi",
+            "call": "cậu"
+           }
+          },
+          "is_fallback": false,
+          "lock": null,
+          "trust": 50,
+          "friction": 0
+         },
+         "vy": {
+          "tag": "đàn em năng nổ bên Đoàn khoa",
+          "level": 74,
+          "default": {
+           "self": "chị",
+           "call": "em",
+           "ref_3rd": "Vy"
+          },
+          "overrides": {
+           "private": {
+            "self": "chị",
+            "call": "cưng"
+           },
+           "public_formal": {
+            "self": "mình",
+            "call": "bạn"
+           },
+           "tense": {
+            "self": "tôi",
+            "call": "cậu"
+           }
+          },
+          "is_fallback": false,
+          "lock": null,
+          "trust": 50,
+          "friction": 0
+         },
+         "han": {
+          "tag": "đàn em nghiêm túc, hay gặp ở thư viện",
+          "level": 62,
+          "default": {
+           "self": "chị",
+           "call": "em",
+           "ref_3rd": "Hân"
+          },
+          "overrides": {
+           "public_formal": {
+            "self": "mình",
+            "call": "bạn"
+           },
+           "tense": {
+            "self": "tôi",
+            "call": "cậu"
+           }
+          },
+          "is_fallback": false,
+          "lock": null,
+          "trust": 50,
+          "friction": 0
+         },
+         "tuan": {
+          "tag": "cậu em CNTT chuyên sửa laptop giùm",
+          "level": 66,
+          "default": {
+           "self": "chị",
+           "call": "em",
+           "ref_3rd": "Tuấn"
+          },
+          "overrides": {
+           "private": {
+            "self": "chị",
+            "call": "cưng"
+           },
+           "public_formal": {
+            "self": "mình",
+            "call": "bạn"
+           },
+           "tense": {
+            "self": "tôi",
+            "call": "cậu"
+           }
+          },
+          "is_fallback": false,
+          "lock": null,
+          "trust": 50,
+          "friction": 0
+         }
+        },
+        "han": {
+         "user": {
+          "tag": "bạn cùng lớp, đồng đội làm đồ án đáng tin",
+          "level": 62,
+          "default": {
+           "self": "tui",
+           "call": "ông",
+           "ref_3rd": "Nem"
+          },
+          "overrides": {
+           "private": {
+            "self": "mình",
+            "call": "Nem"
+           },
+           "public_formal": {
+            "self": "mình",
+            "call": "bạn"
+           },
+           "tense": {
+            "self": "tôi",
+            "call": "bạn"
+           }
+          },
+          "is_fallback": false,
+          "lock": null,
+          "trust": 50,
+          "friction": 0
+         },
+         "vy": {
+          "tag": "bạn thân ban cán sự, hay cằn nhằn nhưng quý",
+          "level": 78,
+          "default": {
+           "self": "tui",
+           "call": "bà",
+           "ref_3rd": "Vy"
+          },
+          "overrides": {
+           "public_formal": {
+            "self": "mình",
+            "call": "bà"
+           },
+           "tense": {
+            "self": "tôi",
+            "call": "bà"
+           }
+          },
+          "is_fallback": false,
+          "lock": null,
+          "trust": 50,
+          "friction": 0
+         },
+         "khanh": {
+          "tag": "nể tài thiết kế của đàn chị năm 3",
+          "level": 60,
+          "default": {
+           "self": "em",
+           "call": "chị Khánh",
+           "ref_3rd": "chị Khánh"
+          },
+          "overrides": {
+           "tense": {
+            "self": "tôi",
+            "call": "chị"
+           }
+          },
+          "is_fallback": false,
+          "lock": null,
+          "trust": 50,
+          "friction": 0
+         },
+         "tuan": {
+          "tag": "đang dí file biểu đồ đồ án",
+          "level": 42,
+          "default": {
+           "self": "tui",
+           "call": "ông",
+           "ref_3rd": "Tuấn"
+          },
+          "overrides": {
+           "public_formal": {
+            "self": "mình",
+            "call": "Tuấn"
+           },
+           "tense": {
+            "self": "tôi",
+            "call": "ông Tuấn"
+           }
+          },
+          "is_fallback": false,
+          "lock": null,
+          "trust": 50,
+          "friction": 0
+         }
+        },
+        "tuan": {
+         "user": {
+          "tag": "bạn cùng phòng KTX khu A chí cốt",
+          "level": 84,
+          "default": {
+           "self": "tao",
+           "call": "mày",
+           "ref_3rd": "Nem"
+          },
+          "overrides": {
+           "public_formal": {
+            "self": "tui",
+            "call": "ông"
+           },
+           "tense": {
+            "self": "tôi",
+            "call": "ông"
+           }
+          },
+          "is_fallback": false,
+          "lock": null,
+          "trust": 50,
+          "friction": 0
+         },
+         "vy": {
+          "tag": "hay bị Vy dụ đi khuân đồ lấy điểm rèn luyện",
+          "level": 65,
+          "default": {
+           "self": "tui",
+           "call": "bà",
+           "ref_3rd": "Vy"
+          },
+          "overrides": {
+           "tense": {
+            "self": "tôi",
+            "call": "bà"
+           }
+          },
+          "is_fallback": false,
+          "lock": null,
+          "trust": 50,
+          "friction": 0
+         },
+         "khanh": {
+          "tag": "đàn chị hay nhờ Tuấn cài phần mềm đồ họa",
+          "level": 66,
+          "default": {
+           "self": "em",
+           "call": "chị Khánh",
+           "ref_3rd": "chị Khánh"
+          },
+          "overrides": {
+           "tense": {
+            "self": "tôi",
+            "call": "chị"
+           }
+          },
+          "is_fallback": false,
+          "lock": null,
+          "trust": 50,
+          "friction": 0
+         },
+         "han": {
+          "tag": "sợ lớp trưởng một phép vì nợ deadline",
+          "level": 44,
+          "default": {
+           "self": "tui",
+           "call": "bà",
+           "ref_3rd": "Hân"
+          },
+          "overrides": {
+           "public_formal": {
+            "self": "tui",
+            "call": "lớp trưởng"
+           },
+           "tense": {
+            "self": "tôi",
+            "call": "bà"
+           }
+          },
+          "is_fallback": false,
+          "lock": null,
+          "trust": 50,
+          "friction": 0
+         }
+        }
+       }
+      },
+      "hard_memory": [
+       {
+        "id": "fact_bn_01",
+        "time": "sáng thứ Tư",
+        "text": "Hôm nay sân trường Đại học Bến Nghé đang dựng gian hàng chuẩn bị cho Ngày hội Câu lạc bộ.",
+        "entities": [
+         "user",
+         "vy",
+         "khanh"
+        ],
+        "known_by": [
+         "all"
+        ],
+        "keywords": [
+         "Ngày hội",
+         "CLB",
+         "gian hàng",
+         "sân trường"
+        ],
+        "status": "active"
+       },
+       {
+        "id": "fact_bn_02",
+        "time": "trước mở đầu",
+        "text": "Nhóm của Hân, Nem và Tuấn phải nộp đồ án môn Kinh tế lượng lên e-learning trước 23h59 tối nay.",
+        "entities": [
+         "han",
+         "user",
+         "tuan"
+        ],
+        "known_by": [
+         "all"
+        ],
+        "keywords": [
+         "đồ án",
+         "23h59",
+         "e-learning",
+         "Kinh tế lượng"
+        ],
+        "status": "active"
+       },
+       {
+        "id": "fact_bn_03",
+        "time": "08:30 sáng thứ Tư",
+        "text": "Hân đã lên ngồi giữ bàn ở tầng 3 thư viện và vừa nhắn vào nhóm nhắc cả nhóm có mặt sớm.",
+        "entities": [
+         "han",
+         "user",
+         "tuan"
+        ],
+        "known_by": [
+         "han",
+         "user",
+         "tuan"
+        ],
+        "keywords": [
+         "thư viện",
+         "tầng 3",
+         "nhắn",
+         "nhóm"
+        ],
+        "status": "active"
+       },
+       {
+        "id": "sec_vy_bn_01",
+        "time": "trước mở đầu",
+        "text": "Tờ danh sách điểm rèn luyện đợt trước bị Vy làm ướt nhòe mấy dòng cuối, đang phải lén đối chiếu lại với Nhà A.",
+        "entities": [
+         "vy"
+        ],
+        "known_by": [
+         "vy"
+        ],
+        "reveal_when": "Bị hỏi thẳng về danh sách điểm rèn luyện hoặc thấy Vy giấu xấp giấy bìa xanh.",
+        "keywords": [
+         "điểm rèn luyện",
+         "danh sách",
+         "bìa xanh",
+         "nhòe"
+        ],
+        "status": "secret"
+       },
+       {
+        "id": "sec_khanh_bn_01",
+        "time": "trước mở đầu",
+        "text": "Khánh sắp phải nộp đề cương triển lãm ảnh cá nhân nhưng bị bí ý tưởng cả tuần nay, hay trốn lên tầng 4 thư viện.",
+        "entities": [
+         "khanh"
+        ],
+        "known_by": [
+         "khanh"
+        ],
+        "reveal_when": "Được hỏi về triển lãm ảnh, áp lực khoa Thiết kế hoặc gặp ở tầng 4 thư viện.",
+        "keywords": [
+         "triển lãm",
+         "đề cương",
+         "tầng 4",
+         "bí ý tưởng"
+        ],
+        "status": "secret"
+       },
+       {
+        "id": "sec_han_bn_01",
+        "time": "trước mở đầu",
+        "text": "Hân rất sợ đứng thuyết trình trước cả giảng đường dù bề ngoài luôn tỏ ra cứng rắn, điềm tĩnh.",
+        "entities": [
+         "han"
+        ],
+        "known_by": [
+         "han"
+        ],
+        "reveal_when": "Phải phân công ai lên thuyết trình đồ án nhóm vào tuần sau.",
+        "keywords": [
+         "thuyết trình",
+         "trình bày",
+         "nói trước lớp"
+        ],
+        "status": "secret"
+       },
+       {
+        "id": "sec_tuan_bn_01",
+        "time": "trước mở đầu",
+        "text": "Tuấn lỡ xóa nhầm file dữ liệu mẫu tối qua lúc cài lại máy và đang phải cày phục hồi lại từ đầu.",
+        "entities": [
+         "tuan"
+        ],
+        "known_by": [
+         "tuan"
+        ],
+        "reveal_when": "Bị Hân hoặc Nem gặng hỏi xem file biểu đồ đã chạy xong chưa.",
+        "keywords": [
+         "file",
+         "biểu đồ",
+         "dữ liệu",
+         "mất file",
+         "laptop"
+        ],
+        "status": "secret"
+       }
+      ],
+      "recent_scenes": [],
+      "story_arc": "",
+      "summarized_upto": 0,
+      "owed": [],
+      "simulation_revision": 2,
+      "state_version": 1,
+      "interaction_frame": {
+       "state_id": "remote_dm",
+       "participants": [
+        "user",
+        "tuan"
+       ],
+       "sub_zone": "main_area",
+       "location_id": "san_truong",
+       "channel_type": "dm_text",
+       "barrier_id": null,
+       "sticky": true
+      },
+      "claims": [],
+      "agenda": [],
+      "scene_capsules": [],
+      "arc_summaries": [],
+      "living_world": {
+       "enabled": true,
+       "queue": [],
+       "log": [],
+       "seen": [],
+       "last_clock": {
+        "mode": "calendar",
+        "year": 2027,
+        "month": 9,
+        "day": 15,
+        "hour": 8,
+        "minute": 48
+       }
+      },
+      "v3_turn_queue": {
+       "pending_responders": [],
+       "deferred_audience": [],
+       "trigger_id": "open_group_prompt",
+       "collective_all": false,
+       "scene_location_id": "san_truong"
+      },
+      "script_queue": {
+       "id": "00005eed0000",
+       "steps": [
+        {
+         "actor": "vy",
+         "location": "san_truong",
+         "via": "in_person",
+         "targets": [
+          "user"
+         ],
+         "mode": "speak",
+         "action_type": "reply",
+         "then_go": null,
+         "with": [],
+         "engine": "direct_addressee",
+         "step_id": 1,
+         "label": "Phương Vy · Sân trường → đáp Nem"
+        },
+        {
+         "actor": "tuan",
+         "location": "phong_ktx_a",
+         "via": "text",
+         "targets": [
+          "user"
+         ],
+         "mode": "speak",
+         "action_type": "reply",
+         "then_go": null,
+         "with": [],
+         "step_id": 2,
+         "label": "Minh Tuấn · nhắn tin → đáp Nem"
+        }
+       ],
+       "cursor": 2,
+       "status": "done"
+      },
+      "scene_vibe_loc": "san_truong",
+      "offscreen": {
+       "doing": {
+        "han": {
+         "text": "đang sắp xếp lại giấy tờ",
+         "location_id": "thu_vien",
+         "clock": {
+          "mode": "calendar",
+          "year": 2027,
+          "month": 9,
+          "day": 15,
+          "hour": 8,
+          "minute": 48
+         },
+         "continues": false
+        },
+        "tuan": {
+         "text": "đang nghỉ",
+         "location_id": "phong_ktx_a",
+         "clock": {
+          "mode": "calendar",
+          "year": 2027,
+          "month": 9,
+          "day": 15,
+          "hour": 8,
+          "minute": 48
+         },
+         "continues": true
+        }
+       },
+       "last_clock": {
+        "mode": "calendar",
+        "year": 2027,
+        "month": 9,
+        "day": 15,
+        "hour": 8,
+        "minute": 48
+       }
+      }
+     },
+     "info": {
+      "offscreen_pulse": true
+     }
+    },
     {
      "type": "phase",
      "phase": "1",
@@ -13374,7 +13198,7 @@
           "month": 9,
           "day": 15,
           "hour": 8,
-          "minute": 46
+          "minute": 48
          },
          "continues": false
         },
@@ -13387,7 +13211,7 @@
           "month": 9,
           "day": 15,
           "hour": 8,
-          "minute": 46
+          "minute": 48
          },
          "continues": true
         }
@@ -13398,7 +13222,7 @@
         "month": 9,
         "day": 15,
         "hour": 8,
-        "minute": 46
+        "minute": 48
        }
       },
       "script_queue": {
@@ -13814,7 +13638,7 @@
        "tokens": 10,
        "cost": 0.0,
        "ms": "<volatile>",
-       "cache_hits": 45,
+       "cache_hits": 48,
        "cache_misses": 0,
        "last_error": null
       },
@@ -14419,7 +14243,7 @@
        "tokens": 10,
        "cost": 0.0,
        "ms": "<volatile>",
-       "cache_hits": 45,
+       "cache_hits": 48,
        "cache_misses": 0,
        "last_error": null
       },
@@ -15540,7 +15364,7 @@
           "month": 9,
           "day": 15,
           "hour": 8,
-          "minute": 46
+          "minute": 48
          },
          "continues": false
         },
@@ -15553,7 +15377,7 @@
           "month": 9,
           "day": 15,
           "hour": 8,
-          "minute": 46
+          "minute": 48
          },
          "continues": true
         }
@@ -15564,7 +15388,7 @@
         "month": 9,
         "day": 15,
         "hour": 8,
-        "minute": 46
+        "minute": 48
        }
       },
       "script_queue": {
@@ -16733,7 +16557,7 @@
           "month": 9,
           "day": 15,
           "hour": 8,
-          "minute": 46
+          "minute": 48
          },
          "continues": false
         },
@@ -16746,7 +16570,7 @@
           "month": 9,
           "day": 15,
           "hour": 8,
-          "minute": 46
+          "minute": 48
          },
          "continues": true
         }
@@ -16757,7 +16581,7 @@
         "month": 9,
         "day": 15,
         "hour": 8,
-        "minute": 46
+        "minute": 48
        }
       },
       "script_queue": {
@@ -17240,7 +17064,7 @@
         "tokens": 10,
         "cost": 0.0,
         "ms": "<volatile>",
-        "cache_hits": 45,
+        "cache_hits": 48,
         "cache_misses": 0,
         "last_error": null
        },
@@ -17344,9 +17168,9 @@
      "cached_tokens": null,
      "completion_tokens": 60,
      "reasoning_tokens": null,
-     "cost": 0.00035,
+     "cost": 0.00045,
      "secs": "<volatile>",
-     "extra_cost": 0.00015,
+     "extra_cost": 0.00025,
      "cost_breakdown": {
       "logic": 0.0001,
       "decision": 5e-05,
@@ -17359,7 +17183,7 @@
       "tokens": 10,
       "cost": 0.0,
       "ms": "<volatile>",
-      "cache_hits": 45,
+      "cache_hits": 48,
       "cache_misses": 0,
       "last_error": null
      }
@@ -18416,7 +18240,7 @@
        "month": 9,
        "day": 15,
        "hour": 8,
-       "minute": 46
+       "minute": 48
       },
       "continues": false
      },
@@ -18429,7 +18253,7 @@
        "month": 9,
        "day": 15,
        "hour": 8,
-       "minute": 46
+       "minute": 48
       },
       "continues": true
      }
@@ -18440,7 +18264,7 @@
      "month": 9,
      "day": 15,
      "hour": 8,
-     "minute": 46
+     "minute": 48
     }
    },
    "script_queue": {
@@ -20075,11 +19899,11 @@
      },
      "embedding": {
       "model": "qwen/qwen3-embedding-8b",
-      "calls": 8,
-      "tokens": 80,
+      "calls": 6,
+      "tokens": 60,
       "cost": 0.0,
       "ms": "<volatile>",
-      "cache_hits": 6,
+      "cache_hits": 9,
       "cache_misses": 42,
       "last_error": null
      },
@@ -23695,45 +23519,7 @@
       "cursor": 2,
       "status": "done"
      },
-     "scene_vibe_loc": "san_truong",
-     "offscreen": {
-      "doing": {
-       "han": {
-        "text": "đang sắp xếp lại giấy tờ",
-        "location_id": "thu_vien",
-        "clock": {
-         "mode": "calendar",
-         "year": 2027,
-         "month": 9,
-         "day": 15,
-         "hour": 8,
-         "minute": 46
-        },
-        "continues": false
-       },
-       "tuan": {
-        "text": "đang nghỉ",
-        "location_id": "phong_ktx_a",
-        "clock": {
-         "mode": "calendar",
-         "year": 2027,
-         "month": 9,
-         "day": 15,
-         "hour": 8,
-         "minute": 46
-        },
-        "continues": true
-       }
-      },
-      "last_clock": {
-       "mode": "calendar",
-       "year": 2027,
-       "month": 9,
-       "day": 15,
-       "hour": 8,
-       "minute": 46
-      }
-     }
+     "scene_vibe_loc": "san_truong"
     }
    },
    {
@@ -24098,7 +23884,7 @@
       "tokens": 10,
       "cost": 0.0,
       "ms": "<volatile>",
-      "cache_hits": 45,
+      "cache_hits": 48,
       "cache_misses": 0,
       "last_error": null
      },
@@ -25202,45 +24988,7 @@
       "cursor": 2,
       "status": "done"
      },
-     "scene_vibe_loc": "san_truong",
-     "offscreen": {
-      "doing": {
-       "han": {
-        "text": "đang sắp xếp lại giấy tờ",
-        "location_id": "thu_vien",
-        "clock": {
-         "mode": "calendar",
-         "year": 2027,
-         "month": 9,
-         "day": 15,
-         "hour": 8,
-         "minute": 46
-        },
-        "continues": false
-       },
-       "tuan": {
-        "text": "đang nghỉ",
-        "location_id": "phong_ktx_a",
-        "clock": {
-         "mode": "calendar",
-         "year": 2027,
-         "month": 9,
-         "day": 15,
-         "hour": 8,
-         "minute": 46
-        },
-        "continues": true
-       }
-      },
-      "last_clock": {
-       "mode": "calendar",
-       "year": 2027,
-       "month": 9,
-       "day": 15,
-       "hour": 8,
-       "minute": 46
-      }
-     }
+     "scene_vibe_loc": "san_truong"
     }
    }
   ]

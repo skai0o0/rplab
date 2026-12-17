@@ -632,6 +632,47 @@ def cast_script(pack: dict, state: dict, reaction: dict, plan: dict, stage1: dic
             if r.get("role") == "direct_addressee" and r.get("id") in knows and r["id"] not in planned and r["id"] != force
         ]
         steps = [_engine_step(state, cid, stage1, "direct_addressee") for cid in addressed] + steps
+    roles = reaction.get("participant_roles") or []
+    has_direct_addressee = any(isinstance(r, dict) and r.get("role") == "direct_addressee" for r in roles)
+    if len(steps) >= 2 and force not in chars and not has_direct_addressee:
+        priority_targets = [
+            r["id"] for r in sorted(roles, key=lambda r: r.get("priority", 9))
+            if isinstance(r, dict) and r.get("role") == "action_target" and r.get("id") in knows
+        ]
+        if not priority_targets:
+            spoken_evs = [
+                ev for ev in (stage1.get("events") or [])
+                if isinstance(ev, dict) and ev.get("delivery_state") != "inner_thought"
+            ]
+            if spoken_evs and all(
+                ev.get("delivery_state") == "public_room" and ev.get("actor_id") in (None, "user")
+                for ev in spoken_evs
+            ):
+                u_text = "\n".join(str(ev.get("text") or "") for ev in spoken_evs)
+                present_here = [c for c in presence.co_located_npcs(pack, state, _scene_loc(state, stage1)) if c in knows]
+                named_here = _find_names(pack, u_text, present_here)
+                if len(named_here) == 1:
+                    priority_targets = named_here
+        if (
+            priority_targets
+            and steps[0]["actor"] not in priority_targets
+            and steps[0].get("via") == "in_person"
+            and steps[0].get("action_type") in ("reply", "react")
+            and not steps[0].get("commitment")
+            and (not steps[0].get("targets") or steps[0].get("targets") == ["user"])
+        ):
+            promote_idx = next(
+                (
+                    i for i in range(1, len(steps))
+                    if steps[i]["actor"] in priority_targets
+                    and steps[i].get("via") == "in_person"
+                    and steps[i].get("location") == steps[0].get("location")
+                    and steps[i].get("action_type") in ("reply", "react")
+                ),
+                None,
+            )
+            if promote_idx is not None:
+                steps.insert(0, steps.pop(promote_idx))
     if force in chars and (not steps or steps[0]["actor"] != force):
         own = next((i for i, s in enumerate(steps) if s["actor"] == force), None)
         steps = ([steps.pop(own)] if own is not None else [_engine_step(state, force, stage1, "forced")]) + steps

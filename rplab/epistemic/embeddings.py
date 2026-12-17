@@ -8,6 +8,7 @@ import math
 import os
 import re
 import sqlite3
+import threading
 import time
 import unicodedata
 import urllib.request
@@ -94,6 +95,31 @@ def _text_hash(text: str) -> str:
 
 QUERY_MEMO_SIZE = 256
 _QUERY_MEMO: "OrderedDict[tuple[str, str], list[float]]" = OrderedDict()
+_QUERY_MEMO_LOCK = threading.Lock()
+
+
+def _memo_get(model: str, text: str) -> list[float] | None:
+    q = str(text or "").strip()[:8000]
+    if not q:
+        return None
+    key = (str(model or ""), q)
+    with _QUERY_MEMO_LOCK:
+        hit = _QUERY_MEMO.get(key)
+        if hit is not None:
+            _QUERY_MEMO.move_to_end(key)
+        return hit
+
+
+def _memo_put(model: str, text: str, vec: list[float] | None) -> None:
+    q = str(text or "").strip()[:8000]
+    if not q or not vec:
+        return
+    key = (str(model or ""), q)
+    with _QUERY_MEMO_LOCK:
+        _QUERY_MEMO[key] = vec
+        _QUERY_MEMO.move_to_end(key)
+        while len(_QUERY_MEMO) > QUERY_MEMO_SIZE:
+            _QUERY_MEMO.popitem(last=False)
 
 
 def _default_post(url: str, headers: dict[str, str], body: dict[str, Any], timeout: int) -> dict[str, Any]:
@@ -130,6 +156,7 @@ class OpenRouterEmbedder:
         self.cache_hits: int = 0
         self.cache_misses: int = 0
         self.last_error: str | None = None
+        self._hash_cache: dict[str, list[float]] = {}
         if self.db_path:
             self._init_cache_table()
 
@@ -170,6 +197,9 @@ class OpenRouterEmbedder:
             )
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_embedding_scope ON embedding_cache(model_id, scope)"
+            )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_embedding_model_hash ON embedding_cache(model_id, text_hash)"
             )
 
     def embed_texts(self, texts: list[str]) -> list[list[float]] | None:
@@ -227,8 +257,64 @@ class OpenRouterEmbedder:
         )
         return vectors
 
+    def lookup_by_text(self, text: str) -> list[float] | None:
+        """Return a cached vector for ``text`` under this model from memo, instance cache, or SQLite."""
+        q = str(text or "").strip()
+        if not q:
+            return None
+        use_memo = getattr(self, "_post_fn", None) is _default_post
+        if use_memo:
+            hit = _memo_get(self.model, q)
+            if hit is not None:
+                return hit
+        thash = _text_hash(q)
+        if thash in self._hash_cache:
+            return self._hash_cache[thash]
+        if self.db_path:
+            with closing(self._connect()) as conn:
+                row = conn.execute(
+                    "SELECT vector_json FROM embedding_cache WHERE model_id = ? AND text_hash = ? LIMIT 1",
+                    (self.model, thash),
+                ).fetchone()
+            if row:
+                try:
+                    raw_vec = json.loads(row["vector_json"])
+                except Exception:
+                    raw_vec = None
+                if isinstance(raw_vec, list) and raw_vec:
+                    vec = [float(v) for v in raw_vec]
+                    self._hash_cache[thash] = vec
+                    if use_memo:
+                        _memo_put(self.model, q, vec)
+                    return vec
+        return None
+
+    def embed_queries(self, queries: list[str]) -> dict[str, list[float]]:
+        """Resolve distinct query strings via memo/cache first, batch-embedding only misses."""
+        out: dict[str, list[float]] = {}
+        missing: list[str] = []
+        for raw in queries or ():
+            q = raw.strip() if isinstance(raw, str) else ""
+            if not q or q in out:
+                continue
+            cached = self.lookup_by_text(q)
+            if cached is not None:
+                out[q] = cached
+            else:
+                missing.append(q)
+        if missing:
+            vecs = self.embed_texts(missing)
+            if vecs:
+                use_memo = getattr(self, "_post_fn", None) is _default_post
+                for q, vec in zip(missing, vecs):
+                    out[q] = vec
+                    self._hash_cache[_text_hash(q)] = vec
+                    if use_memo:
+                        _memo_put(self.model, q, vec)
+        return out
+
     def embed_cached(self, scope: str, items: list[tuple[str, str]]) -> dict[str, list[float]]:
-        """Lookup (item_key, text) in SQLite cache, batch-embed misses, and persist."""
+        """Lookup (item_key, text) in SQLite/memo/hash cache, batch-embed misses, and persist."""
         if not scope or not items:
             return {}
         normalized_items: list[tuple[str, str, str]] = [
@@ -239,8 +325,9 @@ class OpenRouterEmbedder:
         if not normalized_items:
             return {}
 
+        use_memo = getattr(self, "_post_fn", None) is _default_post
         result: dict[str, list[float]] = {}
-        misses: list[tuple[str, str, str]] = []
+        raw_misses: list[tuple[str, str, str]] = []
 
         if self.db_path:
             keys = [k for k, _, _ in normalized_items]
@@ -265,36 +352,89 @@ class OpenRouterEmbedder:
                 hit = cached_rows.get(key)
                 if hit and hit[0] == thash:
                     result[key] = hit[1]
+                    self._hash_cache[thash] = hit[1]
+                    if use_memo:
+                        _memo_put(self.model, text, hit[1])
                 else:
-                    misses.append((key, text, thash))
+                    raw_misses.append((key, text, thash))
         else:
-            misses = normalized_items
+            raw_misses = normalized_items
+
+        # Reuse vectors already cached by text_hash across scopes/keys or in-process query memo.
+        now = time.time()
+        to_store: list[tuple[str, str, str, str, str, int, float]] = []
+        if raw_misses and self.db_path:
+            missing_hashes = sorted({th for _, _, th in raw_misses if th not in self._hash_cache})
+            if missing_hashes:
+                with closing(self._connect()) as conn:
+                    for start in range(0, len(missing_hashes), 400):
+                        hbatch = missing_hashes[start:start + 400]
+                        placeholders = ",".join("?" for _ in hbatch)
+                        rows = conn.execute(
+                            f"SELECT text_hash, vector_json FROM embedding_cache "
+                            f"WHERE model_id = ? AND text_hash IN ({placeholders})",
+                            [self.model, *hbatch],
+                        ).fetchall()
+                        for row in rows:
+                            th = row["text_hash"]
+                            if th in self._hash_cache:
+                                continue
+                            try:
+                                vec = json.loads(row["vector_json"])
+                            except Exception:
+                                vec = None
+                            if isinstance(vec, list) and vec:
+                                self._hash_cache[th] = [float(v) for v in vec]
+
+        misses: list[tuple[str, str, str]] = []
+        for key, text, thash in raw_misses:
+            reused = self._hash_cache.get(thash) or (_memo_get(self.model, text) if use_memo else None)
+            if reused is not None:
+                result[key] = reused
+                self._hash_cache[thash] = reused
+                if use_memo:
+                    _memo_put(self.model, text, reused)
+                if self.db_path:
+                    to_store.append((self.model, scope, key, thash, json.dumps(reused), len(reused), now))
+            else:
+                misses.append((key, text, thash))
 
         self.cache_hits += len(result)
         self.cache_misses += len(misses)
 
         if misses:
-            vecs = self.embed_texts([t for _, t, _ in misses])
+            unique_misses: list[tuple[str, str]] = []
+            seen_th: set[str] = set()
+            for _, text, thash in misses:
+                if thash not in seen_th:
+                    seen_th.add(thash)
+                    unique_misses.append((thash, text))
+            vecs = self.embed_texts([t for _, t in unique_misses])
             if vecs:
-                now = time.time()
-                to_store = []
-                for (key, _, thash), vec in zip(misses, vecs):
+                vec_by_th = {th: vec for (th, _), vec in zip(unique_misses, vecs)}
+                for key, text, thash in misses:
+                    vec = vec_by_th.get(thash)
+                    if vec is None:
+                        continue
                     result[key] = vec
+                    self._hash_cache[thash] = vec
+                    if use_memo:
+                        _memo_put(self.model, text, vec)
                     to_store.append((self.model, scope, key, thash, json.dumps(vec), len(vec), now))
-                if self.db_path and to_store:
-                    with closing(self._connect()) as conn, conn:
-                        conn.executemany(
-                            """
-                            INSERT INTO embedding_cache (model_id, scope, item_key, text_hash, vector_json, dim, created_at)
-                            VALUES (?, ?, ?, ?, ?, ?, ?)
-                            ON CONFLICT(model_id, scope, item_key) DO UPDATE SET
-                                text_hash = excluded.text_hash,
-                                vector_json = excluded.vector_json,
-                                dim = excluded.dim,
-                                created_at = excluded.created_at
-                            """,
-                            to_store,
-                        )
+        if self.db_path and to_store:
+            with closing(self._connect()) as conn, conn:
+                conn.executemany(
+                    """
+                    INSERT INTO embedding_cache (model_id, scope, item_key, text_hash, vector_json, dim, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(model_id, scope, item_key) DO UPDATE SET
+                        text_hash = excluded.text_hash,
+                        vector_json = excluded.vector_json,
+                        dim = excluded.dim,
+                        created_at = excluded.created_at
+                    """,
+                    to_store,
+                )
         return result
 
     def invalidate_scope(self, scope: str, *, key_prefix: str | None = None) -> int:
@@ -344,25 +484,24 @@ class HybridRetriever:
 
     @staticmethod
     def embed_query(query: str, embedder: OpenRouterEmbedder | None) -> list[float] | None:
-        """One embedding per (model, text) per process: a turn asks for the same query several times
-        (Logic, then the writer's memory recall; every scripted step re-asks the same fallback query),
-        and each round trip costs 1.5-2.5 s on the critical path."""
+        """One embedding per (model, text) per process or cached item: a turn asks for the same query
+        several times (Logic, then the writer's memory recall; every scripted step re-asks the same fallback
+        query; chain steps query replies just committed with their vector), avoiding redundant 1.5-3.5s HTTP calls."""
         if embedder is None or not isinstance(query, str) or not query.strip():
             return None
-        # Real network embedders only: a test double's vectors must not leak into the next test.
+        q = query.strip()
+        if hasattr(embedder, "embed_queries"):
+            return embedder.embed_queries([q]).get(q)
         memo = getattr(embedder, "_post_fn", None) is _default_post
-        key = (str(getattr(embedder, "model", "")), query.strip())
-        hit = _QUERY_MEMO.get(key) if memo else None
-        if hit is not None:
-            _QUERY_MEMO.move_to_end(key)
-            return hit
-        vecs = embedder.embed_texts([query.strip()])
+        if memo:
+            hit = _memo_get(str(getattr(embedder, "model", "")), q)
+            if hit is not None:
+                return hit
+        vecs = embedder.embed_texts([q])
         if not vecs:
             return None
         if memo:
-            _QUERY_MEMO[key] = vecs[0]
-        while len(_QUERY_MEMO) > QUERY_MEMO_SIZE:
-            _QUERY_MEMO.popitem(last=False)
+            _memo_put(str(getattr(embedder, "model", "")), q, vecs[0])
         return vecs[0]
 
     @staticmethod

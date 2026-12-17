@@ -708,7 +708,6 @@
    "body": {
     "model": "qwen/qwen3-embedding-8b",
     "input": [
-     "*Tôi đặt balo xuống bàn gian hàng.* \"Chào mọi người nha!\"",
      "*gật đầu, mắt vẫn nhìn xấp giấy.* \"Ừ, mình nghe rồi. Để mình tính tiếp nha.\""
     ]
    },
@@ -1464,7 +1463,6 @@
    "body": {
     "model": "qwen/qwen3-embedding-8b",
     "input": [
-     "\"Vy ơi, cái bàn này để đâu vậy?\"",
      "*kéo ghế ngồi xuống cạnh bàn.* \"Vậy thì mình chia việc ra cho nhanh đi.\""
     ]
    },
@@ -2185,7 +2183,6 @@
    "body": {
     "model": "qwen/qwen3-embedding-8b",
     "input": [
-     "*Tôi ngồi xuống ghế, lật xem tờ danh sách cộng tác viên.*",
      "*cười khẽ, chỉ tay về phía sân.* \"Bên kia còn trống chỗ đó, qua phụ đi.\""
     ]
    },
@@ -3806,7 +3803,7 @@
        "tokens": 50,
        "cost": 0.0,
        "ms": "<volatile>",
-       "cache_hits": 4,
+       "cache_hits": 6,
        "cache_misses": 41,
        "last_error": null
       },
@@ -4473,7 +4470,7 @@
        "tokens": 50,
        "cost": 0.0,
        "ms": "<volatile>",
-       "cache_hits": 4,
+       "cache_hits": 6,
        "cache_misses": 41,
        "last_error": null
       },
@@ -7288,7 +7285,7 @@
         "tokens": 50,
         "cost": 0.0,
         "ms": "<volatile>",
-        "cache_hits": 4,
+        "cache_hits": 6,
         "cache_misses": 41,
         "last_error": null
        },
@@ -7401,7 +7398,7 @@
       "tokens": 50,
       "cost": 0.0,
       "ms": "<volatile>",
-      "cache_hits": 4,
+      "cache_hits": 6,
       "cache_misses": 41,
       "last_error": null
      }
@@ -10103,7 +10100,7 @@
        "tokens": 10,
        "cost": 0.0,
        "ms": "<volatile>",
-       "cache_hits": 45,
+       "cache_hits": 47,
        "cache_misses": 0,
        "last_error": null
       },
@@ -10786,7 +10783,7 @@
        "tokens": 10,
        "cost": 0.0,
        "ms": "<volatile>",
-       "cache_hits": 45,
+       "cache_hits": 47,
        "cache_misses": 0,
        "last_error": null
       },
@@ -13686,7 +13683,7 @@
         "tokens": 10,
         "cost": 0.0,
         "ms": "<volatile>",
-        "cache_hits": 45,
+        "cache_hits": 47,
         "cache_misses": 0,
         "last_error": null
        },
@@ -13803,7 +13800,7 @@
       "tokens": 10,
       "cost": 0.0,
       "ms": "<volatile>",
-      "cache_hits": 45,
+      "cache_hits": 47,
       "cache_misses": 0,
       "last_error": null
      }
@@ -15403,7 +15400,7 @@
        "tokens": 10,
        "cost": 0.0,
        "ms": "<volatile>",
-       "cache_hits": 45,
+       "cache_hits": 47,
        "cache_misses": 0,
        "last_error": null
       },
@@ -16091,7 +16088,7 @@
        "tokens": 10,
        "cost": 0.0,
        "ms": "<volatile>",
-       "cache_hits": 45,
+       "cache_hits": 47,
        "cache_misses": 0,
        "last_error": null
       },
@@ -18987,7 +18984,7 @@
         "tokens": 10,
         "cost": 0.0,
         "ms": "<volatile>",
-        "cache_hits": 45,
+        "cache_hits": 47,
         "cache_misses": 0,
         "last_error": null
        },
@@ -19100,7 +19097,7 @@
       "tokens": 10,
       "cost": 0.0,
       "ms": "<volatile>",
-      "cache_hits": 45,
+      "cache_hits": 47,
       "cache_misses": 0,
       "last_error": null
      }
@@ -21711,7 +21708,7 @@
       "tokens": 50,
       "cost": 0.0,
       "ms": "<volatile>",
-      "cache_hits": 4,
+      "cache_hits": 6,
       "cache_misses": 41,
       "last_error": null
      },
@@ -24316,7 +24313,7 @@
       "tokens": 10,
       "cost": 0.0,
       "ms": "<volatile>",
-      "cache_hits": 45,
+      "cache_hits": 47,
       "cache_misses": 0,
       "last_error": null
      },
@@ -26984,7 +26981,7 @@
       "tokens": 10,
       "cost": 0.0,
       "ms": "<volatile>",
-      "cache_hits": 45,
+      "cache_hits": 47,
       "cache_misses": 0,
       "last_error": null
      },

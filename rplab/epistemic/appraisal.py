@@ -255,6 +255,63 @@ def build_reaction_profiles(
     now_clock = state.get("clock") if isinstance(state.get("clock"), dict) else None
     actor_name = _name(pack, actor).casefold()
 
+    active_viewers = [cid for cid in viewers if cid != actor]
+    viewer_heard: dict[str, str] = {}
+    if isinstance(last, dict):
+        for cid in active_viewers:
+            proj = epistemic.project_history([last], [cid], perspective="witness")
+            viewer_heard[cid] = str(proj[0].get("content") or "") if proj else ""
+
+    pre_query_vecs: dict[str, list[float]] = {}
+    if embedder is not None and session_id and items and any(viewer_heard.values()):
+        authorized_union: list[tuple[str, str]] = []
+        seen_keys: set[str] = set()
+        viewer_set_all = set(active_viewers)
+        for idx, it in enumerate(items):
+            if not isinstance(it, dict):
+                continue
+            if recent_turn_ids and it.get("tier") in ("episodic_event", "structured_claim", "memory_atom") and it.get("turn_id") in recent_turn_ids:
+                continue
+            text = str(it.get("text") or it.get("content") or "").strip()
+            if not text:
+                continue
+            witnesses = it.get("witnesses") if "witnesses" in it else it.get("known_by")
+            if not isinstance(witnesses, list) or not all(isinstance(w, str) for w in witnesses):
+                continue
+            wset = set(witnesses)
+            if "all" not in wset and not (viewer_set_all & wset):
+                continue
+            ck = str(it.get("cache_key") or f"item:{idx}")
+            if ck in seen_keys:
+                continue
+            seen_keys.add(ck)
+            authorized_union.append((ck, text))
+        if authorized_union:
+            try:
+                pre_vecs = embedder.embed_cached(f"session:{session_id}", authorized_union)
+            except Exception:
+                pre_vecs = {}
+            if pre_vecs:
+                need_q: list[str] = []
+                for h in viewer_heard.values():
+                    if not h or h in pre_query_vecs:
+                        continue
+                    if query_vec is not None and isinstance(last, dict) and h == last.get("content"):
+                        pre_query_vecs[h] = query_vec
+                    elif h not in need_q:
+                        need_q.append(h)
+                if need_q:
+                    try:
+                        if hasattr(embedder, "embed_queries"):
+                            pre_query_vecs.update(embedder.embed_queries(need_q))
+                        else:
+                            for q_txt in need_q:
+                                qv = HybridRetriever.embed_query(q_txt, embedder)
+                                if qv is not None:
+                                    pre_query_vecs[q_txt] = qv
+                    except Exception:
+                        pass
+
     profiles: list[dict] = []
     for cid in viewers:
         if cid == actor:
@@ -266,11 +323,8 @@ def build_reaction_profiles(
         goal = str(ent.get("reaction_goal") or "auto")
 
         # What this NPC actually perceived of the triggering message (never the hidden span).
-        heard = ""
-        if isinstance(last, dict):
-            proj = epistemic.project_history([last], [cid], perspective="witness")
-            heard = str(proj[0].get("content") or "") if proj else ""
-        q_vec = query_vec if heard and isinstance(last, dict) and heard == last.get("content") else None
+        heard = viewer_heard.get(cid, "")
+        q_vec = pre_query_vecs.get(heard) or (query_vec if heard and isinstance(last, dict) and heard == last.get("content") else None)
 
         situation = {
             "id": "situation",

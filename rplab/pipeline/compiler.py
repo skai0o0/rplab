@@ -36,6 +36,27 @@ from rplab.storage import prompts
 from rplab import schemas as rpformat
 
 
+_STYLE_LEN_PHRASE_RE = re.compile(
+    r"\*\*1[–-]2 đoạn ngắn\*\*\s*\(~?80[–-]160 từ[^)]*\)"
+    r"|\*\*1[–-]2 đoạn ngắn\s*\(~?80[–-]160 từ[^)]*\)\*\*"
+    r"|1[–-]2 đoạn ngắn\s*\(~?80[–-]160 từ[^)]*\)"
+)
+_STYLE_LEN_NUM_RE = re.compile(r"~?80[–-]160 từ")
+_CONCISE_COT_GUARD = (
+    "Suy luận trước khi viết thật gọn (vài gạch đầu dòng ngắn); không nháp đi nháp lại nhiều phiên bản trong luồng suy nghĩ."
+)
+
+
+def _reconcile_style_length(text: str, writer_style: str) -> str:
+    """Align inline length rules with writer_style ('concise'/'detailed') so Zone 4 never contradicts itself."""
+    if not text or writer_style not in ("concise", "detailed"):
+        return text
+    phrase = "**1–2 nhịp ngắn (~30–70 từ)**" if writer_style == "concise" else "**2–4 đoạn (~180–320 từ)**"
+    num = "~30–70 từ" if writer_style == "concise" else "~180–320 từ"
+    out = _STYLE_LEN_PHRASE_RE.sub(phrase, text)
+    return _STYLE_LEN_NUM_RE.sub(num, out)
+
+
 def resolve_scene_vibe(state, location_id=None):
     """Tra ve (vibe_key, vibe_label, vibe_directive) tu state['scene_vibe'] hoac suy ra tu tension.
 
@@ -969,6 +990,9 @@ def compile_context_4zones(pack, state, history, dec, v3_pack=None, lore4=None):
     dir_lines.append(f"Nhịp kịch tính hiện tại [{vibe_label}]: {vibe_directive}")
 
     z4_dir = "[LƯU Ý DIỄN XUẤT]\n" + "\n".join(f"- {x}" for x in dir_lines)
+    override_style = v4 and in_person_shape and sp in chars and writer_style in ("concise", "detailed")
+    if override_style:
+        z4_dir = _reconcile_style_length(z4_dir, writer_style)
 
     # 6. Dat nhip hoi thoai sat day de Writer bat dung giong van tu nhien
     tail_parts = []
@@ -995,7 +1019,10 @@ def compile_context_4zones(pack, state, history, dec, v3_pack=None, lore4=None):
             else:
                 tail_parts.append(f"Tin vừa rồi cần đáp lại:\n{last_who}: {last_m.get('content', '')}")
     if sp in chars:
-        tail_parts.append(prompts.render("writer.tail_character", speaker_name=sp_name))
+        char_tail = prompts.render("writer.tail_character", speaker_name=sp_name)
+        if override_style:
+            char_tail = _reconcile_style_length(char_tail, writer_style)
+        tail_parts.append(char_tail)
     elif is_scene_all and scene_cids:
         tail_parts.append(prompts.render("writer.tail_scene", scene_names=scene_names, user=user))
         if requested:
@@ -1008,6 +1035,8 @@ def compile_context_4zones(pack, state, history, dec, v3_pack=None, lore4=None):
         style_key = {"concise": "writer.style_concise", "detailed": "writer.style_detailed"}.get(writer_style)
         if style_key:
             tail_parts.append(prompts.get_text(style_key))
+            if writer_style == "concise":
+                tail_parts.append(_CONCISE_COT_GUARD)
         tail_parts.append(prompts.get_text("writer.split_two_people"))
     z4_tail = "\n\n".join(tail_parts)
 

@@ -724,27 +724,28 @@ class Handler(BaseHTTPRequestHandler):
             q_ev = v3_director.queue_event(final_state)
             if q_ev:
                 emit(q_ev)
-            try:
-                due, cons_reason, end_idx = v3_scenes.scene_boundary_due(
-                    pack, final_state, history, prev_state=state_before,
-                )
-                if due and end_idx > int(final_state.get("summarized_upto") or 0):
-                    self._spawn_v3_consolidation(
-                        session_key, pack, final_state, history, key, extract_model, end_idx, cons_reason,
-                        persist_db=saved,
+            if not handoff.get("next_requested"):
+                try:
+                    due, cons_reason, end_idx = v3_scenes.scene_boundary_due(
+                        pack, final_state, history, prev_state=state_before,
                     )
-            except Exception as e:
-                print(f"V3 consolidation scheduling failed ({type(e).__name__}).", file=sys.stderr)
-            if saved and o.get("atomize_memory", True) is not False:
-                try:
-                    self._spawn_memory_atoms(session_key, pack, final_state, history, key, extract_model)
+                    if due and end_idx > int(final_state.get("summarized_upto") or 0):
+                        self._spawn_v3_consolidation(
+                            session_key, pack, final_state, history, key, extract_model, end_idx, cons_reason,
+                            persist_db=saved,
+                        )
                 except Exception as e:
-                    print(f"Memory atomization scheduling failed ({type(e).__name__}).", file=sys.stderr)
-            if saved and o.get("offscreen_life", True) is not False:
-                try:
-                    self._spawn_offscreen(session_key, pack, final_state, history, key, extract_model)
-                except Exception as e:
-                    print(f"Off-screen pulse scheduling failed ({type(e).__name__}).", file=sys.stderr)
+                    print(f"V3 consolidation scheduling failed ({type(e).__name__}).", file=sys.stderr)
+                if saved and o.get("atomize_memory", True) is not False:
+                    try:
+                        self._spawn_memory_atoms(session_key, pack, final_state, history, key, extract_model)
+                    except Exception as e:
+                        print(f"Memory atomization scheduling failed ({type(e).__name__}).", file=sys.stderr)
+                if saved and o.get("offscreen_life", True) is not False:
+                    try:
+                        self._spawn_offscreen(session_key, pack, final_state, history, key, extract_model)
+                    except Exception as e:
+                        print(f"Off-screen pulse scheduling failed ({type(e).__name__}).", file=sys.stderr)
             ai_turn_id = turn_result["turn_id"]
             turn_ch = turn_result["channel_type"]
             usage = rendered["usage"]
