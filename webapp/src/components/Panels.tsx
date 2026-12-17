@@ -112,12 +112,29 @@ export function SessionList({ sessions, current, onPick, onNew, onNewSingle, onR
           <button type="button" className="primary pill-btn" onClick={onNew}><IconPlus size={16} /> Phiên nhóm</button>
         </div>
       </div>
-      <div className="seg" style={{ margin: '0 0 10px' }}>
-        <button type="button" className={filter === 'all' ? 'on' : ''} onClick={() => setFilter('all')}>Tất cả ({sessions.length})</button>
-        <button type="button" className={filter === 'group' ? 'on' : ''} onClick={() => setFilter('group')}>Nhóm ({sessions.filter(s => s.mode === 'group').length})</button>
-        <button type="button" className={filter === 'single' ? 'on' : ''} onClick={() => setFilter('single')}>1-1 ({sessions.filter(s => s.mode === 'single').length})</button>
+      <div className="seg" role="tablist" aria-label="Lọc loại phiên" style={{ margin: '0 0 10px' }}>
+        {([
+          ['all', `Tất cả (${sessions.length})`],
+          ['group', `Nhóm (${sessions.filter(s => s.mode === 'group').length})`],
+          ['single', `1-1 (${sessions.filter(s => s.mode === 'single').length})`],
+        ] as const).map(([k, label]) => (
+          <button key={k} type="button" role="tab" aria-selected={filter === k} className={`has-pill ${filter === k ? 'on' : ''}`} onClick={() => setFilter(k)}>
+            <span>{label}</span>
+            {filter === k && <motion.span layoutId="sess-filter-pill" className="seg-pill" transition={{ type: 'spring', stiffness: 500, damping: 38 }} />}
+          </button>
+        ))}
       </div>
-      {!shown.length && <p className="muted">Chưa có phiên nào. Bấm "Chat 1-1" hoặc "Phiên nhóm" để bắt đầu.</p>}
+      {!shown.length && (
+        <div className="empty-state">
+          <div className="empty-state-icon"><IconSpark size={20} /></div>
+          <strong>Chưa có phiên nào</strong>
+          <p>Tạo cuộc trò chuyện đơn nhân vật 1-1 hoặc bước vào thế giới nhóm nhiều NPC.</p>
+          <div className="row-actions">
+            <button type="button" onClick={onNewSingle}><IconPlus size={15} /> Chat 1-1</button>
+            <button type="button" className="primary" onClick={onNew}><IconPlus size={15} /> Phiên nhóm</button>
+          </div>
+        </div>
+      )}
       <ul className="list">
         {shown.map(s => <SessionRow key={s.id} s={s} current={current} onPick={onPick} onRename={onRename} onDelete={onDelete} />)}
       </ul>

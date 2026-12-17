@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useState } from 'react';
 import { api, type LoreBook } from '../api';
 import { IconCheck, IconGlobe, IconPlus, IconRegen } from '../components/Icons';
@@ -9,6 +10,13 @@ const MOODS: [string, string][] = [
   ['normal', 'Bình thường'], ['happy', 'Vui vẻ'], ['playful', 'Trêu ghẹo'],
   ['shy', 'Ngại ngùng'], ['anxious', 'Lo lắng'], ['sad', 'Buồn'], ['angry', 'Bực bội'],
 ];
+const moodClass = (m?: string) => {
+  if (m === 'happy' || m === 'playful') return 'mood-happy';
+  if (m === 'anxious') return 'mood-anxious';
+  if (m === 'angry') return 'mood-angry';
+  if (m === 'sad' || m === 'shy') return 'mood-sad';
+  return '';
+};
 const VIBES = ['relaxed', 'lively', 'awkward', 'sensual', 'dramatic', 'conflict', 'intimate'];
 
 export function SingleProfileDrawer({
@@ -72,6 +80,9 @@ export function SingleProfileDrawer({
     : [];
   const allowedLore: string[] | null = Array.isArray((state as any).single_lorebook_ids) ? (state as any).single_lorebook_ids : null;
 
+  const curMood = String(ent.mood || 'normal');
+  const curMoodLabel = MOODS.find(([k]) => k === curMood)?.[1] || curMood;
+
   return (
     <div className="panel sg-profile">
       <div className="sg-portrait">
@@ -79,7 +90,10 @@ export function SingleProfileDrawer({
           ? <img className="avatar" src={ch.meta.avatar} alt={ch.meta?.name || cid} style={{ width: 72, height: 72 }} />
           : <span className="avatar avatar-text" style={{ width: 72, height: 72, fontSize: 22, ['--hue' as any]: hueOf(cid) }}>{initials(ch.meta?.name || cid)}</span>}
         <div>
-          <h3>{ch.meta?.name || cid}</h3>
+          <h3>
+            <span>{ch.meta?.name || cid}</span>
+            {curMood !== 'normal' && <span className={`cd-mood ${moodClass(curMood)}`}>{curMoodLabel}</span>}
+          </h3>
           <p className="muted">{ch.core?.one_liner || ''}</p>
           <small className="muted">
             {ch.voice?.dialect || 'Trung tính'} · {formatClock(state.clock)}
@@ -87,7 +101,13 @@ export function SingleProfileDrawer({
         </div>
       </div>
 
-      {msg && <p className="muted">{msg}</p>}
+      <AnimatePresence>
+        {msg && (
+          <motion.p className="system-note" role="status" initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
+            {msg}
+          </motion.p>
+        )}
+      </AnimatePresence>
 
       <div className="sg-prof-sec">
         <h4>Cảnh & Trạng thái</h4>
@@ -206,7 +226,7 @@ export function SingleProfileDrawer({
           </button>
         </div>
         {checkpoints.map(cp => (
-          <div key={cp.id} className="sg-cp-row">
+          <motion.div key={cp.id} layout="position" className="sg-cp-row" initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }}>
             <span>{cp.label}</span>
             <button
               type="button"
@@ -222,7 +242,7 @@ export function SingleProfileDrawer({
             >
               <IconRegen size={13} /> Khôi phục
             </button>
-          </div>
+          </motion.div>
         ))}
       </div>
 

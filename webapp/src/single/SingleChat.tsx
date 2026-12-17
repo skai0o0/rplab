@@ -1,11 +1,11 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { AnimatePresence, useReducedMotion } from 'motion/react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, ApiError, newRequestId, streamSse } from '../api';
 import { Avatar, Bubble, SystemNote, Typing } from '../components/Bubbles';
 import { Composer } from '../components/Composer';
 import { DebugPanel, sessionCost, type PhaseStep } from '../components/Debug';
-import { IconBug, IconChevron, IconSms, IconUser, IconUsers } from '../components/Icons';
+import { IconBug, IconChevron, IconClose, IconSms, IconUser, IconUsers } from '../components/Icons';
 import { DOCK_QUERY, SideDrawer, useMedia } from '../components/Sidebars';
 import type { Message, Pack, Session, SimState } from '../types';
 import { formatClock, formatRp, nameOf, NARRATOR, placeName } from '../world';
@@ -40,6 +40,7 @@ export function SingleChat({
   const [steps, setSteps] = useState<PhaseStep[]>([]);
   const [directorNote, setDirectorNote] = useState('');
   const [noteOpen, setNoteOpen] = useState(false);
+  const [swipeDir, setSwipeDir] = useState(1);
   const [seenUpTo, setSeenUpTo] = useState(session.history.length);
 
   const sessionRef = useRef(session);
@@ -159,6 +160,7 @@ export function SingleChat({
     const sm = (session.pack as any).single_meta;
     const list: string[] = sm?.greetings || [];
     if (!list.length || session.history.length > 0) return;
+    setSwipeDir(delta >= 0 ? 1 : -1);
     const next = (Number(sm.greeting_idx || 0) + delta + list.length) % list.length;
     try {
       const r = await api.singleGreeting(session.id, { greeting_idx: next });
@@ -192,6 +194,9 @@ export function SingleChat({
     />
   );
 
+  const placeLabel = placeName(session.pack, session.state, ent?.location_id);
+  const clockLabel = formatClock(session.state.clock);
+
   return (
     <div className="chat-wrap">
       <div className="chat">
@@ -201,7 +206,30 @@ export function SingleChat({
             <div className="sg-head-meta">
               <strong>{cname}</strong>
               <span className="muted">
-                {placeName(session.pack, session.state, ent?.location_id)} · {formatClock(session.state.clock)}
+                <span className={`status-dot ${chType === 'dm_text' ? 'idle' : 'saved'}`} aria-hidden />
+                <AnimatePresence mode="popLayout" initial={false}>
+                  <motion.span
+                    key={placeLabel}
+                    initial={reduce ? { opacity: 0 } : { opacity: 0, x: 6 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    exit={reduce ? { opacity: 0 } : { opacity: 0, x: -6 }}
+                    transition={{ duration: 0.18 }}
+                  >
+                    {placeLabel}
+                  </motion.span>
+                </AnimatePresence>
+                <span>·</span>
+                <AnimatePresence mode="popLayout" initial={false}>
+                  <motion.span
+                    key={clockLabel}
+                    initial={reduce ? { opacity: 0 } : { y: -8, opacity: 0 }}
+                    animate={{ y: 0, opacity: 1 }}
+                    exit={reduce ? { opacity: 0 } : { y: 8, opacity: 0 }}
+                    transition={{ duration: 0.18 }}
+                  >
+                    {clockLabel}
+                  </motion.span>
+                </AnimatePresence>
                 {ent?.mood && ent.mood !== 'normal' ? ` · ${ent.mood}` : ''}
               </span>
             </div>
@@ -241,13 +269,22 @@ export function SingleChat({
         <div className="messages" ref={scrollRef}>
           {opening && (
             <div className="opening sg-opening">
-              <div dangerouslySetInnerHTML={{ __html: formatRp(opening) }} />
+              <AnimatePresence mode="wait" initial={false}>
+                <motion.div
+                  key={`${greetingIdx}-${opening.slice(0, 24)}`}
+                  initial={reduce ? { opacity: 0 } : { opacity: 0, x: swipeDir * 14 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  exit={reduce ? { opacity: 0 } : { opacity: 0, x: -swipeDir * 14 }}
+                  transition={{ duration: reduce ? 0.1 : 0.18, ease: [0.2, 0.8, 0.2, 1] }}
+                  dangerouslySetInnerHTML={{ __html: formatRp(opening) }}
+                />
+              </AnimatePresence>
               {history.length === 0 && greetings.length > 1 && (
                 <div className="sg-greet-bar">
                   <button type="button" onClick={() => swipeGreeting(-1)} aria-label="Lời mở đầu trước">
                     <span style={{ display: 'inline-flex', transform: 'rotate(180deg)' }}><IconChevron size={14} /></span>
                   </button>
-                  <span className="muted">Mở đầu {greetingIdx + 1} / {greetings.length}</span>
+                  <span className="muted" style={{ fontVariantNumeric: 'tabular-nums' }}>Mở đầu {greetingIdx + 1} / {greetings.length}</span>
                   <button type="button" onClick={() => swipeGreeting(1)} aria-label="Lời mở đầu sau">
                     <IconChevron size={14} />
                   </button>
@@ -305,14 +342,29 @@ export function SingleChat({
           <button type="button" className="ed-link" onClick={() => setNoteOpen(v => !v)}>
             {noteOpen ? 'Ẩn gợi ý diễn xuất' : (directorNote.trim() ? 'Đang có gợi ý diễn xuất' : '+ Gợi ý diễn xuất (OOC)')}
           </button>
-          {noteOpen && (
-            <input
-              className="sg-ooc-input"
-              value={directorNote}
-              onChange={e => setDirectorNote(e.target.value)}
-              placeholder="Gợi ý cho lượt tới (vd: trả lời ngập ngừng hơn, nhớ chuyện hôm qua…)"
-            />
-          )}
+          <AnimatePresence initial={false}>
+            {noteOpen && (
+              <motion.div
+                className="sg-ooc-chip"
+                initial={{ opacity: 0, y: 4 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: 4 }}
+                transition={{ duration: 0.15 }}
+              >
+                <input
+                  className="sg-ooc-input"
+                  value={directorNote}
+                  onChange={e => setDirectorNote(e.target.value)}
+                  placeholder="Gợi ý cho lượt tới (vd: trả lời ngập ngừng hơn, nhớ chuyện hôm qua…)"
+                />
+                {directorNote && (
+                  <button type="button" className="icon-btn" style={{ width: 26, height: 26 }} onClick={() => setDirectorNote('')} aria-label="Xóa gợi ý">
+                    <IconClose size={13} />
+                  </button>
+                )}
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
 
         <Composer

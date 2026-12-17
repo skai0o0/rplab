@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { useState } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { useEffect, useRef, useState } from 'react';
 import { api, type VerifyIssue } from '../api';
 import { IconPlus, IconTrash, IconWand } from '../components/Icons';
 import { AvatarPicker } from '../editor/AvatarPicker';
@@ -15,6 +16,22 @@ const PRONOUN_CONTEXTS: [string, string][] = [
 ];
 
 export type CharSection = 'profile' | 'core' | 'voice' | 'appearance' | 'modules' | 'single';
+const CHAR_SECTIONS: [CharSection, string][] = [
+  ['profile', 'Hồ sơ'],
+  ['core', 'Cốt lõi'],
+  ['voice', 'Giọng nói'],
+  ['appearance', 'Ngoại hình'],
+  ['modules', 'Module'],
+  ['single', 'Mở đầu 1-1'],
+];
+const SECTION_FIELDS: Record<CharSection, string[]> = {
+  profile: ['meta'],
+  core: ['core'],
+  voice: ['voice'],
+  appearance: ['appearance'],
+  modules: ['modules'],
+  single: ['scenario', 'greetings'],
+};
 
 function InlineIssues({ list }: { list: VerifyIssue[] }) {
   if (!list.length) return null;
@@ -45,9 +62,20 @@ export function CharEditor({
   const [aiBusy, setAiBusy] = useState('');
   const [aiMsg, setAiMsg] = useState('');
   const [outfitKey, setOutfitKey] = useState('');
+  const [sec, setSec] = useState<CharSection>('profile');
+  const reduce = useReducedMotion();
+  const navRef = useRef<HTMLElement>(null);
+
+  const useTabs = standalone && !sectionFilter;
+  useEffect(() => {
+    if (!useTabs) return;
+    navRef.current?.querySelector('button.on')?.scrollIntoView({ block: 'nearest', inline: 'center', behavior: reduce ? 'auto' : 'smooth' });
+  }, [sec, useTabs, reduce]);
 
   const byField = (prefix: string) =>
     issues.filter(it => (it.field || '').startsWith(prefix));
+  const errCount = (s: CharSection) =>
+    issues.filter(it => it.level === 'err' && SECTION_FIELDS[s].some(p => (it.field || '').startsWith(p))).length;
 
   const genVoiceSamples = async () => {
     setAiBusy('voice');
@@ -109,10 +137,12 @@ export function CharEditor({
   };
 
   const outfits: Record<string, string> = c.appearance?.outfits || { default: '' };
-  const show = (s: CharSection) => !sectionFilter || sectionFilter === s;
+  const activeSec = sectionFilter || (useTabs ? sec : undefined);
+  const show = (s: CharSection) => !activeSec || activeSec === s;
+  const fade = reduce ? { initial: { opacity: 0 }, animate: { opacity: 1 } } : { initial: { opacity: 0, y: 8 }, animate: { opacity: 1, y: 0 } };
 
-  return (
-    <div className="st-char-form">
+  const body = (
+    <>
       {show('profile') && (
         <section className="st-sec">
           <h3>Hồ sơ & Danh tính</h3>
@@ -316,7 +346,7 @@ export function CharEditor({
           />
           <div className="st-outfits">
             {Object.entries(outfits).map(([k, val]) => (
-              <div key={k} className="ed-card">
+              <motion.div key={k} layout="position" className="ed-card" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ type: 'spring', stiffness: 420, damping: 34 }}>
                 <div className="ed-card-head">
                   <strong>Trang phục: {k}</strong>
                   {k !== 'default' && (
@@ -340,7 +370,7 @@ export function CharEditor({
                     ch.appearance.outfits[k] = v;
                   })}
                 />
-              </div>
+              </motion.div>
             ))}
             <div className="ed-inline">
               <input
@@ -373,7 +403,7 @@ export function CharEditor({
           <h3>Module nhân vật ({(c.modules || []).length}/3)</h3>
           <p className="muted">Chỉ dùng 0–3 module cho chi tiết cần bật đúng lúc. Mỗi module ≤ 300 ký tự.</p>
           {(c.modules || []).map((m: any, j: number) => (
-            <div key={m.id || j} className="ed-card">
+            <motion.div key={m.id || j} layout="position" className="ed-card" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ type: 'spring', stiffness: 420, damping: 34 }}>
               <div className="ed-card-head">
                 <strong>Module {j + 1} · {m.id}</strong>
                 <button type="button" className="icon-btn danger" aria-label="Xóa module" onClick={() => onChange(ch => { ch.modules.splice(j, 1); })}>
@@ -405,7 +435,7 @@ export function CharEditor({
                 value={m.content}
                 onChange={v => onChange(ch => { ch.modules[j].content = v; })}
               />
-            </div>
+            </motion.div>
           ))}
           <button
             type="button"
@@ -439,7 +469,7 @@ export function CharEditor({
             onChange={v => onChange(ch => { ch.scenario = v; })}
           />
           {(c.greetings || []).map((gr: string, idx: number) => (
-            <div key={idx} className="ed-card">
+            <motion.div key={idx} layout="position" className="ed-card" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ type: 'spring', stiffness: 420, damping: 34 }}>
               <div className="ed-card-head">
                 <strong>Lời mở đầu #{idx + 1}</strong>
                 <button
@@ -457,7 +487,7 @@ export function CharEditor({
                 value={gr}
                 onChange={v => onChange(ch => { ch.greetings[idx] = v; })}
               />
-            </div>
+            </motion.div>
           ))}
           <button
             type="button"
@@ -468,6 +498,34 @@ export function CharEditor({
           </button>
         </section>
       )}
+    </>
+  );
+
+  if (!useTabs) return <div className="st-char-form">{body}</div>;
+
+  return (
+    <div className="st-char-form">
+      <nav ref={navRef} className="ed-nav" aria-label="Mục soạn nhân vật">
+        {CHAR_SECTIONS.map(([s, label]) => (
+          <button
+            key={s}
+            type="button"
+            className={sec === s ? 'on' : ''}
+            onClick={() => setSec(s)}
+            aria-current={sec === s}
+          >
+            {label}
+            {s === 'modules' && <span className="ed-count">{(c.modules || []).length}</span>}
+            {errCount(s) > 0 && <span className="ed-badge">{errCount(s)}</span>}
+            {sec === s && <motion.span layoutId="st-char-pill" className="pill" transition={{ type: 'spring', stiffness: 500, damping: 38 }} />}
+          </button>
+        ))}
+      </nav>
+      <AnimatePresence mode="wait" initial={false}>
+        <motion.div key={sec} {...fade} exit={{ opacity: 0 }} transition={{ duration: reduce ? 0.1 : 0.18 }}>
+          {body}
+        </motion.div>
+      </AnimatePresence>
     </div>
   );
 }

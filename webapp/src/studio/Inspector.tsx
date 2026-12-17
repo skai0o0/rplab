@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useEffect, useRef, useState } from 'react';
 import { api, streamSse, type LibraryItemMeta, type VerifyIssue, type VerifyReport } from '../api';
 import { IconAlert, IconCheck, IconFlask, IconPlay, IconRegen, IconSliders, IconStop, IconWand } from '../components/Icons';
@@ -87,6 +88,7 @@ export function Inspector({
   const [sbLive, setSbLive] = useState<{ content: string; reasoning: string; phase: string } | null>(null);
   const [sbErr, setSbErr] = useState('');
   const sbAbort = useRef<AbortController | null>(null);
+  const reduce = useReducedMotion();
 
   const castList: { id: string; name: string }[] = kind === 'char'
     ? [{ id: data.id || 'nv', name: data.meta?.name || 'Nhân vật' }]
@@ -280,24 +282,39 @@ export function Inspector({
 
   return (
     <aside className="st-insp" aria-label="Kiểm tra và hỗ trợ từ Engine">
-      <div className="seg st-insp-tabs">
-        <button type="button" className={activeTab === 'verify' ? 'on' : ''} onClick={() => onTab('verify')}>
-          <IconAlert size={14} /> Kiểm {errCount > 0 && <span className="ed-badge">{errCount}</span>}
-        </button>
-        <button type="button" className={activeTab === 'preview' ? 'on' : ''} onClick={() => onTab('preview')}>
-          <IconSliders size={14} /> Mô phỏng
-        </button>
-        <button type="button" className={activeTab === 'ai' ? 'on' : ''} onClick={() => onTab('ai')}>
-          <IconWand size={14} /> AI Soạn
-        </button>
-        <button type="button" className={activeTab === 'sandbox' ? 'on' : ''} onClick={() => onTab('sandbox')}>
-          <IconFlask size={14} /> Thử thoại
-        </button>
+      <div className="seg st-insp-tabs" role="tablist" aria-label="Công cụ Engine">
+        {([
+          ['verify', 'Kiểm', <IconAlert size={14} />, errCount],
+          ['preview', 'Mô phỏng', <IconSliders size={14} />, 0],
+          ['ai', 'AI Soạn', <IconWand size={14} />, 0],
+          ['sandbox', 'Thử thoại', <IconFlask size={14} />, 0],
+        ] as const).map(([k, label, icon, badge]) => (
+          <button
+            key={k}
+            type="button"
+            role="tab"
+            aria-selected={activeTab === k}
+            className={`has-pill ${activeTab === k ? 'on' : ''}`}
+            onClick={() => onTab(k)}
+          >
+            {icon} <span>{label}</span>
+            {badge > 0 && <span className="ed-badge">{badge}</span>}
+            {activeTab === k && <motion.span layoutId="st-insp-pill" className="seg-pill" transition={{ type: 'spring', stiffness: 500, damping: 38 }} />}
+          </button>
+        ))}
       </div>
 
       <div className="st-insp-body">
+        <AnimatePresence mode="wait" initial={false}>
         {activeTab === 'verify' && (
-          <div className="st-verify">
+          <motion.div
+            key="insp-verify"
+            className="st-verify"
+            initial={reduce ? { opacity: 0 } : { opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: reduce ? 0.1 : 0.15 }}
+          >
             <div className="st-filter-row">
               <button type="button" className={filter === 'all' ? 'on' : ''} onClick={() => setFilter('all')}>Tất cả ({errCount + warnCount})</button>
               <button type="button" className={filter === 'err' ? 'on' : ''} onClick={() => setFilter('err')}>Lỗi ({errCount})</button>
@@ -314,7 +331,7 @@ export function Inspector({
               <p className="ed-issue ok"><IconCheck size={16} /> Không có vấn đề nào ở bộ lọc hiện tại.</p>
             )}
             {issues.map((it, i) => (
-              <div key={`${it.code}-${i}`} className={`st-issue-card ${it.level}`}>
+              <motion.div key={`${it.code}-${i}`} layout="position" className={`st-issue-card ${it.level}`}>
                 <button type="button" className="st-issue-msg" onClick={() => onJump(it.at)}>
                   <IconAlert size={15} />
                   <span>{it.message}</span>
@@ -330,7 +347,7 @@ export function Inspector({
                     <IconCheck size={13} /> {fixBusy === it.code ? 'Đang sửa…' : it.fix.label}
                   </button>
                 )}
-              </div>
+              </motion.div>
             ))}
             {(errCount + warnCount > 0) && (
               <div className="row-actions">
@@ -339,28 +356,43 @@ export function Inspector({
                 </button>
               </div>
             )}
-            {aiPatch && (
-              <div className="ed-card st-diff">
-                <div className="ed-card-head">
-                  <strong>Bản sửa đề xuất {aiPatch.cost ? `($${aiPatch.cost.toFixed(4)})` : ''}</strong>
-                  <div className="row-actions">
-                    <button type="button" className="primary" onClick={() => { onReplaceData(aiPatch.data, 'Đã áp dụng bản sửa AI.'); setAiPatch(null); }}>
-                      Áp dụng
-                    </button>
-                    <button type="button" onClick={() => setAiPatch(null)}>Bỏ qua</button>
+            <AnimatePresence>
+              {aiPatch && (
+                <motion.div
+                  className="ed-card st-diff"
+                  initial={{ opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+                >
+                  <div className="ed-card-head">
+                    <strong>Bản sửa đề xuất {aiPatch.cost ? `($${aiPatch.cost.toFixed(4)})` : ''}</strong>
+                    <div className="row-actions">
+                      <button type="button" className="primary" onClick={() => { onReplaceData(aiPatch.data, 'Đã áp dụng bản sửa AI.'); setAiPatch(null); }}>
+                        Áp dụng
+                      </button>
+                      <button type="button" onClick={() => setAiPatch(null)}>Bỏ qua</button>
+                    </div>
                   </div>
-                </div>
-                <p>{aiPatch.summary}</p>
-                <p className="muted">
-                  Sau sửa: {aiPatch.report.errors.length} lỗi, {aiPatch.report.warnings.length} cảnh báo.
-                </p>
-              </div>
-            )}
-          </div>
+                  <p>{aiPatch.summary}</p>
+                  <p className="muted">
+                    Sau sửa: {aiPatch.report.errors.length} lỗi, {aiPatch.report.warnings.length} cảnh báo.
+                  </p>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </motion.div>
         )}
 
         {activeTab === 'preview' && (
-          <div className="st-preview">
+          <motion.div
+            key="insp-preview"
+            className="st-preview"
+            initial={reduce ? { opacity: 0 } : { opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: reduce ? 0.1 : 0.15 }}
+          >
             <div className="st-filter-row">
               <button type="button" className={dryMode === 'pronouns' ? 'on' : ''} onClick={() => setDryMode('pronouns')}>Xưng hô</button>
               <button type="button" className={dryMode === 'triggers' ? 'on' : ''} onClick={() => setDryMode('triggers')}>Lore & Module</button>
@@ -510,11 +542,18 @@ export function Inspector({
                 ))}
               </div>
             )}
-          </div>
+          </motion.div>
         )}
 
         {activeTab === 'ai' && (
-          <div className="st-ai-pane">
+          <motion.div
+            key="insp-ai"
+            className="st-ai-pane"
+            initial={reduce ? { opacity: 0 } : { opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: reduce ? 0.1 : 0.15 }}
+          >
             <p className="muted">
               Mô tả ý tưởng {kind === 'char' ? 'nhân vật' : 'thế giới'} để AI sinh JSON chuẩn RP Lab, tự chạy qua Verify và sửa lỗi giọng nói nếu cần.
             </p>
@@ -608,11 +647,18 @@ export function Inspector({
                 </p>
               </div>
             )}
-          </div>
+          </motion.div>
         )}
 
         {activeTab === 'sandbox' && (
-          <div className="st-sandbox">
+          <motion.div
+            key="insp-sandbox"
+            className="st-sandbox"
+            initial={reduce ? { opacity: 0 } : { opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: reduce ? 0.1 : 0.15 }}
+          >
             <div className="st-dry-controls">
               <div className="ed-grid">
                 {castList.length > 0 && (
@@ -677,41 +723,63 @@ export function Inspector({
 
             <div className="st-sb-msgs">
               {!sbTurns.length && !sbLive && (
-                <p className="muted">Chạy thử 1–3 lượt ngay trên dữ liệu đang soạn để kiểm tra giọng nói và xưng hô (không lưu vào danh sách phiên chơi).</p>
+                <div className="empty-state" style={{ padding: '18px 12px', margin: '6px 0' }}>
+                  <div className="empty-state-icon"><IconFlask size={20} /></div>
+                  <strong>Thử thoại trực tiếp</strong>
+                  <p>Chạy thử 1–3 lượt ngay trên card đang soạn để kiểm tra giọng nói và xưng hô (không lưu vào phiên chơi).</p>
+                </div>
               )}
               {sbTurns.map((t, idx) => (
-                <div key={idx} className="st-sb-turn">
-                  <div className="st-sb-user">{t.user}</div>
-                  <div className="st-sb-ai">
-                    <div className="st-sb-ai-head">
-                      <strong>{t.speakerName}</strong>
-                      {t.pronounCheck && (
-                        <span className={`st-tag ${t.pronounCheck.ok ? 'ok' : 'err'}`}>
-                          {t.pronounCheck.ok ? 'Xưng hô chuẩn' : `Trượt: ${t.pronounCheck.slip?.slipped}`}
-                        </span>
-                      )}
-                      {t.cost != null && <span className="muted">${Number(t.cost).toFixed(4)}</span>}
-                    </div>
-                    {t.reasoning && (
-                      <details className="ed-more">
-                        <summary>Suy nghĩ</summary>
-                        <pre className="st-zone-pre">{t.reasoning}</pre>
-                      </details>
-                    )}
-                    <div className="st-sb-text" dangerouslySetInnerHTML={{ __html: formatRp(t.content) }} />
-                    {!!t.loreEntries?.length && (
-                      <div className="st-sb-lore">
-                        {t.loreEntries.map((le, j) => <span key={j} className="st-chip-btn">{le.entry}</span>)}
-                      </div>
-                    )}
+                <motion.div
+                  key={idx}
+                  className="msg-block"
+                  initial={reduce ? { opacity: 0 } : { opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ type: 'spring', stiffness: 460, damping: 36 }}
+                >
+                  <div className="row mine">
+                    <div className="bubble-wrap"><div className="bubble">{t.user}</div></div>
                   </div>
-                </div>
+                  <div className="row">
+                    <div className="bubble-wrap" style={{ maxWidth: '94%' }}>
+                      <div className="who">
+                        {t.speakerName}
+                        {t.pronounCheck && (
+                          <span className={`st-tag ${t.pronounCheck.ok ? 'ok' : 'err'}`} style={{ marginLeft: 6 }}>
+                            {t.pronounCheck.ok ? 'Xưng hô chuẩn' : `Trượt: ${t.pronounCheck.slip?.slipped}`}
+                          </span>
+                        )}
+                        {t.cost != null && <span className="muted" style={{ marginLeft: 6 }}>${Number(t.cost).toFixed(4)}</span>}
+                      </div>
+                      {t.reasoning && (
+                        <details className="ed-more">
+                          <summary>Suy nghĩ</summary>
+                          <pre className="st-zone-pre">{t.reasoning}</pre>
+                        </details>
+                      )}
+                      <div className="bubble">
+                        <div className="text" dangerouslySetInnerHTML={{ __html: formatRp(t.content) }} />
+                        {!!t.loreEntries?.length && (
+                          <div className="st-sb-lore">
+                            {t.loreEntries.map((le, j) => <span key={j} className="st-chip-btn">{le.entry}</span>)}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </motion.div>
               ))}
               {sbLive && (
-                <div className="st-sb-turn">
-                  <div className="st-sb-ai">
-                    <div className="st-sb-ai-head"><strong>{sbLive.phase || 'Đang viết…'}</strong></div>
-                    <div className="st-sb-text" dangerouslySetInnerHTML={{ __html: formatRp(sbLive.content || '…') }} />
+                <div className="row">
+                  <div className="bubble-wrap" style={{ maxWidth: '94%' }}>
+                    <div className="who">{sbLive.phase || 'Đang viết…'}</div>
+                    {sbLive.content ? (
+                      <div className="bubble streaming">
+                        <div className="text" dangerouslySetInnerHTML={{ __html: formatRp(sbLive.content) }} />
+                      </div>
+                    ) : (
+                      <div className="bubble dots" aria-label="đang viết"><span /><span /><span /></div>
+                    )}
                   </div>
                 </div>
               )}
@@ -737,8 +805,9 @@ export function Inspector({
                 <button type="submit" className="primary" disabled={!sbInput.trim()}>Gửi</button>
               )}
             </form>
-          </div>
+          </motion.div>
         )}
+        </AnimatePresence>
       </div>
     </aside>
   );

@@ -1,17 +1,21 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, type LibraryItem, type LibraryItemMeta, type VerifyReport } from '../api';
 import { defaultCrop, loadImage, renderAvatar } from '../avatar';
 import {
-  IconArrowLeft, IconBook, IconChat, IconCopy, IconDownload, IconGlobe,
+  IconArrowLeft, IconBook, IconChat, IconClose, IconCopy, IconDownload, IconGlobe,
   IconPlay, IconPlus, IconSearch, IconSliders, IconTrash, IconUpload, IconUser, IconWand,
 } from '../components/Icons';
+import { SideDrawer, useMedia } from '../components/Sidebars';
 import { blankChar, blankWorld, normalize, normalizeChar, slug, type World } from '../editor/model';
 import { hueOf, initials } from '../world';
 import { CharEditor } from './CharEditor';
 import { Inspector, type InspectorTab } from './Inspector';
 import { LorebookEditor } from './LorebookEditor';
 import { WorldEditor, type WorldSection } from './WorldEditor';
+
+const STUDIO_DOCK_QUERY = '(min-width: 1100px)';
 
 type ShelfTab = 'char' | 'world' | 'lore';
 
@@ -61,6 +65,8 @@ export function Studio({
   const [aiSelectedChars, setAiSelectedChars] = useState<string[]>([]);
   const [aiNsfw, setAiNsfw] = useState(false);
   const [aiBusy, setAiBusy] = useState(false);
+  const reduce = useReducedMotion();
+  const wideStudio = useMedia(STUDIO_DOCK_QUERY);
 
   const saveTimer = useRef<number | null>(null);
   const verifyTimer = useRef<number | null>(null);
@@ -86,6 +92,13 @@ export function Studio({
     const t = window.setTimeout(() => setFlash(''), 5500);
     return () => clearTimeout(t);
   }, [flash]);
+
+  useEffect(() => {
+    if (!aiModalKind) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !aiBusy) setAiModalKind(null); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [aiModalKind, aiBusy]);
 
   const runVerify = useCallback(async (kind: 'char' | 'world', payload: World) => {
     try {
@@ -360,92 +373,126 @@ export function Studio({
   const filteredChars = useMemo(() => chars.filter(c => !q || `${c.name} ${c.summary} ${c.dialect || ''}`.toLowerCase().includes(q)), [chars, q]);
   const filteredWorlds = useMemo(() => worlds.filter(w => !q || `${w.name} ${w.summary} ${w.genre || ''}`.toLowerCase().includes(q)), [worlds, q]);
 
-  // ---- Editor view ----
-  if (active) {
-    const d = dataRef.current;
-    const errCount = report?.errors?.length || 0;
-    const warnCount = report?.warnings?.length || 0;
-    return (
-      <div className="st-shell">
-        <header className="st-topbar">
-          <div className="st-topbar-left">
-            <button
-              type="button"
-              className="icon-btn"
-              aria-label="Quay lại thư viện"
-              onClick={async () => {
-                if (saveTimer.current) { clearTimeout(saveTimer.current); await flushSave(active.id, dataRef.current); }
-                setActive(null);
-              }}
-            >
-              <IconArrowLeft size={18} />
-            </button>
-            <div className="st-topbar-title">
-              <strong>{d.meta?.name || active.name}</strong>
-              <span className="muted">
-                v{active.version} · {saveState === 'saving' ? 'Đang lưu…' : saveState === 'saved' ? 'Đã lưu' : saveState === 'error' ? 'Lỗi lưu' : 'Chưa lưu'}
-              </span>
-            </div>
-          </div>
-          <div className="st-topbar-actions">
-            <button
-              type="button"
-              className="st-insp-toggle"
-              onClick={() => setInspOpen(v => !v)}
-            >
-              <IconSliders size={15} />
-              <span>Engine</span>
-              {errCount > 0 && <span className="ed-badge">{errCount}</span>}
-              {errCount === 0 && warnCount > 0 && <span className="ed-count">{warnCount}</span>}
-            </button>
-            <button type="button" onClick={() => download(d, `${slug(d.meta?.name || active.slug)}.${active.kind === 'char' ? 'char-v2' : 'world-v2'}.json`)}>
-              <IconDownload size={15} /> <span className="hide-sm">Tải .json</span>
-            </button>
-            {active.kind === 'char' ? (
-              <>
-                <button type="button" onClick={promoteCharToWorld}><IconGlobe size={15} /> <span className="hide-sm">Tạo World</span></button>
-                {onPlaySingleCard && (
-                  <button type="button" className="primary" onClick={async () => {
-                    if (saveTimer.current) { clearTimeout(saveTimer.current); await flushSave(active.id, dataRef.current); }
-                    onPlaySingleCard({ ...active, name: d.meta?.name || active.name, avatar: d.meta?.avatar || active.avatar });
-                  }}>
-                    <IconChat size={15} /> Chơi 1-1
-                  </button>
-                )}
-              </>
-            ) : (
-              <button type="button" className="primary" disabled={playBusy} onClick={playActiveWorld}>
-                <IconPlay size={15} /> {playBusy ? 'Đang tạo…' : 'Chơi ngay'}
+  const d = active ? dataRef.current : {};
+  const errCount = report?.errors?.length || 0;
+  const warnCount = report?.warnings?.length || 0;
+  const viewAnim = reduce ? { initial: { opacity: 0 }, animate: { opacity: 1 }, exit: { opacity: 0 } }
+    : { initial: { opacity: 0, y: 10 }, animate: { opacity: 1, y: 0 }, exit: { opacity: 0, y: -8 } };
+  const shelfFade = reduce ? { initial: { opacity: 0 }, animate: { opacity: 1 }, exit: { opacity: 0 } }
+    : { initial: { opacity: 0, y: 8 }, animate: { opacity: 1, y: 0 }, exit: { opacity: 0 } };
+
+  return (
+    <AnimatePresence mode="wait" initial={false}>
+      {active ? (
+        <motion.div key={`ed-${active.id}`} className="st-shell" {...viewAnim} transition={{ duration: reduce ? 0.12 : 0.2 }}>
+          <header className="st-topbar">
+            <div className="st-topbar-left">
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label="Quay lại thư viện"
+                onClick={async () => {
+                  if (saveTimer.current) { clearTimeout(saveTimer.current); await flushSave(active.id, dataRef.current); }
+                  setActive(null);
+                }}
+              >
+                <IconArrowLeft size={18} />
               </button>
+              <div className="st-topbar-title">
+                <strong>{d.meta?.name || active.name}</strong>
+                <span className="muted">
+                  <span className={`status-dot ${saveState}`} aria-hidden />
+                  v{active.version} · {saveState === 'saving' ? 'Đang lưu…' : saveState === 'saved' ? 'Đã lưu' : saveState === 'error' ? 'Lỗi lưu' : 'Chưa lưu'}
+                </span>
+              </div>
+            </div>
+            <div className="st-topbar-actions">
+              <button
+                type="button"
+                className="st-insp-toggle"
+                onClick={() => setInspOpen(v => !v)}
+              >
+                <IconSliders size={15} />
+                <span>Engine</span>
+                {errCount > 0 && <span className="ed-badge">{errCount}</span>}
+                {errCount === 0 && warnCount > 0 && <span className="ed-count">{warnCount}</span>}
+              </button>
+              <button type="button" onClick={() => download(d, `${slug(d.meta?.name || active.slug)}.${active.kind === 'char' ? 'char-v2' : 'world-v2'}.json`)}>
+                <IconDownload size={15} /> <span className="hide-sm">Tải .json</span>
+              </button>
+              {active.kind === 'char' ? (
+                <>
+                  <button type="button" onClick={promoteCharToWorld}><IconGlobe size={15} /> <span className="hide-sm">Tạo World</span></button>
+                  {onPlaySingleCard && (
+                    <button type="button" className="primary" onClick={async () => {
+                      if (saveTimer.current) { clearTimeout(saveTimer.current); await flushSave(active.id, dataRef.current); }
+                      onPlaySingleCard({ ...active, name: d.meta?.name || active.name, avatar: d.meta?.avatar || active.avatar });
+                    }}>
+                      <IconChat size={15} /> Chơi 1-1
+                    </button>
+                  )}
+                </>
+              ) : (
+                <button type="button" className="primary" disabled={playBusy} onClick={playActiveWorld}>
+                  <IconPlay size={15} /> {playBusy ? 'Đang tạo…' : 'Chơi ngay'}
+                </button>
+              )}
+            </div>
+          </header>
+
+          <AnimatePresence>
+            {flash && (
+              <motion.p
+                className="system-note st-flash"
+                role="status"
+                initial={{ opacity: 0, y: -6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -6 }}
+                transition={{ duration: 0.16 }}
+              >
+                {flash}
+              </motion.p>
             )}
-          </div>
-        </header>
+          </AnimatePresence>
 
-        {flash && <p className="system-note st-flash" role="status">{flash}</p>}
+          <div className="st-split">
+            <div className="st-main">
+              {active.kind === 'char' ? (
+                <CharEditor c={d} onChange={editActive} issues={report?.issues || []} standalone />
+              ) : (
+                <>
+                  <WorldEditor
+                    w={d}
+                    edit={editActive}
+                    section={worldSec}
+                    charIdx={charIdx}
+                    onNav={(s, ci) => { setWorldSec(s); setCharIdx(ci); }}
+                    onImportChar={() => worldCharFileRef.current?.click()}
+                    libraryChars={chars}
+                    issuesList={report?.issues || []}
+                  />
+                  <input ref={worldCharFileRef} type="file" accept=".json,.png" multiple hidden onChange={e => importCharIntoWorld(e.target.files)} />
+                </>
+              )}
+            </div>
 
-        <div className="st-split">
-          <div className="st-main">
-            {active.kind === 'char' ? (
-              <CharEditor c={d} onChange={editActive} issues={report?.issues || []} standalone />
-            ) : (
-              <>
-                <WorldEditor
-                  w={d}
-                  edit={editActive}
-                  section={worldSec}
-                  charIdx={charIdx}
-                  onNav={(s, ci) => { setWorldSec(s); setCharIdx(ci); }}
-                  onImportChar={() => worldCharFileRef.current?.click()}
+            {wideStudio && (
+              <div className="st-side">
+                <Inspector
+                  kind={active.kind}
+                  data={d}
+                  report={report}
                   libraryChars={chars}
-                  issuesList={report?.issues || []}
+                  onReplaceData={replaceActiveData}
+                  onJump={jumpToIssue}
+                  activeTab={inspTab}
+                  onTab={setInspTab}
                 />
-                <input ref={worldCharFileRef} type="file" accept=".json,.png" multiple hidden onChange={e => importCharIntoWorld(e.target.files)} />
-              </>
+              </div>
             )}
           </div>
 
-          <div className={`st-side ${inspOpen ? 'open' : ''}`}>
-            {inspOpen && <button type="button" className="st-side-close" onClick={() => setInspOpen(false)}>Đóng Engine Inspector</button>}
+          <SideDrawer side="right" open={inspOpen && !wideStudio} onClose={() => setInspOpen(false)} label="Engine Inspector">
             <Inspector
               kind={active.kind}
               data={d}
@@ -456,214 +503,293 @@ export function Studio({
               activeTab={inspTab}
               onTab={setInspTab}
             />
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  // ---- Library Shelf view ----
-  return (
-    <div className="panel st-shelf">
-      <div className="panel-head">
-        <h2>Studio Tạo & Lưu</h2>
-        <div className="row-actions">
-          {shelfTab !== 'lore' && (
-            <>
-              <button type="button" onClick={() => setAiModalKind(shelfTab)}><IconWand size={15} /> Tạo bằng AI</button>
-              <button type="button" onClick={() => fileRef.current?.click()}><IconUpload size={15} /> Nhập file</button>
-              <button type="button" className="primary" onClick={() => createBlank(shelfTab)}><IconPlus size={15} /> Tạo mới</button>
-            </>
-          )}
-        </div>
-      </div>
-      <input ref={fileRef} type="file" accept=".json,.png" multiple hidden onChange={e => importFiles(e.target.files)} />
-
-      {flash && <p className="system-note" role="status">{flash}</p>}
-
-      <div className="st-shelf-bar">
-        <div className="seg">
-          <button type="button" className={shelfTab === 'char' ? 'on' : ''} onClick={() => setShelfTab('char')}>
-            <IconUser size={15} /> Nhân vật ({chars.length})
-          </button>
-          <button type="button" className={shelfTab === 'world' ? 'on' : ''} onClick={() => setShelfTab('world')}>
-            <IconGlobe size={15} /> Thế giới ({worlds.length})
-          </button>
-          <button type="button" className={shelfTab === 'lore' ? 'on' : ''} onClick={() => setShelfTab('lore')}>
-            <IconBook size={15} /> Lorebook
-          </button>
-        </div>
-        {shelfTab !== 'lore' && (
-          <label className="st-search">
-            <IconSearch size={15} />
-            <input value={query} onChange={e => setQuery(e.target.value)} placeholder="Tìm theo tên, mô tả, phương ngữ…" />
-          </label>
-        )}
-      </div>
-
-      {shelfTab === 'char' && (
-        <>
-          {loading && <p className="muted">Đang tải thư viện…</p>}
-          {!loading && !filteredChars.length && (
-            <p className="muted">Chưa có nhân vật nào. Bấm "Tạo mới", "Tạo bằng AI" hoặc "Nhập file" (.json/.png).</p>
-          )}
-          <div className="st-grid">
-            {filteredChars.map(c => (
-              <div key={c.id} className="st-lib-card">
-                <div className="st-lib-head">
-                  {c.avatar
-                    ? <img className="avatar" src={c.avatar} alt="" style={{ width: 44, height: 44 }} />
-                    : <span className="avatar avatar-text" style={{ width: 44, height: 44, ['--hue' as any]: hueOf(c.slug || c.id) }}>{initials(c.name)}</span>}
-                  <div className="st-lib-meta">
-                    <strong>{c.name}</strong>
-                    <span className="muted">
-                      v{c.version}{c.dialect ? ` · ${c.dialect}` : ''}{c.greetings_count ? ` · ${c.greetings_count} mở đầu` : ''}
-                    </span>
-                  </div>
-                </div>
-                <p className="st-lib-desc">{c.summary || 'Chưa có mô tả một dòng.'}</p>
-                <div className="st-lib-actions">
-                  <button type="button" onClick={() => openItem(c.id)}>Sửa</button>
-                  {onPlaySingleCard && (
-                    <button type="button" className="primary" onClick={() => onPlaySingleCard(c)}>
-                      <IconChat size={14} /> Chơi 1-1
-                    </button>
-                  )}
-                  <button type="button" className="icon-btn" title="Nhân bản" aria-label={`Nhân bản ${c.name}`} onClick={() => cloneItem(c.id)}>
-                    <IconCopy size={15} />
-                  </button>
-                  <button type="button" className="icon-btn danger" title="Xóa" aria-label={`Xóa ${c.name}`} onClick={() => deleteItem(c)}>
-                    <IconTrash size={15} />
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        </>
-      )}
-
-      {shelfTab === 'world' && (
-        <>
-          <div className="row-actions st-sample-row">
-            <span className="muted">Nạp mẫu vào thư viện:</span>
-            <button type="button" onClick={() => createFromSample('ben_nghe')}>Mẫu ĐH Bến Nghé</button>
-            <button type="button" onClick={() => createFromSample('hoa_phuong')}>Mẫu Hoa Phượng</button>
-          </div>
-          {!loading && !filteredWorlds.length && (
-            <p className="muted">Chưa có thế giới nào trong thư viện. Tạo mới, tạo bằng AI hoặc nạp mẫu ở trên.</p>
-          )}
-          <div className="st-grid">
-            {filteredWorlds.map(w => (
-              <div key={w.id} className="st-lib-card">
-                <div className="st-lib-head">
-                  <div className="st-lib-meta">
-                    <strong>{w.name}</strong>
-                    <span className="muted">
-                      v{w.version}{w.genre ? ` · ${w.genre}` : ''} · {w.cast_count || 0} nhân vật · {w.location_count || 0} địa điểm
-                    </span>
-                  </div>
-                </div>
-                {!!w.cast_avatars?.length && (
-                  <div className="st-cast-strip">
-                    {w.cast_avatars.map(ca => ca.avatar
-                      ? <img key={ca.id} className="avatar" src={ca.avatar} alt={ca.name} title={ca.name} style={{ width: 28, height: 28 }} />
-                      : <span key={ca.id} className="avatar avatar-text" title={ca.name} style={{ width: 28, height: 28, ['--hue' as any]: hueOf(ca.id) }}>{initials(ca.name)}</span>)}
-                  </div>
-                )}
-                <p className="st-lib-desc">{w.summary || 'Thế giới nhập vai nhóm.'}</p>
-                <div className="st-lib-actions">
-                  <button type="button" onClick={() => openItem(w.id)}>Sửa</button>
-                  <button
-                    type="button"
-                    className="primary"
-                    onClick={async () => {
-                      const full = await api.libraryGet(w.id);
-                      const loaded = await api.loadWorld(full.data);
-                      await onPlayWorld(loaded.pack, w.name);
-                    }}
-                  >
-                    <IconPlay size={14} /> Chơi nhóm
-                  </button>
-                  <button type="button" className="icon-btn" title="Nhân bản" aria-label={`Nhân bản ${w.name}`} onClick={() => cloneItem(w.id)}>
-                    <IconCopy size={15} />
-                  </button>
-                  <button type="button" className="icon-btn danger" title="Xóa" aria-label={`Xóa ${w.name}`} onClick={() => deleteItem(w)}>
-                    <IconTrash size={15} />
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        </>
-      )}
-
-      {shelfTab === 'lore' && <LorebookEditor worlds={worlds} />}
-
-      {aiModalKind && (
-        <div className="sheet-backdrop" onClick={() => !aiBusy && setAiModalKind(null)}>
-          <form className="sheet st-ai-modal" onClick={e => e.stopPropagation()} onSubmit={createFromAiModal}>
-            <div className="sheet-head">
-              <strong>{aiModalKind === 'char' ? 'Tạo Nhân vật bằng AI' : 'Tạo Thế giới bằng AI'}</strong>
-              <button type="button" className="ed-link" disabled={aiBusy} onClick={() => setAiModalKind(null)}>Đóng</button>
-            </div>
-            <label className="field">
-              <span>Mô tả ngắn ý tưởng</span>
-              <textarea
-                rows={4}
-                value={aiBrief}
-                onChange={e => setAiBrief(e.target.value)}
-                placeholder={aiModalKind === 'char'
-                  ? 'Ví dụ: Cô chủ tiệm sách cũ 25 tuổi ở Đà Lạt, nói chậm nhẹ nhàng, hay pha trà hoa cúc...'
-                  : 'Ví dụ: Tiệm cà phê sách nhỏ ở Đà Lạt với 3 nhân viên, sân vườn sau nhà và gác xép...'}
-                autoFocus
-              />
-            </label>
-            <div className="ed-grid">
-              {aiModalKind === 'char' ? (
-                <label className="field">
-                  <span>Phương ngữ</span>
-                  <select value={aiDialect} onChange={e => setAiDialect(e.target.value)}>
-                    <option value="">Tự chọn</option>
-                    <option value="Nam Bộ">Nam Bộ</option>
-                    <option value="Bắc Bộ">Bắc Bộ</option>
-                    <option value="Trung Bộ">Trung Bộ</option>
-                    <option value="Trung tính">Trung tính</option>
-                  </select>
-                </label>
-              ) : (
-                <label className="field">
-                  <span>Số nhân vật</span>
-                  <input type="number" min={1} max={10} value={aiCharCount} onChange={e => setAiCharCount(Math.max(1, Math.min(10, +e.target.value || 3)))} />
-                </label>
+          </SideDrawer>
+        </motion.div>
+      ) : (
+        <motion.div key="st-shelf" className="panel st-shelf" {...viewAnim} transition={{ duration: reduce ? 0.12 : 0.2 }}>
+          <div className="panel-head">
+            <h2>Studio Tạo & Lưu</h2>
+            <div className="row-actions">
+              {shelfTab !== 'lore' && (
+                <>
+                  <button type="button" onClick={() => setAiModalKind(shelfTab)}><IconWand size={15} /> Tạo bằng AI</button>
+                  <button type="button" onClick={() => fileRef.current?.click()}><IconUpload size={15} /> Nhập file</button>
+                  <button type="button" className="primary pill-btn" onClick={() => createBlank(shelfTab)}><IconPlus size={15} /> Tạo mới</button>
+                </>
               )}
             </div>
-            {aiModalKind === 'world' && chars.length > 0 && (
-              <details className="ed-more">
-                <summary>Dùng sẵn nhân vật từ Thư viện ({aiSelectedChars.length})</summary>
-                {chars.map(c => (
-                  <label key={c.id} className="ed-check">
-                    <input
-                      type="checkbox"
-                      checked={aiSelectedChars.includes(c.id)}
-                      onChange={e => setAiSelectedChars(list => e.target.checked ? [...list, c.id] : list.filter(x => x !== c.id))}
-                    />
-                    <span>{c.name}</span>
-                  </label>
-                ))}
-              </details>
+          </div>
+          <input ref={fileRef} type="file" accept=".json,.png" multiple hidden onChange={e => importFiles(e.target.files)} />
+
+          <AnimatePresence>
+            {flash && (
+              <motion.p className="system-note" role="status" initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.16 }}>
+                {flash}
+              </motion.p>
             )}
-            <label className="ed-check">
-              <input type="checkbox" checked={aiNsfw} onChange={e => setAiNsfw(e.target.checked)} />
-              <span>Cho phép bối cảnh lãng mạn / 18+</span>
-            </label>
-            <div className="row-actions">
-              <button type="submit" className="primary" disabled={aiBusy || !aiBrief.trim()}>
-                <IconWand size={15} /> {aiBusy ? 'Đang tạo & kiểm tra qua Verify…' : 'Tạo & Mở chỉnh sửa'}
-              </button>
+          </AnimatePresence>
+
+          <div className="st-shelf-bar">
+            <div className="seg" role="tablist" aria-label="Loại tài nguyên">
+              {([
+                ['char', `Nhân vật (${chars.length})`, <IconUser size={15} />],
+                ['world', `Thế giới (${worlds.length})`, <IconGlobe size={15} />],
+                ['lore', 'Lorebook', <IconBook size={15} />],
+              ] as const).map(([k, label, icon]) => (
+                <button key={k} type="button" role="tab" aria-selected={shelfTab === k} className={`has-pill ${shelfTab === k ? 'on' : ''}`} onClick={() => setShelfTab(k)}>
+                  {icon} <span>{label}</span>
+                  {shelfTab === k && <motion.span layoutId="st-shelf-pill" className="seg-pill" transition={{ type: 'spring', stiffness: 500, damping: 38 }} />}
+                </button>
+              ))}
             </div>
-          </form>
-        </div>
+            {shelfTab !== 'lore' && (
+              <label className="st-search">
+                <IconSearch size={15} />
+                <input value={query} onChange={e => setQuery(e.target.value)} placeholder="Tìm theo tên, mô tả, phương ngữ…" />
+              </label>
+            )}
+          </div>
+
+          <AnimatePresence mode="wait" initial={false}>
+            {shelfTab === 'char' && (
+              <motion.div key="tab-char" {...shelfFade} transition={{ duration: reduce ? 0.1 : 0.16 }}>
+                {loading && (
+                  <div className="skel-grid" aria-label="Đang tải nhân vật">
+                    {[0, 1, 2, 3].map(k => (
+                      <div key={k} className="skel-card">
+                        <div className="skel-row">
+                          <span className="skel-circle" />
+                          <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                            <span className="skel-line w65" />
+                            <span className="skel-line w40" />
+                          </div>
+                        </div>
+                        <span className="skel-line w90" />
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {!loading && !filteredChars.length && (
+                  <div className="empty-state">
+                    <div className="empty-state-icon"><IconUser size={22} /></div>
+                    <strong>{q ? 'Không khớp nhân vật nào' : 'Thư viện nhân vật đang trống'}</strong>
+                    <p>{q ? 'Thử từ khóa khác hoặc xóa bộ lọc tìm kiếm.' : 'Tạo card char-v2 mới, để AI phác thảo theo ý tưởng, hoặc nhập .json / SillyTavern PNG.'}</p>
+                    {!q && (
+                      <div className="row-actions">
+                        <button type="button" className="primary" onClick={() => createBlank('char')}><IconPlus size={15} /> Tạo mới</button>
+                        <button type="button" onClick={() => setAiModalKind('char')}><IconWand size={15} /> Tạo bằng AI</button>
+                      </div>
+                    )}
+                  </div>
+                )}
+                <div className="st-grid">
+                  {filteredChars.map((c, idx) => (
+                    <motion.article
+                      key={c.id}
+                      layout="position"
+                      className="st-lib-card"
+                      initial={reduce ? { opacity: 0 } : { opacity: 0, y: 10 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ type: 'spring', stiffness: 420, damping: 34, delay: reduce ? 0 : Math.min(idx * 0.035, 0.22) }}
+                    >
+                      <div className="st-lib-head">
+                        {c.avatar
+                          ? <img className="avatar" src={c.avatar} alt="" style={{ width: 44, height: 44 }} />
+                          : <span className="avatar avatar-text" style={{ width: 44, height: 44, ['--hue' as any]: hueOf(c.slug || c.id) }}>{initials(c.name)}</span>}
+                        <div className="st-lib-meta">
+                          <strong>{c.name}</strong>
+                          <span className="muted">
+                            v{c.version}{c.dialect ? ` · ${c.dialect}` : ''}{c.greetings_count ? ` · ${c.greetings_count} mở đầu` : ''}
+                          </span>
+                        </div>
+                      </div>
+                      <p className="st-lib-desc">{c.summary || 'Chưa có mô tả một dòng.'}</p>
+                      <div className="st-lib-actions">
+                        <button type="button" onClick={() => openItem(c.id)}>Sửa</button>
+                        {onPlaySingleCard && (
+                          <button type="button" className="primary" onClick={() => onPlaySingleCard(c)}>
+                            <IconChat size={14} /> Chơi 1-1
+                          </button>
+                        )}
+                        <button type="button" className="icon-btn" title="Nhân bản" aria-label={`Nhân bản ${c.name}`} onClick={() => cloneItem(c.id)}>
+                          <IconCopy size={15} />
+                        </button>
+                        <button type="button" className="icon-btn danger" title="Xóa" aria-label={`Xóa ${c.name}`} onClick={() => deleteItem(c)}>
+                          <IconTrash size={15} />
+                        </button>
+                      </div>
+                    </motion.article>
+                  ))}
+                </div>
+              </motion.div>
+            )}
+
+            {shelfTab === 'world' && (
+              <motion.div key="tab-world" {...shelfFade} transition={{ duration: reduce ? 0.1 : 0.16 }}>
+                <div className="row-actions st-sample-row">
+                  <span className="muted">Nạp mẫu vào thư viện:</span>
+                  <button type="button" onClick={() => createFromSample('ben_nghe')}>Mẫu ĐH Bến Nghé</button>
+                  <button type="button" onClick={() => createFromSample('hoa_phuong')}>Mẫu Hoa Phượng</button>
+                </div>
+                {!loading && !filteredWorlds.length && (
+                  <div className="empty-state">
+                    <div className="empty-state-icon"><IconGlobe size={22} /></div>
+                    <strong>{q ? 'Không khớp thế giới nào' : 'Chưa có thế giới nào trong thư viện'}</strong>
+                    <p>{q ? 'Thử từ khóa tìm kiếm khác.' : 'Tạo thế giới world-v2 mới, tạo nhanh từ AI hoặc nạp thử thế giới mẫu ở trên.'}</p>
+                    {!q && (
+                      <div className="row-actions">
+                        <button type="button" className="primary" onClick={() => createBlank('world')}><IconPlus size={15} /> Tạo thế giới</button>
+                        <button type="button" onClick={() => setAiModalKind('world')}><IconWand size={15} /> Tạo bằng AI</button>
+                      </div>
+                    )}
+                  </div>
+                )}
+                <div className="st-grid">
+                  {filteredWorlds.map((w, idx) => (
+                    <motion.article
+                      key={w.id}
+                      layout="position"
+                      className="st-lib-card"
+                      initial={reduce ? { opacity: 0 } : { opacity: 0, y: 10 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ type: 'spring', stiffness: 420, damping: 34, delay: reduce ? 0 : Math.min(idx * 0.035, 0.22) }}
+                    >
+                      <div className="st-lib-head">
+                        <div className="st-lib-meta">
+                          <strong>{w.name}</strong>
+                          <span className="muted">
+                            v{w.version}{w.genre ? ` · ${w.genre}` : ''} · {w.cast_count || 0} nhân vật · {w.location_count || 0} địa điểm
+                          </span>
+                        </div>
+                      </div>
+                      {!!w.cast_avatars?.length && (
+                        <div className="st-cast-strip">
+                          {w.cast_avatars.map(ca => ca.avatar
+                            ? <img key={ca.id} className="avatar" src={ca.avatar} alt={ca.name} title={ca.name} style={{ width: 28, height: 28 }} />
+                            : <span key={ca.id} className="avatar avatar-text" title={ca.name} style={{ width: 28, height: 28, ['--hue' as any]: hueOf(ca.id) }}>{initials(ca.name)}</span>)}
+                        </div>
+                      )}
+                      <p className="st-lib-desc">{w.summary || 'Thế giới nhập vai nhóm.'}</p>
+                      <div className="st-lib-actions">
+                        <button type="button" onClick={() => openItem(w.id)}>Sửa</button>
+                        <button
+                          type="button"
+                          className="primary"
+                          onClick={async () => {
+                            const full = await api.libraryGet(w.id);
+                            const loaded = await api.loadWorld(full.data);
+                            await onPlayWorld(loaded.pack, w.name);
+                          }}
+                        >
+                          <IconPlay size={14} /> Chơi nhóm
+                        </button>
+                        <button type="button" className="icon-btn" title="Nhân bản" aria-label={`Nhân bản ${w.name}`} onClick={() => cloneItem(w.id)}>
+                          <IconCopy size={15} />
+                        </button>
+                        <button type="button" className="icon-btn danger" title="Xóa" aria-label={`Xóa ${w.name}`} onClick={() => deleteItem(w)}>
+                          <IconTrash size={15} />
+                        </button>
+                      </div>
+                    </motion.article>
+                  ))}
+                </div>
+              </motion.div>
+            )}
+
+            {shelfTab === 'lore' && (
+              <motion.div key="tab-lore" {...shelfFade} transition={{ duration: reduce ? 0.1 : 0.16 }}>
+                <LorebookEditor worlds={worlds} />
+              </motion.div>
+            )}
+          </AnimatePresence>
+
+          <AnimatePresence>
+            {aiModalKind && (
+              <motion.div
+                className="sheet-backdrop"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                onClick={() => !aiBusy && setAiModalKind(null)}
+              >
+                <motion.form
+                  className="sheet st-ai-modal"
+                  role="dialog"
+                  aria-label={aiModalKind === 'char' ? 'Tạo Nhân vật bằng AI' : 'Tạo Thế giới bằng AI'}
+                  onClick={e => e.stopPropagation()}
+                  onSubmit={createFromAiModal}
+                  initial={reduce ? { opacity: 0 } : { y: 40, opacity: 0 }}
+                  animate={{ y: 0, opacity: 1 }}
+                  exit={reduce ? { opacity: 0 } : { y: 40, opacity: 0 }}
+                  transition={{ type: 'spring', stiffness: 420, damping: 36 }}
+                >
+                  <div className="sheet-head">
+                    <strong>{aiModalKind === 'char' ? 'Tạo Nhân vật bằng AI' : 'Tạo Thế giới bằng AI'}</strong>
+                    <button type="button" className="icon-btn" disabled={aiBusy} onClick={() => setAiModalKind(null)} aria-label="Đóng">
+                      <IconClose size={18} />
+                    </button>
+                  </div>
+                  <label className="field">
+                    <span>Mô tả ngắn ý tưởng</span>
+                    <textarea
+                      rows={4}
+                      value={aiBrief}
+                      onChange={e => setAiBrief(e.target.value)}
+                      placeholder={aiModalKind === 'char'
+                        ? 'Ví dụ: Cô chủ tiệm sách cũ 25 tuổi ở Đà Lạt, nói chậm nhẹ nhàng, hay pha trà hoa cúc...'
+                        : 'Ví dụ: Tiệm cà phê sách nhỏ ở Đà Lạt với 3 nhân viên, sân vườn sau nhà và gác xép...'}
+                      autoFocus
+                    />
+                  </label>
+                  <div className="ed-grid">
+                    {aiModalKind === 'char' ? (
+                      <label className="field">
+                        <span>Phương ngữ</span>
+                        <select value={aiDialect} onChange={e => setAiDialect(e.target.value)}>
+                          <option value="">Tự chọn</option>
+                          <option value="Nam Bộ">Nam Bộ</option>
+                          <option value="Bắc Bộ">Bắc Bộ</option>
+                          <option value="Trung Bộ">Trung Bộ</option>
+                          <option value="Trung tính">Trung tính</option>
+                        </select>
+                      </label>
+                    ) : (
+                      <label className="field">
+                        <span>Số nhân vật</span>
+                        <input type="number" min={1} max={10} value={aiCharCount} onChange={e => setAiCharCount(Math.max(1, Math.min(10, +e.target.value || 3)))} />
+                      </label>
+                    )}
+                  </div>
+                  {aiModalKind === 'world' && chars.length > 0 && (
+                    <details className="ed-more">
+                      <summary>Dùng sẵn nhân vật từ Thư viện ({aiSelectedChars.length})</summary>
+                      {chars.map(c => (
+                        <label key={c.id} className="ed-check">
+                          <input
+                            type="checkbox"
+                            checked={aiSelectedChars.includes(c.id)}
+                            onChange={e => setAiSelectedChars(list => e.target.checked ? [...list, c.id] : list.filter(x => x !== c.id))}
+                          />
+                          <span>{c.name}</span>
+                        </label>
+                      ))}
+                    </details>
+                  )}
+                  <label className="ed-check">
+                    <input type="checkbox" checked={aiNsfw} onChange={e => setAiNsfw(e.target.checked)} />
+                    <span>Cho phép bối cảnh lãng mạn / 18+</span>
+                  </label>
+                  <div className="row-actions">
+                    <button type="submit" className="primary" disabled={aiBusy || !aiBrief.trim()}>
+                      <IconWand size={15} /> {aiBusy ? 'Đang tạo & kiểm tra qua Verify…' : 'Tạo & Mở chỉnh sửa'}
+                    </button>
+                  </div>
+                </motion.form>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </motion.div>
       )}
-    </div>
+    </AnimatePresence>
   );
 }

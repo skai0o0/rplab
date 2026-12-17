@@ -1,9 +1,14 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { api, streamSse, type PlaygroundChat, type PlaygroundConfig, type PlaygroundState } from '../api';
 import {
-  IconAlert, IconCheck, IconClose, IconCode, IconPen, IconPlus, IconRegen, IconSend, IconSliders, IconStop, IconTrash,
+  IconAlert, IconCheck, IconClose, IconCode, IconCopy, IconFlask, IconPen, IconPlus, IconRegen, IconSend, IconSliders, IconStop, IconTrash,
 } from '../components/Icons';
+import { SideDrawer, useMedia } from '../components/Sidebars';
+
+const PG_DOCK_QUERY = '(min-width: 1050px)';
+const BUBBLE_SPRING = { type: 'spring' as const, stiffness: 520, damping: 38, mass: 0.7 };
 
 const PROVIDERS: [string, string][] = [
   ['openrouter', 'OpenRouter'],
@@ -37,6 +42,8 @@ export function Playground({ onGroupSettingsUpdated }: { onGroupSettingsUpdated?
   const [rawModal, setRawModal] = useState<{ request?: any; telemetry?: any } | null>(null);
   const [models, setModels] = useState<{ id: string; label?: string }[]>([]);
   const [modelsLoading, setModelsLoading] = useState(false);
+  const reduce = useReducedMotion();
+  const widePg = useMedia(PG_DOCK_QUERY);
 
   const listId = useId();
   const saveTimer = useRef<number | null>(null);
@@ -51,6 +58,13 @@ export function Playground({ onGroupSettingsUpdated }: { onGroupSettingsUpdated?
       })
       .catch(e => setErr((e as Error).message));
   }, []);
+
+  useEffect(() => {
+    if (!rawModal) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setRawModal(null); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [rawModal]);
 
   const persist = (next: PlaygroundState) => {
     setPg(next);
@@ -219,17 +233,31 @@ export function Playground({ onGroupSettingsUpdated }: { onGroupSettingsUpdated?
     await runCompletion(nextChat);
   };
 
-  if (!pg || !activeChat) return <div className="panel"><p className="muted">{err || 'Đang mở Playground…'}</p></div>;
+  if (!pg || !activeChat) {
+    return (
+      <div className="panel" style={{ maxWidth: 820 }}>
+        {err ? (
+          <p className="error-text" role="alert">{err}</p>
+        ) : (
+          <div className="skel-card" aria-label="Đang mở Playground">
+            <span className="skel-line w40" />
+            <span className="skel-line w90" />
+            <span className="skel-line w65" />
+          </div>
+        )}
+      </div>
+    );
+  }
 
   const cfg = pg.config;
   const sysTokens = estTokens(activeChat.system_prompt);
   let assistantIndex = 0;
 
   const configPanel = (
-    <aside className="pg-cfg">
+    <aside className="pg-cfg" style={!widePg ? { padding: 14 } : undefined}>
       <div className="pg-cfg-head">
         <h3>Cấu hình Model Test</h3>
-        {cfgOpen && <button type="button" className="icon-btn" onClick={() => setCfgOpen(false)} aria-label="Đóng"><IconClose size={18} /></button>}
+        {cfgOpen && !widePg && <button type="button" className="icon-btn" onClick={() => setCfgOpen(false)} aria-label="Đóng"><IconClose size={18} /></button>}
       </div>
       <p className="muted">Tách biệt với cài đặt chơi RP thật.</p>
       <label className="ed-field">
@@ -375,9 +403,12 @@ export function Playground({ onGroupSettingsUpdated }: { onGroupSettingsUpdated?
 
         <section className="pg-sys">
           <div className="pg-sys-head">
-            <button type="button" className="ed-link" onClick={() => setSysOpen(v => !v)}>
-              {sysOpen ? 'Ẩn System Prompt' : 'Hiện System Prompt'} · {activeChat.system_prompt.length} ký tự (~{sysTokens} token)
-            </button>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <button type="button" className="ed-link" onClick={() => setSysOpen(v => !v)}>
+                {sysOpen ? 'Ẩn System Prompt' : 'Hiện System Prompt'}
+              </button>
+              <span className="pg-sys-tok">{activeChat.system_prompt.length} ký tự · ~{sysTokens} tok</span>
+            </div>
             <div className="pg-presets">
               <select
                 value=""
@@ -409,113 +440,156 @@ export function Playground({ onGroupSettingsUpdated }: { onGroupSettingsUpdated?
               </button>
             </div>
           </div>
-          {sysOpen && (
-            <textarea
-              className="pg-sys-box"
-              rows={4}
-              value={activeChat.system_prompt}
-              onChange={e => updateChat(c => ({ ...c, system_prompt: e.target.value }))}
-              placeholder="Nhập System Prompt tại đây…"
-            />
-          )}
+          <AnimatePresence initial={false}>
+            {sysOpen && (
+              <motion.div
+                initial={reduce ? { opacity: 0 } : { opacity: 0, height: 0 }}
+                animate={{ opacity: 1, height: 'auto' }}
+                exit={reduce ? { opacity: 0 } : { opacity: 0, height: 0 }}
+                transition={{ duration: 0.18, ease: [0.2, 0.8, 0.2, 1] }}
+                style={{ overflow: 'hidden' }}
+              >
+                <textarea
+                  className="pg-sys-box"
+                  rows={4}
+                  value={activeChat.system_prompt}
+                  onChange={e => updateChat(c => ({ ...c, system_prompt: e.target.value }))}
+                  placeholder="Nhập System Prompt tại đây…"
+                />
+              </motion.div>
+            )}
+          </AnimatePresence>
         </section>
 
         <div className="pg-msgs" ref={scrollRef}>
-          {!activeChat.messages.length && !liveMsg && (
-            <p className="muted">Gửi tin nhắn để test model trực tiếp, đo TTFT, tok/s và tỷ lệ prompt cache thực tế.</p>
-          )}
-          {activeChat.messages.map((m, idx) => {
-            const isAss = m.role === 'assistant';
-            if (isAss) assistantIndex += 1;
-            const tel = m.telemetry;
-            const pt = Number(tel?.prompt_tokens || 0);
-            const ct = Number(tel?.cached_tokens || 0);
-            const cachePct = pt > 0 ? Math.round((ct / pt) * 100) : null;
-            const cacheZeroWarn = isAss && assistantIndex >= 2 && pt > 200 && ct === 0;
+          <div className="pg-msgs-inner">
+            {!activeChat.messages.length && !liveMsg && (
+              <div className="empty-state">
+                <div className="empty-state-icon"><IconFlask size={22} /></div>
+                <strong>Phòng thí nghiệm System Prompt</strong>
+                <p>Gửi tin nhắn hoặc chèn Assistant Prefill để đo TTFT, tok/s, tỷ lệ prompt cache và kiểm tra raw JSON payload.</p>
+              </div>
+            )}
+            {activeChat.messages.map((m, idx) => {
+              const isAss = m.role === 'assistant';
+              if (isAss) assistantIndex += 1;
+              const tel = m.telemetry;
+              const pt = Number(tel?.prompt_tokens || 0);
+              const ct = Number(tel?.cached_tokens || 0);
+              const cachePct = pt > 0 ? Math.round((ct / pt) * 100) : null;
+              const cacheZeroWarn = isAss && assistantIndex >= 2 && pt > 200 && ct === 0;
 
-            return (
-              <div key={m.id} className={`pg-msg ${m.role}`}>
-                <div className="pg-msg-head">
-                  <strong>{m.role === 'user' ? 'User' : 'Assistant'}</strong>
-                  <div className="pg-msg-actions">
-                    <button type="button" className="icon-btn" aria-label="Sửa tin" onClick={() => { setEditingMsgId(m.id); setEditingText(m.content); }}>
-                      <IconPen size={14} />
-                    </button>
-                    {idx === activeChat.messages.length - 1 && isAss && !streaming && (
-                      <button type="button" className="icon-btn" aria-label="Tạo lại" onClick={regenLast}>
-                        <IconRegen size={14} />
+              return (
+                <motion.div
+                  key={m.id}
+                  className={`pg-msg ${m.role}`}
+                  initial={reduce ? { opacity: 0 } : { opacity: 0, y: 10, scale: 0.985 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  transition={reduce ? { duration: 0.12 } : BUBBLE_SPRING}
+                >
+                  <div className="pg-msg-head">
+                    <strong>{m.role === 'user' ? 'User' : 'Assistant'}</strong>
+                    <div className="pg-msg-actions">
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        title="Sao chép"
+                        aria-label="Sao chép"
+                        onClick={() => navigator.clipboard?.writeText(m.content || '')}
+                      >
+                        <IconCopy size={14} />
                       </button>
-                    )}
-                    <button type="button" className="icon-btn danger" aria-label="Xóa từ đây" onClick={() => {
-                      updateChat(c => ({ ...c, messages: c.messages.slice(0, idx) }));
-                    }}>
-                      <IconTrash size={14} />
-                    </button>
-                  </div>
-                </div>
-
-                {m.reasoning && (
-                  <details className="ed-more">
-                    <summary>Suy nghĩ ({m.reasoning.length} ký tự)</summary>
-                    <pre className="st-zone-pre">{m.reasoning}</pre>
-                  </details>
-                )}
-
-                {editingMsgId === m.id ? (
-                  <div className="pg-edit-box">
-                    <textarea rows={4} value={editingText} onChange={e => setEditingText(e.target.value)} />
-                    <div className="row-actions">
-                      <button type="button" className="primary" onClick={() => {
-                        updateChat(c => ({ ...c, messages: c.messages.map(x => (x.id === m.id ? { ...x, content: editingText } : x)) }));
-                        setEditingMsgId(null);
-                      }}>Lưu</button>
-                      <button type="button" onClick={() => setEditingMsgId(null)}>Thôi</button>
+                      <button type="button" className="icon-btn" title="Sửa tin" aria-label="Sửa tin" onClick={() => { setEditingMsgId(m.id); setEditingText(m.content); }}>
+                        <IconPen size={14} />
+                      </button>
+                      {idx === activeChat.messages.length - 1 && isAss && !streaming && (
+                        <button type="button" className="icon-btn" title="Tạo lại" aria-label="Tạo lại" onClick={regenLast}>
+                          <IconRegen size={14} />
+                        </button>
+                      )}
+                      <button type="button" className="icon-btn danger" title="Xóa từ đây" aria-label="Xóa từ đây" onClick={() => {
+                        updateChat(c => ({ ...c, messages: c.messages.slice(0, idx) }));
+                      }}>
+                        <IconTrash size={14} />
+                      </button>
                     </div>
                   </div>
-                ) : (
-                  <div className="pg-msg-body">{m.content}</div>
-                )}
 
-                {(tel || m.request) && (
-                  <div className="pg-tel">
-                    {tel && (
-                      <span>
-                        {tel.provider || cfg.provider}
-                        {tel.ttft_ms != null ? ` · TTFT ${(tel.ttft_ms / 1000).toFixed(2)}s` : ''}
-                        {tel.total_ms != null ? ` · Tổng ${(tel.total_ms / 1000).toFixed(2)}s` : ''}
-                        {tel.tok_per_s != null ? ` · ${tel.tok_per_s} tok/s` : ''}
-                        {pt > 0 ? ` · In ${pt}` : ''}
-                        {cachePct !== null ? ` (cache ${cachePct}%)` : ''}
-                        {tel.reasoning_tokens ? ` · Think ${tel.reasoning_tokens}` : ''}
-                        {tel.completion_tokens ? ` · Out ${tel.completion_tokens}` : ''}
-                        {tel.cost != null ? ` · $${Number(tel.cost).toFixed(5)}` : ''}
-                        {tel.finish_reason && tel.finish_reason !== 'stop' ? ` · ${tel.finish_reason}` : ''}
-                      </span>
-                    )}
-                    {cacheZeroWarn && (
-                      <span className="st-tag warn" title="Lượt >= 2 nhưng cached_tokens = 0">
-                        <IconAlert size={12} /> Không trúng cache
-                      </span>
-                    )}
-                    {m.request && (
-                      <button type="button" className="ed-link" onClick={() => setRawModal({ request: m.request, telemetry: tel })}>
-                        <IconCode size={13} /> Raw JSON
-                      </button>
-                    )}
-                  </div>
-                )}
-              </div>
-            );
-          })}
+                  {m.reasoning && (
+                    <details className="ed-more">
+                      <summary>Suy nghĩ ({m.reasoning.length} ký tự)</summary>
+                      <pre className="st-zone-pre">{m.reasoning}</pre>
+                    </details>
+                  )}
 
-          {liveMsg && (
-            <div className="pg-msg assistant">
-              <div className="pg-msg-head"><strong>Assistant (đang stream…)</strong></div>
-              {liveMsg.reasoning && <pre className="st-zone-pre">{liveMsg.reasoning}</pre>}
-              <div className="pg-msg-body">{liveMsg.content || '…'}</div>
-            </div>
-          )}
-          {err && <p className="error-text" role="alert">{err}</p>}
+                  {editingMsgId === m.id ? (
+                    <div className="pg-edit-box">
+                      <textarea rows={4} value={editingText} onChange={e => setEditingText(e.target.value)} />
+                      <div className="row-actions">
+                        <button type="button" className="primary" onClick={() => {
+                          updateChat(c => ({ ...c, messages: c.messages.map(x => (x.id === m.id ? { ...x, content: editingText } : x)) }));
+                          setEditingMsgId(null);
+                        }}>Lưu</button>
+                        <button type="button" onClick={() => setEditingMsgId(null)}>Thôi</button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="pg-msg-body">{m.content}</div>
+                  )}
+
+                  {(tel || m.request) && (
+                    <div className="pg-tel">
+                      {tel && (
+                        <>
+                          <span className="pg-metric">{tel.provider || cfg.provider}</span>
+                          {tel.ttft_ms != null && <span className="pg-metric">TTFT {(tel.ttft_ms / 1000).toFixed(2)}s</span>}
+                          {tel.total_ms != null && <span className="pg-metric">Tổng {(tel.total_ms / 1000).toFixed(2)}s</span>}
+                          {tel.tok_per_s != null && <span className="pg-metric">{tel.tok_per_s} tok/s</span>}
+                          {pt > 0 && (
+                            <span className={`pg-metric ${cachePct && cachePct > 0 ? 'st-tag ok' : ''}`}>
+                              In {pt}{cachePct !== null ? ` · cache ${cachePct}%` : ''}
+                            </span>
+                          )}
+                          {!!tel.reasoning_tokens && <span className="pg-metric">Think {tel.reasoning_tokens}</span>}
+                          {!!tel.completion_tokens && <span className="pg-metric">Out {tel.completion_tokens}</span>}
+                          {tel.cost != null && <span className="pg-metric">${Number(tel.cost).toFixed(5)}</span>}
+                          {tel.finish_reason && tel.finish_reason !== 'stop' && <span className="st-tag warn">{tel.finish_reason}</span>}
+                        </>
+                      )}
+                      {cacheZeroWarn && (
+                        <span className="st-tag warn" title="Lượt >= 2 nhưng cached_tokens = 0">
+                          <IconAlert size={12} /> Không trúng cache
+                        </span>
+                      )}
+                      {m.request && (
+                        <button type="button" className="ed-link" style={{ marginLeft: 'auto' }} onClick={() => setRawModal({ request: m.request, telemetry: tel })}>
+                          <IconCode size={13} /> Raw JSON
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </motion.div>
+              );
+            })}
+
+            {liveMsg && (
+              <motion.div
+                className="pg-msg assistant streaming"
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={reduce ? { duration: 0.1 } : BUBBLE_SPRING}
+              >
+                <div className="pg-msg-head"><strong>Assistant (đang stream…)</strong></div>
+                {liveMsg.reasoning && <pre className="st-zone-pre">{liveMsg.reasoning}</pre>}
+                {liveMsg.content ? (
+                  <div className="pg-msg-body">{liveMsg.content}</div>
+                ) : !liveMsg.reasoning ? (
+                  <div className="dots" style={{ padding: '4px 0' }} aria-label="đang chờ token"><span /><span /><span /></div>
+                ) : null}
+              </motion.div>
+            )}
+            {err && <p className="error-text" role="alert">{err}</p>}
+          </div>
         </div>
 
         <div className="pg-composer">
@@ -552,21 +626,55 @@ export function Playground({ onGroupSettingsUpdated }: { onGroupSettingsUpdated?
         </div>
       </div>
 
-      <div className={`pg-side ${cfgOpen ? 'open' : ''}`}>
-        {configPanel}
-      </div>
-
-      {rawModal && (
-        <div className="sheet-backdrop" onClick={() => setRawModal(null)}>
-          <div className="sheet pg-raw-modal" onClick={e => e.stopPropagation()}>
-            <div className="sheet-head">
-              <strong>Raw Request & Telemetry</strong>
-              <button type="button" className="icon-btn" onClick={() => setRawModal(null)} aria-label="Đóng"><IconClose size={18} /></button>
-            </div>
-            <pre className="st-zone-pre">{JSON.stringify(rawModal, null, 2)}</pre>
-          </div>
+      {widePg && (
+        <div className="pg-side">
+          {configPanel}
         </div>
       )}
+
+      <SideDrawer side="right" open={cfgOpen && !widePg} onClose={() => setCfgOpen(false)} label="Cấu hình Model Test">
+        {configPanel}
+      </SideDrawer>
+
+      <AnimatePresence>
+        {rawModal && (
+          <motion.div
+            className="sheet-backdrop"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => setRawModal(null)}
+          >
+            <motion.div
+              className="sheet pg-raw-modal"
+              role="dialog"
+              aria-label="Raw Request & Telemetry"
+              onClick={e => e.stopPropagation()}
+              initial={reduce ? { opacity: 0 } : { y: 40, opacity: 0 }}
+              animate={{ y: 0, opacity: 1 }}
+              exit={reduce ? { opacity: 0 } : { y: 40, opacity: 0 }}
+              transition={{ type: 'spring', stiffness: 420, damping: 36 }}
+            >
+              <div className="sheet-head">
+                <strong>Raw Request & Telemetry</strong>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    title="Sao chép JSON"
+                    aria-label="Sao chép JSON"
+                    onClick={() => navigator.clipboard?.writeText(JSON.stringify(rawModal, null, 2))}
+                  >
+                    <IconCopy size={16} />
+                  </button>
+                  <button type="button" className="icon-btn" onClick={() => setRawModal(null)} aria-label="Đóng"><IconClose size={18} /></button>
+                </div>
+              </div>
+              <pre className="st-zone-pre">{JSON.stringify(rawModal, null, 2)}</pre>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

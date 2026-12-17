@@ -53,7 +53,13 @@ function IdField({ label, value, onCommit }: { label: string; value: string; onC
 
 function Card({ children, onDelete, title }: { children: React.ReactNode; onDelete?: () => void; title?: React.ReactNode }) {
   return (
-    <div className="ed-card">
+    <motion.div
+      layout="position"
+      className="ed-card"
+      initial={{ opacity: 0, y: 6 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+    >
       {(title || onDelete) && (
         <div className="ed-card-head">
           <strong>{title}</strong>
@@ -65,7 +71,7 @@ function Card({ children, onDelete, title }: { children: React.ReactNode; onDele
         </div>
       )}
       {children}
-    </div>
+    </motion.div>
   );
 }
 
@@ -682,36 +688,44 @@ function Relations({ w, edit }: { w: World; edit: Edit }) {
       </div>
       {msg && <p className="muted">{msg}</p>}
 
-      {diffEdges && (
-        <div className="ed-card st-diff">
-          <div className="ed-card-head">
-            <strong>Xem trước quan hệ AI đề xuất</strong>
-            <div className="row-actions">
-              <button
-                type="button"
-                className="primary"
-                onClick={() => {
-                  edit(x => { x.relationships.edges = diffEdges; });
-                  setDiffEdges(null);
-                  setMsg('Đã áp dụng quan hệ mới.');
-                }}
-              >
-                Áp dụng
-              </button>
-              <button type="button" onClick={() => setDiffEdges(null)}>Hủy</button>
+      <AnimatePresence>
+        {diffEdges && (
+          <motion.div
+            className="ed-card st-diff"
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+          >
+            <div className="ed-card-head">
+              <strong>Xem trước quan hệ AI đề xuất</strong>
+              <div className="row-actions">
+                <button
+                  type="button"
+                  className="primary"
+                  onClick={() => {
+                    edit(x => { x.relationships.edges = diffEdges; });
+                    setDiffEdges(null);
+                    setMsg('Đã áp dụng quan hệ mới.');
+                  }}
+                >
+                  Áp dụng
+                </button>
+                <button type="button" onClick={() => setDiffEdges(null)}>Hủy</button>
+              </div>
             </div>
-          </div>
-          <ul className="st-diff-list">
-            {Object.entries(diffEdges).flatMap(([a, row]) =>
-              Object.entries((row as Record<string, any>) || {}).map(([b, e]: [string, any]) => (
-                <li key={`${a}-${b}`}>
-                  <strong>{charName(w, a)} → {charName(w, b)}:</strong> {e.tag || '—'} · thân {e.level ?? 50} · {e.default?.self}/{e.default?.call}
-                </li>
-              )),
-            )}
-          </ul>
-        </div>
-      )}
+            <ul className="st-diff-list">
+              {Object.entries(diffEdges).flatMap(([a, row]) =>
+                Object.entries((row as Record<string, any>) || {}).map(([b, e]: [string, any]) => (
+                  <li key={`${a}-${b}`}>
+                    <strong>{charName(w, a)} → {charName(w, b)}:</strong> {e.tag || '—'} · thân {e.level ?? 50} · {e.default?.self}/{e.default?.call}
+                  </li>
+                )),
+              )}
+            </ul>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       <Select label="Quan hệ của" value={from} options={ids.map(id => [id, charName(w, id)] as [string, string])} onChange={setSrc} />
       {targets.map(t => {
