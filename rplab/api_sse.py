@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import contextvars
 import json
 import queue
@@ -37,7 +38,7 @@ def sse_response(
     v: dict,
     *,
     route: str,
-    purpose: str,
+    purpose: str | None = None,
     session_id: str | None = None,
     worker: Callable[[Callable[[dict[str, Any]], None]], None],
 ) -> StreamingResponse:
@@ -51,8 +52,9 @@ def sse_response(
     ctx = vault_ctx_dict(v)
 
     def _run() -> None:
+        purpose_ctx = spend.purpose(purpose) if purpose else contextlib.nullcontext()
         try:
-            with vault.use(ctx), spend.tag(session=session_id, route=route), spend.purpose(purpose):
+            with vault.use(ctx), spend.tag(session=session_id, route=route), purpose_ctx:
                 worker(emit)
         except Exception as exc:  # noqa: BLE001
             emit({"type": "error", "text": str(exc)})

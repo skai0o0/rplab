@@ -303,7 +303,7 @@ async def single_turn_route(session_id: str, request: Request) -> Response:
         books = [bk for bk in db.get_lorebooks(LORE4_SCOPE) if isinstance(bk, dict) and bk.get("enabled", True)]
         single_turn.run_single_turn(session_id, b, options=options, lorebooks=books, emit=emit)
 
-    return sse_response(v, route="/v4/single/turn", purpose="writer", session_id=session_id, worker=_work)
+    return sse_response(v, route="/v4/single/turn", purpose=None, session_id=session_id, worker=_work)
 
 
 @router.post("/single/{session_id}/promote")

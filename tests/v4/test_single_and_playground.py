@@ -94,6 +94,7 @@ class SingleAndPlaygroundTests(unittest.TestCase):
             {"type": "usage", "provider": "openrouter", "prompt_tokens": 120, "completion_tokens": 18, "cost": 0.0004},
         ])
         with (
+            patch("rplab.pipeline.v3_pipeline.make_embedder", side_effect=AssertionError("Direct mode must not initialize embedder")),
             patch("rplab.providers.decisions.extract_json", side_effect=AssertionError("Direct mode must not call Logic")),
             patch("rplab.pipeline.group.direct", side_effect=AssertionError("Direct mode must not call Decision")),
             patch("rplab.providers.llm.stream_openai", side_effect=fake_writer),
@@ -138,7 +139,10 @@ class SingleAndPlaygroundTests(unittest.TestCase):
             }],
             "next_questions": [],
         }
+        from rplab.pipeline import v3_pipeline as _v3p
+        orig_make_embedder = _v3p.make_embedder
         with (
+            patch("rplab.pipeline.v3_pipeline.make_embedder", wraps=orig_make_embedder) as mock_mk_embed,
             patch("rplab.providers.decisions.extract_json", return_value=(logic_payload, 0.0002)) as mock_logic,
             patch("rplab.pipeline.group.direct", side_effect=AssertionError("Sim-lite must bypass Decision R2")),
             patch("rplab.providers.llm.stream_openai", side_effect=fake_writer),
@@ -146,6 +150,8 @@ class SingleAndPlaygroundTests(unittest.TestCase):
             r_lite = c.post(f"/v4/single/{sid}/turn", json={"request_id": "req_s1", "user_msg": "Tối gửi file bản vẽ giúp mình nha."})
         self.assertEqual(r_lite.status_code, 200)
         self.assertEqual(mock_logic.call_count, 1)
+        self.assertTrue(mock_mk_embed.called)
+        self.assertEqual(mock_mk_embed.call_args.kwargs.get("db_path"), self.db_path)
 
         # Verify session in DB has commitments + mode single + timeline checkpoint/branch works
         sess = c.get(f"/api/db/session?id={sid}").json()["session"]

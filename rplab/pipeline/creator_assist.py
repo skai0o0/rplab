@@ -17,6 +17,7 @@ from rplab.epistemic import lorebook as lore4
 from rplab.pipeline import orchestrator, pronoun_fix, writer as turn_writer
 from rplab.providers import decisions, endpoints, llm, spend
 from rplab.schemas import verify
+from rplab.storage import db
 
 
 CREATOR_RULES = """Bạn là trợ lý soạn nội dung cho RP Lab V4 (nhập vai tiếng Việt).
@@ -421,6 +422,7 @@ def run_sandbox_turn(
                 or_key, dmodel, lmodel, pack, state, hist,
                 source="user", channel_override=channel or "auto", force=sp,
                 new_user_turn=bool(user_msg.strip()), options=dec_opts, session_id="",
+                db_path=db.DB_PATH,
                 direct_fn=lambda *_a: {},
             )
             state = next_state

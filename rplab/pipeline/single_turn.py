@@ -107,7 +107,7 @@ def run_single_turn(
         history.append({"speaker": "user", "content": user_input, "turn_id": next_tid})
 
     or_key = endpoints.provider_key("openrouter")
-    embedder = v3_pipeline.make_embedder(or_key, o)
+    embedder = None if engine_mode == "direct" else v3_pipeline.make_embedder(or_key, o, db_path=db.DB_PATH)
     extra_cost = 0.0
 
     if engine_mode == "direct":
@@ -205,6 +205,7 @@ def run_single_turn(
             new_user_turn=bool(user_input),
             options=lite_opts,
             session_id=session_id,
+            db_path=db.DB_PATH,
             extract_fn=extract_fn,
             direct_fn=None,
             decision_fn=None,
@@ -233,7 +234,8 @@ def run_single_turn(
 
     w_opts = llm.effective_writer_options(o)
     gen = _stream_fn_for(w_opts.get("provider"))
-    rendered = turn_writer.render_turn(pack, state, history, dec, w_opts, gen, msgs, _writer_streams(), emit)
+    with spend.purpose("writer"):
+        rendered = turn_writer.render_turn(pack, state, history, dec, w_opts, gen, msgs, _writer_streams(), emit)
     text = rendered["text"]
 
     turn_result, final_state = v3_pipeline.commit_v3_npc_reply(
