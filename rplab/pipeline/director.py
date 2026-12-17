@@ -45,9 +45,12 @@ from typing import Any
 from rplab.domains import location_tracker, pools, presence, spatial
 from rplab.epistemic import continuity, memory
 from rplab.text.names import QUOTED_RE as _QUOTED_RE, find_names as _find_names
+from rplab.world import commitments
 
 NARRATOR = "nguoi_dan_truyen"
 _WS_RE = re.compile(r"\s+")
+# Step actions that stay where the actor is and may carry a commitment (then they become 'work_on').
+WORK_ACTIONS = ("work_on", "reply", "react", "prepare")
 WHY_MAX = 160
 VIA_STATE = {"call": "voice_call", "text": "remote_dm", "aside": "subgroup_aside"}
 FACE = ("in_person", "aside")  # steps where the actor stands at 'location' with the targets
@@ -80,10 +83,12 @@ _STEP_TYPE = (
     f"  action_type: {_ACTIONS_LINE};\n"
     "  then_go: LocId | null;  // xong bước thì đi đâu (null = ở lại)\n"
     "  with: CharId[];         // ai đi cùng khi then_go (phải đang ở 'location')\n"
+    "  commitment: string | null;  // id trong open_commitments, chỉ cho action_type 'work_on'\n"
     "}\n"
     "// action_type: reply = đáp người vừa nói/gọi; relay_order = chuyển lời/lệnh cho người khác; call_someone = liên lạc ai đó;\n"
     "// summon = gọi người tới/ra; react = phản ứng với điều vừa xảy ra; escort = dẫn người đi (then_go + with);\n"
-    "// depart = rời đi (then_go); observe = chỉ quan sát; prepare = chuẩn bị việc được giao.\n"
+    "// depart = rời đi (then_go); observe = chỉ quan sát; prepare = chuẩn bị việc được giao;\n"
+    "// work_on = owner làm việc đang nợ (commitment = id) ngay trong bước này, tới lúc xong.\n"
 )
 _SCRIPT_RULES = (
     "D0 vai trò: bạn chỉ ĐIỀU PHỐI: ai làm việc gì, ở đâu, qua kênh nào, tới ai. Bạn KHÔNG quyết thái độ, cảm xúc, lời lẽ, "
@@ -108,6 +113,10 @@ _SCRIPT_RULES = (
     "đang nói riêng: bước tiếp theo giữa họ vẫn là aside cho tới khi một người quay ra nói với người khác hoặc rời đi. "
     "bonds cho biết ai thân, ai đang căng với ai: khi điều vừa xảy ra chạm tới một người, người thân hoặc người đang căng với họ "
     "có thể có bước hướng tới họ (để ý, hỏi han, va chạm), đặt sau các bước đáp người chơi.\n"
+    "D7 việc đang nợ (open_commitments): việc chỉ xong khi owner thật sự làm nó trong một bước 'work_on' (commitment = id). "
+    "Người chơi hỏi tới hay nhắc việc (kể cả nói trống 'vụ lúc nãy', 'việc mình nhờ') → bước ĐẦU TIÊN là 'work_on' của owner. "
+    "Owner đang rảnh ở đúng chỗ làm được và cảnh đang chùng → cũng có thể cho bước 'work_on'. Việc cần đi chỗ khác thì đặt "
+    "'location' là nơi làm. Đừng cho bước nào khác nói như thể việc đã xong. Owner là người chơi → không có bước work_on.\n"
 )
 _WORLD_RULE = (
     "D6 world_events: chỉ khi do điều vừa xảy ra hoặc đã có sẵn (mood, quan hệ, open_plans, giờ giấc); không lý do rõ → []. "
@@ -378,6 +387,16 @@ def parse(raw: Any, pack: dict, state: dict, stage1: dict) -> dict | None:
             if action is not None:
                 dropped.append(f"bước {actor}: action_type lạ '{action}', coi là react")
             action = "react"
+        # The commitment id is what names the task; a step of its owner that answers in place and carries
+        # one is the owner doing it, whatever verb came with it (live Logic wrote 'reply' + commitment).
+        owed = commitments.work_target(state, item.get("commitment"), actor) if item.get("commitment") else None
+        if owed and action in WORK_ACTIONS:
+            action = "work_on"
+        elif action == "work_on":
+            dropped.append(f"bước {actor}: work_on cho việc '{item.get('commitment')}' không phải của {actor} hoặc không còn mở, coi là react")
+            action, owed = "react", None
+        else:
+            owed = None
         steps.append({
             "actor": actor,
             "location": loc if loc in locations else _loc_of(state, actor),
@@ -387,6 +406,7 @@ def parse(raw: Any, pack: dict, state: dict, stage1: dict) -> dict | None:
             "action_type": action,
             "then_go": go if go in locations else None,
             "with": [c for c in dict.fromkeys(_ids(item.get("with"))) if c in chars and c != actor] if go in locations else [],
+            **({"commitment": owed["id"], "task": owed["task"]} if owed else {}),
         })
 
     for ev in [w for w in world if w["kind"] == "bond"]:
@@ -532,6 +552,7 @@ def step_label(pack: dict, state: dict, step: dict) -> str:
     targets = [t for t in step.get("targets") or []]
     text = text.replace("{T}", names(targets) or "").replace("{W}", names(step.get("with") or targets) or "")
     text = text.replace("{G}", _loc_name(state, step.get("then_go")) if step.get("then_go") else "")
+    text = text.replace("{K}", str(step.get("task") or "việc được nhờ"))
     text = _WS_RE.sub(" ", text).strip()
     if step.get("then_go") and "{G}" not in spec["label"]:
         text += f", rồi đi {_loc_name(state, step['then_go'])}"
@@ -887,6 +908,7 @@ def writer_note(
         task = (pools.STEP_ACTIONS.get(step.get("action_type") or "react") or pools.STEP_ACTIONS["react"])["writer"]
         task = task.replace("{T}", names(targets) or "người liên quan").replace("{W}", names(step.get("with") or targets) or "người đi cùng")
         task = task.replace("{G}", _loc_name(state, step.get("then_go")) or "nơi khác")
+        task = task.replace("{K}", str(step.get("task") or "việc được nhờ"))
         lines.append(f"Việc của nhịp này: {who} {task}.")
         if step.get("mode") == "act":
             lines.append("Nhịp này chỉ hành động, không nói thành lời: không có câu thoại nào trong ngoặc kép.")

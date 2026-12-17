@@ -19,6 +19,7 @@ from rplab.text import names
 from rplab.text import vi_lexicon as lex
 from rplab.schemas import llm_io
 from rplab.epistemic import ambient, causality, next_questions
+from rplab.world import commitments
 
 NARRATOR = "nguoi_dan_truyen"
 SCENE_SPEAKER = "toan_canh"
@@ -116,6 +117,8 @@ def scoped_state_for_viewers(pack: dict, state: dict, viewers: list[str] | tuple
         and ("all" in (cl.get("witnesses") or []) or (vset and vset.issubset(set(cl.get("witnesses") or []))))
     ]
     snapshot["agenda"] = memory.active_agenda_for_viewers(snapshot, list(vset))
+    if "commitments" in snapshot:
+        snapshot["commitments"] = [c for c in commitments.items(snapshot) if vset and all(commitments.knows(c, v) for v in vset)]
 
     lw = snapshot.get("living_world")
     if isinstance(lw, dict):
@@ -463,6 +466,9 @@ def build_v3_context_sections(
         else ""
     )
 
+    cur_turn = max((m.get("turn_id") for m in history or [] if isinstance(m.get("turn_id"), int)), default=0) + 1
+    commitments_block = commitments.writer_block(pack, state, speaker, current_turn=cur_turn)
+
     if speaker in chars:
         around = list(local_recipients if ch_type != "in_person" else ((["user"] if speaker_co_located else []) + list(local_others)))
         pov_text = pov_lib.pov_block(pack, state, history, decision, speaker=speaker, around=around)
@@ -474,6 +480,7 @@ def build_v3_context_sections(
         "pov_block": pov_text,
         "rag_block": rag_block,
         "threads_block": threads_block,
+        "commitments_block": commitments_block,
         "psychology_block": "\n".join(psych_lines),
         "director_block": director_block,
         # Silent reactions of the other hearers, written by the writer in the same call (every layout).
@@ -519,6 +526,7 @@ def build_micro_context_pack(
             sections["world_awareness"],
             sections["rag_block"],
             sections["threads_block"],
+            sections["commitments_block"],
             sections["psychology_block"],
             sections.get("director_block", ""),
         ) if p
@@ -851,6 +859,7 @@ def route_v3_turn(
     plan: dict | None = None
     world_result: dict = {}
     step_moves: list[dict] = []
+    owed: dict | None = None
     # An NPC chain turn that plays the next step of the director's script: the actor walks to the
     # step's place first. The scene is that place, not the frame of the last message: a step away
     # from the player is a cut, and a face-to-face step by someone outside a private frame (a whisper,
@@ -923,6 +932,12 @@ def route_v3_turn(
             stage1,
             turn_id=history[-1].get("turn_id", len(history)),
             clock=st.get("clock"),
+        )
+        # What the player asked someone to do (or promised) is kept until it is done; the director
+        # below already sees the new ones.
+        owed = commitments.apply_logic(
+            st, pack, stage1.get("commitments_raw"), user_text=user_text, events=events, history=history,
+            turn_id=history[-1].get("turn_id", len(history)), clock=st.get("clock"),
         )
         # Director: the world answers this turn on its own before anyone is picked to speak.
         plan = scene_director.parse(stage1.get("direction_raw"), pack, st, stage1)
@@ -1119,6 +1134,7 @@ def route_v3_turn(
         "ambient": ambient_reactors,
         "next_questions": stage1.get("_next_questions") or [],
         "direction": scene_director.public_meta(plan, world_result),
+        **({"commitments": m} if (m := commitments.public_meta(st, owed)) else {}),
         **({"director_beat": script_beat} if script_beat else {}),
         **({"director_moves": step_moves} if step_moves else {}),
         "logic_retry": stage1.get("logic_retry"),
@@ -1361,6 +1377,12 @@ def commit_v3_npc_reply(
         _, applied_post_moves, _ = location_tracker.apply_tracked_movements(
             pack, st, raw_post_moves, clock=st.get("clock"),
         )
+    owed_now = commitments.on_step_commit(st, decision.get("_script_beat"), speaker, turn_id=turn_id, text=clean_content)
+    if owed_now and isinstance(decision.get("v3_meta"), dict):
+        before = decision["v3_meta"].get("commitments") or {}
+        decision["v3_meta"]["commitments"] = commitments.public_meta(st, {
+            "changes": list(before.get("changes") or []) + owed_now, "dropped": before.get("dropped") or [],
+        })
     if speaker in chars_map:
         # The director's beat ends with somewhere to go: the actor (and who goes with them) moves now.
         applied_post_moves = list(applied_post_moves) + scene_director.exit_step(

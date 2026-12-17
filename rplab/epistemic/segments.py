@@ -82,7 +82,7 @@ def expand(proposal: dict, text: str, segs: list[dict]) -> dict:
                 span = span_text(text, segs, ev.get("segments"))
                 if span:
                     ev["text"] = span
-    for key in ("location_updates", "claims", "plans"):
+    for key in ("location_updates", "claims", "plans", "commitments"):
         for item in proposal.get(key) or []:
             if isinstance(item, dict) and not str(item.get("evidence_quote") or "").strip():
                 span = span_text(text, segs, item.get("evidence_segments"))

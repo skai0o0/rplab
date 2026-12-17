@@ -78,7 +78,8 @@ rplab/
   world/     Luật thế giới, không I/O, không gọi LLM:
              state.py (schema + new_state + migrate_state), clock.py, places.py, presence.py,
              cast.py (tên, tra nhân vật), pronouns.py, pronoun_slip.py, relationships.py,
-             schedule.py (lịch ngày, lịch hẹn), pools.py (ngân hàng nhãn)
+             schedule.py (lịch ngày, lịch hẹn), pools.py (ngân hàng nhãn),
+             commitments.py (việc đang nợ: ai nhận làm gì cho ai, tới lúc xong; đã có từ 2026-12-17)
   memory/    Ai biết gì: reception.py (ai nghe/thấy, frame, cảnh phụ), projection.py (góc nhìn),
              atoms.py, beliefs.py, agenda.py, scenes.py (capsule, arc), causality.py, lore.py (rplab-lore-1),
              retrieval.py (RAG; embedder được truyền vào)

@@ -1014,6 +1014,7 @@ def compile_context_4zones(pack, state, history, dec, v3_pack=None, lore4=None):
     # Long-term memory (beliefs, witnessed events) is a fact source, so both layouts keep it.
     z4_rag = v3_pack.get("rag_block", "") if v4 else ""
     z4_threads = v3_pack.get("threads_block", "") if v4 else ""
+    z4_owed = v3_pack.get("commitments_block", "") if v4 and sp in chars else ""
     z4_director = v3_pack.get("director_block", "") if isinstance(v3_pack, dict) else ""
     z4_speaker_block = z4_speaker
     z4_player = _player_signals(pack, history, sp, user) if isinstance(v3_pack, dict) else ""
@@ -1030,7 +1031,7 @@ def compile_context_4zones(pack, state, history, dec, v3_pack=None, lore4=None):
     if v4 and sp in chars and v3_pack.get("ambient_block"):
         z4_pov = "\n".join(p for p in (z4_pov, v3_pack["ambient_block"]) if p)
     zone4 = "\n\n".join(
-        p for p in [z4_state, z4_lore, z4_mem, z4_rag, z4_threads, z4_dir, z4_speaker_block, z4_outfits, z4_pov, z4_pronouns, z4_director, z4_player, z4_repeat, z4_tail]
+        p for p in [z4_state, z4_lore, z4_mem, z4_rag, z4_threads, z4_dir, z4_speaker_block, z4_outfits, z4_pov, z4_pronouns, z4_owed, z4_director, z4_player, z4_repeat, z4_tail]
         if p
     )
 

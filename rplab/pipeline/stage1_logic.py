@@ -14,6 +14,7 @@ from rplab.epistemic import projection as epistemic
 from . import request_budget as rb
 from rplab.text import names
 from . import director as scene_director
+from rplab.world import commitments
 
 STAGE1_SYSTEM_PROMPT = (
     "# VAI TRÒ\n"
@@ -26,7 +27,9 @@ STAGE1_SYSTEM_PROMPT = (
     "- user_reply_to (nếu có): tin của nhân vật mà người chơi đang trích dẫn để trả lời. player_feedback: cảm xúc người chơi thả lên các tin gần đây.\n"
     "- active_frame: trạng thái tương tác đang diễn ra (state_id, participants, channel_type).\n"
     "- present_npcs (cùng chỗ với người chơi), absent_npcs (ở nơi khác, kèm location_id), known_locations {id:{name,parent,travel_min}}.\n"
-    "- candidate_states / candidate_durations / candidate_triggers: danh sách id DUY NHẤT được phép chọn cho các trường tương ứng.\n\n"
+    "- candidate_states / candidate_durations / candidate_triggers: danh sách id DUY NHẤT được phép chọn cho các trường tương ứng.\n"
+    "- open_commitments: việc đang nợ mà người chơi biết [{id, owner (người phải làm), for (làm cho ai), task, status: 'open' (chưa ghi nhận trả lời) | 'accepted', "
+    "since, due?, owner_said? (lời owner nói ngay sau khi được nhờ, khi status còn 'open')}].\n\n"
     "# OUTPUT\n"
     "```ts\n"
     "type CharId = string;   // id trong present_npcs/absent_npcs, hoặc 'user'\n"
@@ -53,6 +56,8 @@ STAGE1_SYSTEM_PROMPT = (
     "  events: { segments: SegId[]; delivery_state: string; target_ids: CharId[] }[];\n"
     "  claims: { subject: string; predicate: string; value: string; permanent: boolean; evidence_segments: SegId[] }[];\n"
     "  plans: { text: string; place_id: LocId | null; with_actors: CharId[]; due_hours: number | null; evidence_segments: SegId[] }[];\n"
+    "  commitments: ({ op: 'new'; owner: CharId; for: CharId; task: string; due_hours: number | null; evidence_segments: SegId[] }\n"
+    "    | { op: 'update'; id: string; status: 'accepted' | 'refused' | 'done' | 'cancelled'; evidence_segments?: SegId[]; evidence_quote?: string })[];\n"
     "  next_questions: { kind: 'who_reacts' | 'what_next' | 'condition_change' | 'hidden_motive';\n"
     "    about: CharId | 'scene'; question: string; options: string[] }[];\n"
     "}\n"
@@ -96,7 +101,18 @@ STAGE1_SYSTEM_PROMPT = (
     "R11 player_feedback: cảm xúc người chơi thả lên các tin gần đây (1 rất không hài lòng → 5 rất hài lòng). "
     "Mức 1-2 là tín hiệu SỬA HƯỚNG: xem lại lựa chọn của bạn ở lượt đó; đừng đẩy cảnh tiếp theo hướng tin bị chê, "
     "đừng để nhân vật vừa bị chê làm người phản ứng chính nếu người chơi không gọi thẳng họ, và đặt 1 câu what_next/hidden_motive "
-    "gợi một hướng khác. Mức 4-5: hướng đó đúng ý, được phép giữ nhịp. Mức 3 hoặc không có: bỏ qua.\n\n"
+    "gợi một hướng khác. Mức 4-5: hướng đó đúng ý, được phép giữ nhịp. Mức 3 hoặc không có: bỏ qua.\n"
+    "R12 commitments (việc đang nợ): người chơi nhờ/sai/giao một nhân vật một việc cụ thể làm được và kiểm được (đếm, mang, lấy, tìm, gọi, nhắn, "
+    "giữ giùm, nhắc, mua…), làm ngay hay lát nữa → op 'new': owner = người được nhờ, for = 'user', task ≤ 15 từ chỉ ghi việc (không ghi thái độ), "
+    "evidence_segments trỏ tới lời nhờ. Người chơi tự hứa làm một việc cho một nhân vật → owner = 'user', for = nhân vật đó. "
+    "Không tạo việc cho câu hỏi, lời rủ trò chuyện, hay lời hẹn gặp (hẹn gặp ghi ở plans); việc đã có trong open_commitments thì không tạo lại. "
+    "op 'update' cho id trong open_commitments: 'accepted'/'refused' theo owner_said (hoặc tin của owner trong recent_user_history): "
+    "nhận lời, kể cả vừa càm ràm vừa nhận hay nhận kèm điều kiện → 'accepted'; 'refused' chỉ khi owner dứt khoát không làm; "
+    "'done' khi người chơi xác nhận việc đã xong, hoặc tin của owner trong recent_user_history TẢ owner đang làm xong việc ngay trong cảnh "
+    "(lời khoe đã xong mà cảnh không hề có thì KHÔNG tính); 'cancelled' khi người chơi rút lại lời nhờ. "
+    "commitments chỉ có hai op 'new' và 'update'; cho owner bắt tay làm việc là bước 'work_on' trong direction, không ghi ở đây. "
+    "Bằng chứng trong tin người chơi → evidence_segments; trong owner_said hoặc tin cũ → evidence_quote chép nguyên văn 3-12 chữ liền nhau. "
+    "Không có gì → [].\n\n"
     "# CÁCH SUY NGHĨ\n"
     "Suy nghĩ ngắn gọn như đang trace code, mỗi bước 1-2 dòng, rồi xuất JSON:\n"
     "1. Duyệt s1..sN: đoạn nào là dẫn truyện, đoạn nào là lời nói; mỗi đoạn đi qua kênh nào, tới ai.\n"
@@ -104,7 +120,8 @@ STAGE1_SYSTEM_PROMPT = (
     "3. Ai thực sự di chuyển trong dẫn truyện? Tới id nào? (R5)\n"
     "4. Thời gian trôi bao lâu? Chọn nhóm trong candidate_durations và số phút. (R6)\n"
     "5. Ai được nhắm tới, ai sẽ phản ứng? Chọn target_ids, participant_roles, responder_trigger. (R4, R10, R11)\n"
-    "6. Claims, plans, next_questions nếu có. Kiểm tra lại R9 trước khi xuất."
+    "6. Claims, plans, commitments (R12: lời nhờ mới? việc trong open_commitments vừa được nhận lời/từ chối/làm xong/rút lại?), "
+    "next_questions nếu có. Kiểm tra lại R9 trước khi xuất."
 )
 
 
@@ -258,6 +275,7 @@ def build_stage1_payload(
         "player_feedback": player_feedback(pack, history),
         **({"user_reply_to": reply} if (reply := _reply_to(pack, reply_to)) else {}),
         "recent_user_history": _compact_history(epistemic.project_history(history, ["user"], perspective="user")[-4:]),
+        "open_commitments": commitments.logic_payload(state, history),
         "user_message": user_text,
         "message_segments": msg_segments.for_payload(msg_segments.split(user_text)),
     }
@@ -723,6 +741,7 @@ def run_stage1(
     result["logic_error"] = logic_error
     result["next_questions_raw"] = (proposal or {}).get("next_questions") if source == "logic_llm" else None
     result["direction_raw"] = (proposal or {}).get("direction") if source == "logic_llm" and direct else None
+    result["commitments_raw"] = (proposal or {}).get("commitments") if source == "logic_llm" else None
     result["logic_retry"] = (proposal or {}).get("_logic_retry") if source == "logic_llm" else None
     result["logic_cost"] = round(stage1_cost, 7)
     result["candidate_states"] = [s["id"] for s in cand_states]

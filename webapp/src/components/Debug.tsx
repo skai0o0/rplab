@@ -81,6 +81,33 @@ export function DirectionView({ pack, direction, locs }: { pack: Pack | null; di
   );
 }
 
+const OWED_STATUS: Record<string, string> = {
+  open: 'chưa trả lời', accepted: 'đã nhận', done: 'xong', refused: 'từ chối', cancelled: 'rút lại', expired: 'hết hạn',
+};
+const OWED_BY: Record<string, string> = { logic: 'Logic', player: 'người chơi', director: 'đạo diễn', engine: 'engine', relay: 'chuyển lời' };
+
+/** What characters owe (rplab/world/commitments.py): this turn's changes, what was dropped, what is still open. */
+export function CommitmentsView({ pack, owed }: { pack: Pack | null; owed: any }) {
+  if (!owed) return null;
+  return (
+    <ul className="dbg-list">
+      {(owed.changes || []).map((c: any, i: number) => (
+        <li key={'c' + i} className="on">
+          <strong>{c.id}</strong> <span className="tag">{OWED_STATUS[c.status] || c.status}</span>
+          <span className="muted"> {c.task ? `${nameOf(pack, c.owner)}: ${c.task}` : ''}{c.by ? ` · bởi ${OWED_BY[c.by] || c.by}` : ''}{c.told ? ` → ${nameOf(pack, c.told)} biết` : ''}</span>
+        </li>
+      ))}
+      {(owed.open || []).map((c: any, i: number) => (
+        <li key={'o' + i}>
+          <strong>{c.id}</strong> <span className="tag">{OWED_STATUS[c.status] || c.status}</span>
+          <span className="muted"> {nameOf(pack, c.owner)} → {nameOf(pack, c.requester)}: {c.task}</span>
+        </li>
+      ))}
+      {(owed.dropped || []).map((d: string, i: number) => <li key={'d' + i} className="err"><span className="muted">Engine bỏ: {d}</span></li>)}
+    </ul>
+  );
+}
+
 const PARTS: [string, string][] = [['logic', 'Logic'], ['decision', 'Decision'], ['embed', 'Embedding'], ['writer', 'Writer']];
 
 /**
@@ -168,6 +195,12 @@ export function DebugPanel({ pack, msg, steps, live }: { pack: Pack | null; msg:
         <details className="dbg-sec" open={live}>
           <summary>Đạo diễn · {(vm.direction.steps || []).length} bước{(vm.direction.world || []).length ? ` · ${(vm.direction.world || []).length} thay đổi` : ''}</summary>
           <DirectionView pack={pack} direction={vm.direction} />
+        </details>
+      )}
+      {vm.commitments && (
+        <details className="dbg-sec" open={live && (vm.commitments.changes || []).length > 0}>
+          <summary>Việc đang nợ · {(vm.commitments.open || []).length} mở{(vm.commitments.changes || []).length ? ` · ${(vm.commitments.changes || []).length} thay đổi` : ''}</summary>
+          <CommitmentsView pack={pack} owed={vm.commitments} />
         </details>
       )}
       {vm.director_beat && (

@@ -82,6 +82,26 @@ def _three_steps(result: dict, payload: dict) -> dict:
     }
 
 
+
+def _owe(result: dict, payload: dict) -> dict:
+    """The player asks Vy to count the chairs: a new commitment grounded in the first segment."""
+    return {**result, "commitments": [{"op": "new", "owner": "vy", "for": "user", "task": "đếm lại số ghế trong gian hàng",
+                                       "due_hours": None, "evidence_segments": ["s1"]}]}
+
+
+def _accepted(result: dict, payload: dict) -> dict:
+    owed = payload.get("open_commitments") or []
+    return {**result, "commitments": [{"op": "update", "id": c["id"], "status": "accepted",
+                                       "evidence_quote": "lát em đếm cho anh"} for c in owed]}
+
+
+def _work_on(result: dict, payload: dict) -> dict:
+    owed = payload.get("open_commitments") or []
+    step = {"step_id": 1, "actor": "vy", "location": payload.get("user_location"), "via": "in_person", "targets": ["user"],
+            "mode": "speak", "action_type": "work_on", "then_go": None, "with": [],
+            "commitment": owed[0]["id"] if owed else None}
+    return {**result, "target_ids": ["vy"], "direction": {"world_events": [], "steps": [step]}}
+
 SCENES = [
     Scene("S01_chat", "Chat thường, gọi tên một người, nói với cả phòng", [
         {"text": '*Tôi đặt balo xuống bàn gian hàng.* "Chào mọi người nha!"'},
@@ -100,6 +120,14 @@ SCENES = [
         {"kind": "script", "action": "stop"},
         {"kind": "script", "action": "cancel"},
         {"text": '"Thôi, không cần nữa đâu."'},
+    ]),
+    Scene("S05_commitments", "Nhờ việc, nhân vật nhận lời, chat tiếp, rồi đạo diễn cho làm xong", [
+        {"text": '"Vy ơi, lát rảnh tay thì đếm lại số ghế trong gian hàng giúp mình nha."', "logic": _owe, "no_chain": True,
+         "writer": ['*Vy gật đầu.* "Dạ, lát em đếm cho anh."']},
+        {"text": '"Hôm nay nắng ghê ha."', "logic": _accepted, "no_chain": True},
+        {"text": '"Vy ơi, đếm ghế chưa em?"', "logic": _work_on, "no_chain": True,
+         "writer": ['*Vy đi một vòng quanh gian hàng, đếm từng chiếc ghế nhựa.* "Mười bốn cái nha anh."']},
+        {"text": '"Cảm ơn em nha."', "no_chain": True},
     ]),
     Scene("S04_regen_delete", "Tạo lại tin cuối rồi xóa tin cuối", [
         {"text": '"Khánh ơi, chị có thấy Hân đâu không?"', "no_chain": True},

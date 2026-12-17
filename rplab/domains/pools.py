@@ -1002,6 +1002,8 @@ STEP_ACTIONS: dict[str, dict[str, str]] = {
     "depart": {"label": "rời đi {G}", "writer": "rời đi tới {G}"},
     "observe": {"label": "quan sát", "writer": "quan sát, chưa can thiệp"},
     "prepare": {"label": "chuẩn bị", "writer": "chuẩn bị cho việc vừa được giao"},
+    # A commitment the actor owes (rplab.world.commitments): done on screen in this step, then closed.
+    "work_on": {"label": "làm việc: {K}", "writer": "làm việc đã nhận: {K}. Trong nhịp này làm trọn từ lúc bắt tay tới lúc xong và cho thấy kết quả cụ thể (con số, món đồ, câu trả lời…); hết nhịp này engine ghi việc là đã xong, kết quả bạn kể là sự thật"},
 }
 # Step actions that, by someone outside a watchable private frame at its place, mean secretly watching it.
 WATCH_ACTIONS = ("observe", "react")

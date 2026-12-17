@@ -310,6 +310,7 @@ class FakeTransport:
             "events": [{"segments": segs, "delivery_state": state_id, "target_ids": named}],
             "claims": [],
             "plans": [],
+            "commitments": [],
             "next_questions": [],
         }
         if "kiêm đạo diễn" in system:
