@@ -179,6 +179,48 @@ class V3ServerIntegrationTests(unittest.TestCase):
         self.assertTrue(any(e["type"] == "commit" for e in legacy))
         self.assertEqual(db.get_session(sid)["history"][1]["content"], "From replay")
 
+    def test_regenerate_stops_before_the_writer_when_the_speaker_no_longer_answers(self):
+        """VPS 2026-12-17: the rerun's Logic failed, the fallback left the player outside, the forced
+        speaker did not hear them and the turn went to a silent narrator; the save then refused it."""
+        pack = make_k25_pack()
+        sid = self._post("/api/group/simulation/create", {"pack": pack})["body"]["session_id"]
+        handler = object.__new__(server.Handler)
+        writer_calls = []
+
+        def run(req_id, **extra):
+            session = db.get_session(sid)
+            events = []
+
+            def writer(*args):
+                writer_calls.append(req_id)
+                yield {"type": "content", "text": "Ngân trả lời."}
+                yield {"type": "usage", "cost": 0}
+
+            req = {"session_id": sid, "request_id": req_id, "pack": pack, "state": session["state"],
+                   "history": session["history"], "options": {"chain_max": 0}, **extra}
+            with patch.object(server, "env", return_value=""), patch.object(server, "_log_turn_error"), \
+                    patch.object(server, "stream_fn_for", return_value=writer), \
+                    patch.object(handler, "_spawn_v3_consolidation"):
+                handler._group_turn(req, emit_callback=events.append)
+            return events
+
+        first = run("turn-0", user_msg="Ngân ơi?", channel_override="dm_text")
+        self.assertTrue(any(e["type"] == "commit" for e in first))
+        before = db.get_session(sid)
+        real_route = server.turn_pipeline.route_turn
+
+        def unheard(*args, **kwargs):
+            dec, state, cost = real_route(*args, **kwargs)
+            return {**dec, "speaker": "nguoi_dan_truyen", "reaction_action": "silent"}, state, cost
+
+        writer_calls.clear()
+        with patch.object(server.turn_pipeline, "route_turn", side_effect=unheard):
+            failed = run("regen", regenerate_index=1)
+        error = next(e for e in failed if e["type"] == "error")
+        self.assertIn("không còn là người đáp", error["text"])
+        self.assertEqual(writer_calls, [])
+        self.assertEqual(before, db.get_session(sid))
+
     def test_v3_turn_cost_accounting_includes_embeddings_and_null_writer_cost(self):
         pack = make_k25_pack()
         created = self._post("/api/group/simulation/create", {"pack": pack})

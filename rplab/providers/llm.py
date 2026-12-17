@@ -157,6 +157,36 @@ def sse_lines(resp):
                 yield line[5:].strip().decode("utf-8", errors="replace")
 
 
+def _served_models(url, headers) -> list[str]:
+    """The model ids an OpenAI-compatible server lists next to ``url`` (``.../chat/completions``)."""
+    base = url.rsplit("/chat/completions", 1)[0]
+    try:
+        req = urllib.request.Request(base + "/models", headers={"User-Agent": USER_AGENT, **headers})
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return sorted(m["id"] for m in (json.loads(r.read()).get("data") or []) if m.get("id"))
+    except Exception:
+        return []
+
+
+def http_error_text(code, text, url, body=None, headers=None) -> str:
+    """What went wrong, in words the player can act on, then the raw answer.
+
+    A self-hosted server behind Cloudflare answers 530 / error 1033 while its tunnel is down, and an
+    unknown model id after the model on the server was swapped (the settings keep the old id).
+    """
+    raw = f"HTTP {code}: {text[:2000]}  [URL gọi: {url}]"
+    low = text.lower()
+    if code == 530 and "1033" in low:
+        return f"Server tự host đang không truy cập được: Cloudflare Tunnel của nó đang tắt (lỗi 1033). {raw}"
+    own_server = "openrouter.ai" not in url  # OpenRouter's own 400/404s feed its routing retry as they are
+    if own_server and code in (400, 404) and ("unknown model" in low or "model_not_found" in low or "model not found" in low):
+        served = _served_models(url, headers or {})
+        asked = (body or {}).get("model")
+        now = f" Server đang chạy: {', '.join(served)}." if served else ""
+        return f"Server không có model '{asked}'.{now} Chọn lại model trong cài đặt. {raw}"
+    return raw
+
+
 def open_stream(url, body, headers):
     rb.before_send()
     req = urllib.request.Request(
@@ -166,7 +196,7 @@ def open_stream(url, body, headers):
         try:
             return urllib.request.urlopen(req, timeout=300)
         except urllib.error.HTTPError as e:
-            raise RuntimeError(f"HTTP {e.code}: {e.read().decode(errors='replace')[:2000]}  [URL gọi: {url}]")
+            raise RuntimeError(http_error_text(e.code, e.read().decode(errors="replace"), url, body, headers))
         except urllib.error.URLError:
             if attempt == 2:
                 raise

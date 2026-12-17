@@ -92,13 +92,19 @@ def writer_instruction(reactors: list[dict]) -> list[str]:
 
 
 def split_ambient(text: str) -> tuple[str, str]:
-    """Return ``(reply, ambient_line)``; the ambient line is everything from the tag on."""
+    """Return ``(reply, ambient_line)``; the ambient line is everything from the tag on.
+
+    A writer that puts the tagged line FIRST wrote its reply after it: the ambient line is then only
+    the tag's own line, so the reply is not thrown away (an empty reply is saved as a silent turn).
+    """
     raw = str(text or "")
     m = _TAG_LINE_RE.search(raw)
     if not m:
         return raw.strip(), ""
     reply = raw[: m.start()].rstrip()
     ambient = raw[m.end():].strip()
+    if not reply and "\n" in ambient:
+        ambient, reply = (part.strip() for part in ambient.split("\n", 1))
     if ambient and not ambient.startswith("*"):
         ambient = f"*{ambient.strip('*').strip()}*"
     return reply, ambient

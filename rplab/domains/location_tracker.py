@@ -24,6 +24,11 @@ _QUOTED_RE = QUOTED_RE
 
 
 TRANSIT_TURN_MIN = 2
+# The Decision sensor's P(moved): at or above MOVE_MIN it moves the actor, below STAY_MAX it pins them in
+# place. In between it has no verdict and the narration parser decides: P = 0.54 for "đi vào phòng Nem,
+# đẩy cửa bước vào" used to count as a confirmed stay and vetoed the parser's exact match (2026-12-17).
+SENSOR_MOVE_MIN = 0.65
+SENSOR_STAY_MAX = 0.35
 
 _LOC_PHASE_POOL: dict[str, str] = {
     "arrived": "Đã thực sự đi tới và có mặt tại điểm đến mới ngay trong lượt này",
@@ -1229,9 +1234,11 @@ def evaluate_location_with_decision(
             meta["evaluated_actors"].add(aid)
             moved_p = float((ans.get(m_key) or {}).get("noul", 0.0) or 0.0)
             meta["probs"][aid] = round(moved_p, 3)
-            if moved_p < 0.65:
+            if moved_p < SENSOR_STAY_MAX:
                 meta["confirmed_stay"].add(aid)
                 continue
+            if moved_p < SENSOR_MOVE_MIN:
+                continue  # no verdict: handed back to the narration parser below
 
             phase = (ans.get(p_key) or {}).get("choice") or "arrived"
             dest = (ans.get(d_key) or {}).get("choice")
@@ -1322,7 +1329,9 @@ def evaluate_location_with_decision(
         if not t_ans:
             continue
         meta["evaluated_actors"].add(aid)
-        if trans not in pools.SPATIAL_TRANSITION_POOL or trans == "stay_here" or t_conf < 0.60:
+        if trans not in pools.SPATIAL_TRANSITION_POOL or t_conf < 0.60:
+            continue  # no verdict: handed back to the narration parser below
+        if trans == "stay_here":
             meta["confirmed_stay"].add(aid)
             continue
         if trans == "depart_unspecified" or dest == "__away__":
@@ -1331,6 +1340,7 @@ def evaluate_location_with_decision(
             moves.append({"actor_id": aid, "transition": trans, "to_location_id": dest, "reason": "đã tới địa điểm mới", "source": "decision_location_pool"})
 
     # "Evaluated" means the sensor reached a verdict: a confident stay or a concrete move.
+    # An unsure answer (P(moved) between SENSOR_STAY_MAX and SENSOR_MOVE_MIN) is no verdict either.
     # A "moved" answer without a usable destination (e.g. a place that is not on the map yet)
     # hands the actor back to the narration parser instead of silently pinning them in place.
     moved_ids = {m.get("actor_id") for m in moves}

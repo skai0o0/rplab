@@ -329,6 +329,28 @@ class LocationTrackerAndOccupiedMapTests(unittest.TestCase):
         self.assertIn("hanh_lang_3", dest_keys)
         self.assertLessEqual(len(dest_keys), 9)  # capped compact shortlist instead of dumping 24+ rooms
 
+    def test_an_unsure_sensor_leaves_the_move_to_the_narration_parser(self):
+        """VPS 2026-12-17: Logic failed, the sensor said P(moved) = 0.54 for "đi vào phòng ... đẩy cửa
+        bước vào", that counted as a stay, the parser's exact match was skipped, nobody heard the player."""
+        pack = _k25_multi_location_pack()
+        state = ensure_v3_state(pack, {})
+        state["entities"]["user"]["location_id"] = "hanh_lang_3"
+        text = "*Tôi đi vào Căn Tin Khu B, đẩy cửa bước vào.*"
+
+        def sensor(p, qs):
+            return {"answers": {k: ({"noul": p_moved} if k.startswith("loc_moved__") else {"choice": "__unchanged__", "confidence": 0.3})
+                                for k in qs}, "cost": 0.0}
+
+        for p_moved, expect in ((0.54, "can_tin"), (0.2, None)):
+            st = copy.deepcopy(state)
+            moves, _, meta = location_tracker.evaluate_location_with_decision(sensor, pack, st, text, ["user"], context_stage="stage1")
+            det = location_tracker.extract_chat_movements(
+                pack, st, text, actor_id="user", confirmed_stay=meta["confirmed_stay"],
+                skip_deterministic_for=meta["evaluated_actors"],
+            )
+            got = next((m["to_location_id"] for m in moves + det if m["actor_id"] == "user"), None)
+            self.assertEqual(got, expect, f"P(moved)={p_moved}")
+
     def test_option1_post_reply_sensor_blocks_false_desire_and_moves_real_departure_within_budget(self):
         pack = _k25_multi_location_pack()
         state = ensure_v3_state(pack, {})

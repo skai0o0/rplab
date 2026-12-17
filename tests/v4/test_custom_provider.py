@@ -314,3 +314,27 @@ def test_vault_keeps_the_custom_key_and_serves_it_to_the_provider():
         assert endpoints.provider_key("custom") == "ck-friend"
         assert endpoints.logic_endpoint({"extract_provider": "custom", "extract_base_url": "https://l.test/v1"})["key"] == "ck-friend"
         assert endpoints.provider_key("venice") == ""  # a friend's vault never falls back to the owner's .env
+
+
+
+# VPS errors.log 2026-12-17: "HTTP 530: error code: 1033" and "Unknown model; use /v1/models".
+ERR_URL = "https://inference.example/v1/chat/completions"
+
+
+def test_a_tunnel_that_is_down_is_named():
+    text = llm.http_error_text(530, "error code: 1033", ERR_URL)
+    assert text.startswith("Server tự host đang không truy cập được")
+    assert "HTTP 530" in text
+
+
+def test_an_unknown_model_lists_what_the_server_runs(monkeypatch):
+    monkeypatch.setattr(llm, "_served_models", lambda url, headers: ["google/gemma-4-26B-A4B-it"])
+    text = llm.http_error_text(400, '{"detail":"Unknown model; use /v1/models"}', ERR_URL,
+                               {"model": "google/gemma-4-26B-A4B-it-Q4_K_M"})
+    assert "Server không có model 'google/gemma-4-26B-A4B-it-Q4_K_M'" in text
+    assert "Server đang chạy: google/gemma-4-26B-A4B-it." in text
+
+
+def test_openrouter_errors_keep_their_shape():
+    text = llm.http_error_text(404, '{"error":{"message":"model not found"}}', "https://openrouter.ai/api/v1/chat/completions")
+    assert text.startswith("HTTP 404")

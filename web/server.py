@@ -569,6 +569,16 @@ class Handler(BaseHTTPRequestHandler):
                 embedder=embedder, camera_location=cam_loc, director_note=dir_note,
             )
             extra_cost += routing_cost
+            if regen is not None and (dec.get("speaker") != old["speaker"] or dec.get("reaction_action") == "silent"):
+                # Routing ran again and the forced speaker no longer answers (they did not hear the
+                # player this time): stop before the Writer, and say why instead of failing at the save.
+                who = ((pack["characters"].get(old["speaker"]) or {}).get("meta") or {}).get("name") or old["speaker"]
+                why = (dec.get("v3_meta") or {}).get("logic_error")
+                raise ValueError(
+                    f"Lần chạy lại này {who} không còn là người đáp lượt đó"
+                    + (f" (Logic lỗi: {why})" if why else "")
+                    + ". Lịch sử vẫn giữ nguyên; hãy thử tạo lại lần nữa."
+                )
             embed_cost_counted = float((((dec.get("v3_meta") or {}).get("costs") or {}).get("embed")) or 0.0)
             if turn_source == "user":
                 emit({"type": "state", "state": state, "info": {"pre_render": True}})

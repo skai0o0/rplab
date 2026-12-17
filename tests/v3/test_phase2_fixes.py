@@ -133,6 +133,17 @@ class AmbientBubbleTests(unittest.TestCase):
         self.assertEqual(turn["ambient"]["source"], "writer")
         self.assertIn("Khánh liếc qua", turn["ambient"]["text"])
 
+    def test_a_tagged_line_written_first_keeps_the_reply(self):
+        """Everything after the tag used to count as ambient: a writer that led with it saved an empty turn."""
+        from rplab.pipeline.v3_pipeline import commit_v3_npc_reply
+
+        pack, state, history, dec = self._route('"Tôi về nha Vy, Hân!"')
+        reply = '[XUNG QUANH] *Khánh liếc qua rồi quay lại chuyện riêng.*\n"Ừ, về cẩn thận nha!" *Vy vẫy tay.*'
+        turn, _ = commit_v3_npc_reply(pack, state, history, dec, reply)
+        self.assertEqual(turn["content"], '"Ừ, về cẩn thận nha!" *Vy vẫy tay.*')
+        self.assertIn("Khánh liếc qua", turn["ambient"]["text"])
+        self.assertNotIn("Vy vẫy tay", turn["ambient"]["text"])
+
     def test_writer_is_asked_in_the_default_layout(self):
         """The ask used to ride the v4-only psychology block: in the default layout the writer never
         saw it and the stock pool line was used every time."""
