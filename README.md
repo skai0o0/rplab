@@ -24,7 +24,7 @@ File này dành cho bất kỳ agent hay người nào tiếp quản dự án: �
 4. **Engine làm phần lớn việc, AI chỉ lấp chỗ trống.** Mỗi lượt chỉ có khoảng ba lần gọi model: Logic (JSON có cấu trúc), Decision (chọn nhãn, xác suất) và Writer (viết văn). Phần còn lại là luật, tra cứu, cơ sở dữ liệu và RAG.
 5. **Nội dung 18+ phải đi qua được.** Engine không chủ động đẩy nội dung, nhưng không được chặn hay làm nhạt khi cảnh thật sự đi tới đó. Model Logic và Decision chỉ thấy nhãn và con số; chỉ Writer thấy chữ thật.
 
-Thứ tự đánh đổi: **chất lượng trước, rồi mới tới chi phí.** Chủ dự án chấp nhận chờ khoảng 8–15 giây mỗi lượt nếu lời văn hay hơn. Chỉ dùng API trả tiền (OpenRouter là chính), không dùng model chạy local.
+Thứ tự đánh đổi: **chất lượng trước, rồi mới tới chi phí.** Chủ dự án chấp nhận chờ khoảng 8–15 giây mỗi lượt nếu lời văn hay hơn. OpenRouter là nhà cung cấp chính. Writer và Logic cũng chạy được trên một server OpenAI-compatible tự host (llama.cpp, vLLM) qua provider `custom` (xem phần 6).
 
 ### Người dùng
 
@@ -59,7 +59,7 @@ OPENROUTER_DEV_API_KEY=...    # tùy chọn: key riêng cho benchmark và eval, 
 GEMINI_API_KEY=...            # tùy chọn
 VERTEX_API_KEY=...            # tùy chọn
 VENICE_API_KEY=...            # tùy chọn
-CUSTOM_API_KEY=...            # tùy chọn: server OpenAI-compatible tự host (Writer)
+CUSTOM_API_KEY=...            # tùy chọn: server OpenAI-compatible tự host (Writer, Logic, danh sách model)
 LOGIC_API_KEY=...             # tùy chọn: server Logic riêng; trống thì Logic dùng key của nhà cung cấp
 AGY_BYOM_URL=...              # tùy chọn
 ```
@@ -96,11 +96,12 @@ rplab/
   providers/         Gọi model: llm.py (Writer, streaming), decisions.py (Decision + Logic JSON), spend.py (sổ chi phí)
   schemas/           Định dạng card nhân vật, thế giới; chuyển đổi từ định dạng cũ
   storage/           SQLite (db.py), vault, settings (schema + nâng cấp), prompt registry, timeline / God Mode
-  world/             state.py: tạo state mới, nâng cấp state cũ lúc đọc
+  world/             state.py: tạo state mới, nâng cấp state cũ lúc đọc; commitments.py: việc đang nợ
   text/              Tên riêng, từ vựng tiếng Việt
 prompts/prompts_default.json   Mọi đoạn prompt của engine, theo khóa (writer.*, director.*, logic.*...)
 data/                Dữ liệu runtime: rplab.db, prompts_custom.json (đã commit), errors.log
-tests/               v3/ (lõi mô phỏng), v4/ (Writer, xưng hô, lorebook), webui/ (server, routing)
+tests/               v3/ (lõi mô phỏng), v4/ (Writer, đạo diễn, xưng hô, lorebook), webui/ (server, routing),
+                     golden/ (snapshot cả lượt chơi, mọi lần gọi model được trả lời offline)
 deploy/              rplab.service và update.sh cho VPS
 docs/                Kế hoạch và ghi chú thiết kế (xem phần 9)
 .agents/skills/rplab-v4-creator/   Skill tạo nội dung cho mọi AI (xem phần 5)
@@ -117,7 +118,7 @@ Giao diện gửi `POST /api/group/turn` và nhận lại một luồng SSE. Ser
    - **Logic** (`stage1_logic.py`, mặc định `deepseek/deepseek-v4.1-flash-1214`, JSON mode) đọc tin người chơi. Nó trả về: người chơi đi đâu, mất bao lâu, nói với ai, các câu hỏi cho tình huống kế tiếp. Prompt của Logic viết như một spec TypeScript.
    - **Logic kiêm đạo diễn** (`director.py`, tùy chọn `use_director`, mặc định bật). Cùng lần gọi đó, Logic trả thêm `direction`:
      - `world_events`: thế giới tự đổi gì vì lượt này, chỉ trong các loại cố định của `pools.WORLD_CHANGE_POOL` (`arrive`, `leave`, `move`, `mood`, `bond`, `happening`).
-     - `steps`: các bước nối nhau sau lượt này, JSON chặt. Mỗi bước: `step_id`, `actor`, `location`, `via` (`in_person` / `call` / `text`), `targets`, `mode` (`speak` / `act`), `action_type` (enum `pools.STEP_ACTIONS`: `reply`, `relay_order`, `call_someone`, `summon`, `react`, `escort`, `depart`, `observe`, `prepare`), `then_go`, `with`. Không có trường ghi chú: đạo diễn chỉ điều phối ai làm gì, ở đâu, tới ai. Thái độ, lời lẽ, đồng ý hay từ chối do Writer quyết theo thẻ nhân vật và lorebook; Writer chỉ nhận một dòng việc cơ học dựng từ `action_type`. Một nhân vật có thể có nhiều bước. Bước ở nơi người chơi không có mặt là cảnh cắt. Ví dụ: sếp bảo thư ký cho người dẫn phạm nhân lên → thư ký đáp, gọi cai ngục; cai ngục đáp qua điện thoại; cai ngục vào buồng gọi phạm nhân ra; phạm nhân phản ứng rồi cả hai lên đường.
+     - `steps`: các bước nối nhau sau lượt này, JSON chặt. Mỗi bước: `step_id`, `actor`, `location`, `via` (`in_person` / `aside` / `call` / `text`; `aside` là nói riêng tại chỗ, người xung quanh không nghe), `targets`, `mode` (`speak` / `act`), `action_type` (enum `pools.STEP_ACTIONS`: `reply`, `relay_order`, `call_someone`, `summon`, `react`, `escort`, `depart`, `observe`, `prepare`, `work_on`), `then_go`, `with`, `commitment` (mã việc đang nợ, chỉ cho `work_on`; xem "Những gì engine giữ qua nhiều lượt"). Không có trường ghi chú: đạo diễn chỉ điều phối ai làm gì, ở đâu, tới ai. Thái độ, lời lẽ, đồng ý hay từ chối do Writer quyết theo thẻ nhân vật và lorebook; Writer chỉ nhận một dòng việc cơ học dựng từ `action_type`. Một nhân vật có thể có nhiều bước. Bước ở nơi người chơi không có mặt là cảnh cắt. Ví dụ: sếp bảo thư ký cho người dẫn phạm nhân lên → thư ký đáp, gọi cai ngục; cai ngục đáp qua điện thoại; cai ngục vào buồng gọi phạm nhân ra; phạm nhân phản ứng rồi cả hai lên đường.
 
      Engine diễn lại kịch bản trên thế giới trước khi ai nói, từng bước một, và bỏ bước không thể xảy ra: người chưa nhận được tin (tin chỉ lan qua bước trước: nói trực tiếp thì cả phòng nghe, gọi/nhắn thì người nhận nghe), người đang ở chỗ khác hoặc đang trên đường (đi quá 3 phút là chưa tới kịp), người bị `/mute`. Người chơi gọi thẳng ai thì người đó luôn có bước; người bị ép nói (trích dẫn trả lời, `/say`) đi trước. Tối đa `pools.DIRECTOR_MAX_BEATS` (6) bước, chạy hết dù `chain_max` nhỏ hơn (`chain_max` = 0 thì tắt).
 
@@ -128,6 +129,8 @@ Giao diện gửi `POST /api/group/turn` và nhận lại một luồng SSE. Ser
        - **Làm lại** một tin bất kỳ trong chuỗi (bước k): quay về state trước bước k, xóa tin k trở đi, viết lại bước k rồi chạy tiếp k+1…. Làm lại tin đầu tiên sau lượt người chơi thì Logic lập lại các bước.
 
      Nhân vật chỉ đi tới `location` khi bước của họ được diễn, nên chuỗi bị ngắt giữa chừng không để lại dấu vết. Nhịp gọi/nhắn do engine giao tới đầu bên kia, không đoán từ văn. Nhịp bị bỏ ghi trong Debug/X-Ray ("Đạo diễn"). Không có `direction` hợp lệ thì lượt chạy y như trước.
+
+     Ngoài người có mặt, tâm trạng và kế hoạch, đạo diễn còn thấy `bonds`: các cặp nhân vật thân hay đang căng với nhau ở cảnh này (tối đa 12 cặp). Thay đổi quan hệ chỉ được giữ khi hai người thật sự chạm nhau trong lượt; còn lại vào `dropped`. Lời nói riêng, cuộc gọi hay tin nhắn giữa hai nhân vật tới đúng người được nhắc tên, không rơi về người chơi.
    - **Các vòng Decision** (`decision_rounds.py`, với `stage2_director.direct` làm R2) hỏi Decision API các câu trắc nghiệm có xác suất:
      - ai nói tiếp;
      - nhịp cảnh (`scene_vibe`);
@@ -149,13 +152,25 @@ Giao diện gửi `POST /api/group/turn` và nhận lại một luồng SSE. Ser
    - Tăng `simulation_revision`. Mọi thao tác ghi đều so revision này để chặn ghi đè lẫn nhau.
 5. Nếu còn NPC trong hàng đợi, các lượt `npc_chain` chạy tiếp, mỗi lượt một bong bóng, có hiệu ứng "đang gõ…".
 
+### Những gì engine giữ qua nhiều lượt
+
+Logic chỉ đọc 4 tin gần nhất, Writer chỉ có một cửa sổ hội thoại. Những gì phải sống lâu hơn thế do engine giữ trong `state`:
+
+- **Việc đang nợ** (`rplab/world/commitments.py`, `state.commitments`). Người chơi nhờ một nhân vật làm một việc cụ thể ("lát đếm lại số ghế giúp mình"), hoặc tự hứa làm gì cho ai:
+  - Logic ghi việc mới (`commitments`, op `new`) khi trích được đúng lời nhờ trong tin người chơi, và ghi `accepted` / `refused` / `done` / `cancelled` (op `update`) khi trích được lời của người làm hoặc của người chơi. Engine bỏ op nào không có bằng chứng (ghi trong X-Ray, mục "Việc đang nợ").
+  - Mỗi lượt Logic nhận `open_commitments`, kể cả khi lời nhờ đã trôi khỏi 4 tin nó đọc. Việc chưa có trả lời kèm luôn câu đáp của người làm (`owner_said`).
+  - Việc chỉ thành "xong" khi đạo diễn cho người làm một bước `work_on` và người đó làm thật trên màn hình; người chơi hỏi tới việc thì bước đầu tiên là `work_on`. Bước `reply` / `react` / `prepare` mang mã việc của chính người đó cũng được coi là `work_on`.
+  - Writer của người biết việc đó nhận khối "[VIỆC ĐANG NỢ]" ở Zone 4: việc CHƯA LÀM không được tả như đã xong, không bịa kết quả, không giả vờ quên. Việc xong còn hiện thêm 20 lượt để kết quả được giữ.
+  - Việc mở quá 24 giờ trong game (hoặc quá hẹn 12 giờ) thì hết hạn; tối đa 8 việc mở.
+- **Lịch sinh hoạt và lịch hẹn.** `cast[].schedule_hint` của thế giới (sáng / chiều / tối / đêm ở đâu) đưa nhân vật đi đúng giờ. Kế hoạch có giờ và nơi chốn mà bộ tách ký ức đọc được trở thành lịch hẹn trong `state.agenda`; trước mỗi lần đồng hồ chạy, engine đưa các nhân vật có hẹn tới đó. Người chơi không bao giờ bị engine tự di chuyển.
+
 ### Các tùy chọn ảnh hưởng tới Writer
 
 Tùy chọn được lưu trong settings của vault, scope `group`. Giao diện gửi chúng theo mỗi lượt.
 
 - `writer_style`: `concise`, `neutral` (mặc định) hoặc `detailed`. Chọn ở tab **Thế giới → Văn phong**.
 - `writer_layout`: `v2` (mặc định) hoặc `v4`. Bố cục V2 cho văn hay hơn; `v4` gọn hơn nhưng nhạt hơn.
-- `chain_max`: số NPC tối đa được nói nối nhau trong một lượt. Đạo diễn xếp tối đa `chain_max + 1` beat.
+- `chain_max`: số NPC tối đa được nói nối nhau trong một lượt khi không có kịch bản đạo diễn. Kịch bản đạo diễn chạy hết các bước của nó (tối đa 6); `chain_max` = 0 thì tắt kịch bản.
 - `director_script`: đạo diễn sinh hàng đợi nhiều bước (mặc định bật). Tắt thì Logic chỉ quyết thế giới tự đổi gì, engine tự chọn ai đáp như trước, Logic nhanh và rẻ hơn.
 - `use_director`: Logic kiêm đạo diễn (mặc định bật). Đổi lại khoảng +4 giây và +$0.0006 mỗi lượt người chơi (lượt có kịch bản dài tới ~$0.003).
 - `lore4_*`: độ sâu quét, ngân sách token, số mục lore tối đa.
@@ -247,21 +262,27 @@ Hướng dẫn cài từ đầu ở `docs/DEPLOY_VPS.md`.
 
 - **Gỡ lỗi một phiên thật:** đọc dữ liệu từ DB *trên VPS*, bảng `sessions` và `traces`, chỉ đọc. DB trên máy cá nhân không có phiên thật. Trên VPS không có pytest; chạy test bằng `.venv-v4/bin/python -m unittest tests.v4.test_writer_scene_voice` (thay bằng module cần chạy).
 - **Chi phí:** chạy `py -3 -m rplab.providers.spend --days 7`, hoặc xem thẻ "Chi phí" trong phần cài đặt model. Một câu đáp tốn khoảng $0.0012, trong đó Writer chiếm khoảng 75%. Khi chạy eval hay benchmark, dùng `OPENROUTER_DEV_API_KEY`.
-- **Prompt cache:** chỉ tin con số `cached_tokens` mà nhà cung cấp trả về (xem trong X-Ray hoặc sổ chi phí). Không tin bảng giá. Nhà cung cấp NextBit không bao giờ cache. Inferact vLLM có cache.
+- **Prompt cache:** chỉ tin con số `cached_tokens` mà nhà cung cấp trả về (xem trong X-Ray hoặc sổ chi phí). Không tin bảng giá. Nhà cung cấp NextBit không bao giờ cache. Inferact vLLM có cache. Với Venice, Writer gửi `prompt_cache_key` theo phiên để cache trúng.
+- **Chọn endpoint OpenRouter** (`rplab/providers/or_routing.py`): mỗi loại việc (Logic, memory atoms…) được gửi tới 3 endpoint rẻ nhất cho đúng tỉ lệ token của nó, bỏ endpoint chậm hơn trung vị. Tắt bằng `RPLAB_OR_ROUTING=off`.
+- **Model tự host** (provider `custom`): đặt Base URL (ví dụ `https://host/v1`) và model trong cài đặt; key là `CUSTOM_API_KEY` của vault. Logic dùng chung server và key với Writer nếu cùng Base URL. Những điều đã gặp với llama.cpp sau Cloudflare Tunnel: mọi request phải có User-Agent `RP-Lab/4` (Cloudflare chặn `Python-urllib`); tắt suy nghĩ phải gửi cả `enable_thinking`; Logic được stream để proxy không cắt kết nối sau khoảng 100 giây.
 
 ---
 
 ## 7. Kiểm thử và đánh giá
 
 ```powershell
-py -3 -m pytest -q tests                  # toàn bộ, khoảng 320 test, chừng 1–2 phút
+py -3 -m pytest -q tests                  # toàn bộ, khoảng 460 test, chừng 1–2 phút
 py -3 -m pytest -q tests/v4               # chỉ phần Writer, xưng hô, lorebook
 cd webapp; npm run build                  # kiểm tra TypeScript và build giao diện
 py -3 -m rplab.pipeline.logic_eval        # 31 tình huống có nhãn cho Logic (tốn tiền, dùng dev key)
 py -3 -m rplab.pipeline.logic_eval --director   # cùng bộ đó, Logic kiêm đạo diễn
+py -3 -m rplab.pipeline.logic_eval --suite sandbox   # 5 tình huống đạo diễn giữa các nhân vật (thế giới K25)
+py -3 -m rplab.pipeline.sandbox_metrics  # đo phiên đã chơi: bao nhiêu chuyện xảy ra giữa các nhân vật
 ```
 
 - Phải chạy `pytest` với đường dẫn `tests`. Gọi `pytest` trơn ở gốc repo sẽ lỗi import `tests.v3`.
+- **Golden snapshot** (`tests/golden`): vài cảnh chơi trọn vẹn qua đúng handler của server, mọi lần gọi model được trả lời offline. Bản ghi (mọi request gửi model, SSE, phiên đã lưu) phải khớp `tests/golden/snapshots/`. Refactor không được làm đổi bản ghi; thay đổi hành vi có chủ ý thì xem diff kỹ rồi ghi lại bằng `RPLAB_UPDATE_SNAPSHOTS=1`.
+- `logic_eval --provider agy_byom`, hoặc `--provider custom --base-url https://host/v1`, chạy bộ eval trên gateway miễn phí hoặc server tự host.
 - Kiểm tra giao diện bằng cách chạy `web/v4_app.py` với `RPLAB_DB` trỏ vào một DB nháp, rồi tự thao tác trong trình duyệt.
 - Mọi thay đổi về prompt hay model nên được so A/B trên lượt thật trước khi kết luận. Lấy prompt từ `traces` trên VPS và gửi lại cho model. Mỗi lần thử như vậy chỉ tốn vài phần nghìn đô.
 
@@ -293,7 +314,9 @@ py -3 -m rplab.pipeline.logic_eval --director   # cùng bộ đó, Logic kiêm �
 | --- | --- |
 | `docs/V4_MODERNIZATION_PLAN.md` | Kế hoạch V4 theo giai đoạn, các quyết định về giao diện, câu hỏi còn mở |
 | `docs/WORLD_SIMULATOR_V3_PLAN.md` | Thiết kế lõi mô phỏng: nhân chứng, trí nhớ, thời gian |
-| `docs/ARCHITECTURE_CURRENT.md` | Bản đồ module và vòng đời lượt (viết từ thời V3; vẫn đúng ở phần lõi) |
+| `docs/REFACTOR_PLAN.md` | Kế hoạch gộp V2/V3/V4 thành một kiến trúc (GĐ0–GĐ5), kèm tiến độ |
+| `docs/SANDBOX_PLAN.md` | Quan hệ nhân vật với nhân vật, thế giới không xoay quanh người chơi |
+| `docs/ARCHITECTURE_CURRENT.md` | Bản đồ module từ thời V3. Đã cũ; README là nguồn đúng |
 | `docs/ROLEPLAY_BEHAVIORAL_CORE.md` | Hành vi nhập vai cốt lõi mà engine phải giữ |
 | `docs/LORE_SCHEMA.md` | Định dạng lorebook `rplab-lore-1` |
 | `docs/DEPLOY_VPS.md` | Cài và vận hành trên VPS |
