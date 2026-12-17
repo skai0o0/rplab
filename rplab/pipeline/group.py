@@ -80,24 +80,15 @@ from .compiler import (
     state_text,
     transcript,
     v3_window_start,
-    writer_messages,
 )
 from .stage2_director import direct
 from .legacy_v2 import (
     _build_decision_trace,
     _detect_vibe_override,
-    ensure_v2_state,
     requests_everyone_reply,
-    apply_pre_render_updates,
-    apply_scene_summary,
-    arc_merge_messages,
     detect_comm_medium,
     detect_location_change,
     mentioned,
     recent_chain_speakers,
     resolve_addressees,
-    summary_due,
-    summary_messages,
-    summary_range,
-    update_state,
 )

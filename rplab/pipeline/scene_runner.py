@@ -17,15 +17,16 @@ import copy
 import json
 import time
 import uuid
-from pathlib import Path
 from typing import Any
 
-from rplab.pipeline import golden
+from rplab.pipeline import decision_rounds, golden, request_budget as rb
 from rplab.storage import db
 
 OUT_DIR = golden.ROOT / "data" / "baselines"
 USER_META = ("user_witnesses", "user_events", "user_channel_type", "user_channel_types", "user_delivery_state")
-COST_ROLES = ("logic", "decision", "writer", "embed", "gate", "translate")
+COST_ROLES = ("logic", "decision", "writer", "embed")
+# The per-turn request limit: Logic, Decision (its rounds) and Writer once each, no retries or fallbacks.
+BUDGET_OFF = {"fallback_enabled": False, "or_fallbacks": False}
 
 
 def _handler():
@@ -41,11 +42,18 @@ def _parse_value(raw: str) -> Any:
         return raw
 
 
-def _call(handler, req: dict) -> dict:
+def _call(handler, req: dict, *, budget: bool) -> dict:
     events: list[dict] = []
     t0 = time.time()
-    handler._group_turn(req, emit_callback=events.append)
-    out: dict = {"secs": round(time.time() - t0, 2)}
+    if budget:
+        rounds = decision_rounds.Planner(req.get("options") or {}).max_rounds
+        with rb.turn(decision_rounds=rounds) as b:
+            handler._group_turn(req, emit_callback=events.append)
+        report = b.report()
+    else:
+        handler._group_turn(req, emit_callback=events.append)
+        report = None
+    out: dict = {"secs": round(time.time() - t0, 2), "request_budget": report}
     for ev in events:
         kind = ev.get("type")
         if kind == "error":
@@ -71,7 +79,7 @@ def _record(res: dict, depth: int) -> dict:
         "secs": res.get("secs"),
         "cost": usage.get("cost"),
         "cost_breakdown": usage.get("cost_breakdown") or {},
-        "request_budget": usage.get("request_budget"),
+        "request_budget": res.get("request_budget"),
         "decision_rounds": vm.get("decision_rounds"),
         "stage1_source": vm.get("stage1_source"),
         "logic_error": vm.get("logic_error"),
@@ -83,8 +91,9 @@ def _record(res: dict, depth: int) -> dict:
     }
 
 
-def run_scene(handler, pack: dict, scene: dict, options: dict, *, three_request_mode: bool) -> dict:
-    state = golden.initial_state(pack, scene, three_request_mode=three_request_mode)
+def run_scene(handler, pack: dict, scene: dict, options: dict, *, budget: bool) -> dict:
+    state = golden.initial_state(pack, scene)
+    options = {**options, **BUDGET_OFF} if budget else options
     history: list[dict] = []
     chain_max = int(options.get("chain_max", 2) or 0)
     result = {"id": scene["id"], "title": scene.get("title"), "lines": []}
@@ -100,7 +109,7 @@ def run_scene(handler, pack: dict, scene: dict, options: dict, *, three_request_
                 "turn_source": "npc_chain" if depth else "user",
                 **({"force_speaker": force, "force_reason": reason} if force else {}),
             }
-            res = _call(handler, req)
+            res = _call(handler, req, budget=budget)
             entry["turns"].append(_record(res, depth))
             commit = res.get("commit")
             if res.get("error") or not commit:
@@ -174,7 +183,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--label", default=time.strftime("run-%Y%m%d-%H%M%S"))
     ap.add_argument("--scenes", default="", help="Comma-separated scene ids (default: all)")
     ap.add_argument("--set", action="append", default=[], metavar="KEY=VALUE", help="Override a group option")
-    ap.add_argument("--no-budget", action="store_true", help="Turn off the 3-request mode")
+    ap.add_argument("--no-budget", action="store_true", help="Run without the per-turn request limit (no role timings)")
     ap.add_argument("--golden", default=str(golden.DEFAULT_GOLDEN))
     args = ap.parse_args(argv)
 
@@ -191,12 +200,12 @@ def main(argv: list[str] | None = None) -> int:
     results = []
     for scene in scenes:
         print(f"[{scene['id']}] {scene.get('title')}", flush=True)
-        results.append(run_scene(handler, pack, scene, options, three_request_mode=not args.no_budget))
+        results.append(run_scene(handler, pack, scene, options, budget=not args.no_budget))
     report = {
         "label": args.label,
         "created": time.strftime("%Y-%m-%d %H:%M:%S"),
         "options": {k: v for k, v in options.items() if "key" not in k.lower()},
-        "three_request_mode": not args.no_budget,
+        "request_budget": not args.no_budget,
         "summary": summarize_run(results),
         "scenes": results,
     }

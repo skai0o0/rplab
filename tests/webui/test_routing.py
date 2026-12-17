@@ -2,7 +2,7 @@ import copy
 import json
 import unittest
 from pathlib import Path
-from tests.webui.test_group_turn_commit import server
+from web import server
 
 group = server.group
 rpformat = server.rpformat
@@ -56,13 +56,6 @@ class RoutingTests(unittest.TestCase):
         self.assertEqual(result["speaker"], b)
         self.assertIn(a, result["owed"])
 
-    def test_presence_missing_answer_does_not_remove_and_owed_is_prioritized(self):
-        a, b = self.ids[:2]
-        history = [{"speaker": "user", "content": "Chào"}, {"speaker": a, "content": "Chào"}]
-        state, info = group.update_state("", "", "", self.pack, copy.deepcopy(self.state), history, owed=[b], decision_provider=FakeDecision())
-        self.assertEqual(state["entities"][b]["location_id"], self.place)
-        self.assertEqual(info["next_speaker"], b)
-
     def test_without_mention_resolver_does_not_invent_address(self):
         self.assertEqual(group.resolve_addressees(self.pack, "Chào mọi người")["mentioned"], [])
 
@@ -102,16 +95,6 @@ class RoutingTests(unittest.TestCase):
         result, _ = self.direct("Mọi người ơi, mỗi người cho ý kiến nhé?", channel_override="dm_text")
         self.assertEqual(result["owed"], [])
 
-    def test_at_mention_does_not_move_absent_character(self):
-        a = self.ids[0]
-        self.state["entities"][a]["location_id"] = "elsewhere"
-        self.state["active_channel"]["participants"].remove(a)
-        result, _ = self.direct(f"@{a} ơi, giúp mình nhé", {"speaker": {"choice": a, "confidence": 1}, f"xuat_hien__{a}": {"noul": 1}})
-        self.assertNotEqual(result["speaker"], a)
-        self.assertNotIn(a, result["seen_physical"])
-        state, _ = group.apply_pre_render_updates("", "", self.pack, copy.deepcopy(self.state), [{"speaker": "user", "content": f"@{a} ơi"}], result)
-        self.assertEqual(state["entities"][a]["location_id"], "elsewhere")
-
     def test_hyphenated_id_tag(self):
         a = self.ids[0]
         char = self.pack["characters"].pop(a)
@@ -122,4 +105,3 @@ class RoutingTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-

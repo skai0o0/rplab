@@ -94,8 +94,6 @@ def scoped_state_for_viewers(pack: dict, state: dict, viewers: list[str] | tuple
     snapshot["story_arc"] = ""
     snapshot["recent_scenes"] = []
     snapshot["summarized_upto"] = int(snapshot.get("summarized_upto") or 0)
-    snapshot["tom_tat"] = ""
-    snapshot["tom_tat_upto"] = 0
     snapshot["scene_capsules"] = [
         cap for cap in (snapshot.get("scene_capsules") or [])
         if isinstance(cap, dict)
@@ -136,8 +134,6 @@ def scoped_state_for_viewers(pack: dict, state: dict, viewers: list[str] | tuple
     ))
     if eff["channel_type"] != "in_person" and not all_colocated:
         snapshot["_v3_remote_projection"] = True
-        snapshot["dia_diem"] = ""
-        snapshot["co_mat"] = []
         snapshot["locations"] = {}
         for entity in (snapshot.get("entities") or {}).values():
             if isinstance(entity, dict):
@@ -147,18 +143,11 @@ def scoped_state_for_viewers(pack: dict, state: dict, viewers: list[str] | tuple
     return snapshot
 
 
-def sync_legacy_fields(pack: dict, state: dict) -> dict:
-    """Keep V2 convenience fields (`dia_diem`, `co_mat`, `im_lang`) synchronized."""
+def sync_in_person_channel(pack: dict, state: dict) -> dict:
+    """A face-to-face channel holds the player and everyone now standing with them."""
     entities = state.get("entities") or {}
     user_loc = (entities.get("user") or {}).get("location_id")
-    state["dia_diem"] = user_loc or ""
     present = presence.co_located_npcs(pack, state, user_loc)
-    state["co_mat"] = list(present)
-    state["im_lang"] = {
-        cid: int((entities.get(cid) or {}).get("silence_turns") or 0)
-        for cid in (pack.get("characters") or {})
-        if cid in entities
-    }
     ch = state.setdefault("active_channel", {"channel_type": "in_person", "participants": ["user"] + present})
     if ch.get("channel_type", "in_person") == "in_person":
         ch["participants"] = ["user"] + present
@@ -170,8 +159,7 @@ def make_embedder(key: str, options: dict | None, *, db_path: str | None = None)
     if opts.get("rag_embedding_enabled") is False:
         return None
     embed_model = (opts.get("embed_model") or "").strip() or DEFAULT_EMBED_MODEL
-    embed_key = (opts.get("embed_api_key") or "").strip() or (key or "").strip()
-    return OpenRouterEmbedder(api_key=embed_key, model=embed_model, db_path=db_path)
+    return OpenRouterEmbedder(api_key=(key or "").strip(), model=embed_model, db_path=db_path)
 
 
 _BACKGROUND: list[threading.Thread] = []
@@ -771,7 +759,6 @@ def route_v3_turn(
     *,
     source: str = "user",
     channel_override: str = "auto",
-    mode: str = "single",
     force: str | None = None,
     new_user_turn: bool = False,
     options: dict | None = None,
@@ -1163,7 +1150,6 @@ def route_v3_turn(
 
     decision = {
         "turn_source": source,
-        "group_mode": "single",
         "channel_type": st["active_channel"]["channel_type"],
         "speaker": speaker,
         "speaker_name": _name(pack, speaker),
@@ -1203,7 +1189,7 @@ def route_v3_turn(
             "clock_after": stage1.get("clock_after") or copy.deepcopy(st.get("clock")),
         },
     }
-    st = sync_legacy_fields(pack, st)
+    st = sync_in_person_channel(pack, st)
     return decision, st, total_cost
 
 
@@ -1246,7 +1232,7 @@ def commit_v3_npc_reply(
             "reaction_action": "silent",
             "v3_meta": decision.get("v3_meta"),
         }
-        return turn_result, sync_legacy_fields(pack, st)
+        return turn_result, sync_in_person_channel(pack, st)
 
     # A scripted call or text is delivered to its other end by the engine, not guessed from the prose.
     # A face-to-face step still tells who the beat is for, should the writer make it a whisper.
@@ -1382,7 +1368,7 @@ def commit_v3_npc_reply(
         )
     if applied_post_moves:
         st["interaction_frame"] = continuity.get_active_frame(pack, st)
-        sync_legacy_fields(pack, st)
+        sync_in_person_channel(pack, st)
 
     # Embed new episodic events into SQLite cache once at commit time (if embedder active)
     if embedder is not None and session_id:
@@ -1464,4 +1450,4 @@ def commit_v3_npc_reply(
         decision["v3_meta"]["causality"] = causality.check_state(
             pack, st, clock_before=(decision["v3_meta"].get("clock_before") or None),
         )
-    return turn_result, sync_legacy_fields(pack, st)
+    return turn_result, sync_in_person_channel(pack, st)

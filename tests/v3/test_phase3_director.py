@@ -113,7 +113,7 @@ class DirectorEndpointTests(unittest.TestCase):
             self.addCleanup(p.stop)
         server.db.init_db(db_path)
         pack, _ = golden.load_golden()
-        created = self._post("/api/group/simulation/create", {"pack": pack, "three_request_mode": True})
+        created = self._post("/api/group/simulation/create", {"pack": pack})
         self.sid = created["body"]["session_id"]
         self.state = created["body"]["state"]
 

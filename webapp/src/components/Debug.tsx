@@ -31,7 +31,7 @@ export function cacheLine(u: any): string {
 }
 export const PREFIX_LABEL: Record<string, string> = { hit: 'giữ nguyên', miss: 'đã đổi', first: 'lượt đầu' };
 
-/** Total cost of one turn: the writer's bill plus routing, decision, embedding, gate and translation. */
+/** Total cost of one turn: the writer's bill plus Logic, Decision and embedding. */
 export function turnCost(m: Message): number | null {
   const u = m.usage as any;
   if (!u) return null;
@@ -81,7 +81,7 @@ export function DirectionView({ pack, direction, locs }: { pack: Pack | null; di
   );
 }
 
-const PARTS: [string, string][] = [['logic', 'Logic'], ['decision', 'Decision'], ['embed', 'Embedding'], ['writer', 'Writer'], ['gate', 'Gate'], ['translate', 'Dịch']];
+const PARTS: [string, string][] = [['logic', 'Logic'], ['decision', 'Decision'], ['embed', 'Embedding'], ['writer', 'Writer']];
 
 /**
  * Everything the engine decided for one turn, read from the message itself (the same fields the
@@ -101,10 +101,8 @@ export function DebugPanel({ pack, msg, steps, live }: { pack: Pack | null; msg:
     decision: vm.models?.decision || '',
     embed: vm.embedding?.model || u.embedding?.model || '',
     writer: wr.active_model ? `${wr.active_provider ? wr.active_provider + '/' : ''}${wr.active_model}` : '',
-    gate: m.judge?.model || '',
-    translate: m.translation?.model || '',
   };
-  const partCost = (k: string) => cb[k] ?? vcost[k] ?? (k === 'translate' ? m.translation?.cost : undefined);
+  const partCost = (k: string) => cb[k] ?? vcost[k];
   const total = turnCost(m);
   const responder = vm.responder || {};
   const cands: any[] = vm.candidates_debug || [];

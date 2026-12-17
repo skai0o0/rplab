@@ -117,7 +117,7 @@ export function CastDashboard({ pack, state, sessionId, onPack }: {
   const here = new Set(presentHere(pack, state));
   const ids = castIds(pack).sort((a, b) => Number(here.has(b)) - Number(here.has(a)));
   const edges = st.relationships?.edges || (pack as any).relationships?.edges || {};
-  const tension = Math.max(0, Math.min(4, Number(st.tension ?? st.do_cang ?? 1) || 0));
+  const tension = Math.max(0, Math.min(4, Number(st.tension ?? 1) || 0));
   const vibe = st.scene_vibe ? VIBE[st.scene_vibe] || st.scene_vibe : '';
 
   return (

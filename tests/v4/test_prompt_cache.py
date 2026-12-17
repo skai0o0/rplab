@@ -8,6 +8,7 @@ import unittest
 from rplab import schemas as rpformat
 from rplab.pipeline import golden, group, orchestrator
 from rplab.pipeline.compiler import V3_WINDOW_MAX, V3_WINDOW_MIN, v3_window_start
+from rplab.world.state import new_state
 
 
 def common_prefix(a: str, b: str) -> int:
@@ -27,8 +28,7 @@ class PromptCacheTests(unittest.TestCase):
 
     def test_next_turn_only_appends_to_the_conversation_block(self):
         pack, _ = golden.load_golden()
-        state = group.ensure_v2_state(pack, rpformat.bootstrap_session(pack))
-        state["simulation_enabled"] = True
+        state = new_state(pack)
         hist = []
         for i in range(17):
             sp = "user" if i % 2 == 0 else "vy"

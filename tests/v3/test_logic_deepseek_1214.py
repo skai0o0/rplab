@@ -35,7 +35,7 @@ class DeepSeekLogicCallTest(unittest.TestCase):
 class CandidatePinningTest(unittest.TestCase):
     def setUp(self):
         self.pack = benchmark._k25_pack()
-        self.state = ensure_v3_state(self.pack, {"simulation_enabled": True})
+        self.state = ensure_v3_state(self.pack, {})
 
     def _triggers(self, text):
         _, _, trig = stage1_logic.retrieve_candidates(self.pack, self.state, text)

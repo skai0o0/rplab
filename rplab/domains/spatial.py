@@ -428,7 +428,7 @@ def candidate_locations(locations, current_loc_id, limit=8):
         return {"stay": "Ở nguyên vị trí hiện tại", "new_place": "Địa điểm mới phát sinh ngoài bản đồ"}
     cur = locations.get(current_loc_id) or {}
     cur_name = cur.get("name") or current_loc_id
-    out = {"stay": f"Ở nguyên tại {cur_name}"}
+    out = {"stay": f"Ở nguyên tại {cur_name}" if cur_name else "Ở nguyên vị trí hiện tại"}
     added = []
     parent_id = cur.get("parent")
     # 1. Node cha

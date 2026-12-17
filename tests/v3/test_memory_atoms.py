@@ -72,7 +72,7 @@ class AtomJobAndStorageTests(unittest.TestCase):
         self.tmp = tempfile.mkdtemp()
         self.db_path = os.path.join(self.tmp, "t.db")
         self.pack = make_k25_pack()
-        self.state = ensure_v3_state(self.pack, {"simulation_enabled": True})
+        self.state = ensure_v3_state(self.pack, {})
         self.history = [_mixed_user_msg(), {
             "turn_id": 2, "speaker": ANH, "content": "Ừ, nhớ đấy nhé.", "witnesses": ["user", ANH],
         }]
@@ -137,7 +137,7 @@ class AtomJobAndStorageTests(unittest.TestCase):
 class RetrievalTests(unittest.TestCase):
     def setUp(self):
         self.pack = make_k25_pack()
-        self.state = ensure_v3_state(self.pack, {"simulation_enabled": True})
+        self.state = ensure_v3_state(self.pack, {})
         self.state["clock"] = dict(CLOCK)
         msg = _mixed_user_msg()
         units = atom_lib.message_units(msg)
@@ -175,7 +175,7 @@ class PipelineAtomTests(unittest.TestCase):
 
     def test_stored_atom_reaches_the_npc_reaction_profile(self):
         pack = make_k25_pack()
-        state = ensure_v3_state(pack, {"simulation_enabled": True})
+        state = ensure_v3_state(pack, {})
         history = [_mixed_user_msg()]
         for t in range(2, 8):
             history.append({"turn_id": t, "speaker": "user", "content": f"Chuyện phiếm số {t}.", "witnesses": ROOM})

@@ -5,8 +5,8 @@ import json
 import urllib.error
 import urllib.request
 
-from rplab.providers import decisions, llm
-from rplab.storage import vault, vault_ctx
+from rplab.providers import decisions, endpoints, llm
+from rplab.storage import settings, vault, vault_ctx
 
 SSE = (
     'data: {"choices":[{"delta":{"reasoning_content":"nghĩ "},"index":0}]}\n\n'
@@ -74,10 +74,15 @@ def test_writer_stream_uses_the_vault_key_and_names_the_provider():
     assert usage["provider"] == "custom" and usage["completion_tokens"] == 95
 
 
-def test_the_vault_key_wins_over_a_key_left_in_the_settings():
+def test_settings_and_turn_options_never_carry_a_key():
     """The old settings page saved its own key; a stale one sent instead of the vault's got 401."""
-    assert llm.custom_api_key({"api_key": "old-page"}, _env({"CUSTOM_API_KEY": "vault"})) == "vault"
-    assert llm.custom_api_key({"api_key": "old-page"}, _env({})) == "old-page"
+    old = {"provider": "custom", "api_key": "old-page", "extract_api_key": "lk", "embed_api_key": "ek",
+           "fallback_api_key": "fk", "translate_enabled": True, "judge_model": "x", "model": "m"}
+    clean, keys = settings.migrate_settings(old)
+    assert clean == {"provider": "custom", "model": "m", "settings_version": settings.SETTINGS_VERSION}
+    assert keys == {"LOGIC_API_KEY": "lk", "CUSTOM_API_KEY": "old-page"}
+    assert settings.strip_secrets(old) == {"provider": "custom", "translate_enabled": True, "judge_model": "x", "model": "m"}
+    assert settings.is_current(clean) and not settings.is_current(old)
 
 
 def test_writer_with_a_stale_settings_key_sends_the_vault_key():
@@ -217,7 +222,7 @@ def _answer(content, finish="stop"):
 def test_logic_asks_for_json_with_thinking_on_and_the_vault_key(monkeypatch):
     sent, post = _fake_post([_answer('{"intent":"talk"}')])
     monkeypatch.setattr(decisions, "_custom_chat", post)
-    spec = {"provider": "custom", "model": "g", "base_url": "https://x.test/v1", "api_key": "", "custom_api_key": "ck", "reasoning": "medium"}
+    spec = {"provider": "custom", "model": "g", "base_url": "https://x.test/v1", "key": "ck", "reasoning": "medium"}
     parsed, cost = decisions.extract_json("", spec, "sys", "usr")
     assert parsed == {"intent": "talk"} and cost == 0.0
     body = sent[0]["body"]
@@ -267,45 +272,45 @@ def test_logic_thinking_past_the_ceiling_is_asked_again_without_thinking(monkeyp
 
 
 def test_logic_on_the_writers_server_needs_no_second_url_or_key():
+    keys = _env({"CUSTOM_API_KEY": "wk"})
     _, spec = decisions.decision_models({
-        "provider": "custom", "model": "gemma", "base_url": "https://x.test/v1", "api_key": "wk",
+        "provider": "custom", "model": "gemma", "base_url": "https://x.test/v1",
         "extract_provider": "custom", "extract_model": "",
-    })
-    assert spec["base_url"] == "https://x.test/v1" and spec["api_key"] == "wk" and spec["model"] == "gemma"
-    assert spec["own_api_key"] == ""
+    }, keys)
+    assert spec["base_url"] == "https://x.test/v1" and spec["key"] == "wk" and spec["model"] == "gemma"
     _, own = decisions.decision_models({
         "provider": "venice", "base_url": "https://writer.test/v1",
         "extract_provider": "custom", "extract_model": "m", "extract_base_url": "https://logic.test/v1",
-    })
-    assert own["base_url"] == "https://logic.test/v1" and own["api_key"] == ""
-    _, other = decisions.decision_models({
-        "provider": "custom", "base_url": "https://writer.test/v1", "api_key": "wk",
-        "extract_provider": "custom", "extract_model": "m", "extract_base_url": "https://logic.test/v1",
-    })
-    assert other["base_url"] == "https://logic.test/v1" and other["api_key"] == ""
+    }, keys)
+    assert own["base_url"] == "https://logic.test/v1" and own["key"] == "wk"
     _, typed = decisions.decision_models({
         "provider": "custom", "base_url": "https://writer.test/v1",
-        "extract_provider": "custom", "extract_base_url": "https://logic.test/v1", "extract_api_key": "lk",
-    })
-    assert typed["own_api_key"] == "lk"
+        "extract_provider": "custom", "extract_base_url": "https://logic.test/v1",
+    }, _env({"CUSTOM_API_KEY": "wk", "LOGIC_API_KEY": "lk"}))
+    assert typed["base_url"] == "https://logic.test/v1" and typed["key"] == "lk"
 
 
-def test_logic_key_order_own_server_then_vault_then_settings(monkeypatch):
-    def key_sent(spec):
+def test_logic_key_order_own_server_then_the_providers_key(monkeypatch):
+    def key_sent(options, keys):
         sent, post = _fake_post([_answer('{"a":1}')])
         monkeypatch.setattr(decisions, "_custom_chat", post)
-        decisions.extract_json("", {"provider": "custom", "model": "g", "base_url": "https://x.test/v1", **spec}, "sys", "usr")
+        _, spec = decisions.decision_models({"provider": "custom", "base_url": "https://w.test/v1", "extract_provider": "custom",
+                                             "extract_model": "g", **options}, _env(keys))
+        decisions.extract_json("", spec, "sys", "usr")
         return sent[0]["headers"].get("Authorization")
 
-    assert key_sent({"api_key": "stale", "custom_api_key": "vault"}) == "Bearer vault"
-    assert key_sent({"api_key": "stale", "custom_api_key": "vault", "own_api_key": "own"}) == "Bearer own"
-    assert key_sent({"api_key": "saved", "custom_api_key": ""}) == "Bearer saved"
+    own = {"extract_base_url": "https://logic.test/v1"}
+    assert key_sent({}, {"CUSTOM_API_KEY": "vault", "LOGIC_API_KEY": "own"}) == "Bearer vault"
+    assert key_sent(own, {"CUSTOM_API_KEY": "vault", "LOGIC_API_KEY": "own"}) == "Bearer own"
+    assert key_sent(own, {"CUSTOM_API_KEY": "vault"}) == "Bearer vault"
+    assert key_sent(own, {}) is None
 
 
 # ---- vault --------------------------------------------------------------------------------
 def test_vault_keeps_the_custom_key_and_serves_it_to_the_provider():
-    assert "CUSTOM_API_KEY" in vault.SECRET_NAMES
+    assert {"CUSTOM_API_KEY", "LOGIC_API_KEY"} <= set(vault.SECRET_NAMES)
     assert vault.SECRET_NAMES is vault_ctx.SECRET_NAMES
     with vault_ctx.use({"id": "v_x", "name": "friend", "owner": False, "keys": {"CUSTOM_API_KEY": "ck-friend"}}):
-        assert llm.custom_api_key(None) == "ck-friend"
-        assert llm._attach_extract_env({"provider": "custom"})["custom_api_key"] == "ck-friend"
+        assert endpoints.provider_key("custom") == "ck-friend"
+        assert endpoints.logic_endpoint({"extract_provider": "custom", "extract_base_url": "https://l.test/v1"})["key"] == "ck-friend"
+        assert endpoints.provider_key("venice") == ""  # a friend's vault never falls back to the owner's .env

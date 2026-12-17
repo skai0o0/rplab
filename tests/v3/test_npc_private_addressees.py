@@ -21,7 +21,7 @@ def _public(pack, state):
 class NpcPrivateAddressees(unittest.TestCase):
     def setUp(self):
         self.pack = make_k25_pack()
-        self.state = presence.ensure_v3_state(self.pack, {"simulation_enabled": True})
+        self.state = presence.ensure_v3_state(self.pack, {})
 
     def event(self, speaker, text, frame=None):
         evs = build_npc_reply_events(self.pack, self.state, speaker, text, frame or _public(self.pack, self.state))
@@ -87,7 +87,7 @@ class NpcSideConversation(unittest.TestCase):
 
     def setUp(self):
         self.pack = make_k25_pack()
-        self.state = presence.ensure_v3_state(self.pack, {"simulation_enabled": True})
+        self.state = presence.ensure_v3_state(self.pack, {})
         self.history = [{"turn_id": 1, "speaker": "user", "content": '"Mọi người ăn gì chưa?"'}]
 
     def say(self, speaker, text):

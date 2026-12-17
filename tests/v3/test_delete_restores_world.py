@@ -26,7 +26,7 @@ class DeleteRestoresWorldTest(unittest.TestCase):
             p.start()
             self.addCleanup(p.stop)
         db.init_db(db.DB_PATH)
-        created = self._post("/api/group/simulation/create", {"pack": make_k25_pack(), "three_request_mode": True})
+        created = self._post("/api/group/simulation/create", {"pack": make_k25_pack()})
         self.sid = created["body"]["session_id"]
 
     def _post(self, path, payload):
@@ -82,6 +82,29 @@ class DeleteRestoresWorldTest(unittest.TestCase):
         res = self._delete(1)
         self.assertFalse(res["body"]["state_restored"])
         self.assertEqual(db.get_session(self.sid)["state"]["scene_vibe"], "conflict")
+
+    def test_a_snapshot_saved_in_the_old_shape_still_walks_back(self):
+        """Snapshots from before state_version 1 carry the mirrored keys and the old flags."""
+        import zlib
+
+        self._turn("awkward", user_input="*Tôi ngồi xuống.*")
+        self._turn("intimate")
+        key = db.get_session(self.sid)["history"][2]["snapshot_id"]
+        with db._db() as conn:
+            payload = json.loads(zlib.decompress(conn.execute(
+                "SELECT payload FROM turn_snapshots WHERE snapshot_id=?", (key,)).fetchone()[0]))
+            payload.pop("state_version", None)
+            payload.update(simulation_enabled=True, engine_version="v3", three_request_mode=True,
+                           dia_diem="?", co_mat=["ghost"], im_lang={}, tom_tat="old")
+            conn.execute("UPDATE turn_snapshots SET payload=? WHERE snapshot_id=?",
+                         (zlib.compress(json.dumps(payload).encode()), key))
+        res = self._delete(2)
+        self.assertTrue(res["body"]["state_restored"])
+        state = db.get_session(self.sid)["state"]
+        self.assertEqual(state["scene_vibe"], "awkward")
+        self.assertEqual(state["state_version"], 1)
+        for old in ("simulation_enabled", "engine_version", "three_request_mode", "dia_diem", "co_mat", "im_lang", "tom_tat"):
+            self.assertNotIn(old, state)
 
 
 if __name__ == "__main__":

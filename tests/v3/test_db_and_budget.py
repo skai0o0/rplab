@@ -1,3 +1,4 @@
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -13,7 +14,7 @@ class DbAndBudgetTests(unittest.TestCase):
             db.init_db(db_path)
 
             pack = {"id": "w1", "meta": {"name": "Test"}}
-            state = {"simulation_enabled": True, "simulation_revision": 0}
+            state = {"simulation_revision": 0}
             history = [{"turn_id": 1, "speaker": "user", "content": "Chào Bình", "events": [{"actor_id": "user", "kind": "speech", "text": "Chào Bình"}]}]
             db.upsert_session("sess1", "group", "Test", pack, state, history, db_path=db_path)
 
@@ -72,72 +73,43 @@ class DbAndBudgetTests(unittest.TestCase):
             self.assertEqual(report["embedding_calls"], 1)
             self.assertEqual(report["embedding_tokens"], 32)
 
-    def test_upsert_session_allows_v2_to_v3_upgrade_and_revision_increments(self):
+    def test_group_sessions_carry_a_revision_and_old_saves_migrate_on_read(self):
         with tempfile.TemporaryDirectory() as tmp:
             db_path = str(Path(tmp) / "upgrade.db")
             db.init_db(db_path)
             pack = {"id": "k25", "meta": {"name": "K25"}}
             history = [{"turn_id": 1, "speaker": "user", "content": "Chào mọi người"}]
-
-            # 1. Legacy V2 save (no simulation_enabled)
-            r_v2 = db.upsert_session("sess_v2", "group", "K25", pack, {"dia_diem": "phong_302"}, history, db_path=db_path)
-            self.assertTrue(r_v2["ok"])
-            self.assertNotIn("simulation_revision", r_v2)
-
-            # 2. In-place V2 -> V3 upgrade (even without prior simulation_revision)
-            r_v3_1 = db.upsert_session(
-                "sess_v2",
-                "group",
-                "K25",
-                pack,
-                {"dia_diem": "phong_302", "simulation_enabled": True, "engine_version": "v3"},
-                history,
-                db_path=db_path,
-            )
-            self.assertTrue(r_v3_1["ok"])
-            self.assertEqual(r_v3_1["simulation_revision"], 0)
-
-            # 3. Subsequent V3 save using returned revision increments cleanly
-            r_v3_2 = db.upsert_session(
-                "sess_v2",
-                "group",
-                "K25",
-                pack,
-                {
-                    "dia_diem": "phong_302",
-                    "simulation_enabled": True,
-                    "engine_version": "v3",
-                    "simulation_revision": r_v3_1["simulation_revision"],
-                },
-                history + [{"turn_id": 2, "speaker": "kim_ngan", "content": "Chào"}],
-                db_path=db_path,
-            )
-            self.assertEqual(r_v3_2["simulation_revision"], 1)
-
-            # 4. Stale revision still rejected cleanly
-            with self.assertRaises(ValueError):
-                db.upsert_session(
-                    "sess_v2",
-                    "group",
-                    "K25",
-                    pack,
-                    {"simulation_enabled": True, "simulation_revision": 0},
-                    history,
-                    db_path=db_path,
+            legacy = {
+                "clock": {"mode": "calendar", "year": 2026, "month": 10, "day": 17, "hour": 9, "minute": 0},
+                "entities": {"user": {"location_id": "phong_302"}},
+                "dia_diem": "phong_302", "co_mat": [], "tom_tat": "x",
+                "simulation_enabled": True, "engine_version": "v3", "three_request_mode": True,
+            }
+            # A save from before the state had a version, written as the old server stored it.
+            with db._db(db_path) as conn:
+                conn.execute(
+                    "INSERT INTO sessions (id, mode, title, pack_json, state_json, history_json, turn_count, created_at, updated_at)"
+                    " VALUES (?, 'group', 'K25', ?, ?, ?, 1, 0, 0)",
+                    ("old", json.dumps(pack), json.dumps(legacy), json.dumps(history)),
                 )
+            loaded = db.get_session("old", db_path=db_path)["state"]
+            self.assertEqual(loaded["state_version"], 1)
+            self.assertEqual(loaded["simulation_revision"], 0)
+            for key in ("dia_diem", "co_mat", "tom_tat", "simulation_enabled", "engine_version", "three_request_mode"):
+                self.assertNotIn(key, loaded)
+            self.assertEqual(loaded["entities"]["user"]["location_id"], "phong_302")
 
-            # 5. Explicit downgrade back to V2 succeeds
-            r_back = db.upsert_session(
-                "sess_v2",
-                "group",
-                "K25",
-                pack,
-                {"dia_diem": "phong_302", "simulation_enabled": False, "engine_version": "v2"},
-                history,
-                db_path=db_path,
-            )
-            self.assertTrue(r_back["ok"])
+            # The next save checks and moves its revision like any other session.
+            saved = db.upsert_session("old", "group", "K25", pack, loaded, history, db_path=db_path)
+            self.assertEqual(saved["simulation_revision"], 1)
+            with self.assertRaises(ValueError):
+                db.upsert_session("old", "group", "K25", pack, loaded, history, db_path=db_path)
 
+            # A new group session starts at revision 0 even when the client sends none.
+            fresh = db.upsert_session("new", "group", "K25", pack, {"x": 1}, history, db_path=db_path)
+            self.assertEqual(fresh["simulation_revision"], 0)
+            with self.assertRaises(ValueError):
+                db.upsert_session("other", "group", "K25", pack, {"simulation_revision": 3}, history, db_path=db_path)
 
 if __name__ == "__main__":
     unittest.main()

@@ -69,7 +69,7 @@ from .world import (
     bootstrap_session,
     build_single_world_pack,
     load_world,
+    fill_session,
     minors_present,
-    sync_legacy_state,
     upgrade_world_v1_to_v2,
 )

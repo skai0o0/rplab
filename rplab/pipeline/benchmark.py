@@ -157,7 +157,7 @@ def run_suite(
 
     # 1. K25 5-turn Whisper Continuity + Witnessed Arrival
     pack = _k25_pack()
-    state = ensure_v3_state(pack, {"simulation_enabled": True, "three_request_mode": True})
+    state = ensure_v3_state(pack, {})
     history: list[dict] = []
 
     with rb.turn(limit=3) as b1:
@@ -200,7 +200,7 @@ def run_suite(
     })
 
     # 2. Dynamic Spatial Expansion
-    st_sp = ensure_v3_state(_k25_pack(), {"simulation_enabled": True})
+    st_sp = ensure_v3_state(_k25_pack(), {})
     def dyn_extract(sp, ut):
         return {
             "continuity_action": "exit_to_default",
@@ -238,7 +238,7 @@ def run_suite(
     })
 
     # 4. Intimate Secluded NSFW Pass-Through
-    st_nsfw = ensure_v3_state(_k25_pack(), {"simulation_enabled": True})
+    st_nsfw = ensure_v3_state(_k25_pack(), {})
     st_nsfw["entities"]["kim_ngan"]["location_id"] = "hanh_lang_3"
     st_nsfw["entities"]["nguyen_thanh_binh"]["location_id"] = "hanh_lang_3"
     nsfw_text = '*Tôi chốt cửa phòng 302 kéo rèm lại, ép Ánh sát tường hôn sâu.*'
@@ -257,7 +257,7 @@ def run_suite(
 
     # 5. Living World Clock Equivalence (+180m vs 12x15m)
     p_lw = _k25_pack()
-    st_jump = ensure_v3_state(p_lw, {"simulation_enabled": True, "clock": {"mode": "calendar", "year": 2026, "month": 10, "day": 17, "hour": 11, "minute": 0}})
+    st_jump = ensure_v3_state(p_lw, {"clock": {"mode": "calendar", "year": 2026, "month": 10, "day": 17, "hour": 11, "minute": 0}})
     ensure_living_world(st_jump)["enabled"] = True
     st_step = copy.deepcopy(st_jump)
 
@@ -282,7 +282,7 @@ def run_suite(
 
     # 6. Responder Role Pool & Conditional Handoff (Observed Dyad + Private Directive -> Public Act)
     p_resp = _k25_pack()
-    st_resp = ensure_v3_state(p_resp, {"simulation_enabled": True})
+    st_resp = ensure_v3_state(p_resp, {})
     st_resp["entities"]["nguyen_minh_hien"]["location_id"] = "phong_302"
     st_resp["entities"]["nguyen_minh_hien"]["presence_mode"] = "present"
     h_dyad = [{"turn_id": 1, "speaker": "user", "content": "Tôi nhìn sang Hiển đang đưa nước cho Ngân."}]

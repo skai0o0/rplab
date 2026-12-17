@@ -26,7 +26,7 @@ export type SimState = {
   clock?: Clock;
   entities?: Record<string, Entity>;
   locations?: Record<string, Location>;
-  simulation_enabled?: boolean;
+  state_version?: number;
   simulation_revision?: number;
   director_muted?: string[];
   [key: string]: unknown;

@@ -20,7 +20,7 @@ from rplab.domains.pronouns import (
 )
 from rplab.domains.living_world import SCHEDULE_SLOTS
 from rplab.domains.spatial import location_breadcrumb, location_tags
-from rplab.domains.time_engine import WEEKDAYS_VI, format_clock
+from rplab.domains.time_engine import WEEKDAYS_VI
 from .cards import (
     FormatError,
     _auto_keywords,
@@ -585,17 +585,16 @@ def bootstrap_session(pack):
         "story_arc": "",
         "summarized_upto": 0,
         "owed": [],
-        "summary_sync": {"pending": False, "last_job_id": None},
     }
-    return sync_legacy_state(pack, state)
+    return fill_session(pack, state)
 
 
-def sync_legacy_state(pack, state):
-    """Dong bo cac truong tien ich / tuong thich nguoc tu Session State v2."""
+def fill_session(pack, state):
+    """Every cast member has an entity and every pair a relationship edge (new cast members included)."""
     s = dict(state)
     entities = dict(s.get("entities") or {})
     locs = s.get("locations") or pack.get("locations") or {}
-    user_loc = (entities.get("user") or {}).get("location_id") or s.get("dia_diem") or next(iter(locs or {"?": {}}))
+    user_loc = (entities.get("user") or {}).get("location_id") or next(iter(locs or {"?": {}}))
     cast_ids = []
     fallback_other = next((k for k in locs if k != user_loc), user_loc)
     for c in pack.get("cast") or []:
@@ -636,27 +635,13 @@ def sync_legacy_state(pack, state):
                     row[t_id] = _resolve_sparse_edge(pack, raw_edges, s_id, t_id)
                 elif t_id in (raw_edges.get(s_id) or {}) and row[t_id] == _resolve_sparse_edge(pack, {}, s_id, t_id):
                     row[t_id] = _resolve_sparse_edge(pack, raw_edges, s_id, t_id)
-    co_mat = [cid for cid in cast_ids if (entities.get(cid) or {}).get("location_id") == user_loc]
-    s["dia_diem"] = user_loc
-    s["thoi_gian"] = format_clock(s.get("clock")) if isinstance(s.get("clock"), dict) else str(s.get("thoi_gian", "?"))
-    s["co_mat"] = co_mat
-    s["do_cang"] = int(s.get("tension", s.get("do_cang", 1)))
-    s["im_lang"] = {cid: int((entities.get(cid) or {}).get("silence_turns", 0)) for cid in co_mat}
-    s["cho_tra_loi"] = list(s.get("owed") or s.get("cho_tra_loi") or [])
-    s["tom_tat_upto"] = int(s.get("summarized_upto", s.get("tom_tat_upto", 0)))
-    arc = (s.get("story_arc") or "").strip()
-    scenes = s.get("recent_scenes") or []
-    parts = ([f"[ĐẠI CƯƠNG CỐT TRUYỆN]\n{arc}"] if arc else []) + [
-        (sc if isinstance(sc, str) else sc.get("text", "")) for sc in scenes
-    ]
-    s["tom_tat"] = "\n\n".join(p for p in parts if p)
     return s
 
 
 
 def minors_present(pack, state):
     chars = pack.get("characters") or {}
-    present = state.get("co_mat") or co_located_npcs(pack, state)
+    present = co_located_npcs(pack, state)
     out = []
     for cid in present:
         c = chars.get(cid)

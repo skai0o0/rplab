@@ -37,7 +37,7 @@ from rplab.epistemic.projection import (
     sanitize_legacy_history_witnesses,
     select_responder,
 )
-from rplab.pipeline import benchmark, group, judge, orchestrator as turn_pipeline, request_budget, stage1_logic, stage2_responder as responder, v3_pipeline as pipeline
+from rplab.pipeline import benchmark, group, orchestrator as turn_pipeline, pronoun_fix, request_budget, stage1_logic, stage2_responder as responder, v3_pipeline as pipeline
 from rplab.pipeline.stage1_logic import (
     STAGE1_SYSTEM_PROMPT,
     advance_clock,
@@ -50,7 +50,6 @@ from rplab.pipeline.v3_pipeline import (
     commit_v3_npc_reply,
     make_embedder,
     route_v3_turn,
-    scoped_lorebooks,
     scoped_pack,
     scoped_state_for_viewers,
 )
@@ -136,7 +135,7 @@ def _k25_multi_location_pack():
 class LocationTrackerAndOccupiedMapTests(unittest.TestCase):
     def test_occupied_locations_summary_hides_empty_places_and_pins_user_location_first(self):
         pack = _k25_multi_location_pack()
-        state = ensure_v3_state(pack, {"simulation_enabled": True})
+        state = ensure_v3_state(pack, {})
         # Start: user + anh + ngan + binh at phong_302; hien at can_tin; hanh_lang_3 & sanh_tang_1 empty
         occ = occupied_locations_summary(pack, state)
         self.assertEqual([b["location_id"] for b in occ], ["phong_302", "can_tin"])
@@ -148,7 +147,7 @@ class LocationTrackerAndOccupiedMapTests(unittest.TestCase):
     def test_location_question_pool_and_decision_evaluator(self):
         self.assertEqual(len(SPATIAL_TRANSITION_POOL), 7)
         pack = _k25_multi_location_pack()
-        state = ensure_v3_state(pack, {"simulation_enabled": True})
+        state = ensure_v3_state(pack, {})
         q = build_character_location_questions(pack, state, ["user", "kim_ngan"])
         self.assertIn("loc_transition__user", q)
         self.assertIn("loc_destination__kim_ngan", q)
@@ -171,7 +170,7 @@ class LocationTrackerAndOccupiedMapTests(unittest.TestCase):
 
     def test_chat_tracks_npc_arrival_spoken_plan_guard_post_reply_departure_and_companion_new_place(self):
         pack = _k25_multi_location_pack()
-        state = ensure_v3_state(pack, {"simulation_enabled": True})
+        state = ensure_v3_state(pack, {})
         history = []
 
         # 1. Absent NPC (Hien at can_tin) walks into phong_302 in narration -> moves ONLY Hien, can_tin disappears!
@@ -307,7 +306,7 @@ class LocationTrackerAndOccupiedMapTests(unittest.TestCase):
 
     def test_three_tier_pool_shortlist_motion_signal_and_expanded_candidates(self):
         pack = _k25_multi_location_pack()
-        state = ensure_v3_state(pack, {"simulation_enabled": True})
+        state = ensure_v3_state(pack, {})
         # Make sure quote-only dialogue doesn't trigger motion pre-filter
         self.assertFalse(has_motion_signal('*Bình mỉm cười gật đầu.* "Mình đi về đây nhé?"'))
         self.assertTrue(has_motion_signal('*Bình đứng dậy bước ra khỏi phòng.* "Chào."'))
@@ -332,7 +331,7 @@ class LocationTrackerAndOccupiedMapTests(unittest.TestCase):
 
     def test_option1_post_reply_sensor_blocks_false_desire_and_moves_real_departure_within_budget(self):
         pack = _k25_multi_location_pack()
-        state = ensure_v3_state(pack, {"simulation_enabled": True, "three_request_mode": True})
+        state = ensure_v3_state(pack, {})
         state["entities"]["kim_ngan"]["location_id"] = "hanh_lang_3"
         state["entities"]["nguyen_minh_hien"]["location_id"] = "hanh_lang_3"
         sensor_calls = []
@@ -403,7 +402,7 @@ class LocationTrackerAndOccupiedMapTests(unittest.TestCase):
 
     def test_stage1_location_updates_evidence_validation_and_ai_first(self):
         pack = _k25_multi_location_pack()
-        state = ensure_v3_state(pack, {"simulation_enabled": True})
+        state = ensure_v3_state(pack, {})
         text = '*Tôi đẩy cửa bước xuống sân trường gặp Bình.* "Ánh đi căn tin đi!"'
         proposal = {
             "location_updates": [

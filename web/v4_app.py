@@ -4,8 +4,8 @@ Run:  py -3 web/v4_app.py --port 8800      (behind Cloudflare Tunnel: rplab.skai
 
 - ``/v4/vault/*``  unlock / lock / status / save API keys (cookie ``rplab_vault``, HttpOnly).
 - ``/app/``        the new React interface (``webapp/dist``).
-- ``/api/*``, old pages and ``/static/*`` are served by the existing ``web/server.py`` handler
-  through a bridge, inside the opened vault: sessions, settings and API keys are the vault's own.
+- ``/api/*`` is served by the ``web/server.py`` handler through a bridge, inside the opened vault:
+  sessions, settings and API keys are the vault's own.
 - Every request that names a session is checked against the vault before the engine sees it.
 
 Manage vaults:  py -3 web/v4_app.py vault create --name "Tên" [--owner]
@@ -37,7 +37,7 @@ sys.path.insert(0, ROOT_DIR)
 from fastapi import FastAPI, Request  # noqa: E402
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response, StreamingResponse  # noqa: E402
 
-from rplab.providers import spend  # noqa: E402
+from rplab.providers import endpoints, spend  # noqa: E402
 from rplab.storage import vault  # noqa: E402
 from web import server as legacy  # noqa: E402
 
@@ -95,6 +95,24 @@ def _ctx(v: dict) -> dict:
     return {"id": v["id"], "name": v["name"], "owner": v["owner"], "keys": dict(v.get("keys") or {})}
 
 
+def _upgrade_settings(v: dict) -> None:
+    """A settings row an older page saved: its API keys move into this vault, its dead options go.
+
+    A key the vault (or, for the owner, .env) already has keeps winning, as it did before the move.
+    """
+    def store(found: dict[str, str]) -> None:
+        for name, value in found.items():
+            if not endpoints.env(name):
+                vault.set_secret(v, name, value)
+
+    try:
+        with vault.use(_ctx(v)):
+            if legacy.db.upgrade_settings("group", store):
+                v["keys"] = vault.load_secrets(v)
+    except Exception as e:  # pragma: no cover - never blocks the unlock; settings are read clean anyway
+        print(f"[vault] settings upgrade failed for {v['id']}: {e}", file=sys.stderr)
+
+
 def _secure(request: Request) -> bool:
     return request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https" or bool(request.headers.get("cf-ray"))
 
@@ -114,6 +132,7 @@ async def unlock(request: Request) -> Response:
         _record_fail(ip)
         return JSONResponse({"error": "Khóa vault không đúng."}, 401)
     v["keys"] = vault.load_secrets(v)
+    _upgrade_settings(v)
     token = secrets.token_urlsafe(32)
     with _LOCK:
         _SESSIONS[token] = {"vault": v, "exp": time.time() + SESSION_TTL}
@@ -365,17 +384,14 @@ def run_legacy(method: str, path: str, headers: dict[str, str], body: bytes, ctx
 async def _bridge(request: Request) -> Response:
     v = opened_vault(request)
     if not v:
-        if request.url.path.startswith("/api/"):
-            return JSONResponse({"error": "Vault đang khóa."}, 401)
-        return RedirectResponse("/app/")
+        return JSONResponse({"error": "Vault đang khóa."}, 401)
     body = await request.body()
     sids = _session_ids(request, body)
     with vault.use(_ctx(v)):
         for sid in sids:
             if not vault.may_access_session(sid):
                 return JSONResponse({"error": "Phiên này thuộc vault khác."}, 403)
-    url_path = "/" if request.url.path == "/legacy" else request.url.path
-    path = url_path + (("?" + request.url.query) if request.url.query else "")
+    path = request.url.path + (("?" + request.url.query) if request.url.query else "")
     code, headers, chunks = run_legacy(request.method, path, dict(request.headers), body, _ctx(v), sids[0] if sids else None)
     hdrs = {k: val for k, val in headers if k.lower() not in ("content-length", "connection", "transfer-encoding")}
     media = hdrs.pop("Content-Type", None) or hdrs.pop("content-type", None)
@@ -401,9 +417,6 @@ async def spa(rest: str) -> Response:
 
 
 app.add_api_route("/api/{rest:path}", _bridge, methods=["GET", "POST"])
-app.add_api_route("/static/{rest:path}", _bridge, methods=["GET"])
-for _page in ("/legacy", "/group", "/editor", "/prompts", "/player", "/quality", "/index.html"):
-    app.add_api_route(_page, _bridge, methods=["GET"])
 
 
 # ---- CLI ---------------------------------------------------------------------------------

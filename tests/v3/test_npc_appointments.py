@@ -57,7 +57,7 @@ class ScheduleHint(unittest.TestCase):
         world = make_k25_pack()
         world["cast"][3]["schedule_hint"] = {"afternoon": "can_tin"}
         pack, _ = load_world(world)
-        st = ensure_v3_state(pack, {"simulation_enabled": True})
+        st = ensure_v3_state(pack, {})
         st["clock"] = clock(12, 50)
         lw = living_world.ensure_living_world(st)
         lw.update(enabled=True, last_clock=clock(12, 50))
@@ -106,7 +106,7 @@ class Appointments(unittest.TestCase):
         self.tmp = tempfile.mkdtemp()
         self.db_path = os.path.join(self.tmp, "t.db")
         self.pack = make_k25_pack()
-        self.state = ensure_v3_state(self.pack, {"simulation_enabled": True})
+        self.state = ensure_v3_state(self.pack, {})
         self.history = [{"turn_id": 1, "speaker": "user", "content": "*Tôi gõ tiếp bài.*", "witnesses": ["user", ANH, NGAN, BINH]},
                         _call_msg()]
 

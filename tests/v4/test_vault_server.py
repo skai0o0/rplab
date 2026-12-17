@@ -60,6 +60,68 @@ class VaultServerTests(unittest.TestCase):
         owner = self.client(OWNER_KEY).get("/v4/spend").json()
         self.assertAlmostEqual(owner["week"]["total"]["cost"], 0.5)
 
+    def test_unlock_moves_keys_from_an_old_settings_row_into_the_vault(self):
+        from rplab.storage import vault_ctx
+
+        old = {"provider": "custom", "model": "m", "api_key": "old-custom", "extract_api_key": "old-logic",
+               "translate_enabled": True, "lore_budget": 900}
+        with vault_ctx.use({"id": self.friend_id, "name": "Bạn", "owner": False, "keys": {}}):
+            with db._db() as conn:  # written the way the old page saved it
+                conn.execute("INSERT INTO settings (scope, data_json, updated_at) VALUES (?, ?, 0)",
+                             (vault_ctx.scope_name("group"), legacy.json.dumps(old)))
+        friend = self.client(FRIEND_KEY)
+        info = friend.get("/v4/vault/status").json()
+        self.assertTrue(info["keys"]["LOGIC_API_KEY"] and info["keys"]["CUSTOM_API_KEY"])
+        saved = friend.get("/api/db/settings?scope=group").json()["data"]
+        self.assertEqual(saved, {"provider": "custom", "model": "m", "settings_version": 1})
+        v = vault.find_vault(FRIEND_KEY)
+        self.assertEqual(vault.load_secrets(v), {"CUSTOM_API_KEY": "old-custom", "LOGIC_API_KEY": "old-logic"})
+        with db._db() as conn:
+            raw = conn.execute("SELECT data_json FROM settings WHERE scope LIKE ?", ("%" + self.friend_id + "%",)).fetchone()[0]
+        self.assertNotIn("old-logic", raw)
+        self.assertNotIn("old-custom", raw)
+
+    def test_a_key_already_in_the_vault_keeps_winning_over_the_settings_copy(self):
+        v = vault.find_vault(OWNER_KEY)
+        vault.set_secret(v, "CUSTOM_API_KEY", "vault-custom")
+        db.save_settings("group", {"model": "m"})
+        with db._db() as conn:
+            conn.execute("UPDATE settings SET data_json = ? WHERE scope = 'group'",
+                         (legacy.json.dumps({"model": "m", "api_key": "stale"}),))
+        self.client(OWNER_KEY)
+        self.assertEqual(vault.load_secrets(v), {"CUSTOM_API_KEY": "vault-custom"})
+        self.assertEqual(db.get_settings("group"), {"model": "m", "settings_version": 1})
+
+    def test_only_the_owner_vault_changes_the_shared_prompts(self):
+        from rplab.storage import prompts
+
+        custom = str(Path(self.temp.name) / "prompts_custom.json")
+        with patch.object(prompts, "CUSTOM_PATH", custom), patch.object(prompts, "DATA_DIR", self.temp.name), \
+                patch.dict(prompts._CACHE, {"def_mtime": None, "cust_mtime": None, "default": None, "custom": {}, "merged": None}):
+            friend, owner = self.client(FRIEND_KEY), self.client(OWNER_KEY)
+            studio = friend.get("/api/prompts").json()
+            key = next(iter(studio["items"]))
+            self.assertNotIn("custom_path", studio)
+            r = friend.post("/api/prompts", json={"updates": {key: {"text": "x"}}})
+            self.assertEqual(r.status_code, 403)
+            self.assertFalse(Path(custom).exists())
+            saved = owner.post("/api/prompts", json={"updates": {key: {"text": "đã sửa"}}}).json()
+            self.assertTrue(saved["items"][key]["is_custom"])
+            self.assertEqual(owner.post("/api/prompts", json={"action": "reset", "keys": []}).status_code, 400)
+            back = owner.post("/api/prompts", json={"action": "reset", "keys": [key]}).json()
+            self.assertFalse(back["items"][key]["is_custom"])
+
+    def test_deleting_a_session_removes_every_row_it_owns(self):
+        owner = self.client(OWNER_KEY)
+        with db._db() as conn:
+            conn.execute("INSERT INTO message_reactions VALUES ('old_session', 1, 'sig', 2, 0)")
+            conn.execute("INSERT INTO trace_invalidations(session_id, first_invalid_turn) VALUES ('old_session', 0)")
+        self.assertTrue(owner.post("/api/db/session/delete", json={"id": "old_session"}).json()["ok"])
+        with db._db() as conn:
+            for table in ("sessions", "message_reactions", "trace_invalidations", "turn_snapshots", "timeline_checkpoints"):
+                col = "id" if table == "sessions" else "session_id"
+                self.assertEqual(conn.execute(f"SELECT COUNT(*) FROM {table} WHERE {col}='old_session'").fetchone()[0], 0, table)
+
     def test_locked_requests_are_refused(self):
         c = self.client()
         self.assertEqual(c.get("/api/db/sessions").status_code, 401)
@@ -67,8 +129,8 @@ class VaultServerTests(unittest.TestCase):
 
     def test_sessions_are_separated(self):
         owner, friend = self.client(OWNER_KEY), self.client(FRIEND_KEY)
-        r = friend.post("/api/db/session", json={"id": "friend_s", "mode": "group", "title": "Của bạn",
-                                                 "pack": self.pack, "state": {}, "history": []})
+        r = friend.post("/api/group/simulation/create", json={"session_id": "friend_s", "title": "Của bạn",
+                                                              "pack": self.pack, "state": {}, "history": []})
         self.assertEqual(r.status_code, 200, r.text)
         ids = lambda c: {s["id"] for s in c.get("/api/db/sessions").json()["sessions"]}
         self.assertEqual(ids(friend), {"friend_s"})

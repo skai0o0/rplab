@@ -59,7 +59,7 @@ class InteractionStatesAndTextingTests(unittest.TestCase):
         for msg in dm_phrases:
             with self.subTest(msg=msg):
                 pack = _rich_k25_pack()
-                state = presence.ensure_v3_state(pack, {"simulation_enabled": True})
+                state = presence.ensure_v3_state(pack, {})
                 history = [{"turn_id": 1, "speaker": "user", "content": msg}]
                 dec, st, _ = v3_pipeline.route_v3_turn(
                     "", "", "", pack, state, history,
@@ -69,7 +69,7 @@ class InteractionStatesAndTextingTests(unittest.TestCase):
                 self.assertEqual(dec["speaker"], "kim_ngan")
                 self.assertEqual(st["active_channel"]["channel_type"], "dm_text")
                 self.assertEqual(st["active_channel"]["medium"], "texting")
-                msgs, _, _, _, _ = turn_pipeline.compile_turn(pack, st, history, dec, [], {})
+                msgs, _, _ = turn_pipeline.compile_turn(pack, st, history, dec, [], {})
                 z4 = msgs[2]["content"]
                 self.assertIn("TEXTING_CHAT_STYLE", z4)
                 self.assertIn("KÊNH NHẮN TIN", z4)
@@ -84,7 +84,7 @@ class InteractionStatesAndTextingTests(unittest.TestCase):
         ):
             with self.subTest(gmsg=gmsg):
                 pack = _rich_k25_pack()
-                state = presence.ensure_v3_state(pack, {"simulation_enabled": True})
+                state = presence.ensure_v3_state(pack, {})
                 history = [{"turn_id": 1, "speaker": "user", "content": gmsg}]
                 dec, st, _ = v3_pipeline.route_v3_turn(
                     "", "", "", pack, state, history,
@@ -94,12 +94,12 @@ class InteractionStatesAndTextingTests(unittest.TestCase):
                 self.assertEqual(st["active_channel"]["channel_type"], "group_text")
                 self.assertIn("nguyen_minh_hien", history[-1]["witnesses"])
                 self.assertIn("duong_ngoc_anh", history[-1]["witnesses"])
-                msgs, _, _, _, _ = turn_pipeline.compile_turn(pack, st, history, dec, [], {})
+                msgs, _, _ = turn_pipeline.compile_turn(pack, st, history, dec, [], {})
                 self.assertIn("KÊNH NHẮN TIN", msgs[2]["content"])
 
     def test_logic_llm_wrong_public_room_upgraded_by_explicit_cue_guardrail(self):
         pack = _rich_k25_pack()
-        state = presence.ensure_v3_state(pack, {"simulation_enabled": True})
+        state = presence.ensure_v3_state(pack, {})
         msg = '*Tôi bấm điện thoại gửi tin nhắn cho Ngân:* "Tối đi ăn hông?"'
         history = [{"turn_id": 1, "speaker": "user", "content": msg}]
 
@@ -122,13 +122,13 @@ class InteractionStatesAndTextingTests(unittest.TestCase):
         self.assertEqual(history[-1]["delivery_state"], "remote_dm")
         self.assertEqual(dec["speaker"], "kim_ngan")
         self.assertEqual(st["active_channel"]["channel_type"], "dm_text")
-        msgs, _, _, _, _ = turn_pipeline.compile_turn(pack, st, history, dec, [], {})
+        msgs, _, _ = turn_pipeline.compile_turn(pack, st, history, dec, [], {})
         self.assertIn("KÊNH NHẮN TIN", msgs[2]["content"])
         self.assertIn("TEXTING_CHAT_STYLE", msgs[2]["content"])
 
     def test_sticky_dm_continuation_and_clean_exit_to_public_room(self):
         pack = _rich_k25_pack()
-        state = presence.ensure_v3_state(pack, {"simulation_enabled": True})
+        state = presence.ensure_v3_state(pack, {})
         history = []
 
         # Turn 1: Enter DM with Ngân while co-located in phong_302
@@ -172,7 +172,7 @@ class InteractionStatesAndTextingTests(unittest.TestCase):
         self.assertEqual(state["active_channel"]["channel_type"], "in_person")
         self.assertEqual(state["active_channel"]["medium"], "spoken")
         self.assertEqual(d4["speaker"], "duong_ngoc_anh")
-        msgs4, _, _, _, _ = turn_pipeline.compile_turn(pack, state, history, d4, [], {})
+        msgs4, _, _ = turn_pipeline.compile_turn(pack, state, history, d4, [], {})
         self.assertIn("KÊNH TRỰC TIẾP", msgs4[2]["content"])  # V2 writer layout (default)
         self.assertIn("`---`", msgs4[2]["content"])
         self.assertIn("SPOKEN_ANH_STYLE", msgs4[2]["content"])
@@ -185,7 +185,7 @@ class InteractionStatesAndTextingTests(unittest.TestCase):
         ):
             with self.subTest(expected_state=expected_state):
                 pack = _rich_k25_pack()
-                state = presence.ensure_v3_state(pack, {"simulation_enabled": True})
+                state = presence.ensure_v3_state(pack, {})
                 history = [{"turn_id": 1, "speaker": "user", "content": msg}]
                 dec, st, _ = v3_pipeline.route_v3_turn(
                     "", "", "", pack, state, history,
@@ -193,7 +193,7 @@ class InteractionStatesAndTextingTests(unittest.TestCase):
                 )
                 self.assertEqual(history[-1]["delivery_state"], expected_state)
                 self.assertEqual(dec["speaker"], "nguyen_minh_hien")
-                msgs, _, _, _, _ = turn_pipeline.compile_turn(pack, st, history, dec, [], {})
+                msgs, _, _ = turn_pipeline.compile_turn(pack, st, history, dec, [], {})
                 z4 = msgs[2]["content"]
                 self.assertIn("KÊNH GỌI ĐIỆN THOẠI", z4)
                 self.assertIn(expected_marker, z4)
@@ -209,7 +209,7 @@ class InteractionStatesAndTextingTests(unittest.TestCase):
         for msg, expected_state, expected_speaker, expected_dir in cases:
             with self.subTest(expected_state=expected_state):
                 pack = _rich_k25_pack()
-                state = presence.ensure_v3_state(pack, {"simulation_enabled": True})
+                state = presence.ensure_v3_state(pack, {})
                 cues, _ = continuity.detect_explicit_state_cues(pack, msg)
                 self.assertIn(expected_state, cues)
                 cands = HybridRetriever.retrieve_states(msg, "public_room", "in_person", top_k=5, pin_state_ids=cues)
@@ -223,12 +223,12 @@ class InteractionStatesAndTextingTests(unittest.TestCase):
                 self.assertEqual(history[-1]["delivery_state"], expected_state)
                 if expected_speaker:
                     self.assertEqual(dec["speaker"], expected_speaker)
-                msgs, _, _, _, _ = turn_pipeline.compile_turn(pack, st, history, dec, [], {})
+                msgs, _, _ = turn_pipeline.compile_turn(pack, st, history, dec, [], {})
                 self.assertIn(expected_dir, msgs[2]["content"])
 
     def test_ui_channel_override_routes_and_compiles_cleanly(self):
         pack = _rich_k25_pack()
-        state = presence.ensure_v3_state(pack, {"simulation_enabled": True})
+        state = presence.ensure_v3_state(pack, {})
         history = [{"turn_id": 1, "speaker": "user", "content": '"Ngân ơi đang bận không?"'}]
         dec, st, _ = v3_pipeline.route_v3_turn(
             "", "", "", pack, state, history,
@@ -237,7 +237,7 @@ class InteractionStatesAndTextingTests(unittest.TestCase):
         self.assertEqual(history[-1]["delivery_state"], "remote_dm")
         self.assertEqual(dec["speaker"], "kim_ngan")
         self.assertEqual(st["active_channel"]["channel_type"], "dm_text")
-        msgs, _, _, _, _ = turn_pipeline.compile_turn(pack, st, history, dec, [], {})
+        msgs, _, _ = turn_pipeline.compile_turn(pack, st, history, dec, [], {})
         self.assertIn("KÊNH NHẮN TIN", msgs[2]["content"])
         self.assertIn("TEXTING_CHAT_STYLE", msgs[2]["content"])
 

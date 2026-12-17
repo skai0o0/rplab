@@ -37,7 +37,7 @@ from rplab.epistemic.projection import (
     sanitize_legacy_history_witnesses,
     select_responder,
 )
-from rplab.pipeline import benchmark, group, judge, orchestrator as turn_pipeline, request_budget, stage1_logic, stage2_responder as responder, v3_pipeline as pipeline
+from rplab.pipeline import benchmark, group, orchestrator as turn_pipeline, pronoun_fix, request_budget, stage1_logic, stage2_responder as responder, v3_pipeline as pipeline
 from rplab.pipeline.stage1_logic import (
     STAGE1_SYSTEM_PROMPT,
     advance_clock,
@@ -50,7 +50,6 @@ from rplab.pipeline.v3_pipeline import (
     commit_v3_npc_reply,
     make_embedder,
     route_v3_turn,
-    scoped_lorebooks,
     scoped_pack,
     scoped_state_for_viewers,
 )
@@ -149,7 +148,7 @@ class TimeEngineAndAwarenessTests(unittest.TestCase):
 
         # Even if Logic LLM mistakenly suggests dialogue_turn 2m or simultaneous 0m, engine enforces +90m!
         pack = _rich_k25_pack()
-        state = ensure_v3_state(pack, {"clock": copy.deepcopy(base_clock), "simulation_enabled": True})
+        state = ensure_v3_state(pack, {"clock": copy.deepcopy(base_clock)})
 
         def bad_time_extract(sys_p, user_json):
             return {
@@ -188,7 +187,7 @@ class TimeEngineAndAwarenessTests(unittest.TestCase):
 
     def test_back_and_forth_dialogue_monotonically_advances_clock_and_blocks_simultaneous_freeze(self):
         pack = _rich_k25_pack()
-        state = ensure_v3_state(pack, {"simulation_enabled": True})
+        state = ensure_v3_state(pack, {})
         history = []
 
         # Simulate Logic LLM repeatedly claiming 0m/simultaneous during spoken dialogue

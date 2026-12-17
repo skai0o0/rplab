@@ -3,23 +3,23 @@
 import copy
 import hashlib
 import json
-import os
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 
 from rplab.providers import spend
-from rplab.storage import vault_ctx
+from rplab.providers.endpoints import (  # noqa: F401  (re-exported: callers read them from llm)
+    DEFAULT_AGY_BYOM_URL,
+    ENV_PATHS,
+    agy_byom_base_url,
+    custom_base_url,
+    env,
+    provider_key,
+)
 
 from rplab.pipeline import request_budget as rb
 
-ROOT_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-ENV_PATHS = [
-    os.path.join(ROOT_DIR, "..", ".env"),
-    os.path.join(ROOT_DIR, ".env"),
-]
-DEFAULT_AGY_BYOM_URL = "http://127.0.0.1:24180"
 VENICE_BASE_URL = "https://api.venice.ai/api/v1"
 # urllib names itself "Python-urllib/3.x", and Cloudflare's browser check answers that name with
 # 403 (error 1010). A self-hosted model behind a Cloudflare tunnel then failed on every call.
@@ -38,22 +38,6 @@ _DECISION_PINNED = [
 ]
 
 
-def env(name):
-    # V4 vaults: a friend's vault only ever sees the API keys that person saved.
-    override = vault_ctx.env_override(name)
-    if override is not None:
-        return override
-    if os.environ.get(name):
-        return os.environ[name]
-    for p in ENV_PATHS:
-        if os.path.exists(p):
-            with open(p, encoding="utf-8") as env_file:
-                for line in env_file:
-                    if line.strip().startswith(name + "="):
-                        return line.split("=", 1)[1].strip()
-    return ""
-
-
 def thinking_fallback(thinking_config):
     """The thinkingConfig to retry with after a model refused this one with HTTP 400.
 
@@ -70,40 +54,6 @@ def thinking_fallback(thinking_config):
 def is_thinking_refusal(err) -> bool:
     text = str(err)
     return "HTTP 400" in text and "hinking" in text
-
-
-def agy_byom_base_url(o=None, env_fn=None):
-    """Resolve the local agy-byom gateway root URL cleanly."""
-    _env = env_fn or env
-    raw = (o or {}).get("agy_byom_url") or _env("AGY_BYOM_URL") or DEFAULT_AGY_BYOM_URL
-    base = str(raw).strip().rstrip("/")
-    low = base.lower()
-    for suffix in ("/v1beta/models", "/v1beta", "/models"):
-        if low.endswith(suffix):
-            base = base[: -len(suffix)].rstrip("/")
-            break
-    return base or DEFAULT_AGY_BYOM_URL
-
-
-def custom_base_url(raw):
-    """Root of an OpenAI-compatible API (``.../v1``) from what a person may paste: the root or an endpoint under it."""
-    base = str(raw or "").strip().rstrip("/")
-    low = base.lower()
-    for suffix in ("/chat/completions", "/completions", "/models"):
-        if low.endswith(suffix):
-            base = base[: -len(suffix)].rstrip("/")
-            break
-    return base
-
-
-def custom_api_key(o=None, env_fn=None):
-    """Key of the OpenAI-compatible provider: CUSTOM_API_KEY (vault, then .env), else the key in the options.
-
-    The vault is the only place the app asks for this key. A key inside the options was saved by the
-    old settings page, which had a field for it, and no page shows it any more. Read first, a stale one
-    silently replaced the key just saved in the vault and every call was refused with 401.
-    """
-    return str((env_fn or env)("CUSTOM_API_KEY") or (o or {}).get("api_key") or "").strip()
 
 
 def custom_reasoning_fields(reasoning):
@@ -295,19 +245,20 @@ def stream_openai(msgs, o, env_fn=None, open_stream_fn=None):
     _env = env_fn or env
     _open_stream = open_stream_fn or open_stream
     prov = o["provider"]
+    key = provider_key(prov if prov in ("openrouter", "venice") else "custom", _env)
     if prov == "openrouter":
-        url, key = "https://openrouter.ai/api/v1/chat/completions", _env("OPENROUTER_API_KEY")
+        url = "https://openrouter.ai/api/v1/chat/completions"
         if not key:
             raise RuntimeError("Thiếu OPENROUTER_API_KEY trong .env")
     elif prov == "venice":
-        url, key = VENICE_BASE_URL + "/chat/completions", _env("VENICE_API_KEY")
+        url = VENICE_BASE_URL + "/chat/completions"
         if not key:
             raise RuntimeError("Thiếu VENICE_API_KEY trong Vault hoặc .env")
     else:
         base = custom_base_url(o.get("base_url"))
         if not base:
             raise RuntimeError("Chưa nhập Base URL")
-        url, key = base + "/chat/completions", custom_api_key(o, _env)
+        url = base + "/chat/completions"
     body = build_openai_body(msgs, o)
     yield {"type": "request", "url": url, "body": body}
     headers = {"Authorization": f"Bearer {key}"} if key else {}
@@ -426,10 +377,10 @@ def stream_gemini(msgs, o, env_fn=None, open_stream_fn=None):
         key = "byom"
         url = f"{agy_byom_base_url(o, env_fn=_env)}/v1beta/models/{q_model}:streamGenerateContent?alt=sse"
     elif prov == "vertex":
-        key = _env("VERTEX_API_KEY") or _env("GEMINI_API_KEY")
+        key = provider_key("vertex", _env)
         url = f"https://aiplatform.googleapis.com/v1/publishers/google/models/{q_model}:streamGenerateContent?alt=sse"
     else:
-        key = _env("GEMINI_API_KEY")
+        key = provider_key("google", _env)
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{q_model}:streamGenerateContent?alt=sse"
     if not key:
         raise RuntimeError("Thiếu GEMINI_API_KEY / VERTEX_API_KEY trong .env")
@@ -518,7 +469,7 @@ def stream_gemini(msgs, o, env_fn=None, open_stream_fn=None):
 
 
 
-def list_models_detailed(provider, base_url="", env_fn=None, judge_models=()):
+def list_models_detailed(provider, base_url="", env_fn=None):
     _env = env_fn or env
     """Return both flat model IDs and display metadata for a provider."""
     prov = (provider or "").strip().lower()
@@ -552,11 +503,11 @@ def list_models_detailed(provider, base_url="", env_fn=None, judge_models=()):
             items.sort(key=lambda x: (x[0], x[1]))
             return {"models": [x[2]["id"] for x in items], "items": [x[2] for x in items]}
         except Exception:
-            fallback = list(judge_models)
+            fallback = list(_DECISION_PINNED)
             return {"models": fallback, "items": [{"id": m, "label": m, "description": ""} for m in fallback]}
     if prov == "venice":
         headers = {"User-Agent": "RP-Lab/4"}
-        if vkey := _env("VENICE_API_KEY"):
+        if vkey := provider_key("venice", _env):
             headers["Authorization"] = f"Bearer {vkey}"
         req = urllib.request.Request(f"{VENICE_BASE_URL}/models", headers=headers)
         with urllib.request.urlopen(req, timeout=30) as r:
@@ -587,7 +538,7 @@ def list_models_detailed(provider, base_url="", env_fn=None, judge_models=()):
         if not base:
             raise RuntimeError("Chưa nhập Base URL")
         headers = {"User-Agent": USER_AGENT}
-        if ckey := custom_api_key(None, _env):
+        if ckey := provider_key("custom", _env):
             headers["Authorization"] = f"Bearer {ckey}"
         try:
             with urllib.request.urlopen(urllib.request.Request(base + "/models", headers=headers), timeout=20) as r:
@@ -602,7 +553,7 @@ def list_models_detailed(provider, base_url="", env_fn=None, judge_models=()):
         )
         return {"models": [x["id"] for x in items], "items": items}
     if prov in ("google", "vertex"):
-        key = (_env("VERTEX_API_KEY") or _env("GEMINI_API_KEY")) if prov == "vertex" else _env("GEMINI_API_KEY")
+        key = provider_key(prov, _env)
         req = urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/models?pageSize=500",
                                      headers={"x-goog-api-key": key})
         with urllib.request.urlopen(req, timeout=30) as r:
@@ -621,17 +572,3 @@ def list_models_detailed(provider, base_url="", env_fn=None, judge_models=()):
 
 def list_models(provider, base_url=""):
     return list_models_detailed(provider, base_url=base_url)["models"]
-
-
-def _attach_extract_env(extract_model, o=None, env_fn=None):
-    _env = env_fn or env
-    if not isinstance(extract_model, dict):
-        return extract_model
-    return {
-        **extract_model,
-        "agy_byom_url": extract_model.get("agy_byom_url") or agy_byom_base_url(o, env_fn=_env),
-        "gemini_api_key": _env("GEMINI_API_KEY"),
-        "vertex_api_key": _env("VERTEX_API_KEY") or _env("GEMINI_API_KEY"),
-        "venice_api_key": _env("VENICE_API_KEY"),
-        "custom_api_key": _env("CUSTOM_API_KEY"),
-    }

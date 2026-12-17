@@ -12,6 +12,7 @@ V3 per-NPC appraisal questions ride along in the same call (``state["_appraisal_
 
 from __future__ import annotations
 
+from rplab.world.state import normalize_state
 from rplab.pipeline.legacy_v2 import (
     ADDRESS_CONF,
     ARRIVE_THRESHOLD,
@@ -47,7 +48,6 @@ from rplab.pipeline.legacy_v2 import (
     cast_by_id,
     detect_comm_medium,
     detect_location_change,
-    ensure_v2_state,
     is_pronoun_locked,
     name_of,
     prompts,
@@ -74,13 +74,12 @@ def direct(
     turn_source="user",
     channel_override="auto",
     decision_provider=None,
-    group_mode="single",
 ):
     """Pha 1A (user turn) hoac Pha 1B (npc_chain turn)."""
     appraisal_req = state.get("_appraisal_request") if isinstance(state, dict) else None
     appraisal_req = appraisal_req if isinstance(appraisal_req, dict) and appraisal_req.get("questions") else None
     history = rp_history(history)
-    state = ensure_v2_state(pack, state)
+    state = normalize_state(pack, state)
     dp = decision_provider or DecisionProvider(api_key, model)
     cast = cast_by_id(pack)
     user = user_name_of(pack)
@@ -90,7 +89,7 @@ def direct(
 
     if turn_source == "npc_chain":
         return _direct_chain(appraisal_req=appraisal_req, cast=cast, ch=ch, channel_npcs=channel_npcs, dp=dp, force_reason=force_reason, force_speaker=force_speaker, history=history, pack=pack, present=present, state=state)
-    scene = _user_turn_questions(appraisal_req=appraisal_req, cast=cast, ch=ch, channel_npcs=channel_npcs, channel_override=channel_override, force_speaker=force_speaker, group_mode=group_mode, history=history, pack=pack, present=present, state=state, user=user)
+    scene = _user_turn_questions(appraisal_req=appraisal_req, cast=cast, ch=ch, channel_npcs=channel_npcs, channel_override=channel_override, force_speaker=force_speaker, history=history, pack=pack, present=present, state=state, user=user)
     return _resolve_user_turn(scene, appraisal_req=appraisal_req, cast=cast, ch=ch, channel_npcs=channel_npcs, channel_override=channel_override, dp=dp, force_reason=force_reason, force_speaker=force_speaker, history=history, pack=pack, present=present, state=state, user=user)
 
 
@@ -201,7 +200,7 @@ def _direct_chain(*, appraisal_req, cast, ch, channel_npcs, dp, force_reason, fo
     }
 
 
-def _user_turn_questions(*, appraisal_req, cast, ch, channel_npcs, channel_override, force_speaker, group_mode, history, pack, present, state, user):
+def _user_turn_questions(*, appraisal_req, cast, ch, channel_npcs, channel_override, force_speaker, history, pack, present, state, user):
     """Player turn (Pha 1A), first half: read the player's line and build the Decision questions.
 
     Returns the scene dict the second half needs (``q``/``st`` plus every local it reads).
@@ -209,7 +208,7 @@ def _user_turn_questions(*, appraisal_req, cast, ch, channel_npcs, channel_overr
     recent_user = " ".join(m["content"] for m in [m for m in history if m["speaker"] == "user"][-2:])
     last_is_user = bool(history) and history[-1]["speaker"] == "user"
     last_user = history[-1]["content"] if last_is_user else ""
-    user_loc = ((state.get("entities") or {}).get("user") or {}).get("location_id") or state.get("dia_diem")
+    user_loc = ((state.get("entities") or {}).get("user") or {}).get("location_id")
     recent_mentions, _, _ = _resolve_character_mentions(cast, recent_user)
     resolution = resolve_addressees(pack, last_user)
     last_mentions = resolution["mentioned"]
@@ -261,12 +260,11 @@ def _user_turn_questions(*, appraisal_req, cast, ch, channel_npcs, channel_overr
     speakers[NARRATOR] = "Người dẫn truyện: mô tả cảnh, sự kiện, nhân vật phụ nói, hoặc chưa có nhân vật chính phù hợp"
 
     locs = state.get("locations") or pack.get("locations") or {}
-    user_loc = ((state.get("entities") or {}).get("user") or {}).get("location_id") or state.get("dia_diem")
+    user_loc = ((state.get("entities") or {}).get("user") or {}).get("location_id")
     cand_locs = rpformat.candidate_locations(locs, user_loc, limit=8)
 
     q = {}
-    is_scene_mode = (group_mode == "scene") and not is_single_chat
-    if not solo_env_mode and not is_single_chat and not (is_scene_mode and force_speaker not in cast):
+    if not solo_env_mode and not is_single_chat:
         q["speaker"] = {
             "type": "choice",
             "criteria": speakers,
@@ -396,7 +394,8 @@ def _user_turn_questions(*, appraisal_req, cast, ch, channel_npcs, channel_overr
                 crit_budget -= 1
                 per_char += 1
 
-    quiet = {c: n for c in present if (n := (state.get("im_lang") or {}).get(c, 0)) >= 2}
+    entities = state.get("entities") or {}
+    quiet = {c: n for c in present if (n := int((entities.get(c) or {}).get("silence_turns") or 0)) >= 2}
     st = {
         "boi_canh": state_text(pack, state, identify=True),
         "dien_bien_gan_day": transcript(history, pack, 6, identify=True) or (pack.get("opening") or {}).get("narration", ""),
@@ -411,13 +410,12 @@ def _user_turn_questions(*, appraisal_req, cast, ch, channel_npcs, channel_overr
         st["ho_so_noi_tam"] = appraisal_req.get("text") or ""
         q.update(appraisal_req["questions"])
     _loc = locals()
-    return {k: _loc[k] for k in ('absent', 'active_remote', 'addressed', 'ambiguous_mentions', 'arriving', 'at_mentions', 'c', 'candidates', 'cid', 'e', 'is_scene_mode', 'is_single_chat', 'last_is_user', 'last_user', 'locs', 'named_candidates', 'prev_npc', 'q', 'sole_cid', 'solo_env_mode', 'speakers', 'st') if k in _loc}
+    return {k: _loc[k] for k in ('absent', 'addressed', 'ambiguous_mentions', 'arriving', 'at_mentions', 'c', 'candidates', 'cid', 'e', 'is_single_chat', 'last_is_user', 'last_user', 'locs', 'named_candidates', 'prev_npc', 'q', 'sole_cid', 'solo_env_mode', 'speakers', 'st') if k in _loc}
 
 
 def _resolve_user_turn(scene, *, appraisal_req, cast, ch, channel_npcs, channel_override, dp, force_reason, force_speaker, history, pack, present, state, user):
     """Player turn, second half: ask the Decision API and turn its answers into the decision."""
     absent = scene["absent"]
-    active_remote = scene["active_remote"]
     addressed = scene["addressed"]
     ambiguous_mentions = scene["ambiguous_mentions"]
     arriving = scene["arriving"]
@@ -429,7 +427,6 @@ def _resolve_user_turn(scene, *, appraisal_req, cast, ch, channel_npcs, channel_
         cid = scene["cid"]
     if "e" in scene:
         e = scene["e"]
-    is_scene_mode = scene["is_scene_mode"]
     is_single_chat = scene["is_single_chat"]
     last_is_user = scene["last_is_user"]
     last_user = scene["last_user"]
@@ -667,13 +664,6 @@ def _resolve_user_turn(scene, *, appraisal_req, cast, ch, channel_npcs, channel_
         owed = [c for c in state.get("owed", []) if c in cast and c != speaker]
         requested_replies = [c for c in (state.get("requested_replies") or []) if c in cast]
 
-    if is_scene_mode and not (force_speaker and (force_speaker in cast or force_speaker == NARRATOR)):
-        if (not solo_env_mode) or seen or arriving or (addressee in cast) or active_remote:
-            speaker = SCENE_SPEAKER
-            conf = 1.0
-            why = force_reason or "chế độ Toàn cảnh (1 lần gọi tất cả nhân vật)"
-            owed = []
-
     if speaker in ambiguous_mentions and not force_speaker:
         speaker, why = NARRATOR, "tên được nhắc chưa xác định được nhân vật"
 
@@ -801,7 +791,6 @@ def _resolve_user_turn(scene, *, appraisal_req, cast, ch, channel_npcs, channel_
     return {
         "turn_source": "user",
         "appraisal_answers": {k: v for k, v in a.items() if k in (appraisal_req or {}).get("questions", {})},
-        "group_mode": "scene" if speaker == SCENE_SPEAKER else "single",
         "channel_type": ch_type,
         "comm_medium": comm_medium,
         "speakerphone": speakerphone,

@@ -1,1 +1,1 @@
-"""RP Lab turn routing, context compilation, judge/translate/writer gates, and V3/V2 pipelines."""
+"""RP Lab turn pipeline: routing, the Writer prompt, the Writer call and the commit."""

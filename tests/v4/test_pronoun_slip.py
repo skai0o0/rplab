@@ -14,7 +14,7 @@ from unittest.mock import patch
 
 from rplab.domains.pronoun_slip import find_pronoun_slip, split_utterances
 from rplab.domains.pronouns import strip_non_address
-from rplab.pipeline import judge
+from rplab.pipeline import pronoun_fix
 from rplab.pipeline import writer as turn_writer
 
 FIXTURES = os.path.join(os.path.dirname(__file__), "fixtures", "pronoun_slip_cases.json")
@@ -54,7 +54,7 @@ class RealCasesTest(unittest.TestCase):
         self.assertEqual(len(cases), 18)
         for fx in cases:
             with self.subTest(case=fx["case"]):
-                got = judge.detect_pronoun_slip(
+                got = pronoun_fix.detect_pronoun_slip(
                     fx["draft"], fx["pack"], fx["state"], fx["speaker"], fx["participants"], fx["focus_id"],
                 )
                 self.assertEqual(got and got["slipped"], fx["expect_slip"], got)
@@ -151,14 +151,14 @@ class PronounFixRequestTest(unittest.TestCase):
             "slipped": "tôi", "utterance": "Thư ơi, tôi nói cậu nghe nè.",
             "rules": [{"target_id": "thu", "target_name": "Minh Thư", "self": "tui", "call": "bà"}],
         }
-        msgs = judge.pronoun_fix_messages('*Quay sang Thư.* "Thư ơi, tôi nói cậu nghe nè."', "Ánh", slip=slip)
+        msgs = pronoun_fix.pronoun_fix_messages('*Quay sang Thư.* "Thư ơi, tôi nói cậu nghe nè."', "Ánh", slip=slip)
         self.assertEqual([m["role"] for m in msgs], ["system", "user"])
         self.assertIn('Với Minh Thư: xưng "tui", gọi "bà"', msgs[0]["content"])
         self.assertIn("Thư ơi, tôi nói cậu nghe nè.", msgs[0]["content"])
         self.assertEqual(msgs[1]["content"], '*Quay sang Thư.* "Thư ơi, tôi nói cậu nghe nè."')
 
     def test_no_rule_means_no_request(self):
-        self.assertIsNone(judge.pronoun_fix_messages("x", "Ánh"))
+        self.assertIsNone(pronoun_fix.pronoun_fix_messages("x", "Ánh"))
 
 
 class WriterPronounFixTest(unittest.TestCase):
@@ -188,8 +188,8 @@ class WriterPronounFixTest(unittest.TestCase):
             yield {"type": "usage", "prompt_tokens": 5000 if len(calls) == 1 else 300, "completion_tokens": 80, "cost": 0.001}
 
         res = turn_writer.render_turn(
-            "or-key", pack, state, history, dec, "user", opts, gen,
-            scene_msgs, [], False, {"openai": gen, "gemini": gen}, events.append,
+            pack, state, history, dec, opts, gen,
+            scene_msgs, {"openai": gen, "gemini": gen}, events.append,
         )
         return res, calls, events
 

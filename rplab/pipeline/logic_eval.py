@@ -32,7 +32,7 @@ if ROOT_DIR not in sys.path:
 from rplab.domains.presence import ensure_v3_state
 from rplab.epistemic.embeddings import HybridRetriever, OpenRouterEmbedder
 from rplab.pipeline import benchmark, director, stage1_logic
-from rplab.providers import decisions, llm
+from rplab.providers import decisions, endpoints
 
 ANH, NGAN, BINH, HIEN = "duong_ngoc_anh", "kim_ngan", "nguyen_thanh_binh", "nguyen_minh_hien"
 
@@ -178,7 +178,7 @@ def _load_key() -> str:
 
 def _fresh():
     pack = benchmark._k25_pack()
-    return pack, ensure_v3_state(pack, {"simulation_enabled": True, "three_request_mode": True})
+    return pack, ensure_v3_state(pack, {})
 
 
 def retrieval(case: dict, embedder) -> dict:
@@ -342,9 +342,9 @@ def main() -> None:
                 print(f"  miss {cid}: {miss}")
         report["retrieval"] = ret
     if not args.retrieval_only:
-        spec = {"provider": args.provider, "model": args.model, **({"api_key": key} if key else {})}
+        spec = {"provider": args.provider, "model": args.model, "key": key if args.provider == "openrouter" else endpoints.provider_key(args.provider)}
         if args.provider == "custom":
-            spec.update(base_url=args.base_url, api_key=llm.env("CUSTOM_API_KEY"))
+            spec["base_url"] = args.base_url
         gap = args.gap if args.gap is not None else (65.0 if args.provider == "agy_byom" else 0.0)
         run = lambda c: run_logic(c, key, spec, args.reasoning, embedder, args.director)  # noqa: E731
         if gap > 0 or args.provider == "custom":  # one self-hosted GPU: one call at a time

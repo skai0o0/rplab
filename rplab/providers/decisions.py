@@ -19,7 +19,7 @@ from rplab.domains.constants import (
 )
 from rplab.domains.pronouns import cast_by_id, user_name_of
 from rplab.domains.relationships import relationship_evidence
-from rplab.providers import llm, or_routing, spend
+from rplab.providers import endpoints, llm, or_routing, spend
 from rplab.storage import prompts
 from rplab import schemas as rpformat
 
@@ -282,11 +282,12 @@ def _parse_or_repair_json(raw_text):
 
 
 def _extract_spec(api_key, model):
+    """The Logic call as a dict: ``endpoints.logic_endpoint`` gives one, or an OpenRouter model id."""
     if isinstance(model, dict):
         spec = dict(model)
         spec.setdefault("provider", "openrouter")
         return spec
-    return {"provider": "openrouter", "model": model or "", "api_key": api_key or ""}
+    return {"provider": "openrouter", "model": model or "", "key": api_key or ""}
 
 
 def has_extract_auth(api_key, extract_model):
@@ -294,21 +295,17 @@ def has_extract_auth(api_key, extract_model):
         return bool(api_key)
     prov = (extract_model.get("provider") or "openrouter").strip().lower()
     if prov == "openrouter":
-        return bool(extract_model.get("api_key") or api_key)
+        return bool(extract_model.get("key") or api_key)
     if prov == "agy_byom":
         return bool((extract_model.get("model") or "").strip())
-    if prov == "google":
-        return bool((extract_model.get("gemini_api_key") or "").strip())
-    if prov == "vertex":
-        return bool((extract_model.get("vertex_api_key") or extract_model.get("gemini_api_key") or "").strip())
-    if prov == "venice":
-        return bool((extract_model.get("venice_api_key") or extract_model.get("api_key") or "").strip())
+    if prov in ("google", "vertex", "venice"):
+        return bool((extract_model.get("key") or "").strip())
     if prov == "custom":
         return bool((extract_model.get("base_url") or "").strip())
     return False
 
 
-DEFAULT_LOGIC_MODEL = "deepseek/deepseek-v4.1-flash-1214"
+DEFAULT_LOGIC_MODEL = endpoints.DEFAULT_LOGIC_MODEL
 
 
 def extract_json(api_key, model, system_prompt, user_text, max_tokens=500, reasoning=None):
@@ -327,7 +324,7 @@ def extract_json(api_key, model, system_prompt, user_text, max_tokens=500, reaso
     eff_max_tokens = max(int(max_tokens or 500), floors.get(eff_reasoning, 2400))
 
     if prov == "openrouter":
-        or_key = spec.get("api_key") or api_key
+        or_key = spec.get("key") or api_key
         if not or_key:
             raise RuntimeError("Thiếu OPENROUTER_API_KEY để gọi Extractor")
         raw_model = spec.get("model")
@@ -388,7 +385,7 @@ def extract_json(api_key, model, system_prompt, user_text, max_tokens=500, reaso
         return parsed, cost
 
     if prov == "venice":
-        vkey = (spec.get("venice_api_key") or spec.get("api_key") or "").strip()
+        vkey = (spec.get("key") or "").strip()
         if not vkey:
             raise RuntimeError("Thiếu VENICE_API_KEY để gọi Extractor")
         use_model = (spec.get("model") or "").strip()
@@ -420,14 +417,13 @@ def extract_json(api_key, model, system_prompt, user_text, max_tokens=500, reaso
         return parsed, 0.0
 
     if prov == "custom":
-        base = llm.custom_base_url(spec.get("base_url"))
+        base = endpoints.custom_base_url(spec.get("base_url"))
         if not base:
             raise RuntimeError("Thiếu Base URL cho Extractor (OpenAI-compatible)")
         use_model = (spec.get("model") or "").strip()
         if not use_model:
             raise RuntimeError("Thiếu tên model cho Extractor")
-        # A key typed for a Logic server of its own, else the vault's, else one saved in the settings.
-        ckey = (spec.get("own_api_key") or spec.get("custom_api_key") or spec.get("api_key") or "").strip()
+        ckey = (spec.get("key") or "").strip()  # chosen by endpoints.logic_endpoint
         headers = {"Authorization": f"Bearer {ckey}"} if ckey else {}
         url = base + "/chat/completions"
         body = {
@@ -502,12 +498,12 @@ def extract_json(api_key, model, system_prompt, user_text, max_tokens=500, reaso
             url = f"{byom_base}/v1beta/models/{q_model}:generateContent"
             gkey = "byom"
         elif prov == "vertex":
-            gkey = (spec.get("vertex_api_key") or spec.get("gemini_api_key") or "").strip()
+            gkey = (spec.get("key") or "").strip()
             if not gkey:
                 raise RuntimeError("Thiếu VERTEX_API_KEY / GEMINI_API_KEY cho Extractor")
             url = f"https://aiplatform.googleapis.com/v1/publishers/google/models/{q_model}:generateContent"
         else:
-            gkey = (spec.get("gemini_api_key") or "").strip()
+            gkey = (spec.get("key") or "").strip()
             if not gkey:
                 raise RuntimeError("Thiếu GEMINI_API_KEY cho Extractor")
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{q_model}:generateContent"
@@ -654,24 +650,7 @@ def bootstrap_relationships_llm(api_key, model, pack, state, force_refresh=False
 
 
 
-def decision_models(options):
+def decision_models(options, env_fn=None):
+    """``(Decision model, Logic call)`` for these options; keys come from the vault (endpoints)."""
     director = (options.get("director_model") or "").strip() or "microsoft/microsoft-decision-1"
-    ex_prov = (options.get("extract_provider") or "openrouter").strip().lower()
-    ex_model = (options.get("extract_model") or "").strip()
-    if ex_prov == "openrouter":
-        return director, ex_model or DEFAULT_LOGIC_MODEL
-    fallback_default = "gpt-6-luna" if ex_prov == "agy_byom" else (options.get("model") or "")
-    # Logic on the Writer's OpenAI-compatible server needs no second Base URL or key. The Writer's key
-    # never goes to another server.
-    writer_base = llm.custom_base_url(options.get("base_url")) if (options.get("provider") or "") == "custom" else ""
-    ex_base = options.get("extract_base_url") or (writer_base if ex_prov == "custom" else "")
-    same_server = ex_prov == "custom" and bool(writer_base) and llm.custom_base_url(ex_base) == writer_base
-    own_server = ex_prov == "custom" and bool(options.get("extract_base_url")) and not same_server
-    return director, {
-        "provider": ex_prov,
-        "model": ex_model or fallback_default,
-        "base_url": ex_base,
-        "api_key": options.get("extract_api_key") or ((options.get("api_key") or "") if same_server else ""),
-        "own_api_key": (options.get("extract_api_key") or "") if own_server else "",
-        "agy_byom_url": options.get("agy_byom_url") or "",
-    }
+    return director, endpoints.logic_endpoint(options, env_fn)

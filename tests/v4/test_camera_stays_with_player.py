@@ -15,7 +15,7 @@ ANH, HIEN, NGAN = "duong_ngoc_anh", "nguyen_minh_hien", "kim_ngan"  # Ánh, Ngâ
 
 
 def _state():
-    return presence.ensure_v3_state(make_k25_pack(), {"simulation_enabled": True})
+    return presence.ensure_v3_state(make_k25_pack(), {})
 
 
 HANG_UP_EVENTS = [

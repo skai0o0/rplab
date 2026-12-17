@@ -37,7 +37,7 @@ from rplab.epistemic.projection import (
     sanitize_legacy_history_witnesses,
     select_responder,
 )
-from rplab.pipeline import benchmark, group, judge, orchestrator as turn_pipeline, request_budget, stage1_logic, stage2_responder as responder, v3_pipeline as pipeline
+from rplab.pipeline import benchmark, group, orchestrator as turn_pipeline, pronoun_fix, request_budget, stage1_logic, stage2_responder as responder, v3_pipeline as pipeline
 from rplab.pipeline.stage1_logic import (
     STAGE1_SYSTEM_PROMPT,
     advance_clock,
@@ -50,7 +50,6 @@ from rplab.pipeline.v3_pipeline import (
     commit_v3_npc_reply,
     make_embedder,
     route_v3_turn,
-    scoped_lorebooks,
     scoped_pack,
     scoped_state_for_viewers,
 )
@@ -112,7 +111,7 @@ from tests.v3.test_continuity_and_k25 import make_k25_pack
 
 def _k25_all_present():
     pack = make_k25_pack()
-    state = ensure_v3_state(pack, {"simulation_enabled": True})
+    state = ensure_v3_state(pack, {})
     state["entities"]["nguyen_minh_hien"]["location_id"] = "phong_302"
     state["entities"]["nguyen_minh_hien"]["presence_mode"] = "present"
     state["active_channel"]["participants"] = [
@@ -400,7 +399,7 @@ class ResponderPoolsAndHandoffTests(unittest.TestCase):
         self.assertEqual(d1["speaker"], "nguyen_thanh_binh")
 
     def test_offscreen_dyad_pronouns_scope_to_partner_without_user_bleed_or_false_surgery(self):
-        from rplab import schemas as rpformat; from rplab.pipeline import group, judge
+        from rplab import schemas as rpformat; from rplab.pipeline import group, pronoun_fix
 
         pack, state = _k25_all_present()
         state["locations"]["hanh_lang_3"] = {
@@ -454,7 +453,7 @@ class ResponderPoolsAndHandoffTests(unittest.TestCase):
         self.assertIn("kim_ngan", eff_hien)
         self.assertEqual(focus_hien, "kim_ngan")
         self.assertIsNone(
-            judge.detect_pronoun_slip(
+            pronoun_fix.detect_pronoun_slip(
                 '"Vụ lúc nãy... bà đừng có tin nó."',
                 pack, st_away, "nguyen_minh_hien", eff_hien, focus_hien,
             )
@@ -480,14 +479,14 @@ class ResponderPoolsAndHandoffTests(unittest.TestCase):
         self.assertEqual(pr_ngan["focus_pair"]["self"], "tôi")
         self.assertEqual(pr_ngan["focus_pair"]["call"], "cậu")
         # Catch "tui" bleed onto "tôi - cậu", while allowing proper "tôi - cậu"
-        slip_bad = judge.detect_pronoun_slip(
+        slip_bad = pronoun_fix.detect_pronoun_slip(
             '"Cậu không cần giải thích đâu. Tui không quan tâm."',
             pack, st2_away, "kim_ngan", eff_ngan, focus_ngan,
         )
         self.assertIsNotNone(slip_bad)
         self.assertEqual(slip_bad["slipped"], "tui")
         self.assertIsNone(
-            judge.detect_pronoun_slip(
+            pronoun_fix.detect_pronoun_slip(
                 '"Cậu không cần giải thích đâu. Tôi không quan tâm."',
                 pack, st2_away, "kim_ngan", eff_ngan, focus_ngan,
             )

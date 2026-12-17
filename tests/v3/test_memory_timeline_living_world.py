@@ -37,7 +37,7 @@ from rplab.epistemic.projection import (
     sanitize_legacy_history_witnesses,
     select_responder,
 )
-from rplab.pipeline import benchmark, group, judge, orchestrator as turn_pipeline, request_budget, stage1_logic, stage2_responder as responder, v3_pipeline as pipeline
+from rplab.pipeline import benchmark, group, orchestrator as turn_pipeline, pronoun_fix, request_budget, stage1_logic, stage2_responder as responder, v3_pipeline as pipeline
 from rplab.pipeline.stage1_logic import (
     STAGE1_SYSTEM_PROMPT,
     advance_clock,
@@ -50,7 +50,6 @@ from rplab.pipeline.v3_pipeline import (
     commit_v3_npc_reply,
     make_embedder,
     route_v3_turn,
-    scoped_lorebooks,
     scoped_pack,
     scoped_state_for_viewers,
 )
@@ -113,7 +112,7 @@ from tests.v3.test_continuity_and_k25 import make_k25_pack
 class MemoryTimelineAndLivingWorldTests(unittest.TestCase):
     def test_natural_claims_trust_conflict_and_strict_viewer_isolation(self):
         pack = make_k25_pack()
-        state = ensure_v3_state(pack, {"simulation_enabled": True})
+        state = ensure_v3_state(pack, {})
         # Binh trusts Nem (user) high (85), trusts Anh low (25)
         state["relationships"]["edges"]["nguyen_thanh_binh"]["user"]["trust"] = 85
         state["relationships"]["edges"]["nguyen_thanh_binh"]["duong_ngoc_anh"]["trust"] = 25
@@ -161,7 +160,7 @@ class MemoryTimelineAndLivingWorldTests(unittest.TestCase):
 
     def test_player_view_and_god_mode_3_axes(self):
         pack = make_k25_pack()
-        state = ensure_v3_state(pack, {"simulation_enabled": True})
+        state = ensure_v3_state(pack, {})
         history = [
             {
                 "turn_id": 1,
@@ -197,7 +196,7 @@ class MemoryTimelineAndLivingWorldTests(unittest.TestCase):
 
     def test_living_world_manual_move_and_clock_equivalence(self):
         pack = make_k25_pack()
-        state = ensure_v3_state(pack, {"simulation_enabled": True})
+        state = ensure_v3_state(pack, {})
         ensure_living_world(state)["enabled"] = True
 
         # Schedule Hien moving from can_tin -> phong_302 (travel_min = 6 from can_tin->khu_b->phong_302 if parent exists, else 2)

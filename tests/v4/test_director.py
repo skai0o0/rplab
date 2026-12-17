@@ -48,7 +48,7 @@ class Run:
 
     def __init__(self, direction, text='"Ánh ơi, phần giải pháp chốt chưa?"', *, options=None, state_edit=None, force=None, **kw):
         self.pack = make_k25_pack()
-        self.state = presence.ensure_v3_state(self.pack, {"simulation_enabled": True})
+        self.state = presence.ensure_v3_state(self.pack, {})
         if state_edit:
             state_edit(self.state)
         self.prompts = []
@@ -443,7 +443,7 @@ class ChainOfOrders(unittest.TestCase):
 class Unit(unittest.TestCase):
     def test_parse_rejects_garbage(self):
         pack = make_k25_pack()
-        st = presence.ensure_v3_state(pack, {"simulation_enabled": True})
+        st = presence.ensure_v3_state(pack, {})
         self.assertIsNone(director.parse("nope", pack, st, {}))
         got = director.parse({"world_events": [{"kind": "explode"}], "steps": [{"actor": "ghost"}]}, pack, st, {})
         self.assertEqual((got["world"], got["steps"]), ([], []))
@@ -451,7 +451,7 @@ class Unit(unittest.TestCase):
 
     def test_parse_fills_defaults_and_orders_by_step_id(self):
         pack = make_k25_pack()
-        st = presence.ensure_v3_state(pack, {"simulation_enabled": True})
+        st = presence.ensure_v3_state(pack, {})
         got = director.parse({"steps": [
             {"step_id": 2, "actor": NGAN, "action_type": "observe"},
             {"step_id": 1, "actor": ANH, "targets": "user", "via": "fax", "then_go": "mars", "action_type": "reply"},
@@ -479,7 +479,7 @@ class QueueStore(unittest.TestCase):
         self.db = db
         self.path = os.path.join(tempfile.mkdtemp(), "q.db")
         db.init_db(self.path)
-        state = {"simulation_enabled": True, "simulation_revision": 0,
+        state = {"simulation_revision": 0,
                  "script_queue": {"id": "q1", "steps": [{"actor": ANH}, {"actor": NGAN}], "cursor": 1, "status": "running"}}
         db.upsert_session("s1", "group", "t", {}, state, [], db_path=self.path)
 
@@ -726,7 +726,7 @@ class GroupTextFromLogic(unittest.TestCase):
 
     def _validate(self, proposal, from_logic):
         pack = make_k25_pack()
-        st = presence.ensure_v3_state(pack, {"simulation_enabled": True})
+        st = presence.ensure_v3_state(pack, {})
         return continuity.validate_stage1_proposal(pack, st, self.MSG, proposal, from_logic=from_logic)
 
     def test_logic_reading_stands(self):

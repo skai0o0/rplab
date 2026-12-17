@@ -11,7 +11,7 @@ ROOM = [ANH, NGAN, BINH]  # Hiển starts at the canteen
 
 def _setup():
     pack = make_k25_pack()
-    state = ensure_v3_state(pack, {"simulation_enabled": True})
+    state = ensure_v3_state(pack, {})
     return pack, state
 
 

@@ -39,7 +39,7 @@ from rplab.epistemic.projection import (
     sanitize_legacy_history_witnesses,
     select_responder,
 )
-from rplab.pipeline import benchmark, group, judge, orchestrator as turn_pipeline, request_budget, stage1_logic, stage2_responder as responder, v3_pipeline as pipeline
+from rplab.pipeline import benchmark, group, orchestrator as turn_pipeline, pronoun_fix, request_budget, stage1_logic, stage2_responder as responder, v3_pipeline as pipeline
 from rplab.pipeline.stage1_logic import (
     STAGE1_SYSTEM_PROMPT,
     advance_clock,
@@ -52,7 +52,6 @@ from rplab.pipeline.v3_pipeline import (
     commit_v3_npc_reply,
     make_embedder,
     route_v3_turn,
-    scoped_lorebooks,
     scoped_pack,
     scoped_state_for_viewers,
 )
@@ -115,7 +114,7 @@ from tests.v3.test_continuity_and_k25 import make_k25_pack
 class Stage1LogicAndPipelineTests(unittest.TestCase):
     def test_logic_llm_and_dual_stage_viewpoint_isolation_in_k25(self):
         pack = make_k25_pack()
-        state = ensure_v3_state(pack, {"simulation_enabled": True, "three_request_mode": True})
+        state = ensure_v3_state(pack, {})
         history = []
 
         # Mock Logic LLM (Stage 1) and Decision API (Stage 2)
@@ -217,7 +216,7 @@ class Stage1LogicAndPipelineTests(unittest.TestCase):
 
     def test_decision_continuity_fallback_when_logic_llm_disabled(self):
         pack = make_k25_pack()
-        state = ensure_v3_state(pack, {"simulation_enabled": True})
+        state = ensure_v3_state(pack, {})
         # Put state into sticky private_whisper with Binh
         s1 = run_stage1(pack, state, [], '*ghé tai Bình thì thầm* "Này..."', use_logic_llm=False)
         state = s1["state"]
@@ -248,7 +247,7 @@ class Stage1LogicAndPipelineTests(unittest.TestCase):
 
     def test_stage1_records_logic_error_and_route_v3_turn_cost_breakdown(self):
         pack = make_k25_pack()
-        state = ensure_v3_state(pack, {"simulation_enabled": True})
+        state = ensure_v3_state(pack, {})
 
         def failing_extract(sys_prompt, user_json):
             raise RuntimeError("rate limit 429")
@@ -279,7 +278,7 @@ class Stage1LogicAndPipelineTests(unittest.TestCase):
 
             hist = [{"turn_id": 1, "speaker": "user", "content": '*thì thầm với Bình* "Này"'}]
             dec, _, total_cost = route_v3_turn(
-                "k", "d", "e", pack, ensure_v3_state(pack, {"simulation_enabled": True}), hist,
+                "k", "d", "e", pack, ensure_v3_state(pack, {}), hist,
                 new_user_turn=True, extract_fn=ok_extract, direct_fn=ok_direct, embedder=embedder,
             )
             costs = dec["v3_meta"]["costs"]

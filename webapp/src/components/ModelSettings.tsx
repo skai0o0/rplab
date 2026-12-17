@@ -215,10 +215,9 @@ export function ModelSettings({ onSaved }: { onSaved: (settings: S) => void }) {
         <>
           <Text label="Base URL Logic" value={form.extract_base_url || ''} onChange={set('extract_base_url')}
             placeholder={form.provider === 'custom' ? 'Để trống = dùng Base URL của Writer' : 'https://api.example.com/v1'} />
-          {/* A key of its own only for a server of its own; the Writer's server uses the Vault key. */}
+          {/* Keys live only in the vault: a server of its own takes LOGIC_API_KEY, the Writer's server the custom key. */}
           {(form.extract_base_url || '').trim() !== '' && (
-            <Text label="API key Logic (tuỳ chọn)" type="password" value={form.extract_api_key || ''} onChange={set('extract_api_key')}
-              placeholder="Để trống = dùng key OpenAI-compatible trong Vault" />
+            <p className="muted">Key của server Logic này lưu ở ô "Server Logic riêng" trong mục Vault bên dưới. Để trống thì dùng key OpenAI-compatible.</p>
           )}
         </>
       )}

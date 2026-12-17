@@ -258,8 +258,6 @@ def preview_god_edit(pack: dict, state: dict, changes: dict) -> dict[str, Any]:
     if any(d.get("field") in ("location_id", "presence_mode", "sub_zone") for d in diffs):
         st["interaction_frame"] = continuity.get_active_frame(pack, st)
         st["v3_turn_queue"] = {}
-    st["dia_diem"] = entities["user"].get("location_id")
-    st["co_mat"] = presence.co_located_npcs(pack, st)
     return {"ok": True, "diffs": diffs, "preview_state": st}
 
 

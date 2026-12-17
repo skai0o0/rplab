@@ -35,7 +35,7 @@ Chủ dự án và vài người bạn. Mỗi người có một **vault** riên
 | Tên | Là gì | Trạng thái |
 | --- | --- | --- |
 | V2 | Đạo diễn LLM + Writer, chưa có mô phỏng thế giới | Mã còn trong `rplab/pipeline/legacy_v2.py`. Bố cục prompt của Writer V2 vẫn là mặc định vì cho lời văn hay nhất. |
-| V3 | Mô phỏng thế giới: nhân chứng, vị trí, đồng hồ, trí nhớ theo người | Lõi của mọi phiên hiện nay (`state.simulation_enabled = True`). |
+| V3 | Mô phỏng thế giới: nhân chứng, vị trí, đồng hồ, trí nhớ theo người | Lõi của mọi phiên hiện nay. State mang `state_version`; state cũ được nâng cấp lúc đọc (`rplab/world/state.py`). |
 | V4 | Vỏ mới: FastAPI, vault, giao diện React, lorebook `rplab-lore-1`, Logic chạy DeepSeek | Bản đang chạy thật. |
 
 Khi đọc code, "V3" thường là lõi mô phỏng, "V4" là lớp vỏ và các tính năng gắn trên lõi đó.
@@ -59,10 +59,12 @@ OPENROUTER_DEV_API_KEY=...    # tùy chọn: key riêng cho benchmark và eval, 
 GEMINI_API_KEY=...            # tùy chọn
 VERTEX_API_KEY=...            # tùy chọn
 VENICE_API_KEY=...            # tùy chọn
+CUSTOM_API_KEY=...            # tùy chọn: server OpenAI-compatible tự host (Writer)
+LOGIC_API_KEY=...             # tùy chọn: server Logic riêng; trống thì Logic dùng key của nhà cung cấp
 AGY_BYOM_URL=...              # tùy chọn
 ```
 
-Khi vault đã mở, các key lưu trong vault được dùng thay cho key trong `.env`.
+Khi vault đã mở, các key lưu trong vault được dùng thay cho key trong `.env`. Settings không bao giờ chứa key: `rplab/providers/endpoints.py` là chỗ duy nhất chọn key cho mỗi lần gọi. Settings cũ còn giữ key sẽ được chuyển vào vault lúc mở khóa.
 
 Tạo một vault rồi chạy server:
 
@@ -74,7 +76,7 @@ py -3 web/v4_app.py --port 8800
 Lệnh `vault create` in khóa vault **đúng một lần**. Mở `http://127.0.0.1:8800/app/` và nhập khóa đó.
 
 - **Dữ liệu thử nằm riêng:** đặt biến `RPLAB_DB` trỏ tới một file SQLite khác để không đụng `data/rplab.db`.
-- **Server cũ:** `web/server.py` (hoặc `RP_Lab.bat`) vẫn chạy được các trang HTML cũ ở `web/pages/`, không có vault. Giao diện chính hiện nay là `/app/`.
+- **Trên Windows:** `run.bat` chạy server ở cổng 7861 và mở `/app/`.
 - **Sửa giao diện cho nhanh:** chạy `npm run dev` trong `webapp/`. Vite đọc `webapp/vite.config.ts` để chuyển `/api` và `/v4` sang server Python.
 
 ---
@@ -85,7 +87,7 @@ Lệnh `vault create` in khóa vault **đúng một lần**. Mở `http://127.0.
 
 ```
 web/v4_app.py        FastAPI: vault, /app/ (React build), /v4/*; chuyển /api/* sang web/server.py
-web/server.py        Bộ xử lý HTTP chung của engine: lượt chơi (SSE), phiên, settings, lorebook, lệnh đạo diễn
+web/server.py        Bộ xử lý HTTP của engine, chỉ chạy qua v4_app: lượt chơi (SSE), phiên, settings, lorebook, prompt
 webapp/              Giao diện React 19 + Vite + TypeScript (Messenger-style, mobile-first)
 rplab/
   pipeline/          Một lượt chơi chạy qua đây (xem 3.2)
@@ -93,7 +95,8 @@ rplab/
   epistemic/         Ai biết gì: nhân chứng, trí nhớ, cảnh, lorebook, embedding/RAG
   providers/         Gọi model: llm.py (Writer, streaming), decisions.py (Decision + Logic JSON), spend.py (sổ chi phí)
   schemas/           Định dạng card nhân vật, thế giới; chuyển đổi từ định dạng cũ
-  storage/           SQLite (db.py), vault, prompt registry, timeline / God Mode
+  storage/           SQLite (db.py), vault, settings (schema + nâng cấp), prompt registry, timeline / God Mode
+  world/             state.py: tạo state mới, nâng cấp state cũ lúc đọc
   text/              Tên riêng, từ vựng tiếng Việt
 prompts/prompts_default.json   Mọi đoạn prompt của engine, theo khóa (writer.*, director.*, logic.*...)
 data/                Dữ liệu runtime: rplab.db, prompts_custom.json (đã commit), errors.log
@@ -175,7 +178,7 @@ Tùy chọn được lưu trong settings của vault, scope `group`. Giao diện
 
 ### Prompt
 
-`prompts/prompts_default.json` là bản gốc của engine. Còn `data/prompts_custom.json` là **các chỉnh sửa Prompt Studio của chủ dự án**: đã commit, chồng lên bản gốc theo từng khóa. **Không được sửa hay xoá nó nếu chủ dự án chưa đồng ý.** Muốn thay đổi hành vi thì sửa bản gốc, và nhớ kiểm tra xem khóa đó có đang bị bản custom đè không.
+`prompts/prompts_default.json` là bản gốc của engine. Còn `data/prompts_custom.json` là **các chỉnh sửa Prompt Studio của chủ dự án** (tab Thế giới của `/app/`, chỉ vault chủ thấy và sửa được): đã commit, chồng lên bản gốc theo từng khóa. **Không được sửa hay xoá nó nếu chủ dự án chưa đồng ý.** Muốn thay đổi hành vi thì sửa bản gốc, và nhớ kiểm tra xem khóa đó có đang bị bản custom đè không.
 
 Khi sửa `prompts_default.json`, hãy chèn hoặc sửa đúng chỗ cần đổi. Đừng `json.dump` lại cả file, vì cách đó định dạng lại toàn bộ file và làm diff phình ra.
 

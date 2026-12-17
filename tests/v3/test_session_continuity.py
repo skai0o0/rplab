@@ -18,7 +18,7 @@ HIEN = "nguyen_minh_hien"
 class SessionContinuityTests(unittest.TestCase):
     def setUp(self):
         self.pack = make_k25_pack()
-        self.state = presence.ensure_v3_state(self.pack, {"simulation_enabled": True})
+        self.state = presence.ensure_v3_state(self.pack, {})
         self.history = []
 
     def exchange(self, line, reply="Ừ.", **kwargs):
@@ -91,8 +91,9 @@ class SessionContinuityTests(unittest.TestCase):
                 )
                 moved = text in ('*Ngân rời đi.*', '"Mình đã rời khỏi phòng rồi."', 'Tớ về nhà rồi.')
                 self.assertEqual(bool(answer["post_reply_moves"]), moved)
-                self.assertEqual(NGAN in after["co_mat"], not moved)
-                self.assertIn(BINH, after["co_mat"])
+                present = presence.co_located_npcs(self.pack, after)
+                self.assertEqual(NGAN in present, not moved)
+                self.assertIn(BINH, present)
                 self.assertEqual(after["entities"]["user"]["location_id"], "phong_302")
 
     def test_npc_to_npc_dm_is_not_sent_to_user(self):

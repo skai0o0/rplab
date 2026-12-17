@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from tests.v3.test_continuity_and_k25 import make_k25_pack
+from rplab.epistemic import memory
 from web import server
 
 db = server.db
@@ -52,82 +53,55 @@ class V3ServerIntegrationTests(unittest.TestCase):
             out["raw"] = h.wfile.getvalue().decode("utf-8", errors="replace")
         return out
 
-    def test_end_to_end_v3_simulation_routes_player_timeline_and_idempotency(self):
+    def test_end_to_end_turn_idempotency_memory_scope_director_edit_delete(self):
         pack = make_k25_pack()
-        # 1. Create V3 simulation session
-        created = self._post("/api/group/simulation/create", {"pack": pack, "three_request_mode": True})
+        created = self._post("/api/group/simulation/create", {"pack": pack})
         self.assertEqual(created["code"], 200)
         sid = created["body"]["session_id"]
-        self.assertTrue(created["body"]["state"]["simulation_enabled"])
-        self.assertEqual(created["body"]["state"]["engine_version"], "v3")
+        self.assertEqual(created["body"]["state"]["state_version"], 1)
+        self.assertNotIn("simulation_enabled", created["body"]["state"])
+        self.assertNotIn("co_mat", created["body"]["state"])
 
-        # 2. Check /player and /quality HTML routes + quality-scenes
-        self.assertEqual(self._get("/player")["code"], 200)
-        self.assertEqual(self._get("/quality")["code"], 200)
-        self.assertEqual(self._get("/api/group/quality-scenes")["code"], 200)
-
-        # 3. Turn 1 via Player endpoint (whispers to Binh) with mocked Writer stream
+        # 1. A whispered turn, as the app sends it, with a canned Writer stream.
         def fake_writer(msgs, opts):
             yield {"type": "content", "text": '*Bình đỏ mặt nói nhỏ.* "Thảo là bạn gái mình ở trường khác."'}
             yield {"type": "usage", "prompt_tokens": 100, "completion_tokens": 20, "cost": 0.001}
 
+        sess = db.get_session(sid)
+        turn_req = {
+            "session_id": sid, "request_id": "req-1", "pack": sess["pack"], "state": copy.deepcopy(sess["state"]),
+            "history": [], "user_msg": '*thì thầm vào tai Bình* "Ông thích Ngân hả?"', "options": {},
+        }
+        events = []
         with patch.object(server, "env", return_value=""), patch.object(server, "stream_fn_for", return_value=fake_writer):
-            p1 = self._post("/api/group/player", {
-                "session_id": sid,
-                "action": "turn",
-                "simulation_revision": 0,
-                "request_id": "req-1",
-                "user_msg": '*thì thầm vào tai Bình* "Ông thích Ngân hả?"',
-            })
-        self.assertEqual(p1["code"], 200)
-        self.assertEqual(p1["body"]["simulation_revision"], 1)
-        self.assertEqual(len(p1["body"]["history"]), 2)
+            object.__new__(server.Handler)._group_turn(copy.deepcopy(turn_req), emit_callback=events.append)
+        commit = next(ev for ev in events if ev.get("type") == "commit")
+        self.assertEqual(commit["state"]["simulation_revision"], 1)
+        self.assertEqual(len(db.get_session(sid)["history"]), 2)
 
-        # Retry with exact same request_id & old revision 0 -> returns cached commit idempotently without re-calling writer!
+        # Retry with the same request_id and old revision 0: the saved commit comes back, the Writer never runs.
         with patch.object(server, "stream_fn_for", side_effect=AssertionError("Writer must not re-run on idempotent retry")):
-            h = object.__new__(server.Handler)
-            h.wfile = io.BytesIO()
-            h.send_response = h.send_header = h.end_headers = lambda *_: None
-            sess = db.get_session(sid)
-            st_retry = copy.deepcopy(sess["state"])
-            st_retry["simulation_revision"] = 0
-            h._group_turn({
-                "session_id": sid, "request_id": "req-1", "pack": pack,
-                "state": st_retry, "history": [], "user_msg": "duplicate", "options": {},
-            })
-            sse = [json.loads(line[6:]) for line in h.wfile.getvalue().decode().splitlines() if line.startswith("data: ")]
-            self.assertTrue(any(ev.get("type") == "commit" and (ev.get("state") or {}).get("simulation_revision") == 1 for ev in sse))
+            retry = []
+            object.__new__(server.Handler)._group_turn({**turn_req, "user_msg": "duplicate"}, emit_callback=retry.append)
+        self.assertTrue(any(ev.get("type") == "commit" and (ev.get("state") or {}).get("simulation_revision") == 1 for ev in retry))
 
-        # 4. Inspect memories: Anh must NOT see Binh's whisper or Thảo; Binh MUST see it
-        mem_anh = self._post("/api/group/memories", {"session_id": sid, "viewer": "duong_ngoc_anh", "query": "Thảo"})
-        self.assertEqual(mem_anh["code"], 200)
-        self.assertFalse(any("Thảo" in m["text"] for m in mem_anh["body"]["memories"]))
+        # 2. Memories are witness-scoped: Anh must NOT see Binh's whisper; Binh MUST see it.
+        sess = db.get_session(sid)
+        mem = lambda viewer: memory.inspect_character_memory(  # noqa: E731
+            sess["pack"], sess["state"], sess["history"], viewer, "Thảo", session_id=sid, embedder=None)
+        self.assertFalse(any("Thảo" in m["text"] for m in mem("duong_ngoc_anh")["memories"]))
+        self.assertTrue(any("Thảo" in m["text"] for m in mem("nguyen_thanh_binh")["memories"]))
 
-        mem_binh = self._post("/api/group/memories", {"session_id": sid, "viewer": "nguyen_thanh_binh", "query": "Thảo"})
-        self.assertEqual(mem_binh["code"], 200)
-        self.assertTrue(any("Thảo" in m["text"] for m in mem_binh["body"]["memories"]))
+        # 3. Director commands: checkpoint, then a relationship edit.
+        cp = self._post("/api/group/director", {"session_id": sid, "simulation_revision": 1, "command": "/checkpoint Trước God Mode"})
+        self.assertEqual(cp["code"], 200, cp)
+        rel = self._post("/api/group/director", {"session_id": sid, "simulation_revision": 1,
+                                                 "command": "/rel @Ánh friction=55"})
+        self.assertEqual(rel["code"], 200, rel)
+        self.assertEqual(rel["body"]["state"]["relationships"]["edges"]["duong_ngoc_anh"]["user"]["friction"], 55)
 
-        # 5. Timeline checkpoint + God Mode edit + Branch
-        cp = self._post("/api/group/timeline", {"session_id": sid, "simulation_revision": 1, "action": "checkpoint", "label": "Trước God Mode"})
-        self.assertEqual(cp["code"], 200)
-        cp_id = cp["body"]["checkpoints"][0]["id"]
-        god = self._post("/api/group/timeline", {
-            "session_id": sid, "simulation_revision": 1, "action": "apply",
-            "changes": {"rel_src": "duong_ngoc_anh", "rel_dst": "user", "friction": 55},
-        })
-        self.assertEqual(god["code"], 200)
-        self.assertEqual(god["body"]["state"]["relationships"]["edges"]["duong_ngoc_anh"]["user"]["friction"], 55)
-
-        branch = self._post("/api/group/timeline", {
-            "session_id": sid, "simulation_revision": god["body"]["state"]["simulation_revision"],
-            "action": "branch", "checkpoint_id": cp_id, "label": "Nhánh sạch",
-        })
-        self.assertEqual(branch["code"], 200)
-        branch_sess = db.get_session(branch["body"]["branch_id"])
-        self.assertEqual(branch_sess["state"]["relationships"]["edges"]["duong_ngoc_anh"]["user"]["friction"], 0)
-
-        # 6. Edit & Delete message
-        rev_now = god["body"]["state"]["simulation_revision"]
+        # 4. Edit & delete a message.
+        rev_now = rel["body"]["state"]["simulation_revision"]
         edited = self._post("/api/group/simulation/edit", {
             "session_id": sid, "simulation_revision": rev_now, "index": 1, "content": '*Bình nói nhỏ.* "Thảo ở trường Bách Khoa."',
         })
@@ -140,7 +114,7 @@ class V3ServerIntegrationTests(unittest.TestCase):
 
     def test_regenerate_middle_turn_atomic_after_snapshot_trim_and_replay(self):
         pack = make_k25_pack()
-        start = self._post("/api/group/simulation/create", {"pack": pack, "three_request_mode": True})["body"]
+        start = self._post("/api/group/simulation/create", {"pack": pack})["body"]
         sid = start["session_id"]
         handler = object.__new__(server.Handler)
 
@@ -207,7 +181,7 @@ class V3ServerIntegrationTests(unittest.TestCase):
 
     def test_v3_turn_cost_accounting_includes_embeddings_and_null_writer_cost(self):
         pack = make_k25_pack()
-        created = self._post("/api/group/simulation/create", {"pack": pack, "three_request_mode": False})
+        created = self._post("/api/group/simulation/create", {"pack": pack})
         sid = created["body"]["session_id"]
         sess = db.get_session(sid)
 
@@ -234,7 +208,7 @@ class V3ServerIntegrationTests(unittest.TestCase):
 
         def fake_direct(key, dmodel, s2_pack, s2_state, s2_hist, **kwargs):
             return {
-                "turn_source": "user", "group_mode": "single", "channel_type": "in_person",
+                "turn_source": "user", "channel_type": "in_person",
                 "speaker": "nguyen_thanh_binh", "speaker_name": "Bình",
                 "speaker_conf": 0.9, "speaker_probs": {}, "cost": 0.0003,
             }
@@ -286,7 +260,7 @@ class V3ServerIntegrationTests(unittest.TestCase):
     def test_v3_server_sse_handoff_dyad_and_private_directive(self):
         pack = make_k25_pack()
         init_state = ensure_v3_state_helper(pack)
-        created = self._post("/api/group/simulation/create", {"pack": pack, "state": init_state, "three_request_mode": False})
+        created = self._post("/api/group/simulation/create", {"pack": pack, "state": init_state})
         sid = created["body"]["session_id"]
 
         def run_sse(user_msg, reply_text, req_id):
@@ -357,7 +331,7 @@ class V3ServerIntegrationTests(unittest.TestCase):
 def ensure_v3_state_helper(pack):
     from rplab.domains.presence import ensure_v3_state
 
-    st = ensure_v3_state(pack, {"simulation_enabled": True})
+    st = ensure_v3_state(pack, {})
     st["entities"]["nguyen_minh_hien"]["location_id"] = "phong_302"
     st["entities"]["nguyen_minh_hien"]["presence_mode"] = "present"
     return st

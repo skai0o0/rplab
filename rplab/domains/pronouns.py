@@ -338,8 +338,11 @@ def _resolve_sparse_edge(pack, edges, src_id, tgt_id):
 
 
 def co_located_npcs(pack, state, location_id=None):
+    """Cast members at ``location_id`` (default: the player's place). No known place, no one is there."""
     entities = state.get("entities") or {}
-    target_loc = location_id if location_id is not None else ((entities.get("user") or {}).get("location_id") or state.get("dia_diem"))
+    target_loc = location_id if location_id is not None else (entities.get("user") or {}).get("location_id")
+    if not target_loc:
+        return []
     return [c["char_id"] for c in (pack.get("cast") or []) if (entities.get(c["char_id"]) or {}).get("location_id") == target_loc]
 
 
@@ -575,7 +578,7 @@ def speaker_pronoun_context(pack, state, history, speaker_id, ch_participants=No
     ch_type = ch.get("channel_type", "in_person")
     entities = state.get("entities") or {}
     sp_loc = (entities.get(speaker_id) or {}).get("location_id")
-    user_loc = (entities.get("user") or {}).get("location_id") or state.get("dia_diem")
+    user_loc = (entities.get("user") or {}).get("location_id")
     toward = (dec or {}).get("reaction_toward")
     if toward == speaker_id or (toward != "user" and toward not in chars):
         toward = None

@@ -6,8 +6,9 @@ import { castIds, locations, nameOf, userLocation } from '../world';
 import { Avatar } from './Bubbles';
 import { Lorebooks } from './Lorebooks';
 import { ModelSettings } from './ModelSettings';
+import { PromptStudio } from './PromptStudio';
 import type { Layout } from './Sidebars';
-import { IconBook, IconBug, IconLayout, IconChevron, IconChip, IconClose, IconKey, IconLock, IconPen, IconPlus, IconRegen, IconUpload } from './Icons';
+import { IconBook, IconBug, IconLayout, IconChevron, IconChip, IconClose, IconKey, IconLock, IconPen, IconPlus, IconRegen, IconSpark, IconTrash, IconUpload } from './Icons';
 
 export function VaultGate({ onOpen }: { onOpen: (v: VaultInfo) => void }) {
   const [key, setKey] = useState('');
@@ -39,7 +40,64 @@ export function VaultGate({ onOpen }: { onOpen: (v: VaultInfo) => void }) {
   );
 }
 
-export function SessionList({ sessions, current, onPick, onNew }: { sessions: SessionMeta[]; current?: string; onPick: (id: string) => void; onNew: () => void }) {
+/** One saved session: open it, rename it in place, or delete it after a confirmation. */
+function SessionRow({ s, current, onPick, onRename, onDelete }: {
+  s: SessionMeta; current?: string; onPick: (id: string) => void;
+  onRename: (id: string, title: string) => Promise<void>; onDelete: (id: string) => Promise<void>;
+}) {
+  const [mode, setMode] = useState<'view' | 'rename' | 'delete'>('view');
+  const [title, setTitle] = useState(s.title || '');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const run = async (call: () => Promise<void>) => {
+    setBusy(true);
+    setErr('');
+    try {
+      await call();
+      setMode('view');
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const rename = () => { if (title.trim()) run(() => onRename(s.id, title.trim())); };
+  return (
+    <motion.li layout="position" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="session-row">
+      {mode === 'rename' ? (
+        <form className="session-edit" onSubmit={e => { e.preventDefault(); rename(); }}>
+          <input value={title} onChange={e => setTitle(e.target.value)} aria-label="Tên phiên" autoFocus
+            onKeyDown={e => { if (e.key === 'Escape') setMode('view'); }} />
+          <button type="submit" className="primary" disabled={busy || !title.trim()}>Lưu</button>
+          <button type="button" disabled={busy} onClick={() => setMode('view')}>Thôi</button>
+        </form>
+      ) : (
+        <div className="session-main">
+          <button type="button" className={s.id === current ? 'on' : ''} onClick={() => onPick(s.id)}>
+            <span className="title">{s.title || s.id}</span>
+            <span className="muted">{s.turn_count} lượt · {new Date(s.updated_at * 1000).toLocaleString('vi-VN')}</span>
+            <IconChevron size={16} />
+          </button>
+          <button type="button" className="icon-btn" aria-label={`Đổi tên ${s.title || s.id}`} onClick={() => { setTitle(s.title || ''); setMode('rename'); }}><IconPen size={17} /></button>
+          <button type="button" className="icon-btn danger" aria-label={`Xóa ${s.title || s.id}`} onClick={() => setMode('delete')}><IconTrash size={17} /></button>
+        </div>
+      )}
+      {mode === 'delete' && (
+        <div className="session-confirm" role="alertdialog" aria-label="Xác nhận xóa phiên">
+          <span>Xóa hẳn phiên này cùng lịch sử và ký ức của nó? Không khôi phục được.</span>
+          <button type="button" className="danger" disabled={busy} onClick={() => run(() => onDelete(s.id))}>Xóa hẳn</button>
+          <button type="button" disabled={busy} onClick={() => setMode('view')}>Thôi</button>
+        </div>
+      )}
+      {err && <p className="error-text" role="alert">{err}</p>}
+    </motion.li>
+  );
+}
+
+export function SessionList({ sessions, current, onPick, onNew, onRename, onDelete }: {
+  sessions: SessionMeta[]; current?: string; onPick: (id: string) => void; onNew: () => void;
+  onRename: (id: string, title: string) => Promise<void>; onDelete: (id: string) => Promise<void>;
+}) {
   return (
     <div className="panel">
       <div className="panel-head">
@@ -48,15 +106,7 @@ export function SessionList({ sessions, current, onPick, onNew }: { sessions: Se
       </div>
       {!sessions.length && <p className="muted">Chưa có phiên nào. Bấm "Phiên mới" để bắt đầu từ một thế giới mẫu, bản đang soạn hoặc file của bạn.</p>}
       <ul className="list">
-        {sessions.map(s => (
-          <motion.li key={s.id} layout="position" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }}>
-            <button type="button" className={s.id === current ? 'on' : ''} onClick={() => onPick(s.id)}>
-              <span className="title">{s.title || s.id}</span>
-              <span className="muted">{s.turn_count} lượt · {new Date(s.updated_at * 1000).toLocaleString('vi-VN')}</span>
-              <IconChevron size={16} />
-            </button>
-          </motion.li>
-        ))}
+        {sessions.map(s => <SessionRow key={s.id} s={s} current={current} onPick={onPick} onRename={onRename} onDelete={onDelete} />)}
       </ul>
     </div>
   );
@@ -287,6 +337,7 @@ const KEY_LABELS: Record<string, string> = {
   GEMINI_API_KEY: 'Google AI Studio',
   VERTEX_API_KEY: 'Vertex AI',
   CUSTOM_API_KEY: 'OpenAI-compatible (tuỳ chỉnh)',
+  LOGIC_API_KEY: 'Server Logic riêng (OpenAI-compatible)',
 };
 
 const WRITER_STYLES = [
@@ -370,6 +421,14 @@ export function WorldPanel({ vault, pack, sessionId, onPack, onVault, onLocked, 
       <h2><IconChip size={18} /> Model</h2>
       <p className="muted">Áp dụng cho mọi phiên trong vault này, từ lượt kế tiếp.</p>
       <ModelSettings onSaved={onSettings} />
+
+      {vault.owner && (
+        <>
+          <h2><IconSpark size={18} /> Prompt</h2>
+          <p className="muted">Lời dẫn engine gửi cho từng model. Một bộ cho cả server: mọi vault dùng chung, chỉ vault chủ sửa được. Áp dụng từ lượt kế tiếp.</p>
+          <PromptStudio />
+        </>
+      )}
 
       <h2><IconBook size={18} /> Lorebook</h2>
       <p className="muted">Định dạng rplab-lore-1, dùng cho mọi phiên trong vault này. Chỉ mục khớp với cảnh mới được gửi cho model.</p>

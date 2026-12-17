@@ -1,5 +1,9 @@
 # Kiến trúc RP Lab hiện tại (Modular V3/V2)
 
+> **Đã cũ.** File này tả RP Lab trước GĐ1 của `docs/REFACTOR_PLAN.md`. Giao diện HTML cũ (`web/pages/`),
+> `RP_Lab.bat`, chế độ không mô phỏng, dịch và Gate đã bị gỡ; server chỉ chạy qua `web/v4_app.py`.
+> README là nguồn đúng cho tới khi `docs/ARCHITECTURE.md` thay file này ở GĐ5.
+
 Phạm vi là hệ thống RP Lab sau đợt tái cấu trúc mô-đun hóa: tách lõi simulation & pipeline vào `rplab/`, tách HTTP server & giao diện vào `web/`, tập trung dữ liệu runtime vào `data/` và `prompts/`, gom toàn bộ kiểm thử vào `tests/`, và chuyển các thử nghiệm/CLI cũ vào `archive/`.
 
 ## Cấu trúc thư mục chính
@@ -11,7 +15,7 @@ Phạm vi là hệ thống RP Lab sau đợt tái cấu trúc mô-đun hóa: tá
   - `rplab/schemas/`: [cards.py](../rplab/schemas/cards.py), [world.py](../rplab/schemas/world.py) (và facade `__init__.py` thay thế `rpformat` cũ).
   - `rplab/epistemic/`: [embeddings.py](../rplab/epistemic/embeddings.py), [lore.py](../rplab/epistemic/lore.py), [continuity.py](../rplab/epistemic/continuity.py), [memory.py](../rplab/epistemic/memory.py), [projection.py](../rplab/epistemic/projection.py).
   - `rplab/providers/`: [decisions.py](../rplab/providers/decisions.py), [llm.py](../rplab/providers/llm.py).
-  - `rplab/pipeline/`: [request_budget.py](../rplab/pipeline/request_budget.py), [compiler.py](../rplab/pipeline/compiler.py), [judge.py](../rplab/pipeline/judge.py), [translator.py](../rplab/pipeline/translator.py), [stage1_logic.py](../rplab/pipeline/stage1_logic.py), [stage2_responder.py](../rplab/pipeline/stage2_responder.py), [v3_pipeline.py](../rplab/pipeline/v3_pipeline.py), [legacy_v2.py](../rplab/pipeline/legacy_v2.py), [group.py](../rplab/pipeline/group.py), [commands.py](../rplab/pipeline/commands.py), [writer.py](../rplab/pipeline/writer.py), [orchestrator.py](../rplab/pipeline/orchestrator.py), [benchmark.py](../rplab/pipeline/benchmark.py).
+  - `rplab/pipeline/`: [request_budget.py](../rplab/pipeline/request_budget.py), [compiler.py](../rplab/pipeline/compiler.py), [pronoun_fix.py](../rplab/pipeline/pronoun_fix.py), [stage1_logic.py](../rplab/pipeline/stage1_logic.py), [stage2_responder.py](../rplab/pipeline/stage2_responder.py), [v3_pipeline.py](../rplab/pipeline/v3_pipeline.py), [legacy_v2.py](../rplab/pipeline/legacy_v2.py), [group.py](../rplab/pipeline/group.py), [commands.py](../rplab/pipeline/commands.py), [writer.py](../rplab/pipeline/writer.py), [orchestrator.py](../rplab/pipeline/orchestrator.py), [benchmark.py](../rplab/pipeline/benchmark.py).
 - `web/`: [server.py](../web/server.py), giao diện HTML tại `web/pages/` (`index.html`, `group.html`, `player.html`, `editor.html`, `prompts.html`, `quality.html`), và script JS tách rời tại `web/static/js/` (`occupied_map.js`, `xray_helpers.js`).
 - `prompts/`: [prompts_default.json](../prompts/prompts_default.json).
 - `data/`: dữ liệu cục bộ (`rplab.db`, `prompts_custom.json`, `errors.log`, `traces/`).
@@ -38,7 +42,7 @@ Chạy `py -3 web/server.py --port 7861` từ gốc repo, hoặc mở [RP_Lab.ba
 1. Trình duyệt gửi `pack`, `state`, `history`, `options`, `lorebooks` và thông tin nguồn lượt. [web.server.Handler._group_turn](../web/server.py) chuẩn hóa state, nối tin người dùng và giữ bản dùng cho trace.
 2. [orchestrator.route_turn](../rplab/pipeline/orchestrator.py) gọi `v3_pipeline.route_v3_turn` (khi bật mô phỏng V3) hoặc `group.direct` (V2), phân giải kênh, cảnh hiện tại (`scene_location_id`), nhân chứng, thời gian và speaker.
 3. `orchestrator.compile_turn` kích hoạt lorebook với ngân sách, xây dựng V3 micro-context (`v3_pipeline.build_micro_context_pack`) nếu là V3, rồi gọi `compiler.compile_context_4zones` giữ nguyên cấu trúc 4-Zone (speaker-centric + sliding window Zone 3 + anti-echo RAG).
-4. [writer.render_turn](../rplab/pipeline/writer.py) gọi adapter trong [llm.py](../rplab/providers/llm.py), hỗ trợ fallback trên intimate/refusal (kể cả trong `three_request_mode`), dịch, kiểm định (`judge.py`) và sửa bản nháp tùy cấu hình.
+4. [writer.render_turn](../rplab/pipeline/writer.py) gọi adapter trong [llm.py](../rplab/providers/llm.py), hỗ trợ fallback trên intimate/refusal; sau đó `pronoun_fix.py` sửa xưng hô trong bản nháp.
 5. Sau render: V3 gọi `v3_pipeline.commit_v3_npc_reply` (đồng bộ di chuyển, nhân chứng, đồng hồ, ký ức); V2 gọi `legacy_v2.update_state` áp dụng hậu quả ở [relationships.py](../rplab/domains/relationships.py). SSE `commit` mang `state`, `info` và `turn`.
 6. UI lưu `pack/state/history` vào SQLite (`data/rplab.db`) qua endpoint session.
 

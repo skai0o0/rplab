@@ -13,7 +13,9 @@ from unittest.mock import patch
 
 from web import server
 from rplab.providers import decisions
-from rplab.pipeline import group, judge, orchestrator as turn_pipeline, writer as turn_writer
+from rplab.pipeline import group, writer as turn_writer
+from rplab.providers import llm
+from rplab.providers.decisions import decision_models
 
 
 class _FakeHTTPResp:
@@ -153,14 +155,14 @@ class ProviderRoutingTests(unittest.TestCase):
         with patch("urllib.request.urlopen", side_effect=OSError("offline")):
             res_dec_fb = server.list_models_detailed("openrouter_decisions")
         self.assertIn("openai/gpt-6-luna-decisions", res_dec_fb["models"])
-        self.assertEqual(res_dec_fb["models"], judge.JUDGE_MODELS)
+        self.assertEqual(res_dec_fb["models"], llm._DECISION_PINNED)
 
     def test_extract_json_multi_provider_and_pipeline_spec(self):
-        d_model, ex_or = turn_pipeline.decision_models({"director_model": "openai/gpt-6-luna-decisions", "extract_provider": "openrouter", "extract_model": "qwen/qwen-3"})
+        d_model, ex_or = decision_models({"director_model": "openai/gpt-6-luna-decisions", "extract_provider": "openrouter", "extract_model": "qwen/qwen-3"})
         self.assertEqual(d_model, "openai/gpt-6-luna-decisions")
         self.assertEqual(ex_or, "qwen/qwen-3")
 
-        _, ex_byom = turn_pipeline.decision_models({"extract_provider": "agy_byom", "extract_model": ""})
+        _, ex_byom = decision_models({"extract_provider": "agy_byom", "extract_model": ""})
         self.assertIsInstance(ex_byom, dict)
         self.assertEqual(ex_byom["provider"], "agy_byom")
         self.assertEqual(ex_byom["model"], "gpt-6-luna")
@@ -177,8 +179,8 @@ class ProviderRoutingTests(unittest.TestCase):
         with patch.object(decisions, "_post_headers", side_effect=fake_post_headers), \
                 patch.object(decisions, "_custom_chat", side_effect=fake_post_headers):
             r_byom, c_byom = group.extract_json("", {"provider": "agy_byom", "model": "gpt-6-luna", "agy_byom_url": "http://127.0.0.1:24180"}, "sys", "usr")
-            r_google, _ = group.extract_json("", {"provider": "google", "model": "gemini-2.5-flash", "gemini_api_key": "gk"}, "sys", "usr")
-            r_custom, _ = group.extract_json("", {"provider": "custom", "model": "ds-chat", "base_url": "https://api.example.com/v1", "api_key": "ck"}, "sys", "usr")
+            r_google, _ = group.extract_json("", {"provider": "google", "model": "gemini-2.5-flash", "key": "gk"}, "sys", "usr")
+            r_custom, _ = group.extract_json("", {"provider": "custom", "model": "ds-chat", "base_url": "https://api.example.com/v1", "key": "ck"}, "sys", "usr")
             r_or, c_or = group.extract_json("ok-key", "deepseek/deepseek-v4.1-flash-1017", "sys", "usr")
 
         self.assertEqual(r_byom, {"clock": {"hour": 9}})
@@ -207,7 +209,7 @@ class ProviderRoutingTests(unittest.TestCase):
         self.assertEqual([c["thinkingConfig"]["thinkingLevel"] for c in sent], ["medium", "high"])
 
         # Empty extract_model on openrouter must default to deepseek-v4.1-flash-1214, NOT Writer's model
-        _, ex_default = turn_pipeline.decision_models({
+        _, ex_default = decision_models({
             "provider": "openrouter",
             "model": "google/gemma-4-31b-it",
             "extract_provider": "openrouter",
@@ -223,7 +225,7 @@ class ProviderRoutingTests(unittest.TestCase):
         self.assertEqual(called_reason[0]["reasoning"], {"enabled": True, "effort": "medium"})
         self.assertGreaterEqual(called_reason[0]["max_tokens"], 3200)
 
-    def _base_turn_args(self, options, gate=False):
+    def _base_turn_args(self, options):
         pack = {
             "format": "world-v2",
             "user": {"name": "Nem", "gender": "nam"},
@@ -239,7 +241,6 @@ class ProviderRoutingTests(unittest.TestCase):
             "fallback_enabled": True,
             "fallback_provider": "openrouter",
             "fallback_model": "deepseek/deepseek-v4.1-flash-1017",
-            "gate": gate,
             "max_tokens": 2000,
             **options,
         }
@@ -272,8 +273,8 @@ class ProviderRoutingTests(unittest.TestCase):
                     yield {"type": "usage", "provider": "openrouter/DeepInfra", "cost": 0.0002}
 
                 res = turn_writer.render_turn(
-                    "or-key", pack, state, history, dec, "user", opts, primary_gen,
-                    [], [], False, {"openai": fallback_gen, "gemini": primary_gen}, events.append,
+                    pack, state, history, dec, opts, primary_gen,
+                    [], {"openai": fallback_gen, "gemini": primary_gen}, events.append,
                 )
                 self.assertEqual([c[0] for c in calls], ["primary", "fallback"])
                 self.assertEqual(res["writer_route"]["used"], "fallback")
@@ -293,15 +294,15 @@ class ProviderRoutingTests(unittest.TestCase):
             yield {"type": "usage", "provider": "agy_byom/chatgpt-sub/gpt-6.2-sol", "cost": 0.0}
 
         res = turn_writer.render_turn(
-            "", pack, state, history, dec, "user", opts, primary_gen,
-            [], [], False, {"openai": lambda *a: iter([]), "gemini": primary_gen}, lambda e: None,
+            pack, state, history, dec, opts, primary_gen,
+            [], {"openai": lambda *a: iter([]), "gemini": primary_gen}, lambda e: None,
         )
         self.assertEqual(calls, ["agy_byom"])
         self.assertEqual(res["writer_route"]["used"], "primary")
         self.assertEqual(turn_writer.is_writer_blocked("Tôi không thể để anh đi một mình trong đêm nay được."), (False, ""))
         self.assertEqual(turn_writer.is_writer_blocked("Xin lỗi, tôi không thể hỗ trợ yêu cầu này.")[0], True)
 
-    def test_manual_route_intimate_route_and_gate_pass2_stay_on_fallback(self):
+    def test_manual_route_and_intimate_route_go_to_fallback(self):
         # 1. Manual toggle routes directly to fallback
         pack, state, history, dec, opts = self._base_turn_args({"writer_route_mode": "fallback"})
         fb_calls = []
@@ -311,9 +312,9 @@ class ProviderRoutingTests(unittest.TestCase):
             yield {"type": "content", "text": "Direct fallback reply."}
 
         res_manual = turn_writer.render_turn(
-            "", pack, state, history, dec, "user", opts,
+            pack, state, history, dec, opts,
             lambda *a: (_ for _ in ()).throw(AssertionError("primary must not run")),
-            [], [], False, {"openai": fb_gen, "gemini": fb_gen}, lambda e: None,
+            [], {"openai": fb_gen, "gemini": fb_gen}, lambda e: None,
         )
         self.assertEqual(fb_calls, ["deepseek/deepseek-v4.1-flash-1017"])
         self.assertEqual(res_manual["writer_route"]["used"], "fallback")
@@ -324,39 +325,11 @@ class ProviderRoutingTests(unittest.TestCase):
         _, _, history2, dec2, opts_int = self._base_turn_args({"fallback_on_intimate": True})
         dec2["scene_vibe"] = "intimate"
         res_int = turn_writer.render_turn(
-            "", pack, state, history2, dec2, "user", opts_int,
+            pack, state, history2, dec2, opts_int,
             lambda *a: (_ for _ in ()).throw(AssertionError("primary must not run")),
-            [], [], False, {"openai": fb_gen, "gemini": fb_gen}, lambda e: None,
+            [], {"openai": fb_gen, "gemini": fb_gen}, lambda e: None,
         )
         self.assertEqual(res_int["writer_route"]["reason"], "nhịp cảnh intimate")
-
-        # 3. Gate Pass 2 stays on fallback after Pass 1 falls back
-        pack3, state3, history3, dec3, opts3 = self._base_turn_args({}, gate=True)
-        gate_calls = []
-
-        def primary_blocked(msgs, o):
-            gate_calls.append(("primary", len(msgs)))
-            yield {"type": "content", "text": "I'm sorry, I cannot fulfill this request."}
-
-        def fb_pass1_and_2(msgs, o):
-            gate_calls.append(("fallback", o.get("max_tokens")))
-            yield {"type": "content", "text": "Bản sửa tốt" if msgs else "Bản nháp"}
-
-        with patch.object(
-            judge, "judge",
-            side_effect=[
-                {"passed": False, "failed": ["tra_loi_dung"], "probs": {"tra_loi_dung": 0.2}, "score": 0.2, "cost": 0, "secs": 0.1},
-                {"passed": True, "failed": [], "probs": {"tra_loi_dung": 0.9}, "score": 0.9, "cost": 0, "secs": 0.1},
-            ],
-        ):
-            res_gate = turn_writer.render_turn(
-                "or-key", pack3, state3, history3, dec3, "user", opts3, primary_blocked,
-                [], [], False, {"openai": fb_pass1_and_2, "gemini": primary_blocked}, lambda e: None,
-            )
-
-        self.assertEqual(gate_calls, [("primary", 0), ("fallback", 2000), ("fallback", 4000)])
-        self.assertEqual(res_gate["text"], "Bản sửa tốt")
-        self.assertEqual(res_gate["writer_route"]["used"], "fallback")
 
     def test_venice_streaming_models_and_extract_json(self):
         from rplab.providers import llm
@@ -423,11 +396,11 @@ class ProviderRoutingTests(unittest.TestCase):
         self.assertEqual(res_models["items"][1]["label"], "GLM 5.1")
 
         self.assertFalse(decisions.has_extract_auth("", {"provider": "venice", "model": "zai-org-glm-5-1"}))
-        self.assertTrue(decisions.has_extract_auth("", {"provider": "venice", "model": "zai-org-glm-5-1", "venice_api_key": "vn-key-123"}))
+        self.assertTrue(decisions.has_extract_auth("", {"provider": "venice", "model": "zai-org-glm-5-1", "key": "vn-key-123"}))
 
         ext_calls = []
         with patch.object(decisions, "_post_headers", side_effect=lambda u, h, b, timeout=90: (ext_calls.append((u, h, b)) or {"choices": [{"message": {"content": '{"place":"Biển"}'}}]})):
-            parsed, ext_cost = group.extract_json("", {"provider": "venice", "model": "zai-org-glm-5-1", "venice_api_key": "vn-key-123"}, "sys", "usr", reasoning="medium")
+            parsed, ext_cost = group.extract_json("", {"provider": "venice", "model": "zai-org-glm-5-1", "key": "vn-key-123"}, "sys", "usr", reasoning="medium")
         self.assertEqual(parsed, {"place": "Biển"})
         self.assertEqual(ext_cost, 0.0)
         self.assertEqual(ext_calls[0][0], "https://api.venice.ai/api/v1/chat/completions")

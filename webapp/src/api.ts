@@ -33,6 +33,12 @@ export type SpendRow = {
 };
 export type SpendSummary = { total: SpendRow; by_purpose: SpendRow[]; by_model: SpendRow[]; by_route: SpendRow[] };
 
+export type PromptItem = {
+  group: string; title: string; desc?: string; placeholders?: string[];
+  text: string; default_text: string; is_custom: boolean;
+};
+export type PromptStudio = { groups: { id: string; label: string; desc?: string }[]; items: Record<string, PromptItem>; custom_count: number };
+
 export const api = {
   spend: () => fetch('/v4/spend').then(r => json<{ today: SpendSummary; week: SpendSummary }>(r)),
   vaultStatus: () => fetch('/v4/vault/status').then(r => json<VaultInfo>(r)),
@@ -41,6 +47,15 @@ export const api = {
   saveKeys: (keys: Record<string, string>) => post('/v4/vault/keys', keys).then(r => json<VaultInfo>(r)),
 
   sessions: () => fetch('/api/db/sessions?mode=group').then(r => json<{ sessions: SessionMeta[] }>(r)).then(b => b.sessions),
+  renameSession: (id: string, title: string) => post('/api/db/session/rename', { id, title }).then(r => json<{ ok: boolean; title: string }>(r)),
+  /** Deletes the session with its snapshots, traces and memories: it cannot be undone. */
+  deleteSession: (id: string) => post('/api/db/session/delete', { id }).then(r => json<{ ok: boolean }>(r)),
+
+  /** The prompt registry (one file for the whole server; only the owner vault may change it). */
+  prompts: () => fetch('/api/prompts').then(r => json<PromptStudio>(r)),
+  savePrompts: (updates: Record<string, { text: string }>) => post('/api/prompts', { updates }).then(r => json<PromptStudio>(r)),
+  resetPrompts: (keys: string[]) => post('/api/prompts', { action: 'reset', keys }).then(r => json<PromptStudio>(r)),
+  resetAllPrompts: () => post('/api/prompts', { action: 'reset_all' }).then(r => json<PromptStudio>(r)),
   session: (id: string) => fetch(`/api/db/session?id=${encodeURIComponent(id)}`).then(r => json<{ session: Session } & Session>(r)).then(b => (b.session || b) as Session),
   saveSettings: (data: Record<string, unknown>) => post('/api/db/settings', { scope: 'group', data }).then(r => json<{ ok: boolean }>(r)),
   /** Model ids a provider offers (OpenRouter, Decision models on OpenRouter, agy-byom, Google…). */
@@ -113,7 +128,7 @@ export const api = {
   loadWorld: (world: unknown) => post('/api/group/load', world).then(r => json<{ pack: Pack; warnings?: string[] }>(r)),
   sampleWorld: (key: 'hoa_phuong' | 'ben_nghe') => fetch(`/api/group/sample_world?world=${key}`).then(r => json<Record<string, any>>(r)),
   createSimulation: (pack: Pack, title: string) =>
-    post('/api/group/simulation/create', { pack, state: (pack as any).state || {}, history: [], title, three_request_mode: false, living_world_enabled: true })
+    post('/api/group/simulation/create', { pack, state: (pack as any).state || {}, history: [], title, living_world_enabled: true })
       .then(r => json<{ ok: boolean; session_id: string; title: string }>(r)),
   editorDraft: () => fetch('/api/db/editor?id=current').then(r => json<{ draft: { world?: Record<string, any> } | null }>(r)).then(b => b.draft?.world || null),
   saveEditor: (world: unknown) => post('/api/db/editor', { id: 'current', world }).then(r => json<unknown>(r)),
@@ -179,8 +194,6 @@ export async function streamTurn(req: TurnRequest, onEvent: (ev: StreamEvent) =>
     force_speaker: req.forceSpeaker || null,
     force_reason: req.forceReason || null,
     options: req.options,
-    lorebooks: [],
-    lore4: true,
     ...(req.replyTo && req.userMsg ? { reply_to: { turn_id: req.replyTo.turn_id } } : {}),
     ...(depth === 0 ? req.director || {} : {}),
   };

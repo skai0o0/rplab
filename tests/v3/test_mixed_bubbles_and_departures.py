@@ -12,7 +12,7 @@ from tests.v3.test_continuity_and_k25 import make_k25_pack
 
 def _k25_room_state():
     pack = make_k25_pack()
-    state = ensure_v3_state(pack, {"simulation_enabled": True})
+    state = ensure_v3_state(pack, {})
     return pack, state
 
 
@@ -57,7 +57,7 @@ class MixedBubblesAndDeparturesTests(unittest.TestCase):
         u_dm = '*15 phút sau, giữa lúc học, tôi lấy điện thoại nhắn tin riêng cho Ngân.* "Bà sẵn sàng chưa?"'
         history2 = [{"turn_id": 1, "speaker": "user", "content": u_dm}]
         d_dm, state, _ = route_v3_turn(
-            "k", "d", "e", pack, ensure_v3_state(pack, {"simulation_enabled": True}), history2,
+            "k", "d", "e", pack, ensure_v3_state(pack, {}), history2,
             new_user_turn=True, options={"chain_max": 2, "use_logic_llm": False},
         )
         self.assertEqual(d_dm["speaker"], "kim_ngan")
@@ -194,8 +194,8 @@ class MixedBubblesAndDeparturesTests(unittest.TestCase):
             "k", "d", "e", pack, state, history,
             new_user_turn=True, options={"use_logic_llm": False},
         )
-        msgs, _, _, _, _ = turn_pipeline.compile_turn(
-            pack, state, history, dec, [], {"three_request_mode": True},
+        msgs, _, _ = turn_pipeline.compile_turn(
+            pack, state, history, dec, [], {},
         )
         full_prompt = "\n".join(str(m.get("content") or "") for m in msgs)
         self.assertNotIn("dm_text", full_prompt)

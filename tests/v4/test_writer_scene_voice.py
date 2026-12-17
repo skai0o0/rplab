@@ -47,7 +47,6 @@ class MarkerLegendTest(unittest.TestCase):
         self.assertIn("[Nghĩ: ...]", legend)
         for marker in ("[Ảnh:", "[Ghi âm:", "[Vị trí:", "[Âm thanh:"):
             self.assertIn(marker, legend)
-        self.assertIn("[Nghĩ: ...]", prompts.get_text("writer.v4_shape_in_person"))
 
 
 
@@ -60,7 +59,7 @@ class WriterStyleTest(unittest.TestCase):
         from tests.v3.test_continuity_and_k25 import make_k25_pack
 
         pack = make_k25_pack()
-        state = presence.ensure_v3_state(pack, {"simulation_enabled": True})
+        state = presence.ensure_v3_state(pack, {})
         history = [{"turn_id": 1, "speaker": "user", "content": '*Tôi quay sang Ánh* "Slide xong chưa?"'}]
         dec, state, _ = v3_pipeline.route_v3_turn("", "", "", pack, state, history, new_user_turn=True, options={"chain_max": 0})
         return orchestrator.compile_turn(pack, state, history, dec, [], options)[0][2]["content"]
@@ -90,7 +89,7 @@ class SceneVibeTest(unittest.TestCase):
         from tests.v3.test_continuity_and_k25 import make_k25_pack
 
         pack = make_k25_pack()
-        state = presence.ensure_v3_state(pack, {"simulation_enabled": True, "scene_vibe": "lively", "tension": 1})
+        state = presence.ensure_v3_state(pack, {"scene_vibe": "lively", "tension": 1})
         history = [{"turn_id": 1, "speaker": "user", "content": '*Tôi kéo Ánh lại gần.*'}]
         direct_fn = lambda p, s, h: {"scene_vibe": vibe}
         dec, state, _ = v3_pipeline.route_v3_turn(

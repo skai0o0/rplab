@@ -12,7 +12,7 @@ ROOM = ["user", ANH, NGAN, BINH]
 
 def _setup():
     pack = make_k25_pack()
-    return pack, ensure_v3_state(pack, {"simulation_enabled": True})
+    return pack, ensure_v3_state(pack, {})
 
 
 def _history_with_old_memories():

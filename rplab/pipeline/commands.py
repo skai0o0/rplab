@@ -8,6 +8,7 @@ import re
 
 from rplab.storage import prompts
 from rplab import schemas as rpformat
+from rplab.world.state import normalize_state
 from . import group
 
 
@@ -169,15 +170,15 @@ def execute_command(raw_cmd, pack, state, history):
     arg_clean = re.sub(r"(?:^|\s)--full(?=\s|$)", " ", arg_str).strip()
 
     rp_hist = group.rp_history(history)
-    state = group.ensure_v2_state(pack, state)
+    state = normalize_state(pack, state)
     chars = pack.get("characters") or {}
     user_name = group.user_name_of(pack)
     locs = state.get("locations") or pack.get("locations") or {}
-    user_loc = ((state.get("entities") or {}).get("user") or {}).get("location_id") or state.get("dia_diem", "")
+    user_loc = ((state.get("entities") or {}).get("user") or {}).get("location_id") or ""
     user_bc = rpformat.location_breadcrumb(locs, user_loc)
     ten_idx = min(4, max(0, int(state.get("tension", 1))))
     ten_lbl = group.TENSION[ten_idx]
-    clk = rpformat.format_clock(state["clock"]) if isinstance(state.get("clock"), dict) else state.get("thoi_gian", "?")
+    clk = rpformat.format_clock(state["clock"])
 
     if cmd == "/help":
         return {
@@ -442,7 +443,7 @@ def execute_command(raw_cmd, pack, state, history):
         c2u["is_fallback"] = False
         c2u["lock"] = "manual"
         edges[cid]["user"] = c2u
-        new_state = rpformat.sync_legacy_state(pack, new_state)
+        new_state = rpformat.fill_session(pack, new_state)
 
         snap = (
             f"Đã khóa cứng xưng hô 2 chiều (`lock = \"manual\"`) cho **{cname}**:\n"

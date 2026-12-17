@@ -9,7 +9,7 @@ from rplab.pipeline.v3_pipeline import commit_v3_npc_reply, route_v3_turn
 
 
 def run_scene_offline(pack: dict, scene: dict) -> dict:
-    state = golden.initial_state(pack, scene, three_request_mode=False)
+    state = golden.initial_state(pack, scene)
     history: list[dict] = []
     out = {"id": scene["id"], "lines": []}
     for line in scene.get("lines") or []:

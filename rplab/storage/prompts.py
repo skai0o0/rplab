@@ -23,17 +23,6 @@ _LAST_PREFIX = {}   # safe_sid -> last prefix_hash
 
 _PH_RE = re.compile(r"\{([a-zA-Z_][a-zA-Z0-9_]*)\}")
 
-CRITERION_ORDER = (
-    "tra_loi_dung",
-    "mo_dien_bien_moi",
-    "viet_ho_user",
-    "viet_thoai_nv_khac",
-    "sai_xung_ho",
-    "giong_tro_ly",
-    "metagaming_leak",
-)
-
-
 def _mtime(path):
     try:
         return os.path.getmtime(path)
@@ -64,18 +53,8 @@ def _ensure_loaded():
         for k, d_item in (default_data.get("items") or {}).items():
             m = copy.deepcopy(d_item)
             c_ov = custom_items.get(k)
-            if isinstance(c_ov, dict):
-                if m.get("kind") == "criterion":
-                    for fk in ("q", "fix"):
-                        if isinstance(c_ov.get(fk), str):
-                            m[fk] = c_ov[fk]
-                    if c_ov.get("threshold") is not None:
-                        try:
-                            m["threshold"] = max(0.05, min(0.99, float(c_ov["threshold"])))
-                        except (TypeError, ValueError):
-                            pass
-                elif isinstance(c_ov.get("text"), str):
-                    m["text"] = c_ov["text"]
+            if isinstance(c_ov, dict) and isinstance(c_ov.get("text"), str):
+                m["text"] = c_ov["text"]
             merged_items[k] = m
         _CACHE.update({
             "def_mtime": dm,
@@ -120,30 +99,8 @@ def render(key, **kwargs):
     return safe_format(get_text(key), **kwargs)
 
 
-def get_criteria_config(default_threshold=0.6):
-    """Tra ve dict CRITERIA dong (q, fix, label, good, threshold) cho judge.py."""
-    _, custom_items, merged = _ensure_loaded()
-    items = merged.get("items") or {}
-    out = {}
-    for k in CRITERION_ORDER:
-        full_key = f"judge.{k}"
-        it = items.get(full_key) or {}
-        c_ov = custom_items.get(full_key) if isinstance(custom_items, dict) else None
-        has_custom_thresh = isinstance(c_ov, dict) and c_ov.get("threshold") is not None
-        thresh = float(it["threshold"]) if has_custom_thresh else float(default_threshold)
-        out[k] = {
-            "label": it.get("label", k),
-            "q": it.get("q", ""),
-            "fix": it.get("fix", ""),
-            "good": bool(it.get("good", False)),
-            "threshold": thresh,
-            "custom_threshold": has_custom_thresh,
-        }
-    return out
-
-
 def get_studio_payload():
-    """Du lieu day du cho trang /prompts (groups + items kem default & trang thai da chinh)."""
+    """Everything the Prompt Studio shows: groups, and each item with its default and whether it was edited."""
     default_data, custom_items, merged = _ensure_loaded()
     def_items = default_data.get("items") or {}
     mer_items = merged.get("items") or {}
@@ -151,31 +108,13 @@ def get_studio_payload():
     custom_count = 0
     for k, d_it in def_items.items():
         m_it = mer_items.get(k) or d_it
-        is_custom = False
-        if d_it.get("kind") == "criterion":
-            is_custom = (
-                m_it.get("q") != d_it.get("q")
-                or m_it.get("fix") != d_it.get("fix")
-                or float(m_it.get("threshold", 0.6)) != float(d_it.get("threshold", 0.6))
-            )
-            entry = {
-                **d_it,
-                "q": m_it.get("q", ""),
-                "fix": m_it.get("fix", ""),
-                "threshold": float(m_it.get("threshold", 0.6)),
-                "default_q": d_it.get("q", ""),
-                "default_fix": d_it.get("fix", ""),
-                "default_threshold": float(d_it.get("threshold", 0.6)),
-                "is_custom": is_custom,
-            }
-        else:
-            is_custom = (m_it.get("text") != d_it.get("text"))
-            entry = {
-                **d_it,
-                "text": m_it.get("text", ""),
-                "default_text": d_it.get("text", ""),
-                "is_custom": is_custom,
-            }
+        is_custom = m_it.get("text") != d_it.get("text")
+        entry = {
+            **d_it,
+            "text": m_it.get("text", ""),
+            "default_text": d_it.get("text", ""),
+            "is_custom": is_custom,
+        }
         if is_custom:
             custom_count += 1
         items_out[k] = entry
@@ -183,7 +122,6 @@ def get_studio_payload():
         "groups": copy.deepcopy(default_data.get("groups") or []),
         "items": items_out,
         "custom_count": custom_count,
-        "custom_path": CUSTOM_PATH,
     }
 
 
@@ -196,7 +134,7 @@ def _write_custom(custom_items):
 
 
 def save_custom(updates):
-    """Luu cac muc da chinh vao data/prompts_custom.json (chi luu phan khac mac dinh) -> hot-reload ngay."""
+    """Save edited items to data/prompts_custom.json (only what differs from the default); used from the next call."""
     default_data, custom_items, _ = _ensure_loaded()
     def_items = default_data.get("items") or {}
     next_custom = copy.deepcopy(custom_items) if isinstance(custom_items, dict) else {}
@@ -204,38 +142,17 @@ def save_custom(updates):
         d_it = def_items.get(k)
         if not d_it or not isinstance(val, dict):
             continue
-        if d_it.get("kind") == "criterion":
-            ov = {}
-            q_val = val.get("q")
-            fix_val = val.get("fix")
-            th_val = val.get("threshold")
-            if isinstance(q_val, str) and q_val != d_it.get("q"):
-                ov["q"] = q_val
-            if isinstance(fix_val, str) and fix_val != d_it.get("fix"):
-                ov["fix"] = fix_val
-            if th_val is not None:
-                try:
-                    tf = round(max(0.05, min(0.99, float(th_val))), 3)
-                    if abs(tf - float(d_it.get("threshold", 0.6))) > 1e-6:
-                        ov["threshold"] = tf
-                except (TypeError, ValueError):
-                    pass
-            if ov:
-                next_custom[k] = ov
-            else:
-                next_custom.pop(k, None)
+        txt = val.get("text")
+        if isinstance(txt, str) and txt != d_it.get("text"):
+            next_custom[k] = {"text": txt}
         else:
-            txt = val.get("text")
-            if isinstance(txt, str) and txt != d_it.get("text"):
-                next_custom[k] = {"text": txt}
-            else:
-                next_custom.pop(k, None)
+            next_custom.pop(k, None)
     _write_custom(next_custom)
     return get_studio_payload()
 
 
 def reset_custom(keys=None):
-    """Khoi phuc mac dinh cho 1 hoac tat ca cac muc."""
+    """Back to the default for the given items, or for every item when ``keys`` is empty."""
     _, custom_items, _ = _ensure_loaded()
     if not keys:
         _write_custom({})
@@ -293,8 +210,8 @@ def compute_state_diff(pack, before, after):
         return user_name if eid == "user" else ((chars.get(eid) or {}).get("meta") or {}).get("name", eid)
 
     # 1. Clock
-    bc = format_clock(b["clock"]) if isinstance(b.get("clock"), dict) else str(b.get("thoi_gian", ""))
-    ac = format_clock(a["clock"]) if isinstance(a.get("clock"), dict) else str(a.get("thoi_gian", ""))
+    bc = format_clock(b["clock"]) if isinstance(b.get("clock"), dict) else ""
+    ac = format_clock(a["clock"]) if isinstance(a.get("clock"), dict) else ""
     if bc != ac:
         diffs.append({"key": "clock", "label": "Đồng hồ", "before": bc, "after": ac})
 

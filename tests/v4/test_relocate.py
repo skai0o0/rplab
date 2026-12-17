@@ -8,7 +8,7 @@ PACK = {"user": {"name": "Nem"}, "characters": {"anh": {"meta": {"name": "Ánh"}
 
 def state():
     return {
-        "simulation_enabled": True, "simulation_revision": 3,
+        "simulation_revision": 3,
         "locations": {
             "truong": {"name": "Trường"},
             "p302": {"name": "Phòng 302", "parent": "truong"},

@@ -22,7 +22,6 @@ def make_world():
     with open(os.path.join(ROOT, "samples", "dai_hoc_ben_nghe_world.json"), encoding="utf-8") as fh:
         pack, _ = rpformat.load_world(json.load(fh))
     state = presence.ensure_v3_state(pack, copy.deepcopy(pack.get("state") or rpformat.bootstrap_session(pack)))
-    state["simulation_enabled"] = True
     edges = state.setdefault("relationships", {}).setdefault("edges", {})
     edges.setdefault("vy", {})["user"] = {
         "tag": "bạn thân", "level": 92, "is_fallback": False, "lock": "manual",

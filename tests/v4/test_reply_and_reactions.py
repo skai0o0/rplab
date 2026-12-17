@@ -51,7 +51,7 @@ class ReplyTargetTest(unittest.TestCase):
 class LogicAndWriterSignalsTest(unittest.TestCase):
     def setUp(self):
         self.pack = benchmark._k25_pack()
-        self.state = ensure_v3_state(self.pack, {"simulation_enabled": True})
+        self.state = ensure_v3_state(self.pack, {})
         self.history = [
             {"turn_id": 1, "speaker": "user", "content": "Ánh ơi"},
             {"turn_id": 2, "speaker": ANH, "content": "*Ánh quay sang.* \"Sao?\"", "reaction": 1},

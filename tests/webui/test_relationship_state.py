@@ -40,12 +40,12 @@ class RelationshipStateTests(unittest.TestCase):
         original_edge = {"tag": "đã thay đổi", "level": 0, "lock": "manual"}
         state["relationships"] = {"edges": {"tuan": {"han": original_edge}}}
         old_state = copy.deepcopy(state)
-        migrated = rpformat.sync_legacy_state(pack, state)
+        migrated = rpformat.fill_session(pack, state)
         self.assertEqual(migrated["relationships"]["edges"]["tuan"]["han"], original_edge)
         self.assertEqual(migrated["relationships"]["edges"]["tuan"]["user"]["tag"], "bạn cùng phòng khá thân")
         self.assertEqual(state, old_state)
         del state["relationships"]
-        self.assertEqual(rpformat.sync_legacy_state(pack, state)["relationships"]["edges"]["tuan"]["user"]["level"], 80)
+        self.assertEqual(rpformat.fill_session(pack, state)["relationships"]["edges"]["tuan"]["user"]["level"], 80)
 
     def test_old_group_character_relationship_text_is_retained(self):
         group = json.loads((ROOT / "samples/hoa_phuong_group.json").read_text(encoding="utf-8"))
@@ -70,9 +70,9 @@ class RelationshipStateTests(unittest.TestCase):
         pack, _ = rpformat.load_world(world)
         state = copy.deepcopy(pack["state"])
         state["relationships"]["edges"]["tuan"]["user"] = rpformat._resolve_sparse_edge(pack, {}, "tuan", "user")
-        self.assertEqual(rpformat.sync_legacy_state(pack, state)["relationships"]["edges"]["tuan"]["user"]["level"], 80)
+        self.assertEqual(rpformat.fill_session(pack, state)["relationships"]["edges"]["tuan"]["user"]["level"], 80)
         state["relationships"]["edges"]["tuan"]["user"]["level"] = 55
-        self.assertEqual(rpformat.sync_legacy_state(pack, state)["relationships"]["edges"]["tuan"]["user"]["level"], 55)
+        self.assertEqual(rpformat.fill_session(pack, state)["relationships"]["edges"]["tuan"]["user"]["level"], 55)
 
 
 if __name__ == "__main__":

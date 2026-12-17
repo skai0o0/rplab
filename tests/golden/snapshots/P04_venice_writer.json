@@ -1,0 +1,208 @@
+{
+ "scene": "P04_venice_writer",
+ "title": "Venice Writer, OpenRouter Logic",
+ "requests": [
+  {
+   "method": "POST",
+   "url": "https://openrouter.ai/api/v1/embeddings",
+   "headers": {
+    "authorization": "<OPENROUTER_API_KEY>",
+    "content-type": "application/json",
+    "x-title": "RP Lab V3"
+   },
+   "body": {
+    "model": "qwen/qwen3-embedding-8b",
+    "input": "<1 items>"
+   },
+   "role": "embed"
+  },
+  {
+   "method": "POST",
+   "url": "https://openrouter.ai/api/v1/embeddings",
+   "headers": {
+    "authorization": "<OPENROUTER_API_KEY>",
+    "content-type": "application/json",
+    "x-title": "RP Lab V3"
+   },
+   "body": {
+    "model": "qwen/qwen3-embedding-8b",
+    "input": "<15 items>"
+   },
+   "role": "embed"
+  },
+  {
+   "method": "POST",
+   "url": "https://openrouter.ai/api/v1/embeddings",
+   "headers": {
+    "authorization": "<OPENROUTER_API_KEY>",
+    "content-type": "application/json",
+    "x-title": "RP Lab V3"
+   },
+   "body": {
+    "model": "qwen/qwen3-embedding-8b",
+    "input": "<15 items>"
+   },
+   "role": "embed"
+  },
+  {
+   "method": "POST",
+   "url": "https://openrouter.ai/api/v1/embeddings",
+   "headers": {
+    "authorization": "<OPENROUTER_API_KEY>",
+    "content-type": "application/json",
+    "x-title": "RP Lab V3"
+   },
+   "body": {
+    "model": "qwen/qwen3-embedding-8b",
+    "input": "<9 items>"
+   },
+   "role": "embed"
+  },
+  {
+   "method": "POST",
+   "url": "https://openrouter.ai/api/v1/chat/completions",
+   "headers": {
+    "authorization": "<OPENROUTER_API_KEY>",
+    "content-type": "application/json",
+    "user-agent": "RP-Lab/4",
+    "x-title": "RP Lab"
+   },
+   "body": {
+    "model": "deepseek/deepseek-v4.1-flash-1214",
+    "messages": "<2 items>",
+    "temperature": 0.1,
+    "max_tokens": 8000,
+    "reasoning": {
+     "enabled": true,
+     "effort": "medium"
+    },
+    "usage": {
+     "include": true
+    },
+    "response_format": {
+     "type": "json_object"
+    }
+   },
+   "role": "logic"
+  },
+  {
+   "method": "POST",
+   "url": "https://openrouter.ai/api/v1/embeddings",
+   "headers": {
+    "authorization": "<OPENROUTER_API_KEY>",
+    "content-type": "application/json",
+    "x-title": "RP Lab V3"
+   },
+   "body": {
+    "model": "qwen/qwen3-embedding-8b",
+    "input": "<2 items>"
+   },
+   "role": "embed"
+  },
+  {
+   "method": "POST",
+   "url": "https://openrouter.ai/api/alpha/decisions",
+   "headers": {
+    "authorization": "<OPENROUTER_API_KEY>",
+    "content-type": "application/json",
+    "user-agent": "RP-Lab/4",
+    "x-title": "RP Lab"
+   },
+   "body": {
+    "model": "microsoft/microsoft-decision-1.1"
+   },
+   "role": "decision"
+  },
+  {
+   "method": "POST",
+   "url": "https://api.venice.ai/api/v1/chat/completions",
+   "headers": {
+    "authorization": "<VENICE_API_KEY>",
+    "content-type": "application/json",
+    "user-agent": "RP-Lab/4"
+   },
+   "body": {
+    "model": "venice-uncensored",
+    "messages": "<3 items>",
+    "stream": true,
+    "temperature": 1.0,
+    "top_p": 0.95,
+    "max_tokens": 4096,
+    "stream_options": {
+     "include_usage": true
+    },
+    "reasoning_effort": "high",
+    "venice_parameters": {
+     "include_venice_system_prompt": false
+    }
+   },
+   "role": "writer"
+  },
+  {
+   "method": "POST",
+   "url": "https://openrouter.ai/api/v1/embeddings",
+   "headers": {
+    "authorization": "<OPENROUTER_API_KEY>",
+    "content-type": "application/json",
+    "x-title": "RP Lab V3"
+   },
+   "body": {
+    "model": "qwen/qwen3-embedding-8b",
+    "input": "<2 items>"
+   },
+   "role": "embed"
+  },
+  {
+   "method": "POST",
+   "url": "https://openrouter.ai/api/v1/chat/completions",
+   "headers": {
+    "authorization": "<OPENROUTER_API_KEY>",
+    "content-type": "application/json",
+    "user-agent": "RP-Lab/4",
+    "x-title": "RP Lab"
+   },
+   "body": {
+    "model": "deepseek/deepseek-v4.1-flash-1214",
+    "messages": "<2 items>",
+    "temperature": 0.1,
+    "max_tokens": 1600,
+    "reasoning": {
+     "enabled": false
+    },
+    "usage": {
+     "include": true
+    },
+    "response_format": {
+     "type": "json_object"
+    }
+   },
+   "role": "atoms"
+  },
+  {
+   "method": "POST",
+   "url": "https://openrouter.ai/api/v1/chat/completions",
+   "headers": {
+    "authorization": "<OPENROUTER_API_KEY>",
+    "content-type": "application/json",
+    "user-agent": "RP-Lab/4",
+    "x-title": "RP Lab"
+   },
+   "body": {
+    "model": "deepseek/deepseek-v4.1-flash-1214",
+    "messages": "<2 items>",
+    "temperature": 0.1,
+    "max_tokens": 1500,
+    "reasoning": {
+     "enabled": false
+    },
+    "usage": {
+     "include": true
+    },
+    "response_format": {
+     "type": "json_object"
+    }
+   },
+   "role": "offscreen"
+  }
+ ]
+}

@@ -9,8 +9,10 @@ from pathlib import Path
 from unittest.mock import patch
 
 from rplab import schemas as rpformat
+from rplab.domains import presence
 from rplab.epistemic import lorebook as lb
 from rplab.pipeline import golden, group, orchestrator
+from rplab.world.state import new_state
 
 
 def book(*entries, name="Sổ thử"):
@@ -140,7 +142,7 @@ class ActivateTests(unittest.TestCase):
 class PromptPlacementTests(unittest.TestCase):
     def setUp(self):
         self.pack, _ = golden.load_golden()
-        self.state = group.ensure_v2_state(self.pack, rpformat.bootstrap_session(self.pack))
+        self.state = presence.ensure_v3_state(self.pack, new_state(self.pack))
         self.book = parsed(
             entry("luat", content="Trường cấm hút thuốc.", activate={"on": "always"}),
             entry("phong", keys=["phòng 302"], content="Phòng 302 ở góc tầng 3."),
@@ -148,8 +150,8 @@ class PromptPlacementTests(unittest.TestCase):
 
     def compile(self, text):
         dec = {"speaker": "vy"}
-        hist = say(text)
-        msgs, _, log, _, _ = orchestrator.compile_turn(self.pack, copy.deepcopy(self.state), hist, dec, [self.book], {})
+        hist = [{**m, "witnesses": ["user", "vy"]} for m in say(text)]
+        msgs, log, _ = orchestrator.compile_turn(self.pack, copy.deepcopy(self.state), hist, dec, [self.book], {})
         return msgs, log
 
     def test_always_entries_sit_in_the_static_zone_and_scene_entries_in_zone_4(self):
@@ -188,10 +190,9 @@ class StorageTests(unittest.TestCase):
             self.assertTrue(r2["replaced"])
             self.assertEqual(len(r2["books"]), 1)
             self.assertFalse(r2["books"][0]["enabled"])
-            self.assertEqual(s.turn_lorebooks({"lore4": True}), [])
+            self.assertEqual(s.turn_lorebooks(), [])
             s.lore4_update({"id": r["book"]["id"], "enabled": True})
-            self.assertEqual(len(s.turn_lorebooks({"lore4": True})), 1)
-            self.assertEqual(s.turn_lorebooks({}), [])
+            self.assertEqual(len(s.turn_lorebooks()), 1)
         with vc.use({"id": "v2", "owner": False}):
             self.assertEqual(s.lore4_list()["books"], [])
         with vc.use({"id": "v1", "owner": False}):

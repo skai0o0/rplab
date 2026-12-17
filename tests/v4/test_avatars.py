@@ -79,13 +79,14 @@ class AvatarTests(unittest.TestCase):
     def test_session_avatars_change_only_the_pack(self):
         owner, friend = self.client(OWNER_KEY), self.client(FRIEND_KEY)
         cid = next(iter(self.pack["characters"]))
+        state_before = db.get_session("old_session")["state"]
         url = self.upload(owner, WEBP).json()["url"]
         r = owner.post("/v4/session/avatars", json={"session_id": "old_session", "avatars": {cid: url, "khong_co": url}})
         self.assertEqual(r.status_code, 200, r.text)
         self.assertEqual(r.json()["pack"]["characters"][cid]["meta"]["avatar"], url)
         s = db.get_session("old_session")
         self.assertEqual(s["pack"]["characters"][cid]["meta"]["avatar"], url)
-        self.assertEqual(s["state"], {"x": 1})
+        self.assertEqual(s["state"], state_before)
         self.assertEqual(len(s["history"]), 1)
         # removing, bad URLs, other vaults
         owner.post("/v4/session/avatars", json={"session_id": "old_session", "avatars": {cid: None}})

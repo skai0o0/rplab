@@ -31,7 +31,6 @@ function optionsFrom(S: Record<string, any>): Record<string, unknown> {
     use_logic_llm: S.use_logic_llm !== false,
     embed_model: S.embed_model || 'qwen/qwen3-embedding-8b',
     rag_embedding_enabled: S.rag_embedding_enabled !== false,
-    group_mode: S.group_mode || 'single',
     chain_max: S.chain_max === undefined ? 2 : +S.chain_max || 0,
     decision_max_rounds: Math.max(1, Math.min(3, +S.decision_max_rounds || 3)),
     decision_time_budget_s: +S.decision_time_budget_s || 4,
@@ -128,6 +127,21 @@ export default function App() {
     }).catch(() => undefined);
   }, [vault?.open, loadSessions, openSession]);
 
+  const renameSession = useCallback(async (id: string, title: string) => {
+    const r = await api.renameSession(id, title);
+    setSessions(list => list.map(s => (s.id === id ? { ...s, title: r.title } : s)));
+    setSession(s => (s && s.id === id ? { ...s, title: r.title } : s));
+  }, []);
+
+  const deleteSession = useCallback(async (id: string) => {
+    await api.deleteSession(id);
+    if (sessionRef.current?.id === id) {
+      setSession(null);
+      localStorage.removeItem('rplab.v4.session');
+    }
+    await loadSessions();
+  }, [loadSessions]);
+
   const created = useCallback(async (id: string) => {
     setNewOpen(false);
     await loadSessions();
@@ -207,7 +221,7 @@ export default function App() {
           msg.reasoning = String(msg.reasoning || '') + (ev.text || '');
           setLive({ ...msg });
         }
-        else if (['usage', 'writer_route', 'xray', 'judge', 'translation', 'lore'].includes(ev.type)) {
+        else if (['usage', 'writer_route', 'xray', 'lore'].includes(ev.type)) {
           (msg as Record<string, unknown>)[ev.type] = ev;
           setLive({ ...msg });
         }
@@ -382,7 +396,8 @@ export default function App() {
       <main className="stage">
         <AnimatePresence mode="wait" initial={false}>
           <motion.section key={tab} className={`view view-${tab}`} {...slide} transition={{ duration: reduce ? 0.12 : 0.2 }}>
-            {tab === 'sessions' && <SessionList sessions={sessions} current={session?.id} onPick={id => openSession(id)} onNew={() => setNewOpen(true)} />}
+            {tab === 'sessions' && <SessionList sessions={sessions} current={session?.id} onPick={id => openSession(id)} onNew={() => setNewOpen(true)}
+              onRename={renameSession} onDelete={deleteSession} />}
             {tab === 'editor' && <WorldEditor options={options} onPlay={async (pack, title) => { const r = await api.createSimulation(pack, title); await created(r.session_id); }} />}
             {tab === 'map' && mapPanel}
             {tab === 'world' && worldPanel}

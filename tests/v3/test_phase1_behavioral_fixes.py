@@ -42,7 +42,7 @@ from rplab.epistemic.projection import (
     sanitize_legacy_history_witnesses,
     select_responder,
 )
-from rplab.pipeline import benchmark, group, judge, orchestrator as turn_pipeline, request_budget, stage1_logic, stage2_responder as responder, v3_pipeline as pipeline
+from rplab.pipeline import benchmark, group, orchestrator as turn_pipeline, pronoun_fix, request_budget, stage1_logic, stage2_responder as responder, v3_pipeline as pipeline
 from rplab.pipeline.stage1_logic import (
     STAGE1_SYSTEM_PROMPT,
     advance_clock,
@@ -55,7 +55,6 @@ from rplab.pipeline.v3_pipeline import (
     commit_v3_npc_reply,
     make_embedder,
     route_v3_turn,
-    scoped_lorebooks,
     scoped_pack,
     scoped_state_for_viewers,
 )
@@ -113,13 +112,14 @@ from rplab.pipeline.stage2_responder import (
     select_responders,
 )
 from tests.v3.test_continuity_and_k25 import make_k25_pack
+from rplab.world.state import normalize_state
 from web import server
 from rplab import schemas as rpformat
-from rplab.pipeline import group, judge, orchestrator as turn_pipeline
+from rplab.pipeline import group, orchestrator as turn_pipeline, pronoun_fix
 
 
 class Phase1BehavioralFixesTests(unittest.TestCase):
-    def test_authored_pronouns_protected_from_observed_clobber_and_restored(self):
+    def test_authored_pronouns_are_restored_after_an_observed_clobber(self):
         pack = make_k25_pack()
         # Give Kim Ngan explicit authored pronouns (tôi - cậu)
         pack.setdefault("relationships", {}).setdefault("edges", {})["kim_ngan"] = {
@@ -135,24 +135,8 @@ class Phase1BehavioralFixesTests(unittest.TestCase):
         state["relationships"]["edges"]["kim_ngan"]["user"] = copy.deepcopy(
             pack["relationships"]["edges"]["kim_ngan"]["user"]
         )
-        history = [{"turn_id": 1, "speaker": "user", "content": "Chào ông Ngân nha"}]
-        dec = {
-            "speaker": "kim_ngan",
-            "channel_type": "in_person",
-            "entering": False,
-            "arriving": [],
-            "moving_companions": [],
-            "user_time_delta": "instant",
-            "user_move_to": "stay",
-            "user_pronoun_pair": "tui_ong",
-            "pronoun_lock_target": "kim_ngan",
-            "is_group_address": False,
-            "scene_vibe": "relaxed",
-        }
-        new_state, _ = group.apply_pre_render_updates("", "", pack, state, history, dec)
+        new_state = state
         ngan_edge = new_state["relationships"]["edges"]["kim_ngan"]["user"]
-        self.assertEqual(ngan_edge["default"], {"self": "tôi", "call": "cậu", "ref_3rd": "Nem"})
-        self.assertNotEqual(ngan_edge.get("lock"), "observed")
 
         # Simulate legacy corrupted state and verify restore_authored_pronouns rescues it
         ngan_edge["default"] = {"self": "tui", "call": "ông", "ref_3rd": "Nem"}
@@ -167,7 +151,7 @@ class Phase1BehavioralFixesTests(unittest.TestCase):
 
     def test_collective_greeting_keeps_reaction_toward_user_on_chain_while_offscreen_dyad_stays_partner(self):
         pack = make_k25_pack()
-        state = ensure_v3_state(pack, {"simulation_enabled": True})
+        state = ensure_v3_state(pack, {})
         h = [{"turn_id": 1, "speaker": "user", "content": '"Chào mọi người nha, chào Ngân nha!"'}]
         d1, st1, _ = route_v3_turn(
             "k", "d", "e", pack, state, h,
@@ -193,13 +177,13 @@ class Phase1BehavioralFixesTests(unittest.TestCase):
         }
         parts = ["user", "duong_ngoc_anh", "nguyen_minh_hien", "nguyen_thanh_binh"]
         # Speaking directly to user (focus='user', tôi - cậu) without naming Hien: 'ông'/'tui' MUST be caught!
-        slip = judge.detect_pronoun_slip(
+        slip = pronoun_fix.detect_pronoun_slip(
             '"Chào ông. Tui về trước nha."', pack, state, "kim_ngan", parts, "user",
         )
         self.assertIsNotNone(slip)
         self.assertIn(slip["slipped"], ("ông", "tui"))
         # Addressing Hien explicitly in the quote allows Hien's pronoun pair
-        ok = judge.detect_pronoun_slip(
+        ok = pronoun_fix.detect_pronoun_slip(
             '"Hiển ơi, ông nhớ gửi slide nhé."', pack, state, "kim_ngan", parts, "user",
         )
         self.assertIsNone(ok)
@@ -242,7 +226,7 @@ class Phase1BehavioralFixesTests(unittest.TestCase):
                 "keys": [], "content": "Phòng 302 có rèm kéo và máy lạnh.", "known_by": ["all"],
             }
         ]
-        state = ensure_v3_state(pack, {"simulation_enabled": True})
+        state = ensure_v3_state(pack, {})
         state["entities"]["user"]["location_id"] = "hanh_lang_3"
         state["entities"]["kim_ngan"]["location_id"] = "hanh_lang_3"
         state["entities"]["nguyen_minh_hien"]["location_id"] = "hanh_lang_3"
@@ -273,7 +257,7 @@ class Phase1BehavioralFixesTests(unittest.TestCase):
         self.assertEqual(state["entities"]["duong_ngoc_anh"]["location_id"], "nha_xe")
         self.assertEqual(dec["reaction_toward"], "kim_ngan")
 
-        msgs, _, _, _, _ = turn_pipeline.compile_turn(pack, state, history, dec, [], {})
+        msgs, _, _ = turn_pipeline.compile_turn(pack, state, history, dec, [], {})
         z4 = msgs[-1]["content"]
         self.assertNotIn("Địa điểm: Nhà Xe", z4)
         self.assertNotIn("người tiếp nhận tại chỗ: Nem", z4)
@@ -309,7 +293,7 @@ class Phase1BehavioralFixesTests(unittest.TestCase):
         self.assertEqual(history[5]["delivery_state"], "remote_dm")
         self.assertEqual(history[5]["witnesses"], ["user", "kim_ngan"])
 
-    def test_three_request_mode_honors_nsfw_fallback_on_intimate_in_single_writer_call(self):
+    def test_intimate_scene_honors_nsfw_fallback_in_single_writer_call(self):
         pack = make_k25_pack()
         with tempfile.TemporaryDirectory() as td:
             db_path = str(Path(td) / "test_nsfw.db")
@@ -321,8 +305,6 @@ class Phase1BehavioralFixesTests(unittest.TestCase):
             ):
                 server.db.init_db(db_path)
                 state = ensure_v3_state(pack, {
-                    "simulation_enabled": True,
-                    "three_request_mode": True,
                     "scene_vibe": "intimate",
                     "simulation_revision": 0,
                 })
@@ -363,7 +345,7 @@ class Phase1BehavioralFixesTests(unittest.TestCase):
 
     def test_desire_not_treated_as_departure_and_hallway_departure_tracks_mover(self):
         pack = make_k25_pack()
-        state = ensure_v3_state(pack, {"simulation_enabled": True})
+        state = ensure_v3_state(pack, {})
         state["entities"]["kim_ngan"]["location_id"] = "hanh_lang_tang_3"
         state["entities"]["nguyen_minh_hien"]["location_id"] = "hanh_lang_tang_3"
 
@@ -389,12 +371,12 @@ class Phase1BehavioralFixesTests(unittest.TestCase):
             "kim_ngan": {"user": {"tag": "lớp phó", "level": 60, "default": {"self": "tôi", "call": "cậu", "ref_3rd": "Nem"}, "is_fallback": False}},
             "nguyen_thanh_binh": {"user": {"tag": "bạn", "level": 60, "default": {"self": "mình", "call": "cậu", "ref_3rd": "Nem"}, "is_fallback": False}},
         }
-        stale_state = ensure_v3_state(pack, {"simulation_enabled": True})
+        stale_state = ensure_v3_state(pack, {})
         for cid in ("duong_ngoc_anh", "kim_ngan", "nguyen_thanh_binh"):
             stale_state["relationships"]["edges"][cid]["user"]["default"] = {"self": "tui", "call": "ông", "ref_3rd": "Nem"}
             stale_state["relationships"]["edges"][cid]["user"]["lock"] = "observed"
 
-        healed_v2 = group.ensure_v2_state(pack, stale_state)
+        healed_v2 = normalize_state(pack, stale_state)
         self.assertEqual(healed_v2["relationships"]["edges"]["kim_ngan"]["user"]["default"]["self"], "tôi")
         self.assertEqual(healed_v2["relationships"]["edges"]["duong_ngoc_anh"]["user"]["default"]["self"], "tao")
         self.assertEqual(healed_v2["relationships"]["edges"]["nguyen_thanh_binh"]["user"]["default"]["self"], "mình")

@@ -14,7 +14,7 @@ from tests.v3.test_continuity_and_k25 import make_k25_pack
 class TestLongPlayWorldAndDirector(unittest.TestCase):
     def test_scene_capsules_and_arcs_strictly_witness_isolated(self):
         pack = make_k25_pack()
-        state = presence.ensure_v3_state(pack, {"simulation_enabled": True})
+        state = presence.ensure_v3_state(pack, {})
         state["entities"]["duong_ngoc_anh"]["location_id"] = "phong_302"
         state["entities"]["kim_ngan"]["location_id"] = "can_tin"
         state["entities"]["nguyen_thanh_binh"]["location_id"] = "can_tin"
@@ -101,12 +101,12 @@ class TestLongPlayWorldAndDirector(unittest.TestCase):
         )
 
         # Zone 2 compiled for duong_ngoc_anh contains her witnessed arc/capsule; kim_ngan does not
-        msgs_anh, _, _, _, _ = turn_pipeline.compile_turn(
+        msgs_anh, _, _ = turn_pipeline.compile_turn(
             pack, state, history + [{"turn_id": 4, "speaker": "user", "content": "Ánh ơi", "witnesses": ["user", "duong_ngoc_anh"]}],
             {"speaker": "duong_ngoc_anh", "turn_type_label": "Thoại", "lore_used": [], "active_modules": []},
             [], {},
         )
-        msgs_ngan, _, _, _, _ = turn_pipeline.compile_turn(
+        msgs_ngan, _, _ = turn_pipeline.compile_turn(
             pack, state, history + [{"turn_id": 4, "speaker": "user", "content": "Ngân ơi", "witnesses": ["user", "kim_ngan"]}],
             {"speaker": "kim_ngan", "turn_type_label": "Thoại", "lore_used": [], "active_modules": []},
             [], {},
@@ -182,7 +182,7 @@ class TestLongPlayWorldAndDirector(unittest.TestCase):
 
     def test_collective_departure_moves_entire_group(self):
         pack = make_k25_pack()
-        state = presence.ensure_v3_state(pack, {"simulation_enabled": True})
+        state = presence.ensure_v3_state(pack, {})
         for cid in ("user", "duong_ngoc_anh", "kim_ngan"):
             state["entities"][cid]["location_id"] = "phong_302"
 
@@ -246,7 +246,7 @@ class TestLongPlayWorldAndDirector(unittest.TestCase):
         self.assertFalse(any(r.get("tier") == "structured_claim" and r.get("turn_id") == 20 for r in recalled))
 
         # 2. Irrelevant secret suppressed; Zone 2 populated; Zone 4 compact
-        msgs, _, _, _, _ = turn_pipeline.compile_turn(
+        msgs, _, _ = turn_pipeline.compile_turn(
             pack, state, history,
             {"speaker": "duong_ngoc_anh", "turn_type_label": "Thoại", "lore_used": [], "active_modules": []},
             [], {},
@@ -257,15 +257,8 @@ class TestLongPlayWorldAndDirector(unittest.TestCase):
         self.assertIn("Nhóm bàn xong dàn ý đồ án", z2_txt)
         # V2 behaviour: a secret stays with its holder, tagged with when it may come out.
         self.assertIn("[BÍ MẬT CHƯA LỘ — chỉ lộ khi: khi nhắc tới kho đồ] Ánh từng làm mất chìa khóa kho", z4_txt)
-        # V2 layout keeps the full character sheet (up to 2500 chars of extras); the V4 layout is compact.
-        # +200 for the speaker's POV block (pov.py: who is around and what she makes of each of them).
+        # The full character sheet (up to 2500 chars of extras) plus the speaker's POV block (pov.py).
         self.assertLessEqual(len(z4_txt) / 3.5, 2400)
-        msgs_v4, _, _, _, _ = turn_pipeline.compile_turn(
-            pack, state, history,
-            {"speaker": "duong_ngoc_anh", "turn_type_label": "Thoại", "lore_used": [], "active_modules": []},
-            [], {"writer_layout": "v4"},
-        )
-        self.assertLessEqual(len(msgs_v4[2]["content"]) / 3.5, 1550)  # +POV block (pov.py)
 
         # 3. Triggered secret appears + RAG timestamps appear
         history.append({
@@ -273,7 +266,7 @@ class TestLongPlayWorldAndDirector(unittest.TestCase):
             "witnesses": ["user", "duong_ngoc_anh"],
             "events": [{"text": "Ánh nhớ vụ chìa khóa kho đồ hồi xưa không?", "witnesses": ["user", "duong_ngoc_anh"], "clock": state["clock"]}],
         })
-        msgs_trig, _, _, _, _ = turn_pipeline.compile_turn(
+        msgs_trig, _, _ = turn_pipeline.compile_turn(
             pack, state, history,
             {"speaker": "duong_ngoc_anh", "turn_type_label": "Thoại", "lore_used": [], "active_modules": []},
             [], {},
@@ -282,8 +275,7 @@ class TestLongPlayWorldAndDirector(unittest.TestCase):
 
     def test_god_mode_director_note_camera_and_event_injection(self):
         pack = make_k25_pack()
-        state = presence.ensure_v3_state(pack, {"simulation_enabled": True})
-        state["simulation_enabled"] = True
+        state = presence.ensure_v3_state(pack, {})
         state["simulation_revision"] = 0
         state["entities"]["user"]["location_id"] = "phong_302"
         state["entities"]["duong_ngoc_anh"]["location_id"] = "phong_302"
@@ -313,7 +305,7 @@ class TestLongPlayWorldAndDirector(unittest.TestCase):
         self.assertEqual(routed_st["entities"]["user"]["location_id"], "phong_302")
         self.assertIn(dec["speaker"], ("kim_ngan", "nguyen_minh_hien"))
         self.assertEqual(dec["v3_meta"]["active_frame"]["location_id"], "can_tin")
-        msgs, _, _, _, _ = turn_pipeline.compile_turn(pack, routed_st, hist, dec, [], {})
+        msgs, _, _ = turn_pipeline.compile_turn(pack, routed_st, hist, dec, [], {})
         self.assertIn("[CHỈ ĐẠO ĐẠO DIỄN LƯỢT NÀY", msgs[2]["content"])
         self.assertNotIn("Ngân đang hơi cáu", str(hist))
 

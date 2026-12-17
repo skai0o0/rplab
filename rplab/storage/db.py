@@ -12,7 +12,8 @@ import time
 import uuid
 import zlib
 
-from rplab.storage import vault_ctx
+from rplab.storage import settings as rp_settings, vault_ctx
+from rplab.world.state import migrate_state
 from typing import Any
 
 ROOT_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -54,6 +55,11 @@ def _loads(raw: str | None, default: Any) -> Any:
         return json.loads(raw)
     except Exception:
         return default
+
+
+def _state(raw: str | None) -> Any:
+    """A stored session state, brought to the current shape (rplab.world.state)."""
+    return migrate_state(_loads(raw, {}))
 
 
 def init_db(db_path: str | None = None) -> str:
@@ -297,7 +303,7 @@ def get_session(session_id: str, *, db_path: str | None = None) -> dict | None:
         "mode": row["mode"],
         "title": row["title"],
         "pack": _loads(row["pack_json"], None),
-        "state": _loads(row["state_json"], {}),
+        "state": _state(row["state_json"]),
         "history": _loads(row["history_json"], []),
         "turn_count": row["turn_count"],
         "created_at": row["created_at"],
@@ -321,8 +327,8 @@ def upsert_session(
         raise ValueError("session_id is required")
     m = (mode or "single").strip()
     hist_list = history if isinstance(history, list) else []
-    stored_state = copy.deepcopy(state if isinstance(state, dict) else {})
-    simulation = stored_state.get("simulation_enabled") is True
+    stored_state = migrate_state(copy.deepcopy(state if isinstance(state, dict) else {}))
+    simulation = m == "group"
     now = time.time()
     clean_title = (title or "").strip() or ("Cuộc trò chuyện mới" if m == "single" else "Ván group mới")
     with _LOCK, _db(db_path) as conn:
@@ -330,11 +336,10 @@ def upsert_session(
         row = conn.execute("SELECT created_at, state_json, history_json, vault_id FROM sessions WHERE id = ?", (sid,)).fetchone()
         if row is not None and not vault_ctx.owns(row["vault_id"]):
             raise ValueError("Phiên này thuộc vault khác.")
-        existing = _loads(row["state_json"], {}) if row else {}
-        existing_simulation = isinstance(existing, dict) and existing.get("simulation_enabled") is True
+        existing = _state(row["state_json"]) if row else {}
         if simulation:
             revision = stored_state.get("simulation_revision")
-            if row and existing_simulation:
+            if row:
                 if isinstance(revision, bool) or not isinstance(revision, int) or revision < 0:
                     raise ValueError("Revision phiên mô phỏng không hợp lệ.")
                 if revision != existing.get("simulation_revision"):
@@ -348,10 +353,6 @@ def upsert_session(
                     for field in ("summarized_upto", "scene_capsules", "arc_summaries"):
                         stored_state[field] = existing.get(field)
                 revision += 1
-            elif row and not existing_simulation:
-                # Smooth in-place V2 -> V3 upgrade on an existing SQLite session
-                if revision is None or isinstance(revision, bool) or not isinstance(revision, int) or revision < 0:
-                    revision = 0
             else:
                 # Brand-new V3 simulation session
                 if revision is None:
@@ -408,8 +409,8 @@ def _simulation_row(conn: sqlite3.Connection, session_id: str, request_id: str, 
     if isinstance(revision, bool) or not isinstance(revision, int) or revision < 0:
         raise ValueError("Revision phiên mô phỏng không hợp lệ.")
     row = conn.execute("SELECT * FROM sessions WHERE id = ?", (session_id,)).fetchone()
-    state = _loads(row["state_json"], {}) if row else {}
-    if not isinstance(state, dict) or state.get("simulation_enabled") is not True:
+    state = _state(row["state_json"]) if row else {}
+    if not row or row["mode"] != "group" or not isinstance(state, dict):
         raise ValueError("Không tìm thấy phiên mô phỏng. Hãy tạo hoặc tải lại phiên.")
     prior = conn.execute(
         "SELECT request_id, source_revision, response_json FROM simulation_commits WHERE session_id = ?",
@@ -437,8 +438,8 @@ def update_background_state(session_id, revision, state, *, db_path=None):
     with _LOCK, _db(db_path) as conn:
         conn.execute("BEGIN IMMEDIATE")
         row = conn.execute("SELECT mode, state_json, history_json FROM sessions WHERE id = ?", (session_id,)).fetchone()
-        current = _loads(row["state_json"], {}) if row else {}
-        if not row or row["mode"] != "group" or current.get("simulation_enabled") is not True:
+        current = _state(row["state_json"]) if row else {}
+        if not row or row["mode"] != "group" or not isinstance(current, dict):
             raise DeleteSessionNotFound("Không tìm thấy phiên mô phỏng nhóm.")
         if current.get("simulation_revision") != revision:
             raise DeleteRevisionConflict("Phiên đã thay đổi. Hãy tải lại trước khi tiếp tục.")
@@ -463,8 +464,8 @@ def set_script_queue_status(session_id, status, *, db_path=None):
     with _LOCK, _db(db_path) as conn:
         conn.execute("BEGIN IMMEDIATE")
         row = conn.execute("SELECT mode, state_json FROM sessions WHERE id = ?", (session_id,)).fetchone()
-        state = _loads(row["state_json"], {}) if row else {}
-        if not row or row["mode"] != "group" or state.get("simulation_enabled") is not True:
+        state = _state(row["state_json"]) if row else {}
+        if not row or row["mode"] != "group" or not isinstance(state, dict):
             raise DeleteSessionNotFound("Không tìm thấy phiên mô phỏng nhóm.")
         queue = state.get("script_queue")
         if not isinstance(queue, dict) or queue.get("status") not in ("running", "paused"):
@@ -518,8 +519,8 @@ def edit_simulation_message(session_id, revision, index, content, trace_sid, *, 
     with _LOCK, _db(db_path) as conn:
         conn.execute("BEGIN IMMEDIATE")
         row = conn.execute("SELECT * FROM sessions WHERE id=?", (session_id,)).fetchone()
-        state = _loads(row["state_json"], {}) if row else {}
-        if not row or row["mode"] != "group" or not isinstance(state, dict) or state.get("simulation_enabled") is not True:
+        state = _state(row["state_json"]) if row else {}
+        if not row or row["mode"] != "group" or not isinstance(state, dict):
             raise DeleteSessionNotFound("Không tìm thấy phiên mô phỏng nhóm.")
         if state.get("simulation_revision") != revision:
             raise DeleteRevisionConflict("Phiên đã thay đổi. Hãy tải lại.")
@@ -595,8 +596,8 @@ def _message_snapshot(conn, sid: str, message: dict):
             (sid, key),
         ).fetchone()
         if row:
-            return json.loads(zlib.decompress(row["payload"]))
-    return copy.deepcopy(message.get("stateBefore") if isinstance(message, dict) else None)
+            return migrate_state(json.loads(zlib.decompress(row["payload"])))
+    return migrate_state(copy.deepcopy(message.get("stateBefore") if isinstance(message, dict) else None))
 
 
 def turn_snapshot(sid: str, message: dict, *, db_path: str | None = None):
@@ -623,7 +624,7 @@ def commit_regenerated_turn(session_id, request_id, revision, index, commit, sna
         original, turn, new_state = history[index], commit.get("turn"), commit.get("state")
         if (not isinstance(original, dict) or not isinstance(turn, dict) or not isinstance(new_state, dict)
                 or original.get("speaker") != turn.get("speaker") or not isinstance(turn.get("content"), str)
-                or not turn["content"].strip() or new_state.get("simulation_enabled") is not True):
+                or not turn["content"].strip()):
             raise ValueError("Không thể tạo lại đúng nhân vật hoặc nội dung rỗng.")
         cutoff = _invalidate_message_traces(conn, trace_sid, history, index)
         _invalidate_session_embeddings(
@@ -688,8 +689,8 @@ def merge_v3_consolidation(session_id: str, patch: dict, *, db_path: str | None 
             "SELECT mode, pack_json, state_json, history_json FROM sessions WHERE id = ?",
             (session_id,),
         ).fetchone()
-        current = _loads(row["state_json"], {}) if row else {}
-        if not row or row["mode"] != "group" or not isinstance(current, dict) or current.get("simulation_enabled") is not True:
+        current = _state(row["state_json"]) if row else {}
+        if not row or row["mode"] != "group" or not isinstance(current, dict):
             return None
         pack = _loads(row["pack_json"], {})
         history = _loads(row["history_json"], [])
@@ -732,8 +733,8 @@ def timeline_action(session_id, revision, action, *, label=None, checkpoint_id=N
     with _LOCK, _db(db_path) as conn:
         conn.execute("BEGIN IMMEDIATE")
         row = conn.execute("SELECT * FROM sessions WHERE id = ?", (session_id,)).fetchone()
-        state = _loads(row["state_json"], {}) if row else {}
-        if not row or row["mode"] != "group" or not isinstance(state, dict) or state.get("simulation_enabled") is not True:
+        state = _state(row["state_json"]) if row else {}
+        if not row or row["mode"] != "group" or not isinstance(state, dict):
             raise DeleteSessionNotFound("Không tìm thấy phiên mô phỏng nhóm.")
         if state.get("simulation_revision") != revision:
             raise DeleteRevisionConflict("Phiên đã thay đổi. Hãy tải lại.")
@@ -759,7 +760,7 @@ def timeline_action(session_id, revision, action, *, label=None, checkpoint_id=N
             create_checkpoint((label or "Checkpoint").strip() or "Checkpoint")
         elif action == "branch":
             branch_id = uuid.uuid4().hex
-            branch_state = _loads(target["state_json"], {})
+            branch_state = _state(target["state_json"])
             branch_state["simulation_revision"] = 0
             branch_history = _loads(target["history_json"], [])
             now = time.time()
@@ -811,7 +812,7 @@ def timeline_action(session_id, revision, action, *, label=None, checkpoint_id=N
             result.update(state=new_state, history=history, pack=pack, consolidation=cons)
         elif action == "restore":
             create_checkpoint("Trước khi khôi phục")
-            restored = _loads(target["state_json"], {})
+            restored = _state(target["state_json"])
             restored_history = _loads(target["history_json"], [])
             restored_pack = _loads(target["pack_json"], {})
             restored["simulation_revision"] = revision + 1
@@ -836,8 +837,8 @@ def inject_simulation_event(session_id: str, revision: int, location_id: str | N
     with _LOCK, _db(db_path) as conn:
         conn.execute("BEGIN IMMEDIATE")
         row = conn.execute("SELECT * FROM sessions WHERE id = ?", (session_id,)).fetchone()
-        state = _loads(row["state_json"], {}) if row else {}
-        if not row or row["mode"] != "group" or not isinstance(state, dict) or state.get("simulation_enabled") is not True:
+        state = _state(row["state_json"]) if row else {}
+        if not row or row["mode"] != "group" or not isinstance(state, dict):
             raise DeleteSessionNotFound("Không tìm thấy phiên mô phỏng nhóm.")
         if state.get("simulation_revision") != revision:
             raise DeleteRevisionConflict("Phiên đã thay đổi. Hãy tải lại.")
@@ -908,8 +909,8 @@ def delete_simulation_message(session_id, revision, index, trace_sid, *, db_path
     with _LOCK, _db(db_path) as conn:
         conn.execute("BEGIN IMMEDIATE")
         row = conn.execute("SELECT mode, state_json, history_json FROM sessions WHERE id = ?", (session_id,)).fetchone()
-        state = _loads(row["state_json"], {}) if row else {}
-        if not row or row["mode"] != "group" or not isinstance(state, dict) or state.get("simulation_enabled") is not True:
+        state = _state(row["state_json"]) if row else {}
+        if not row or row["mode"] != "group" or not isinstance(state, dict):
             raise DeleteSessionNotFound("Không tìm thấy phiên mô phỏng nhóm.")
         if state.get("simulation_revision") != revision:
             raise DeleteRevisionConflict("Phiên đã thay đổi. Hãy tải lại trước khi xóa.")
@@ -925,7 +926,7 @@ def delete_simulation_message(session_id, revision, index, trace_sid, *, db_path
         # An older one only leaves the history, since the messages after it built on its effects.
         undoable = index == len(history) - 1 and not message.get("world_edited_after")
         restored = _message_snapshot(conn, session_id, message) if undoable else None
-        if isinstance(restored, dict) and restored.get("simulation_enabled") is True:
+        if isinstance(restored, dict) and isinstance(restored.get("entities"), dict):
             state = restored
         else:
             restored = None
@@ -962,8 +963,7 @@ def commit_simulation_turn(session_id: str, request_id: str, revision: int,
         new_state = commit.get("state")
         if (not isinstance(turn, dict) or not isinstance(turn.get("content"), str)
                 or (not turn["content"].strip() and not (turn.get("reaction_action") == "silent" and turn.get("events") == []))
-                or not isinstance(new_state, dict)
-                or new_state.get("simulation_enabled") is not True):
+                or not isinstance(new_state, dict)):
             raise ValueError("Kết quả lượt mô phỏng không hợp lệ.")
         history = _loads(row["history_json"], [])
         if not isinstance(history, list):
@@ -1044,30 +1044,60 @@ def delete_session(session_id: str, *, db_path: str | None = None) -> bool:
         conn.execute("DELETE FROM embedding_cache WHERE scope = ?", (f"session:{sid}",))
         conn.execute("DELETE FROM memory_atoms WHERE session_id = ?", (sid,))
         conn.execute("DELETE FROM memory_atom_sources WHERE session_id = ?", (sid,))
+        conn.execute("DELETE FROM message_reactions WHERE session_id = ?", (sid,))
+        conn.execute("DELETE FROM trace_invalidations WHERE session_id = ?", (sid,))
+        # turn_snapshots, timeline_checkpoints and simulation_commits go with the row (ON DELETE CASCADE).
         cur = conn.execute("DELETE FROM sessions WHERE id = ?", (sid,))
         return cur.rowcount > 0
 
 
+def _stored_settings(conn, scope: str) -> tuple[dict, str] | None:
+    row = conn.execute("SELECT data_json FROM settings WHERE scope = ?", (vault_ctx.scope_name(scope),)).fetchone()
+    if not row:
+        return None
+    val = _loads(row["data_json"], {})
+    return (val if isinstance(val, dict) else {}), row["data_json"]
+
+
 def get_settings(scope: str, *, db_path: str | None = None) -> dict:
-    """Load saved settings dictionary for a scope ('single', 'group', etc.)."""
+    """The settings saved for a scope, in the current shape: known options only, never an API key."""
     sc = (scope or "").strip()
     if not sc:
         return {}
     with _LOCK, _db(db_path) as conn:
-        row = conn.execute("SELECT data_json FROM settings WHERE scope = ?", (vault_ctx.scope_name(sc),)).fetchone()
-    if not row:
-        return {}
-    val = _loads(row["data_json"], {})
-    return val if isinstance(val, dict) else {}
+        stored = _stored_settings(conn, sc)
+    return {} if stored is None else rp_settings.migrate_settings(stored[0])[0]
+
+
+def upgrade_settings(scope: str, store_secrets, *, db_path: str | None = None) -> bool:
+    """Rewrite a row an older page saved in the current shape. True when it was rewritten.
+
+    The API keys it held go to ``store_secrets({vault entry: key})`` first: only the open vault can
+    encrypt them. A save that lands in between wins; the row is then upgraded on the next unlock.
+    """
+    sc = (scope or "").strip()
+    with _LOCK, _db(db_path) as conn:
+        stored = _stored_settings(conn, sc) if sc else None
+    if stored is None or rp_settings.is_current(stored[0]):
+        return False
+    clean, secrets = rp_settings.migrate_settings(stored[0])
+    if secrets:
+        store_secrets(secrets)
+    with _LOCK, _db(db_path) as conn:
+        cur = conn.execute(
+            "UPDATE settings SET data_json = ?, updated_at = ? WHERE scope = ? AND data_json = ?",
+            (_dumps(clean), time.time(), vault_ctx.scope_name(sc), stored[1]),
+        )
+    return bool(cur.rowcount)
 
 
 def save_settings(scope: str, data: dict, *, db_path: str | None = None) -> dict:
-    """Persist settings dictionary for a scope."""
+    """Persist the settings for a scope (known options only: API keys belong in the vault)."""
     sc = (scope or "").strip()
     if not sc:
         raise ValueError("scope is required")
     now = time.time()
-    payload = data if isinstance(data, dict) else {}
+    payload = rp_settings.migrate_settings(data)[0]
     with _LOCK, _db(db_path) as conn:
         conn.execute(
             """

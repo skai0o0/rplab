@@ -14,7 +14,7 @@ from tests.v3.test_continuity_and_k25 import make_k25_pack
 
 def _state(user_at: str = "phong_302") -> tuple[dict, dict]:
     pack = make_k25_pack()
-    state = ensure_v3_state(pack, {"simulation_enabled": True})
+    state = ensure_v3_state(pack, {})
     state["entities"]["user"]["location_id"] = user_at
     return pack, state
 
