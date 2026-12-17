@@ -208,6 +208,28 @@ def init_db(db_path: str | None = None) -> str:
                         updated_at REAL NOT NULL,
                         PRIMARY KEY (session_id, turn_id)
                     );
+
+                    CREATE TABLE IF NOT EXISTS library_items (
+                        id TEXT PRIMARY KEY,
+                        kind TEXT NOT NULL CHECK(kind IN ('char', 'world')),
+                        vault_id TEXT,
+                        slug TEXT NOT NULL DEFAULT '',
+                        name TEXT NOT NULL DEFAULT '',
+                        summary TEXT NOT NULL DEFAULT '',
+                        avatar TEXT NOT NULL DEFAULT '',
+                        version INTEGER NOT NULL DEFAULT 1,
+                        data_json TEXT NOT NULL,
+                        created_at REAL NOT NULL,
+                        updated_at REAL NOT NULL
+                    );
+                    CREATE INDEX IF NOT EXISTS idx_library_kind_vault_updated
+                        ON library_items(kind, vault_id, updated_at DESC);
+
+                    CREATE TABLE IF NOT EXISTS vault_kv (
+                        scope TEXT PRIMARY KEY,
+                        data_json TEXT NOT NULL,
+                        updated_at REAL NOT NULL
+                    );
                     """
                 )
                 # V4 Phase 4: sessions belong to a vault (NULL = the owner's pre-vault data).
@@ -311,6 +333,9 @@ def get_session(session_id: str, *, db_path: str | None = None) -> dict | None:
     }
 
 
+SIMULATION_MODES = ("group", "single")
+
+
 def upsert_session(
     session_id: str,
     mode: str,
@@ -328,7 +353,7 @@ def upsert_session(
     m = (mode or "single").strip()
     hist_list = history if isinstance(history, list) else []
     stored_state = migrate_state(copy.deepcopy(state if isinstance(state, dict) else {}))
-    simulation = m == "group"
+    simulation = m in SIMULATION_MODES
     now = time.time()
     clean_title = (title or "").strip() or ("Cuộc trò chuyện mới" if m == "single" else "Ván group mới")
     with _LOCK, _db(db_path) as conn:
@@ -410,7 +435,7 @@ def _simulation_row(conn: sqlite3.Connection, session_id: str, request_id: str, 
         raise ValueError("Revision phiên mô phỏng không hợp lệ.")
     row = conn.execute("SELECT * FROM sessions WHERE id = ?", (session_id,)).fetchone()
     state = _state(row["state_json"]) if row else {}
-    if not row or row["mode"] != "group" or not isinstance(state, dict):
+    if not row or row["mode"] not in SIMULATION_MODES or not isinstance(state, dict):
         raise ValueError("Không tìm thấy phiên mô phỏng. Hãy tạo hoặc tải lại phiên.")
     prior = conn.execute(
         "SELECT request_id, source_revision, response_json FROM simulation_commits WHERE session_id = ?",
@@ -439,7 +464,7 @@ def update_background_state(session_id, revision, state, *, db_path=None):
         conn.execute("BEGIN IMMEDIATE")
         row = conn.execute("SELECT mode, state_json, history_json FROM sessions WHERE id = ?", (session_id,)).fetchone()
         current = _state(row["state_json"]) if row else {}
-        if not row or row["mode"] != "group" or not isinstance(current, dict):
+        if not row or row["mode"] not in SIMULATION_MODES or not isinstance(current, dict):
             raise DeleteSessionNotFound("Không tìm thấy phiên mô phỏng nhóm.")
         if current.get("simulation_revision") != revision:
             raise DeleteRevisionConflict("Phiên đã thay đổi. Hãy tải lại trước khi tiếp tục.")
@@ -465,7 +490,7 @@ def set_script_queue_status(session_id, status, *, db_path=None):
         conn.execute("BEGIN IMMEDIATE")
         row = conn.execute("SELECT mode, state_json FROM sessions WHERE id = ?", (session_id,)).fetchone()
         state = _state(row["state_json"]) if row else {}
-        if not row or row["mode"] != "group" or not isinstance(state, dict):
+        if not row or row["mode"] not in SIMULATION_MODES or not isinstance(state, dict):
             raise DeleteSessionNotFound("Không tìm thấy phiên mô phỏng nhóm.")
         queue = state.get("script_queue")
         if not isinstance(queue, dict) or queue.get("status") not in ("running", "paused"):
@@ -520,7 +545,7 @@ def edit_simulation_message(session_id, revision, index, content, trace_sid, *, 
         conn.execute("BEGIN IMMEDIATE")
         row = conn.execute("SELECT * FROM sessions WHERE id=?", (session_id,)).fetchone()
         state = _state(row["state_json"]) if row else {}
-        if not row or row["mode"] != "group" or not isinstance(state, dict):
+        if not row or row["mode"] not in SIMULATION_MODES or not isinstance(state, dict):
             raise DeleteSessionNotFound("Không tìm thấy phiên mô phỏng nhóm.")
         if state.get("simulation_revision") != revision:
             raise DeleteRevisionConflict("Phiên đã thay đổi. Hãy tải lại.")
@@ -690,7 +715,7 @@ def merge_v3_consolidation(session_id: str, patch: dict, *, db_path: str | None 
             (session_id,),
         ).fetchone()
         current = _state(row["state_json"]) if row else {}
-        if not row or row["mode"] != "group" or not isinstance(current, dict):
+        if not row or row["mode"] not in SIMULATION_MODES or not isinstance(current, dict):
             return None
         pack = _loads(row["pack_json"], {})
         history = _loads(row["history_json"], [])
@@ -734,7 +759,7 @@ def timeline_action(session_id, revision, action, *, label=None, checkpoint_id=N
         conn.execute("BEGIN IMMEDIATE")
         row = conn.execute("SELECT * FROM sessions WHERE id = ?", (session_id,)).fetchone()
         state = _state(row["state_json"]) if row else {}
-        if not row or row["mode"] != "group" or not isinstance(state, dict):
+        if not row or row["mode"] not in SIMULATION_MODES or not isinstance(state, dict):
             raise DeleteSessionNotFound("Không tìm thấy phiên mô phỏng nhóm.")
         if state.get("simulation_revision") != revision:
             raise DeleteRevisionConflict("Phiên đã thay đổi. Hãy tải lại.")
@@ -768,7 +793,7 @@ def timeline_action(session_id, revision, action, *, label=None, checkpoint_id=N
             conn.execute(
                 "INSERT INTO sessions (id, mode, title, pack_json, state_json, history_json, turn_count, created_at, updated_at, vault_id)"
                 " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (branch_id, "group", (label or target["label"]).strip() or "Nhánh mới", target["pack_json"],
+                (branch_id, row["mode"], (label or target["label"]).strip() or "Nhánh mới", target["pack_json"],
                  _dumps(branch_state), _dumps(branch_history), len(branch_history), now, now,
                  src_vault[0] if src_vault else None))
             conn.execute(
@@ -838,7 +863,7 @@ def inject_simulation_event(session_id: str, revision: int, location_id: str | N
         conn.execute("BEGIN IMMEDIATE")
         row = conn.execute("SELECT * FROM sessions WHERE id = ?", (session_id,)).fetchone()
         state = _state(row["state_json"]) if row else {}
-        if not row or row["mode"] != "group" or not isinstance(state, dict):
+        if not row or row["mode"] not in SIMULATION_MODES or not isinstance(state, dict):
             raise DeleteSessionNotFound("Không tìm thấy phiên mô phỏng nhóm.")
         if state.get("simulation_revision") != revision:
             raise DeleteRevisionConflict("Phiên đã thay đổi. Hãy tải lại.")
@@ -900,6 +925,21 @@ def inject_simulation_event(session_id: str, revision: int, location_id: str | N
         return {"ok": True, "state": new_state, "history": history, "event": hist_entry}
 
 
+def list_checkpoints(session_id: str, *, db_path: str | None = None) -> list[dict]:
+    """List saved timeline checkpoints for a session belonging to the current vault."""
+    if not session_id:
+        return []
+    with _LOCK, _db(db_path) as conn:
+        row = conn.execute("SELECT vault_id FROM sessions WHERE id = ?", (session_id,)).fetchone()
+        if not row or not vault_ctx.owns(row["vault_id"]):
+            return []
+        rows = conn.execute(
+            "SELECT id, label, created_at FROM timeline_checkpoints WHERE session_id = ? ORDER BY created_at, id",
+            (session_id,),
+        ).fetchall()
+    return [{"id": r["id"], "label": r["label"], "created_at": r["created_at"]} for r in rows]
+
+
 def delete_simulation_message(session_id, revision, index, trace_sid, *, db_path=None):
     """Delete one message and invalidate derived data in the same CAS transaction."""
     if (not isinstance(session_id, str) or not session_id.strip() or isinstance(revision, bool)
@@ -910,7 +950,7 @@ def delete_simulation_message(session_id, revision, index, trace_sid, *, db_path
         conn.execute("BEGIN IMMEDIATE")
         row = conn.execute("SELECT mode, state_json, history_json FROM sessions WHERE id = ?", (session_id,)).fetchone()
         state = _state(row["state_json"]) if row else {}
-        if not row or row["mode"] != "group" or not isinstance(state, dict):
+        if not row or row["mode"] not in SIMULATION_MODES or not isinstance(state, dict):
             raise DeleteSessionNotFound("Không tìm thấy phiên mô phỏng nhóm.")
         if state.get("simulation_revision") != revision:
             raise DeleteRevisionConflict("Phiên đã thay đổi. Hãy tải lại trước khi xóa.")
@@ -1471,3 +1511,237 @@ def spend_summary(*, since: float, vault_id: str | None = None, owner: bool = Tr
             "by_model": grouped("model"),
             "by_route": grouped("route"),
         }
+
+
+# --------------------------------------------------------------------------- Vault KV & Library
+
+
+def get_vault_doc(key: str, default: Any = None, *, db_path: str | None = None) -> Any:
+    """Load an arbitrary vault-scoped JSON document from ``vault_kv``."""
+    k = (key or "").strip()
+    if not k:
+        return copy.deepcopy(default)
+    with _LOCK, _db(db_path) as conn:
+        row = conn.execute("SELECT data_json FROM vault_kv WHERE scope = ?", (vault_ctx.scope_name(k),)).fetchone()
+    if not row:
+        return copy.deepcopy(default)
+    val = _loads(row["data_json"], default)
+    return val if val is not None else copy.deepcopy(default)
+
+
+def save_vault_doc(key: str, data: Any, *, db_path: str | None = None) -> dict:
+    """Persist an arbitrary vault-scoped JSON document into ``vault_kv``."""
+    k = (key or "").strip()
+    if not k:
+        raise ValueError("key is required")
+    now = time.time()
+    with _LOCK, _db(db_path) as conn:
+        conn.execute(
+            """
+            INSERT INTO vault_kv (scope, data_json, updated_at)
+            VALUES (?, ?, ?)
+            ON CONFLICT(scope) DO UPDATE SET
+                data_json = excluded.data_json,
+                updated_at = excluded.updated_at
+            """,
+            (vault_ctx.scope_name(k), _dumps(data), now),
+        )
+    return {"ok": True, "key": k, "updated_at": now}
+
+
+def _library_meta_fields(kind: str, data: dict) -> tuple[str, str, str, str]:
+    d = data if isinstance(data, dict) else {}
+    if kind == "char":
+        meta = d.get("meta") if isinstance(d.get("meta"), dict) else {}
+        core = d.get("core") if isinstance(d.get("core"), dict) else {}
+        slug_val = str(d.get("id") or "").strip()
+        name = str(meta.get("name") or slug_val or "Nhân vật mới").strip()
+        summary = str(core.get("one_liner") or "").strip()
+        avatar = str(meta.get("avatar") or "").strip()
+        return slug_val, name, summary, avatar
+    meta = d.get("meta") if isinstance(d.get("meta"), dict) else {}
+    op = d.get("opening") if isinstance(d.get("opening"), dict) else {}
+    slug_val = str(d.get("id") or "").strip()
+    name = str(meta.get("name") or d.get("title") or slug_val or "Thế giới mới").strip()
+    genre = str(meta.get("genre") or "").strip()
+    narr = str(op.get("narration") or "").strip()
+    summary = genre or (narr[:120] + ("…" if len(narr) > 120 else ""))
+    return slug_val, name, summary, ""
+
+
+def _library_row_summary(row: sqlite3.Row) -> dict:
+    data = _loads(row["data_json"], {})
+    if not isinstance(data, dict):
+        data = {}
+    out = {
+        "id": row["id"],
+        "kind": row["kind"],
+        "slug": row["slug"],
+        "name": row["name"],
+        "summary": row["summary"],
+        "avatar": row["avatar"],
+        "version": int(row["version"] or 1),
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+    }
+    if row["kind"] == "char":
+        meta = data.get("meta") or {}
+        voice = data.get("voice") or {}
+        raw_gr = data.get("greetings")
+        gr_count = len([g for g in raw_gr if str(g).strip()]) if isinstance(raw_gr, list) else 0
+        if not gr_count and (data.get("first_mes") or (data.get("mo_dau") or {}).get("loi_dan")):
+            gr_count = 1
+        out.update({
+            "dialect": str(voice.get("dialect") or ""),
+            "age": meta.get("age"),
+            "gender": str(meta.get("gender") or ""),
+            "greetings_count": gr_count,
+        })
+    else:
+        meta = data.get("meta") or {}
+        chars = data.get("characters") or {}
+        cast = data.get("cast") or []
+        locs = data.get("locations") or {}
+        cast_avatars = []
+        source_cards = {}
+        for entry in cast:
+            if not isinstance(entry, dict):
+                continue
+            cid = str(entry.get("char_id") or "")
+            if not cid:
+                continue
+            ch = chars.get(cid) if isinstance(chars, dict) else None
+            cmeta = (ch or {}).get("meta") or {}
+            if len(cast_avatars) < 5:
+                cast_avatars.append({
+                    "id": cid,
+                    "name": str(cmeta.get("name") or cid),
+                    "avatar": str(cmeta.get("avatar") or ""),
+                })
+            if entry.get("source_card_id"):
+                source_cards[cid] = {
+                    "source_card_id": entry.get("source_card_id"),
+                    "source_card_version": int(entry.get("source_card_version") or 1),
+                }
+        out.update({
+            "genre": str(meta.get("genre") or ""),
+            "cast_count": len(cast),
+            "location_count": len(locs) if isinstance(locs, dict) else 0,
+            "cast_avatars": cast_avatars,
+            "source_cards": source_cards,
+        })
+    return out
+
+
+def list_library(kind: str | None = None, *, limit: int = 200, db_path: str | None = None) -> list[dict]:
+    """List library items (``char`` / ``world``) belonging to the current vault."""
+    if kind is not None and kind not in ("char", "world"):
+        raise ValueError("kind phải là 'char' hoặc 'world'")
+    vclause, vargs = vault_ctx.session_owner_clause()
+    with _LOCK, _db(db_path) as conn:
+        if kind:
+            rows = conn.execute(
+                "SELECT id, kind, slug, name, summary, avatar, version, data_json, created_at, updated_at"
+                f" FROM library_items WHERE kind = ?{vclause} ORDER BY updated_at DESC LIMIT ?",
+                (kind, *vargs, int(limit)),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT id, kind, slug, name, summary, avatar, version, data_json, created_at, updated_at"
+                f" FROM library_items WHERE 1=1{vclause} ORDER BY updated_at DESC LIMIT ?",
+                (*vargs, int(limit)),
+            ).fetchall()
+    return [_library_row_summary(r) for r in rows]
+
+
+def get_library_item(item_id: str, *, db_path: str | None = None) -> dict | None:
+    """Load one library item if it exists and belongs to the current vault."""
+    iid = (item_id or "").strip()
+    if not iid:
+        return None
+    with _LOCK, _db(db_path) as conn:
+        row = conn.execute("SELECT * FROM library_items WHERE id = ?", (iid,)).fetchone()
+    if not row or not vault_ctx.owns(row["vault_id"]):
+        return None
+    data = _loads(row["data_json"], {})
+    summary = _library_row_summary(row)
+    summary["data"] = data if isinstance(data, dict) else {}
+    return summary
+
+
+def save_library_item(kind: str, data: dict, item_id: str | None = None, *, db_path: str | None = None) -> dict:
+    """Create or update a library item, incrementing ``version`` on updates."""
+    if kind not in ("char", "world"):
+        raise ValueError("kind phải là 'char' hoặc 'world'")
+    payload = copy.deepcopy(data) if isinstance(data, dict) else {}
+    slug_val, name, summary, avatar = _library_meta_fields(kind, payload)
+    now = time.time()
+    iid = (item_id or "").strip()
+    with _LOCK, _db(db_path) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        existing = conn.execute("SELECT vault_id, version, created_at, kind FROM library_items WHERE id = ?", (iid,)).fetchone() if iid else None
+        if existing is not None:
+            if not vault_ctx.owns(existing["vault_id"]):
+                raise PermissionError("Tài nguyên thuộc vault khác.")
+            if existing["kind"] != kind:
+                raise ValueError("Không thể đổi loại tài nguyên.")
+            version = int(existing["version"] or 1) + 1
+            created_at = float(existing["created_at"] or now)
+            conn.execute(
+                """
+                UPDATE library_items
+                SET slug = ?, name = ?, summary = ?, avatar = ?, version = ?, data_json = ?, updated_at = ?
+                WHERE id = ?
+                """,
+                (slug_val, name, summary, avatar, version, _dumps(payload), now, iid),
+            )
+        else:
+            iid = iid or f"{kind}_{uuid.uuid4().hex[:10]}"
+            vault_id = vault_ctx.stamp_id()
+            conn.execute(
+                """
+                INSERT INTO library_items
+                    (id, kind, vault_id, slug, name, summary, avatar, version, data_json, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)
+                """,
+                (iid, kind, vault_id, slug_val, name, summary, avatar, _dumps(payload), now, now),
+            )
+        row = conn.execute("SELECT * FROM library_items WHERE id = ?", (iid,)).fetchone()
+    out = _library_row_summary(row)
+    out["data"] = payload
+    return out
+
+
+def delete_library_item(item_id: str, *, db_path: str | None = None) -> bool:
+    """Delete one library item owned by the current vault."""
+    iid = (item_id or "").strip()
+    if not iid:
+        return False
+    with _LOCK, _db(db_path) as conn:
+        row = conn.execute("SELECT vault_id FROM library_items WHERE id = ?", (iid,)).fetchone()
+        if not row:
+            return False
+        if not vault_ctx.owns(row["vault_id"]):
+            raise PermissionError("Tài nguyên thuộc vault khác.")
+        cur = conn.execute("DELETE FROM library_items WHERE id = ?", (iid,))
+        return bool(cur.rowcount)
+
+
+def ensure_library_migrated(*, db_path: str | None = None) -> None:
+    """One-time lazy migration of the legacy ``editor_worlds('current')`` draft into ``library_items``."""
+    meta = get_vault_doc("library_meta", {}, db_path=db_path)
+    if isinstance(meta, dict) and meta.get("migrated_editor_draft"):
+        return
+    draft = get_editor_world("current", db_path=db_path)
+    world = (draft or {}).get("world") if isinstance(draft, dict) else None
+    if isinstance(world, dict) and not list_library("world", limit=1, db_path=db_path):
+        has_content = bool(
+            (world.get("cast") or [])
+            or (world.get("locations") or {})
+            or str((world.get("meta") or {}).get("name") or "").strip() not in ("", "Thế giới mới")
+        )
+        if has_content:
+            save_library_item("world", world, db_path=db_path)
+    next_meta = dict(meta) if isinstance(meta, dict) else {}
+    next_meta["migrated_editor_draft"] = True
+    save_vault_doc("library_meta", next_meta, db_path=db_path)

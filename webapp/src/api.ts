@@ -20,6 +20,53 @@ async function json<T>(res: Response): Promise<T> {
 const post = (url: string, data: unknown) =>
   fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
 
+const put = (url: string, data: unknown) =>
+  fetch(url, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
+
+const del = (url: string) =>
+  fetch(url, { method: 'DELETE' });
+
+export type LibraryItemMeta = {
+  id: string;
+  kind: 'char' | 'world';
+  slug: string;
+  name: string;
+  summary: string;
+  avatar: string;
+  version: number;
+  created_at: number;
+  updated_at: number;
+  dialect?: string;
+  age?: number | string | null;
+  gender?: string;
+  greetings_count?: number;
+  genre?: string;
+  cast_count?: number;
+  location_count?: number;
+  cast_avatars?: { id: string; name: string; avatar: string }[];
+  source_cards?: Record<string, { source_card_id: string; source_card_version: number }>;
+};
+
+export type LibraryItem = LibraryItemMeta & { data: Record<string, any> };
+
+export type VerifyIssue = {
+  level: 'err' | 'warn';
+  code: string;
+  at: string;
+  field?: string;
+  message: string;
+  suggestion?: string;
+  fix?: { label: string; op: string; [k: string]: unknown } | null;
+};
+
+export type VerifyReport = {
+  ok: boolean;
+  errors: string[];
+  warnings: string[];
+  issues: VerifyIssue[];
+  stats?: Record<string, number>;
+};
+
 export type RelocateMove = { id: string; name: string; from: string | null; from_name: string; to: string; to_name: string; evidence: string };
 
 export type LoreBook = {
@@ -39,6 +86,45 @@ export type PromptItem = {
 };
 export type PromptStudio = { groups: { id: string; label: string; desc?: string }[]; items: Record<string, PromptItem>; custom_count: number };
 
+export type Persona = { id: string; name: string; gender: string; persona: string; is_default?: boolean };
+
+export type PlaygroundConfig = {
+  provider: string;
+  model: string;
+  base_url: string;
+  temperature: number;
+  top_p: number;
+  max_tokens: number;
+  reasoning: string;
+  json_mode: boolean;
+  or_providers: string;
+  or_quant: string;
+  or_fallbacks: boolean;
+  venice_cache_key: string;
+  include_venice_system_prompt: boolean;
+};
+
+export type PlaygroundChat = {
+  id: string;
+  title: string;
+  system_prompt: string;
+  messages: {
+    id: string;
+    role: 'user' | 'assistant';
+    content: string;
+    reasoning?: string;
+    telemetry?: Record<string, any>;
+    request?: { url: string; body: unknown };
+  }[];
+  updated_at: number;
+};
+
+export type PlaygroundState = {
+  config: PlaygroundConfig;
+  presets: { id: string; name: string; system_prompt: string }[];
+  chats: PlaygroundChat[];
+};
+
 export const api = {
   spend: () => fetch('/v4/spend').then(r => json<{ today: SpendSummary; week: SpendSummary }>(r)),
   vaultStatus: () => fetch('/v4/vault/status').then(r => json<VaultInfo>(r)),
@@ -46,7 +132,8 @@ export const api = {
   lock: () => post('/v4/vault/lock', {}).then(r => json<VaultInfo>(r)),
   saveKeys: (keys: Record<string, string>) => post('/v4/vault/keys', keys).then(r => json<VaultInfo>(r)),
 
-  sessions: () => fetch('/api/db/sessions?mode=group').then(r => json<{ sessions: SessionMeta[] }>(r)).then(b => b.sessions),
+  sessions: (mode?: 'group' | 'single') =>
+    fetch(`/api/db/sessions${mode ? `?mode=${mode}` : ''}`).then(r => json<{ sessions: SessionMeta[] }>(r)).then(b => b.sessions),
   renameSession: (id: string, title: string) => post('/api/db/session/rename', { id, title }).then(r => json<{ ok: boolean; title: string }>(r)),
   /** Deletes the session with its snapshots, traces and memories: it cannot be undone. */
   deleteSession: (id: string) => post('/api/db/session/delete', { id }).then(r => json<{ ok: boolean }>(r)),
@@ -143,7 +230,98 @@ export const api = {
     post('/v4/session/avatars', { session_id: sessionId, avatars }).then(r => json<{ ok: boolean; pack: Pack }>(r)),
   bootstrapRelations: (pack: unknown, options: Record<string, unknown>) =>
     post('/api/group/bootstrap', { pack, force_refresh: true, use_llm: true, options }).then(r => json<{ state?: SimState; cost?: number }>(r)),
+
+  // ---- Creator Studio (/v4/library, /v4/creator, /v4/lore4) ----
+  libraryList: (kind?: 'char' | 'world') =>
+    fetch(`/v4/library${kind ? `?kind=${kind}` : ''}`).then(r => json<{ items: LibraryItemMeta[] }>(r)).then(b => b.items || []),
+  libraryGet: (id: string) =>
+    fetch(`/v4/library/${encodeURIComponent(id)}`).then(r => json<{ item: LibraryItem }>(r)).then(b => b.item),
+  libraryCreate: (body: { kind?: 'char' | 'world'; data?: Record<string, any>; clone_from?: string }) =>
+    post('/v4/library', body).then(r => json<{ item: LibraryItem }>(r)).then(b => b.item),
+  libraryImport: (buf: ArrayBuffer, save = true) =>
+    fetch(`/v4/library/import?save=${save ? '1' : '0'}`, { method: 'POST', body: buf })
+      .then(r => json<{ kind: 'char' | 'world'; item: LibraryItem; warnings?: string[]; mo_dau?: { loi_dan?: string; boi_canh?: string } | null; converted?: boolean; is_png?: boolean }>(r)),
+  librarySave: (id: string, data: Record<string, any>) =>
+    put(`/v4/library/${encodeURIComponent(id)}`, { data }).then(r => json<{ item: LibraryItem }>(r)).then(b => b.item),
+  libraryDelete: (id: string) =>
+    del(`/v4/library/${encodeURIComponent(id)}`).then(r => json<{ ok: boolean }>(r)),
+
+  creatorVerify: (kind: 'char' | 'world' | 'lore', data: unknown, world?: unknown) =>
+    post('/v4/creator/verify', { kind, data, ...(world ? { world } : {}) }).then(r => json<VerifyReport>(r)),
+  creatorQuickFix: (kind: 'char' | 'world', data: unknown, fix: unknown) =>
+    post('/v4/creator/quick-fix', { kind, data, fix }).then(r => json<{ data: Record<string, any>; report: VerifyReport }>(r)),
+  creatorPreview: (body: Record<string, unknown>) =>
+    post('/v4/creator/preview', body).then(r => json<Record<string, any>>(r)),
+  creatorAssist: (body: Record<string, unknown>) =>
+    post('/v4/creator/assist', body).then(r => json<Record<string, any>>(r)),
+  lore4SaveBook: async (book: unknown, prevId?: string) => {
+    const res = await post('/v4/lore4/save-book', { book, ...(prevId ? { prev_id: prevId } : {}) });
+    const body = await res.json().catch(() => null);
+    if (!body || (!res.ok && !body.errors)) throw new ApiError(`HTTP ${res.status}`, res.status);
+    return body as { ok: boolean; book?: Record<string, any>; books?: LoreBook[]; errors?: string[]; warnings?: string[] };
+  },
+
+  // ---- Single-Character Chat (/v4/personas, /v4/single/*) ----
+  personas: () => fetch('/v4/personas').then(r => json<{ personas: Persona[] }>(r)).then(b => b.personas || []),
+  savePersona: (p: Partial<Persona>) => post('/v4/personas', p).then(r => json<{ personas: Persona[]; persona: Persona }>(r)),
+  deletePersona: (id: string) => del(`/v4/personas/${encodeURIComponent(id)}`).then(r => json<{ personas: Persona[] }>(r)),
+  singleCreate: (body: Record<string, unknown>) =>
+    post('/v4/single/create', body).then(r => json<{ ok: boolean; session_id: string; session: Session }>(r)),
+  singleGreeting: (sessionId: string, body: { greeting_idx?: number; narration?: string }) =>
+    post(`/v4/single/${encodeURIComponent(sessionId)}/greeting`, body).then(r => json<{ ok: boolean; session: Session }>(r)),
+  singleConfig: (sessionId: string, body: Record<string, unknown>) =>
+    post(`/v4/single/${encodeURIComponent(sessionId)}/config`, body).then(r => json<{ ok: boolean; state: SimState; pack: Pack }>(r)),
+  singleTimeline: (sessionId: string, body: Record<string, unknown>) =>
+    post(`/v4/single/${encodeURIComponent(sessionId)}/timeline`, body).then(r => json<Record<string, any>>(r)),
+  singlePromote: (sessionId: string) =>
+    post(`/v4/single/${encodeURIComponent(sessionId)}/promote`, {}).then(r => json<{ ok: boolean; item: LibraryItem }>(r)),
+
+  // ---- LLM Test Playground (/v4/playground/*) ----
+  playgroundGet: () => fetch('/v4/playground/state').then(r => json<{ state: PlaygroundState }>(r)).then(b => b.state),
+  playgroundSave: (state: PlaygroundState) => put('/v4/playground/state', { state }).then(r => json<{ ok: boolean }>(r)),
 };
+
+/** Generic SSE POST streamer shared across Turn, Sandbox, Single Chat and Playground. */
+export async function streamSse(
+  url: string,
+  body: unknown,
+  onEvent: (ev: StreamEvent) => void,
+  opts?: { signal?: AbortSignal; onActivity?: () => void },
+): Promise<void> {
+  const res = await fetch(url, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: opts?.signal,
+  });
+  if (!res.ok || !res.body) {
+    let errText = `HTTP ${res.status}`;
+    try {
+      const b = await res.json();
+      if (b?.error) errText = String(b.error);
+    } catch { /* ignore */ }
+    throw new ApiError(errText, res.status);
+  }
+  const reader = res.body.getReader();
+  const stop = () => { reader.cancel().catch(() => undefined); };
+  opts?.signal?.addEventListener('abort', stop, { once: true });
+  const dec = new TextDecoder();
+  let buf = '';
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      opts?.onActivity?.();
+      buf += dec.decode(value, { stream: true });
+      let k: number;
+      while ((k = buf.indexOf('\n\n')) >= 0) {
+        const line = buf.slice(0, k).trim();
+        buf = buf.slice(k + 2);
+        if (line.startsWith('data:')) onEvent(JSON.parse(line.slice(5)));
+      }
+    }
+  } finally {
+    opts?.signal?.removeEventListener('abort', stop);
+  }
+  if (opts?.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+}
 
 
 /** History as the engine expects it (same mapping as the legacy page). */

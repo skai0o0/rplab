@@ -37,9 +37,15 @@ sys.path.insert(0, ROOT_DIR)
 from fastapi import FastAPI, Request  # noqa: E402
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response, StreamingResponse  # noqa: E402
 
+from rplab import api_creator, api_playground, api_single  # noqa: E402
 from rplab.providers import endpoints, spend  # noqa: E402
 from rplab.storage import vault  # noqa: E402
 from web import server as legacy  # noqa: E402
+
+if __name__ == "__main__":
+    sys.modules.setdefault("web.v4_app", sys.modules[__name__])
+    if "web" in sys.modules:
+        setattr(sys.modules["web"], "v4_app", sys.modules[__name__])
 
 COOKIE = "rplab_vault"
 SESSION_TTL = 12 * 3600
@@ -51,6 +57,9 @@ SESSION_KEYS = ("session_id", "sid", "trace_session_id", "source_session_id", "s
 ID_IS_SESSION = ("/api/db/session",)
 
 app = FastAPI(title="RP Lab V4", docs_url=None, redoc_url=None, openapi_url=None)
+app.include_router(api_creator.router)
+app.include_router(api_single.router)
+app.include_router(api_playground.router)
 
 _SESSIONS: dict[str, dict] = {}  # cookie token -> {"vault": {...}, "exp": ts}
 _FAILS: dict[str, collections.deque] = collections.defaultdict(collections.deque)

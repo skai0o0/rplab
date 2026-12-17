@@ -257,7 +257,7 @@ def build_openai_body(msgs, o):
         sid = spend.current_session()
         if sid:
             body["prompt_cache_key"] = "rplab-" + hashlib.sha256(str(sid).encode("utf-8")).hexdigest()[:16]
-        venice_params = {"include_venice_system_prompt": False}
+        venice_params = {"include_venice_system_prompt": bool(o.get("include_venice_system_prompt", False))}
         if r == "off":
             venice_params["disable_thinking"] = True
         elif r != "auto":
@@ -267,6 +267,8 @@ def build_openai_body(msgs, o):
         # Any other OpenAI-compatible server (llama.cpp, vLLM, ModelArk, DeepSeek API...).
         body["stream_options"] = {"include_usage": True}
         body.update(custom_reasoning_fields(r))
+    if o.get("json_mode"):
+        body["response_format"] = {"type": "json_object"}
     return body
 
 
@@ -393,6 +395,8 @@ def stream_gemini(msgs, o, env_fn=None, open_stream_fn=None):
                 gen["thinkingConfig"] = {"thinkingLevel": ("high" if r == "max" else r), "includeThoughts": True}
         else:
             gen["thinkingConfig"] = {"includeThoughts": True}
+    if o.get("json_mode"):
+        gen["responseMimeType"] = "application/json"
     body = {"contents": contents, "generationConfig": gen}
     if not is_byom:
         body["safetySettings"] = [

@@ -5,6 +5,14 @@ export type Issue = { level: 'err' | 'warn'; at: string; text: string };
 
 export const TENSION = ['Rất thoải mái', 'Bình thường', 'Hơi căng', 'Căng thẳng', 'Rất căng'];
 export const LOCATION_TAGS = ['indoor', 'outdoor', 'public', 'private_possible'];
+export const BARRIER_OPTIONS: [string, string][] = [
+  ['', '(Không)'],
+  ['open', 'Thông thoáng (open)'],
+  ['curtain', 'Rèm / vách nhẹ (curtain)'],
+  ['thin_wall', 'Tường mỏng (thin_wall)'],
+  ['closed_door', 'Cửa đóng (closed_door)'],
+  ['soundproof', 'Cách âm (soundproof)'],
+];
 
 export function slug(t: string): string {
   return (t || '').toLowerCase().replace(/đ/g, 'd').normalize('NFD').replace(/[̀-ͯ]/g, '')
@@ -170,6 +178,33 @@ export function deleteLocation(w: World, id: string): void {
     for (const slot of Object.keys(c.schedule_hint || {})) if (c.schedule_hint[slot] === id) delete c.schedule_hint[slot];
     if (c.schedule_hint && !Object.keys(c.schedule_hint).length) delete c.schedule_hint;
   }
+}
+
+export function normalizeChar(raw: World | null): World {
+  const name = String(raw?.meta?.name || 'Nhân vật mới').trim();
+  const id = String(raw?.id || slug(name)).trim() || 'nv';
+  const base = blankChar(id, name);
+  const c: World = { ...base, ...(raw || {}), format: 'char-v2', id };
+  c.meta = { ...base.meta, ...(raw?.meta || {}) };
+  c.core = { ...base.core, ...(raw?.core || {}) };
+  c.voice = {
+    ...base.voice,
+    ...(raw?.voice || {}),
+    pronoun_defaults: { ...base.voice.pronoun_defaults, ...(raw?.voice?.pronoun_defaults || {}) },
+    modes: {
+      in_person: { ...base.voice.modes.in_person, ...(raw?.voice?.modes?.in_person || {}) },
+      texting: { ...base.voice.modes.texting, ...(raw?.voice?.modes?.texting || {}) },
+    },
+  };
+  c.appearance = {
+    ...base.appearance,
+    ...(raw?.appearance || {}),
+    outfits: { ...base.appearance.outfits, ...(raw?.appearance?.outfits || {}) },
+  };
+  c.modules = Array.isArray(raw?.modules) ? raw.modules : [];
+  c.greetings = Array.isArray(raw?.greetings) ? raw.greetings.map(String) : (raw?.first_mes ? [String(raw.first_mes)] : []);
+  c.scenario = String(raw?.scenario ?? raw?.mo_dau?.boi_canh ?? '');
+  return c;
 }
 
 export function charName(w: World, id: string): string {

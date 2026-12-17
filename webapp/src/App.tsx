@@ -1,12 +1,16 @@
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api, ApiError, newRequestId, streamTurn } from './api';
+import { api, ApiError, newRequestId, streamTurn, type LibraryItemMeta } from './api';
 import { AmbientLine, Bubble, SystemNote, Typing } from './components/Bubbles';
 import { Composer } from './components/Composer';
 import { QueueBar } from './components/QueueBar';
-import { IconBug, IconChat, IconGlobe, IconList, IconMap, IconPen, IconUsers } from './components/Icons';
+import { IconBug, IconChat, IconFlask, IconGlobe, IconList, IconMap, IconPen, IconUsers } from './components/Icons';
 import { MapTree, NewSessionSheet, SessionList, VaultGate, WorldPanel } from './components/Panels';
-import { WorldEditor } from './editor/Editor';
+import { Studio } from './studio/Studio';
+import { SingleChat } from './single/SingleChat';
+import { NewSingleSheet } from './single/NewSingleSheet';
+import { SingleProfileDrawer } from './single/SingleProfileDrawer';
+import { Playground } from './playground/Playground';
 import { CastDashboard } from './components/CastDashboard';
 import { DOCK_QUERY, RightPane, SideDrawer, useLayout, useMedia } from './components/Sidebars';
 import { SceneStrip } from './components/SceneStrip';
@@ -15,7 +19,24 @@ import { XrayDrawer } from './components/Xray';
 import type { Message, QueueView, ScriptQueue, Session, SessionMeta, StreamEvent, VaultInfo } from './types';
 import { castIds, formatRp, locations, nameOf, NARRATOR } from './world';
 
-type Tab = 'sessions' | 'chat' | 'map' | 'editor' | 'world';
+type Tab = 'sessions' | 'chat' | 'map' | 'editor' | 'playground' | 'world';
+const TAB_PATHS: Record<Tab, string> = {
+  sessions: '/app/sessions',
+  chat: '/app/chat',
+  map: '/app/map',
+  editor: '/app/studio',
+  playground: '/app/playground',
+  world: '/app/world',
+};
+function initialTabFromUrl(): Tab {
+  const p = window.location.pathname;
+  if (p.endsWith('/studio')) return 'editor';
+  if (p.endsWith('/playground')) return 'playground';
+  if (p.endsWith('/world')) return 'world';
+  if (p.endsWith('/sessions')) return 'sessions';
+  if (p.endsWith('/map')) return 'map';
+  return 'chat';
+}
 type Note = { id: number; afterIndex: number; text: string; error?: boolean };
 const SERVER_DIRECTOR = ['/skip', '/move', '/mood', '/rel', '/fact', '/mute', '/unmute', '/checkpoint'];
 
@@ -60,7 +81,7 @@ async function waitForSavedTurn(start: Session, regen: boolean): Promise<Session
 export default function App() {
   const reduce = useReducedMotion();
   const [vault, setVault] = useState<VaultInfo | null>(null);
-  const [tab, setTab] = useState<Tab>('chat');
+  const [tab, setTab] = useState<Tab>(initialTabFromUrl);
   const [sessions, setSessions] = useState<SessionMeta[]>([]);
   const [session, setSession] = useState<Session | null>(null);
   const [options, setOptions] = useState<Record<string, unknown>>({});
@@ -73,6 +94,9 @@ export default function App() {
   const [camera, setCamera] = useState<string | null>(null);
   const [xray, setXray] = useState<number | null>(null);
   const [newOpen, setNewOpen] = useState(false);
+  const [newSingleOpen, setNewSingleOpen] = useState(false);
+  const [singleSeedCard, setSingleSeedCard] = useState<LibraryItemMeta | null>(null);
+  const [studioEditId, setStudioEditId] = useState<string | null>(null);
   const [debug, setDebug] = useDebugMode();
   const [layout, setLayout] = useLayout();
   const wide = useMedia(DOCK_QUERY);
@@ -118,14 +142,30 @@ export default function App() {
 
   useEffect(() => {
     if (!vault?.open) return;
+    const explicitNonChat = ['/studio', '/playground', '/world', '/sessions', '/map'].some(s => window.location.pathname.endsWith(s));
     api.settings().then(r => setOptions(optionsFrom((r.data as Record<string, any>) || {}))).catch(() => setOptions(optionsFrom({})));
     loadSessions().then(list => {
       const last = localStorage.getItem('rplab.v4.session');
       const pick = list.find(s => s.id === last) || list[0];
-      if (pick) openSession(pick.id).catch(() => setTab('sessions'));
-      else setTab('sessions');
+      if (pick) {
+        api.session(pick.id).then(s => {
+          setSession(s);
+          setSeenUpTo(s.history.length);
+          localStorage.setItem('rplab.v4.session', s.id);
+          if (!explicitNonChat) setTab('chat');
+        }).catch(() => { if (!explicitNonChat) setTab('sessions'); });
+      } else if (!explicitNonChat) {
+        setTab('sessions');
+      }
     }).catch(() => undefined);
-  }, [vault?.open, loadSessions, openSession]);
+  }, [vault?.open, loadSessions]);
+
+  useEffect(() => {
+    const targetPath = TAB_PATHS[tab];
+    if (targetPath && window.location.pathname.startsWith('/app') && window.location.pathname !== targetPath) {
+      window.history.replaceState(null, '', targetPath);
+    }
+  }, [tab]);
 
   const renameSession = useCallback(async (id: string, title: string) => {
     const r = await api.renameSession(id, title);
@@ -144,6 +184,8 @@ export default function App() {
 
   const created = useCallback(async (id: string) => {
     setNewOpen(false);
+    setNewSingleOpen(false);
+    setSingleSeedCard(null);
     await loadSessions();
     await openSession(id);
   }, [loadSessions, openSession]);
@@ -362,6 +404,7 @@ export default function App() {
     { id: 'chat', label: 'Chat', icon: <IconChat /> },
     { id: 'map', label: 'Bản đồ', icon: <IconMap /> },
     { id: 'editor', label: 'Soạn', icon: <IconPen /> },
+    { id: 'playground', label: 'Test', icon: <IconFlask /> },
     { id: 'world', label: 'Thế giới', icon: <IconGlobe /> },
   ];
   const leftDock = wide && layout.left;
@@ -396,12 +439,50 @@ export default function App() {
       <main className="stage">
         <AnimatePresence mode="wait" initial={false}>
           <motion.section key={tab} className={`view view-${tab}`} {...slide} transition={{ duration: reduce ? 0.12 : 0.2 }}>
-            {tab === 'sessions' && <SessionList sessions={sessions} current={session?.id} onPick={id => openSession(id)} onNew={() => setNewOpen(true)}
-              onRename={renameSession} onDelete={deleteSession} />}
-            {tab === 'editor' && <WorldEditor options={options} onPlay={async (pack, title) => { const r = await api.createSimulation(pack, title); await created(r.session_id); }} />}
-            {tab === 'map' && mapPanel}
+            {tab === 'sessions' && (
+              <SessionList
+                sessions={sessions}
+                current={session?.id}
+                onPick={id => openSession(id)}
+                onNew={() => setNewOpen(true)}
+                onNewSingle={() => { setSingleSeedCard(null); setNewSingleOpen(true); }}
+                onRename={renameSession}
+                onDelete={deleteSession}
+              />
+            )}
+            {tab === 'editor' && (
+              <Studio
+                initialEditId={studioEditId}
+                onClearInitialEdit={() => setStudioEditId(null)}
+                onPlayWorld={async (pack, title) => { const r = await api.createSimulation(pack, title); await created(r.session_id); }}
+                onPlaySingleCard={card => { setSingleSeedCard(card); setNewSingleOpen(true); }}
+              />
+            )}
+            {tab === 'playground' && <Playground onGroupSettingsUpdated={s => setOptions(optionsFrom(s))} />}
+            {tab === 'map' && (session?.mode === 'single' ? (
+              <SingleProfileDrawer
+                session={session}
+                onUpdated={({ state, pack, history: h }) => setSession(cur => (cur ? {
+                  ...cur,
+                  state: state || cur.state,
+                  pack: pack || cur.pack,
+                  history: h || cur.history,
+                } : cur))}
+                onPromoted={worldId => { setStudioEditId(worldId); setTab('editor'); }}
+              />
+            ) : mapPanel)}
             {tab === 'world' && worldPanel}
-            {tab === 'chat' && (
+            {tab === 'chat' && session?.mode === 'single' && (
+              <SingleChat
+                session={session}
+                onSessionChange={setSession}
+                debug={debug}
+                onDebug={setDebug}
+                onXray={tid => setXray(tid)}
+                onPromotedToStudio={worldId => { setStudioEditId(worldId); setTab('editor'); }}
+              />
+            )}
+            {tab === 'chat' && session?.mode !== 'single' && (
               <div className="chat-wrap">
               {leftDock && <aside className="dock dock-left" aria-label="Bản đồ">{mapPanel}</aside>}
               <div className="chat">
@@ -517,6 +598,12 @@ export default function App() {
       <SideDrawer side="left" open={drawer === 'left' && !leftDock} onClose={closeDrawer} label="Bản đồ">{mapPanel}</SideDrawer>
       <SideDrawer side="right" open={drawer === 'right' && !rightDock} onClose={closeDrawer} label="Nhân vật và thế giới">{rightPane}</SideDrawer>
       <NewSessionSheet open={newOpen} onClose={() => setNewOpen(false)} onCreated={created} onEdit={() => { setNewOpen(false); setTab('editor'); }} />
+      <NewSingleSheet
+        open={newSingleOpen}
+        initialCard={singleSeedCard}
+        onClose={() => { setNewSingleOpen(false); setSingleSeedCard(null); }}
+        onCreated={created}
+      />
       <XrayDrawer sessionId={session?.id || null} turnId={xray} pack={session?.pack || null} onClose={() => setXray(null)} />
     </div>
   );

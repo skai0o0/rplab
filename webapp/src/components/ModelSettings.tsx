@@ -108,6 +108,7 @@ function Text({ label, value, onChange, type = 'text', placeholder }: {
 const PURPOSE: Record<string, string> = {
   writer: 'Writer', logic: 'Logic', decision: 'Decision', sensor: 'Vị trí', embed: 'Embedding', extract: 'Trích JSON',
   memory_atoms: 'Ký ức nền', scene_summary: 'Tóm tắt cảnh', summary: 'Tóm tắt', judge: 'Chấm',
+  creator: 'Soạn thảo', playground: 'Test LLM',
 };
 const usd = (v: number) => '$' + (Number(v) || 0).toFixed(4);
 

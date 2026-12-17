@@ -128,3 +128,27 @@ export const IconFace = ({ size, level }: P & { level: number }) => (
 export const IconReact = ({ size }: P) => (
   <svg {...base(size)}><path d="M20.5 11.5A8.5 8.5 0 1 1 12.5 3.5" /><path d="M9 14.5c1.6 1.6 4.4 1.6 6 0" /><circle cx="9" cy="10" r=".8" fill="currentColor" stroke="none" /><circle cx="15" cy="10" r=".8" fill="currentColor" stroke="none" /><path d="M19 2.5v5M16.5 5h5" /></svg>
 );
+export const IconCheck = ({ size }: P) => (
+  <svg {...base(size)}><path d="M5 12.5 9.5 17 19 7" /></svg>
+);
+export const IconUser = ({ size }: P) => (
+  <svg {...base(size)}><circle cx="12" cy="8.5" r="3.5" /><path d="M5 20a7 7 0 0 1 14 0" /></svg>
+);
+export const IconFlask = ({ size }: P) => (
+  <svg {...base(size)}><path d="M9 3h6M10 3v5.5L5.2 17.6A2 2 0 0 0 7 20.5h10a2 2 0 0 0 1.8-2.9L14 8.5V3" /><path d="M7.5 14h9" /></svg>
+);
+export const IconCode = ({ size }: P) => (
+  <svg {...base(size)}><path d="m8 7-5 5 5 5M16 7l5 5-5 5M13.5 5l-3 14" /></svg>
+);
+export const IconArrowLeft = ({ size }: P) => (
+  <svg {...base(size)}><path d="m11 6-6 6 6 6M5 12h14" /></svg>
+);
+export const IconSliders = ({ size }: P) => (
+  <svg {...base(size)}><path d="M4 7h16M4 17h16" /><circle cx="9" cy="7" r="2.2" fill="var(--surface, #fff)" /><circle cx="15" cy="17" r="2.2" fill="var(--surface, #fff)" /></svg>
+);
+export const IconWand = ({ size }: P) => (
+  <svg {...base(size)}><path d="M4 20 15 9M13.5 6.5l4 4M18 3v3M16.5 4.5h3M20 13v2.5M18.75 14.25h2.5M9 4v2M8 5h2" /></svg>
+);
+export const IconSearch = ({ size }: P) => (
+  <svg {...base(size)}><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4.5 4.5" /></svg>
+);

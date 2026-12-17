@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useRef, useState } from 'react';
-import { api, type RelocateMove } from '../api';
+import { api, type LibraryItemMeta, type RelocateMove } from '../api';
 import type { Pack, Session, SessionMeta, SimState, VaultInfo } from '../types';
 import { castIds, locations, nameOf, userLocation } from '../world';
 import { Avatar } from './Bubbles';
@@ -74,7 +74,10 @@ function SessionRow({ s, current, onPick, onRename, onDelete }: {
       ) : (
         <div className="session-main">
           <button type="button" className={s.id === current ? 'on' : ''} onClick={() => onPick(s.id)}>
-            <span className="title">{s.title || s.id}</span>
+            <span className="title">
+              {s.title || s.id}
+              {s.mode === 'single' && <span className="sg-badge">1-1</span>}
+            </span>
             <span className="muted">{s.turn_count} lượt · {new Date(s.updated_at * 1000).toLocaleString('vi-VN')}</span>
             <IconChevron size={16} />
           </button>
@@ -94,19 +97,29 @@ function SessionRow({ s, current, onPick, onRename, onDelete }: {
   );
 }
 
-export function SessionList({ sessions, current, onPick, onNew, onRename, onDelete }: {
-  sessions: SessionMeta[]; current?: string; onPick: (id: string) => void; onNew: () => void;
+export function SessionList({ sessions, current, onPick, onNew, onNewSingle, onRename, onDelete }: {
+  sessions: SessionMeta[]; current?: string; onPick: (id: string) => void; onNew: () => void; onNewSingle: () => void;
   onRename: (id: string, title: string) => Promise<void>; onDelete: (id: string) => Promise<void>;
 }) {
+  const [filter, setFilter] = useState<'all' | 'group' | 'single'>('all');
+  const shown = sessions.filter(s => filter === 'all' || s.mode === filter);
   return (
     <div className="panel">
       <div className="panel-head">
         <h2>Phiên chơi</h2>
-        <button type="button" className="primary pill-btn" onClick={onNew}><IconPlus size={16} /> Phiên mới</button>
+        <div className="row-actions">
+          <button type="button" className="pill-btn" onClick={onNewSingle}><IconPlus size={15} /> Chat 1-1</button>
+          <button type="button" className="primary pill-btn" onClick={onNew}><IconPlus size={16} /> Phiên nhóm</button>
+        </div>
       </div>
-      {!sessions.length && <p className="muted">Chưa có phiên nào. Bấm "Phiên mới" để bắt đầu từ một thế giới mẫu, bản đang soạn hoặc file của bạn.</p>}
+      <div className="seg" style={{ margin: '0 0 10px' }}>
+        <button type="button" className={filter === 'all' ? 'on' : ''} onClick={() => setFilter('all')}>Tất cả ({sessions.length})</button>
+        <button type="button" className={filter === 'group' ? 'on' : ''} onClick={() => setFilter('group')}>Nhóm ({sessions.filter(s => s.mode === 'group').length})</button>
+        <button type="button" className={filter === 'single' ? 'on' : ''} onClick={() => setFilter('single')}>1-1 ({sessions.filter(s => s.mode === 'single').length})</button>
+      </div>
+      {!shown.length && <p className="muted">Chưa có phiên nào. Bấm "Chat 1-1" hoặc "Phiên nhóm" để bắt đầu.</p>}
       <ul className="list">
-        {sessions.map(s => <SessionRow key={s.id} s={s} current={current} onPick={onPick} onRename={onRename} onDelete={onDelete} />)}
+        {shown.map(s => <SessionRow key={s.id} s={s} current={current} onPick={onPick} onRename={onRename} onDelete={onDelete} />)}
       </ul>
     </div>
   );
@@ -117,6 +130,7 @@ type Source = { key: string; label: string; sub: string; get: () => Promise<unkn
 /** Bottom sheet: pick a world, the engine creates a V3 simulation session from it. */
 export function NewSessionSheet({ open, onClose, onCreated, onEdit }: { open: boolean; onClose: () => void; onCreated: (id: string) => void; onEdit: () => void }) {
   const [draft, setDraft] = useState<Record<string, any> | null>(null);
+  const [libWorlds, setLibWorlds] = useState<LibraryItemMeta[]>([]);
   const [title, setTitle] = useState('');
   const [busy, setBusy] = useState('');
   const [err, setErr] = useState('');
@@ -125,6 +139,7 @@ export function NewSessionSheet({ open, onClose, onCreated, onEdit }: { open: bo
     if (!open) return;
     setErr('');
     api.editorDraft().then(setDraft).catch(() => setDraft(null));
+    api.libraryList('world').then(setLibWorlds).catch(() => setLibWorlds([]));
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -153,7 +168,13 @@ export function NewSessionSheet({ open, onClose, onCreated, onEdit }: { open: bo
 
   const draftCast = (draft?.cast || []).length;
   const sources: Source[] = [
-    ...(draft && draftCast ? [{ key: 'draft', label: `Bản đang soạn: ${draft.meta?.name || 'Thế giới mới'}`, sub: `${draftCast} nhân vật`, get: async () => draft }] : []),
+    ...libWorlds.map(w => ({
+      key: `lib_${w.id}`,
+      label: `${w.name} (v${w.version})`,
+      sub: `${w.cast_count || 0} nhân vật · ${w.location_count || 0} địa điểm`,
+      get: async () => (await api.libraryGet(w.id)).data,
+    })),
+    ...(draft && draftCast && !libWorlds.length ? [{ key: 'draft', label: `Bản đang soạn: ${draft.meta?.name || 'Thế giới mới'}`, sub: `${draftCast} nhân vật`, get: async () => draft }] : []),
     { key: 'ben_nghe', label: 'Mẫu: ĐH Bến Nghé', sub: 'Thế giới mẫu dùng cho bộ cảnh kiểm tra', get: () => api.sampleWorld('ben_nghe') },
     { key: 'hoa_phuong', label: 'Mẫu: Hoa Phượng', sub: 'Thế giới mẫu nhỏ', get: () => api.sampleWorld('hoa_phuong') },
   ];

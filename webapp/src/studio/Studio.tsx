@@ -1,0 +1,669 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { api, type LibraryItem, type LibraryItemMeta, type VerifyReport } from '../api';
+import { defaultCrop, loadImage, renderAvatar } from '../avatar';
+import {
+  IconArrowLeft, IconBook, IconChat, IconCopy, IconDownload, IconGlobe,
+  IconPlay, IconPlus, IconSearch, IconSliders, IconTrash, IconUpload, IconUser, IconWand,
+} from '../components/Icons';
+import { blankChar, blankWorld, normalize, normalizeChar, slug, type World } from '../editor/model';
+import { hueOf, initials } from '../world';
+import { CharEditor } from './CharEditor';
+import { Inspector, type InspectorTab } from './Inspector';
+import { LorebookEditor } from './LorebookEditor';
+import { WorldEditor, type WorldSection } from './WorldEditor';
+
+type ShelfTab = 'char' | 'world' | 'lore';
+
+function download(obj: unknown, name: string) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(obj, null, 2)], { type: 'application/json' }));
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+export function Studio({
+  onPlayWorld,
+  onPlaySingleCard,
+  initialEditId,
+  onClearInitialEdit,
+}: {
+  onPlayWorld: (pack: any, title: string) => Promise<void>;
+  onPlaySingleCard?: (cardItem: LibraryItemMeta) => void;
+  initialEditId?: string | null;
+  onClearInitialEdit?: () => void;
+}) {
+  const [shelfTab, setShelfTab] = useState<ShelfTab>('char');
+  const [chars, setChars] = useState<LibraryItemMeta[]>([]);
+  const [worlds, setWorlds] = useState<LibraryItemMeta[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [query, setQuery] = useState('');
+  const [flash, setFlash] = useState('');
+
+  // Active editing state
+  const [active, setActive] = useState<LibraryItem | null>(null);
+  const dataRef = useRef<World>({});
+  const [, setTick] = useState(0);
+  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const [worldSec, setWorldSec] = useState<WorldSection>('general');
+  const [charIdx, setCharIdx] = useState<number | null>(null);
+  const [inspTab, setInspTab] = useState<InspectorTab>('verify');
+  const [inspOpen, setInspOpen] = useState(false);
+  const [report, setReport] = useState<VerifyReport | null>(null);
+  const [playBusy, setPlayBusy] = useState(false);
+
+  // Brief modal for AI creation straight from Shelf
+  const [aiModalKind, setAiModalKind] = useState<'char' | 'world' | null>(null);
+  const [aiBrief, setAiBrief] = useState('');
+  const [aiDialect, setAiDialect] = useState('');
+  const [aiCharCount, setAiCharCount] = useState(3);
+  const [aiSelectedChars, setAiSelectedChars] = useState<string[]>([]);
+  const [aiNsfw, setAiNsfw] = useState(false);
+  const [aiBusy, setAiBusy] = useState(false);
+
+  const saveTimer = useRef<number | null>(null);
+  const verifyTimer = useRef<number | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const worldCharFileRef = useRef<HTMLInputElement>(null);
+
+  const loadLibrary = useCallback(async () => {
+    try {
+      const [cList, wList] = await Promise.all([api.libraryList('char'), api.libraryList('world')]);
+      setChars(cList);
+      setWorlds(wList);
+    } catch (e) {
+      setFlash((e as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => { loadLibrary(); }, [loadLibrary]);
+
+  useEffect(() => {
+    if (!flash) return;
+    const t = window.setTimeout(() => setFlash(''), 5500);
+    return () => clearTimeout(t);
+  }, [flash]);
+
+  const runVerify = useCallback(async (kind: 'char' | 'world', payload: World) => {
+    try {
+      setReport(await api.creatorVerify(kind, payload));
+    } catch { /* ignore */ }
+  }, []);
+
+  const openItem = useCallback(async (id: string) => {
+    try {
+      const item = await api.libraryGet(id);
+      const norm = item.kind === 'char' ? normalizeChar(item.data) : normalize(item.data);
+      dataRef.current = norm;
+      setActive({ ...item, data: norm });
+      setSaveState('saved');
+      setWorldSec('general');
+      setCharIdx(null);
+      setInspTab('verify');
+      setTick(v => v + 1);
+      runVerify(item.kind, norm);
+    } catch (e) {
+      setFlash((e as Error).message);
+    }
+  }, [runVerify]);
+
+  useEffect(() => {
+    if (initialEditId) {
+      openItem(initialEditId);
+      onClearInitialEdit?.();
+    }
+  }, [initialEditId, openItem, onClearInitialEdit]);
+
+  const flushSave = useCallback(async (itemId: string, payload: World) => {
+    saveTimer.current = null;
+    setSaveState('saving');
+    try {
+      const saved = await api.librarySave(itemId, payload);
+      setActive(cur => (cur && cur.id === itemId ? { ...cur, version: saved.version, name: saved.name, summary: saved.summary, avatar: saved.avatar } : cur));
+      setSaveState('saved');
+      loadLibrary();
+    } catch {
+      setSaveState('error');
+    }
+  }, [loadLibrary]);
+
+  useEffect(() => () => {
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    if (verifyTimer.current) clearTimeout(verifyTimer.current);
+  }, []);
+
+  const editActive = useCallback((fn: (d: World) => void) => {
+    if (!active) return;
+    fn(dataRef.current);
+    setTick(v => v + 1);
+    setSaveState('idle');
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    const id = active.id;
+    const kind = active.kind;
+    saveTimer.current = window.setTimeout(() => flushSave(id, dataRef.current), 650);
+    if (verifyTimer.current) clearTimeout(verifyTimer.current);
+    verifyTimer.current = window.setTimeout(() => runVerify(kind, dataRef.current), 500);
+  }, [active, flushSave, runVerify]);
+
+  const replaceActiveData = (next: Record<string, any>, label?: string) => {
+    if (!active) return;
+    const norm = active.kind === 'char' ? normalizeChar(next) : normalize(next);
+    dataRef.current = norm;
+    setTick(v => v + 1);
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    flushSave(active.id, norm);
+    runVerify(active.kind, norm);
+    if (label) setFlash(label);
+  };
+
+  const createBlank = async (kind: 'char' | 'world') => {
+    try {
+      const data = kind === 'char' ? normalizeChar(blankChar('nhan_vat_moi', 'Nhân vật mới')) : normalize(blankWorld());
+      const item = await api.libraryCreate({ kind, data });
+      await loadLibrary();
+      await openItem(item.id);
+    } catch (e) {
+      setFlash((e as Error).message);
+    }
+  };
+
+  const cloneItem = async (id: string) => {
+    try {
+      const item = await api.libraryCreate({ clone_from: id });
+      await loadLibrary();
+      setFlash(`Đã nhân bản “${item.name}”.`);
+    } catch (e) {
+      setFlash((e as Error).message);
+    }
+  };
+
+  const deleteItem = async (item: LibraryItemMeta) => {
+    if (!confirm(`Xóa “${item.name}” khỏi thư viện? Các phiên đang chơi từ bản này vẫn giữ nguyên.`)) return;
+    try {
+      await api.libraryDelete(item.id);
+      if (active?.id === item.id) setActive(null);
+      await loadLibrary();
+    } catch (e) {
+      setFlash((e as Error).message);
+    }
+  };
+
+  const importFiles = async (files: FileList | null) => {
+    for (const f of Array.from(files || [])) {
+      try {
+        const buf = await f.arrayBuffer();
+        const res = await api.libraryImport(buf, true);
+        let item = res.item;
+        if (res.kind === 'char' && res.is_png) {
+          try {
+            const img = await loadImage(f);
+            const url = await api.uploadAvatar(await renderAvatar(img, defaultCrop(img.naturalWidth, img.naturalHeight)));
+            const updated = normalizeChar(item.data);
+            updated.meta.avatar = url;
+            item = await api.librarySave(item.id, updated);
+          } catch { /* avatar optional */ }
+        }
+        await loadLibrary();
+        setShelfTab(res.kind);
+        setFlash(`Đã nhập ${res.kind === 'char' ? 'nhân vật' : 'thế giới'} “${item.name}”.`);
+        await openItem(item.id);
+      } catch (e) {
+        setFlash(`${f.name}: ${(e as Error).message}`);
+      }
+    }
+    if (fileRef.current) fileRef.current.value = '';
+  };
+
+  const importCharIntoWorld = async (files: FileList | null) => {
+    if (!active || active.kind !== 'world') return;
+    for (const f of Array.from(files || [])) {
+      try {
+        const buf = await f.arrayBuffer();
+        const res = await api.libraryImport(buf, false);
+        if (res.kind !== 'char') {
+          setFlash(`${f.name}: không phải file nhân vật.`);
+          continue;
+        }
+        const v2 = normalizeChar(res.item.data);
+        if (res.is_png) {
+          try {
+            const img = await loadImage(f);
+            v2.meta.avatar = await api.uploadAvatar(await renderAvatar(img, defaultCrop(img.naturalWidth, img.naturalHeight)));
+          } catch { /* ignore */ }
+        }
+        editActive(x => {
+          const cid = v2.id;
+          x.characters[cid] = v2;
+          if (!x.cast.some((c: any) => c.char_id === cid)) {
+            x.cast.push({ char_id: cid, role_in_world: v2.core?.one_liner || '', start_location: '', start_outfit: 'default', goal: '', secrets: [] });
+          }
+          Object.assign(x, normalize(x));
+        });
+        setFlash(`Đã thêm ${v2.meta?.name || v2.id} vào thế giới.`);
+      } catch (e) {
+        setFlash(`${f.name}: ${(e as Error).message}`);
+      }
+    }
+    if (worldCharFileRef.current) worldCharFileRef.current.value = '';
+  };
+
+  const createFromSample = async (sampleKey: 'ben_nghe' | 'hoa_phuong') => {
+    try {
+      const sample = await api.sampleWorld(sampleKey);
+      const item = await api.libraryCreate({ kind: 'world', data: normalize(sample) });
+      await loadLibrary();
+      setShelfTab('world');
+      await openItem(item.id);
+    } catch (e) {
+      setFlash((e as Error).message);
+    }
+  };
+
+  const createFromAiModal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!aiModalKind || !aiBrief.trim()) return;
+    setAiBusy(true);
+    try {
+      let data: Record<string, any>;
+      let rep: VerifyReport;
+      let cost = 0;
+      if (aiModalKind === 'char') {
+        const r = await api.creatorAssist({ action: 'draft_char', brief: aiBrief, dialect: aiDialect, nsfw: aiNsfw, prefer_model: 'logic' });
+        data = r.char as Record<string, any>;
+        rep = r.report as VerifyReport;
+        cost = Number(r.cost || 0);
+      } else {
+        const r = await api.creatorAssist({ action: 'draft_world', brief: aiBrief, char_ids: aiSelectedChars, char_count: aiCharCount, nsfw: aiNsfw, prefer_model: 'logic' });
+        data = r.world as Record<string, any>;
+        rep = r.report as VerifyReport;
+        cost = Number(r.cost || 0);
+      }
+      const saved = await api.libraryCreate({ kind: aiModalKind, data });
+      setAiModalKind(null);
+      setAiBrief('');
+      await loadLibrary();
+      setShelfTab(aiModalKind);
+      await openItem(saved.id);
+      setFlash(`Đã tạo bằng AI (${rep.errors.length} lỗi, ${rep.warnings.length} cảnh báo${cost ? `, $${cost.toFixed(4)}` : ''}).`);
+    } catch (err) {
+      setFlash((err as Error).message);
+    } finally {
+      setAiBusy(false);
+    }
+  };
+
+  const playActiveWorld = async () => {
+    if (!active || active.kind !== 'world') return;
+    const errs = report?.errors || [];
+    if (errs.length) {
+      setInspTab('verify');
+      setInspOpen(true);
+      setFlash('Còn lỗi trong thế giới, hãy sửa trước khi chơi.');
+      return;
+    }
+    setPlayBusy(true);
+    try {
+      await flushSave(active.id, dataRef.current);
+      const r = await api.loadWorld(dataRef.current);
+      await onPlayWorld(r.pack, dataRef.current.meta?.name || 'Thế giới mới');
+    } catch (e) {
+      setFlash((e as Error).message);
+    } finally {
+      setPlayBusy(false);
+    }
+  };
+
+  const promoteCharToWorld = async () => {
+    if (!active || active.kind !== 'char') return;
+    const ch = normalizeChar(dataRef.current);
+    const w = normalize(blankWorld());
+    const cid = slug(ch.id || ch.meta?.name || 'nv');
+    w.id = slug(`the_gioi_${ch.meta?.name || cid}`);
+    w.meta.name = `Thế giới của ${ch.meta?.name || cid}`;
+    w.locations = {
+      cho_o: { name: 'Không gian chính', parent: null, desc: ch.scenario || `Nơi gặp gỡ cùng ${ch.meta?.name || cid}.`, tags: ['indoor', 'private_possible'], travel_min: 0, lore_ids: [] },
+    };
+    w.opening.user_start_location = 'cho_o';
+    w.opening.narration = (ch.greetings && ch.greetings[0]) || '';
+    w.characters[cid] = { ...ch, id: cid };
+    w.cast = [{ char_id: cid, role_in_world: ch.core?.one_liner || '', start_location: 'cho_o', start_outfit: 'default', goal: '', secrets: [], source_card_id: active.id, source_card_version: active.version }];
+    try {
+      const created = await api.libraryCreate({ kind: 'world', data: w });
+      await loadLibrary();
+      setShelfTab('world');
+      await openItem(created.id);
+      setFlash('Đã tạo World mới từ Card này.');
+    } catch (e) {
+      setFlash((e as Error).message);
+    }
+  };
+
+  const jumpToIssue = (at: string) => {
+    if (!active || active.kind !== 'world') return;
+    if (at.startsWith('char:')) {
+      setWorldSec('chars');
+      setCharIdx(+at.slice(5));
+      setInspOpen(false);
+      return;
+    }
+    if (['general', 'places', 'chars', 'opening', 'lore', 'rel'].includes(at)) {
+      setWorldSec(at as WorldSection);
+      setCharIdx(null);
+      setInspOpen(false);
+    }
+  };
+
+  const q = query.trim().toLowerCase();
+  const filteredChars = useMemo(() => chars.filter(c => !q || `${c.name} ${c.summary} ${c.dialect || ''}`.toLowerCase().includes(q)), [chars, q]);
+  const filteredWorlds = useMemo(() => worlds.filter(w => !q || `${w.name} ${w.summary} ${w.genre || ''}`.toLowerCase().includes(q)), [worlds, q]);
+
+  // ---- Editor view ----
+  if (active) {
+    const d = dataRef.current;
+    const errCount = report?.errors?.length || 0;
+    const warnCount = report?.warnings?.length || 0;
+    return (
+      <div className="st-shell">
+        <header className="st-topbar">
+          <div className="st-topbar-left">
+            <button
+              type="button"
+              className="icon-btn"
+              aria-label="Quay lại thư viện"
+              onClick={async () => {
+                if (saveTimer.current) { clearTimeout(saveTimer.current); await flushSave(active.id, dataRef.current); }
+                setActive(null);
+              }}
+            >
+              <IconArrowLeft size={18} />
+            </button>
+            <div className="st-topbar-title">
+              <strong>{d.meta?.name || active.name}</strong>
+              <span className="muted">
+                v{active.version} · {saveState === 'saving' ? 'Đang lưu…' : saveState === 'saved' ? 'Đã lưu' : saveState === 'error' ? 'Lỗi lưu' : 'Chưa lưu'}
+              </span>
+            </div>
+          </div>
+          <div className="st-topbar-actions">
+            <button
+              type="button"
+              className="st-insp-toggle"
+              onClick={() => setInspOpen(v => !v)}
+            >
+              <IconSliders size={15} />
+              <span>Engine</span>
+              {errCount > 0 && <span className="ed-badge">{errCount}</span>}
+              {errCount === 0 && warnCount > 0 && <span className="ed-count">{warnCount}</span>}
+            </button>
+            <button type="button" onClick={() => download(d, `${slug(d.meta?.name || active.slug)}.${active.kind === 'char' ? 'char-v2' : 'world-v2'}.json`)}>
+              <IconDownload size={15} /> <span className="hide-sm">Tải .json</span>
+            </button>
+            {active.kind === 'char' ? (
+              <>
+                <button type="button" onClick={promoteCharToWorld}><IconGlobe size={15} /> <span className="hide-sm">Tạo World</span></button>
+                {onPlaySingleCard && (
+                  <button type="button" className="primary" onClick={async () => {
+                    if (saveTimer.current) { clearTimeout(saveTimer.current); await flushSave(active.id, dataRef.current); }
+                    onPlaySingleCard({ ...active, name: d.meta?.name || active.name, avatar: d.meta?.avatar || active.avatar });
+                  }}>
+                    <IconChat size={15} /> Chơi 1-1
+                  </button>
+                )}
+              </>
+            ) : (
+              <button type="button" className="primary" disabled={playBusy} onClick={playActiveWorld}>
+                <IconPlay size={15} /> {playBusy ? 'Đang tạo…' : 'Chơi ngay'}
+              </button>
+            )}
+          </div>
+        </header>
+
+        {flash && <p className="system-note st-flash" role="status">{flash}</p>}
+
+        <div className="st-split">
+          <div className="st-main">
+            {active.kind === 'char' ? (
+              <CharEditor c={d} onChange={editActive} issues={report?.issues || []} standalone />
+            ) : (
+              <>
+                <WorldEditor
+                  w={d}
+                  edit={editActive}
+                  section={worldSec}
+                  charIdx={charIdx}
+                  onNav={(s, ci) => { setWorldSec(s); setCharIdx(ci); }}
+                  onImportChar={() => worldCharFileRef.current?.click()}
+                  libraryChars={chars}
+                  issuesList={report?.issues || []}
+                />
+                <input ref={worldCharFileRef} type="file" accept=".json,.png" multiple hidden onChange={e => importCharIntoWorld(e.target.files)} />
+              </>
+            )}
+          </div>
+
+          <div className={`st-side ${inspOpen ? 'open' : ''}`}>
+            {inspOpen && <button type="button" className="st-side-close" onClick={() => setInspOpen(false)}>Đóng Engine Inspector</button>}
+            <Inspector
+              kind={active.kind}
+              data={d}
+              report={report}
+              libraryChars={chars}
+              onReplaceData={replaceActiveData}
+              onJump={jumpToIssue}
+              activeTab={inspTab}
+              onTab={setInspTab}
+            />
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ---- Library Shelf view ----
+  return (
+    <div className="panel st-shelf">
+      <div className="panel-head">
+        <h2>Studio Tạo & Lưu</h2>
+        <div className="row-actions">
+          {shelfTab !== 'lore' && (
+            <>
+              <button type="button" onClick={() => setAiModalKind(shelfTab)}><IconWand size={15} /> Tạo bằng AI</button>
+              <button type="button" onClick={() => fileRef.current?.click()}><IconUpload size={15} /> Nhập file</button>
+              <button type="button" className="primary" onClick={() => createBlank(shelfTab)}><IconPlus size={15} /> Tạo mới</button>
+            </>
+          )}
+        </div>
+      </div>
+      <input ref={fileRef} type="file" accept=".json,.png" multiple hidden onChange={e => importFiles(e.target.files)} />
+
+      {flash && <p className="system-note" role="status">{flash}</p>}
+
+      <div className="st-shelf-bar">
+        <div className="seg">
+          <button type="button" className={shelfTab === 'char' ? 'on' : ''} onClick={() => setShelfTab('char')}>
+            <IconUser size={15} /> Nhân vật ({chars.length})
+          </button>
+          <button type="button" className={shelfTab === 'world' ? 'on' : ''} onClick={() => setShelfTab('world')}>
+            <IconGlobe size={15} /> Thế giới ({worlds.length})
+          </button>
+          <button type="button" className={shelfTab === 'lore' ? 'on' : ''} onClick={() => setShelfTab('lore')}>
+            <IconBook size={15} /> Lorebook
+          </button>
+        </div>
+        {shelfTab !== 'lore' && (
+          <label className="st-search">
+            <IconSearch size={15} />
+            <input value={query} onChange={e => setQuery(e.target.value)} placeholder="Tìm theo tên, mô tả, phương ngữ…" />
+          </label>
+        )}
+      </div>
+
+      {shelfTab === 'char' && (
+        <>
+          {loading && <p className="muted">Đang tải thư viện…</p>}
+          {!loading && !filteredChars.length && (
+            <p className="muted">Chưa có nhân vật nào. Bấm "Tạo mới", "Tạo bằng AI" hoặc "Nhập file" (.json/.png).</p>
+          )}
+          <div className="st-grid">
+            {filteredChars.map(c => (
+              <div key={c.id} className="st-lib-card">
+                <div className="st-lib-head">
+                  {c.avatar
+                    ? <img className="avatar" src={c.avatar} alt="" style={{ width: 44, height: 44 }} />
+                    : <span className="avatar avatar-text" style={{ width: 44, height: 44, ['--hue' as any]: hueOf(c.slug || c.id) }}>{initials(c.name)}</span>}
+                  <div className="st-lib-meta">
+                    <strong>{c.name}</strong>
+                    <span className="muted">
+                      v{c.version}{c.dialect ? ` · ${c.dialect}` : ''}{c.greetings_count ? ` · ${c.greetings_count} mở đầu` : ''}
+                    </span>
+                  </div>
+                </div>
+                <p className="st-lib-desc">{c.summary || 'Chưa có mô tả một dòng.'}</p>
+                <div className="st-lib-actions">
+                  <button type="button" onClick={() => openItem(c.id)}>Sửa</button>
+                  {onPlaySingleCard && (
+                    <button type="button" className="primary" onClick={() => onPlaySingleCard(c)}>
+                      <IconChat size={14} /> Chơi 1-1
+                    </button>
+                  )}
+                  <button type="button" className="icon-btn" title="Nhân bản" aria-label={`Nhân bản ${c.name}`} onClick={() => cloneItem(c.id)}>
+                    <IconCopy size={15} />
+                  </button>
+                  <button type="button" className="icon-btn danger" title="Xóa" aria-label={`Xóa ${c.name}`} onClick={() => deleteItem(c)}>
+                    <IconTrash size={15} />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+
+      {shelfTab === 'world' && (
+        <>
+          <div className="row-actions st-sample-row">
+            <span className="muted">Nạp mẫu vào thư viện:</span>
+            <button type="button" onClick={() => createFromSample('ben_nghe')}>Mẫu ĐH Bến Nghé</button>
+            <button type="button" onClick={() => createFromSample('hoa_phuong')}>Mẫu Hoa Phượng</button>
+          </div>
+          {!loading && !filteredWorlds.length && (
+            <p className="muted">Chưa có thế giới nào trong thư viện. Tạo mới, tạo bằng AI hoặc nạp mẫu ở trên.</p>
+          )}
+          <div className="st-grid">
+            {filteredWorlds.map(w => (
+              <div key={w.id} className="st-lib-card">
+                <div className="st-lib-head">
+                  <div className="st-lib-meta">
+                    <strong>{w.name}</strong>
+                    <span className="muted">
+                      v{w.version}{w.genre ? ` · ${w.genre}` : ''} · {w.cast_count || 0} nhân vật · {w.location_count || 0} địa điểm
+                    </span>
+                  </div>
+                </div>
+                {!!w.cast_avatars?.length && (
+                  <div className="st-cast-strip">
+                    {w.cast_avatars.map(ca => ca.avatar
+                      ? <img key={ca.id} className="avatar" src={ca.avatar} alt={ca.name} title={ca.name} style={{ width: 28, height: 28 }} />
+                      : <span key={ca.id} className="avatar avatar-text" title={ca.name} style={{ width: 28, height: 28, ['--hue' as any]: hueOf(ca.id) }}>{initials(ca.name)}</span>)}
+                  </div>
+                )}
+                <p className="st-lib-desc">{w.summary || 'Thế giới nhập vai nhóm.'}</p>
+                <div className="st-lib-actions">
+                  <button type="button" onClick={() => openItem(w.id)}>Sửa</button>
+                  <button
+                    type="button"
+                    className="primary"
+                    onClick={async () => {
+                      const full = await api.libraryGet(w.id);
+                      const loaded = await api.loadWorld(full.data);
+                      await onPlayWorld(loaded.pack, w.name);
+                    }}
+                  >
+                    <IconPlay size={14} /> Chơi nhóm
+                  </button>
+                  <button type="button" className="icon-btn" title="Nhân bản" aria-label={`Nhân bản ${w.name}`} onClick={() => cloneItem(w.id)}>
+                    <IconCopy size={15} />
+                  </button>
+                  <button type="button" className="icon-btn danger" title="Xóa" aria-label={`Xóa ${w.name}`} onClick={() => deleteItem(w)}>
+                    <IconTrash size={15} />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+
+      {shelfTab === 'lore' && <LorebookEditor worlds={worlds} />}
+
+      {aiModalKind && (
+        <div className="sheet-backdrop" onClick={() => !aiBusy && setAiModalKind(null)}>
+          <form className="sheet st-ai-modal" onClick={e => e.stopPropagation()} onSubmit={createFromAiModal}>
+            <div className="sheet-head">
+              <strong>{aiModalKind === 'char' ? 'Tạo Nhân vật bằng AI' : 'Tạo Thế giới bằng AI'}</strong>
+              <button type="button" className="ed-link" disabled={aiBusy} onClick={() => setAiModalKind(null)}>Đóng</button>
+            </div>
+            <label className="field">
+              <span>Mô tả ngắn ý tưởng</span>
+              <textarea
+                rows={4}
+                value={aiBrief}
+                onChange={e => setAiBrief(e.target.value)}
+                placeholder={aiModalKind === 'char'
+                  ? 'Ví dụ: Cô chủ tiệm sách cũ 25 tuổi ở Đà Lạt, nói chậm nhẹ nhàng, hay pha trà hoa cúc...'
+                  : 'Ví dụ: Tiệm cà phê sách nhỏ ở Đà Lạt với 3 nhân viên, sân vườn sau nhà và gác xép...'}
+                autoFocus
+              />
+            </label>
+            <div className="ed-grid">
+              {aiModalKind === 'char' ? (
+                <label className="field">
+                  <span>Phương ngữ</span>
+                  <select value={aiDialect} onChange={e => setAiDialect(e.target.value)}>
+                    <option value="">Tự chọn</option>
+                    <option value="Nam Bộ">Nam Bộ</option>
+                    <option value="Bắc Bộ">Bắc Bộ</option>
+                    <option value="Trung Bộ">Trung Bộ</option>
+                    <option value="Trung tính">Trung tính</option>
+                  </select>
+                </label>
+              ) : (
+                <label className="field">
+                  <span>Số nhân vật</span>
+                  <input type="number" min={1} max={10} value={aiCharCount} onChange={e => setAiCharCount(Math.max(1, Math.min(10, +e.target.value || 3)))} />
+                </label>
+              )}
+            </div>
+            {aiModalKind === 'world' && chars.length > 0 && (
+              <details className="ed-more">
+                <summary>Dùng sẵn nhân vật từ Thư viện ({aiSelectedChars.length})</summary>
+                {chars.map(c => (
+                  <label key={c.id} className="ed-check">
+                    <input
+                      type="checkbox"
+                      checked={aiSelectedChars.includes(c.id)}
+                      onChange={e => setAiSelectedChars(list => e.target.checked ? [...list, c.id] : list.filter(x => x !== c.id))}
+                    />
+                    <span>{c.name}</span>
+                  </label>
+                ))}
+              </details>
+            )}
+            <label className="ed-check">
+              <input type="checkbox" checked={aiNsfw} onChange={e => setAiNsfw(e.target.checked)} />
+              <span>Cho phép bối cảnh lãng mạn / 18+</span>
+            </label>
+            <div className="row-actions">
+              <button type="submit" className="primary" disabled={aiBusy || !aiBrief.trim()}>
+                <IconWand size={15} /> {aiBusy ? 'Đang tạo & kiểm tra qua Verify…' : 'Tạo & Mở chỉnh sửa'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}
