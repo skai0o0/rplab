@@ -144,7 +144,12 @@ Giao diện gửi `POST /api/group/turn` và nhận lại một luồng SSE. Ser
    - Sau đó lorebook V4 được kích hoạt theo người có mặt, địa điểm, kênh và nhịp cảnh.
    - Prompt chia thành 4 vùng (zone):
      - Zone 1–3: luật, thế giới, hội thoại. Chỉ được nối thêm, không sửa phần trước, để model giữ được prompt cache.
-     - Zone 4: mọi thứ đổi theo lượt, gồm hồ sơ người nói, xưng hô, trí nhớ, lore, chỉ dẫn diễn xuất và văn phong.
+     - Zone 4: mọi thứ đổi theo lượt, xếp từ "để tra" tới "để làm ngay":
+       1. Tham khảo: hồ sơ người nói, lore, lưu ý diễn xuất, bảng kiểm, văn phong.
+       2. Sự thật lúc này: tránh lặp, giờ và nơi chốn, trang phục và cơ thể, trí nhớ, ký ức, mạch truyện, góc nhìn.
+       3. Của riêng lượt này: việc đang nợ, chỉ đạo đạo diễn, tín hiệu người chơi, xưng hô.
+       4. Tin cần đáp lại, rồi đúng một dòng nhắc (`writer.final_cue`). Không đặt thêm luật chung nào sau tin này.
+     - Hội thoại ở Zone 3 có dòng `[Cảnh: nơi · giờ]` mỗi khi đổi chỗ hoặc cách từ 10 phút, vì người nói không chứng kiến mọi lượt.
 3. **Writer** (`writer.render_turn`, mặc định Gemma 4 31B qua OpenRouter) viết lời đáp và stream về giao diện. Nếu model từ chối, Writer có đường lui sang model khác. Lời của nhân vật sau đó được kiểm tra lỗi xưng hô (`domains/pronoun_slip.py`); chỉ khi chắc chắn có lỗi thì mới gửi một yêu cầu sửa nhỏ.
 4. **Commit** (`v3_pipeline.commit_v3_npc_reply` → `db.commit_simulation_turn`):
    - Ghi sự kiện, nhân chứng, trí nhớ và đồng hồ.
@@ -169,7 +174,6 @@ Logic chỉ đọc 4 tin gần nhất, Writer chỉ có một cửa sổ hội t
 Tùy chọn được lưu trong settings của vault, scope `group`. Giao diện gửi chúng theo mỗi lượt.
 
 - `writer_style`: `concise`, `neutral` (mặc định) hoặc `detailed`. Chọn ở tab **Thế giới → Văn phong**.
-- `writer_layout`: `v2` (mặc định) hoặc `v4`. Bố cục V2 cho văn hay hơn; `v4` gọn hơn nhưng nhạt hơn.
 - `chain_max`: số NPC tối đa được nói nối nhau trong một lượt khi không có kịch bản đạo diễn. Kịch bản đạo diễn chạy hết các bước của nó (tối đa 6); `chain_max` = 0 thì tắt kịch bản.
 - `director_script`: đạo diễn sinh hàng đợi nhiều bước (mặc định bật). Tắt thì Logic chỉ quyết thế giới tự đổi gì, engine tự chọn ai đáp như trước, Logic nhanh và rẻ hơn.
 - `use_director`: Logic kiêm đạo diễn (mặc định bật). Đổi lại khoảng +4 giây và +$0.0006 mỗi lượt người chơi (lượt có kịch bản dài tới ~$0.003).

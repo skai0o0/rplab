@@ -24,7 +24,7 @@ Phạm vi là pipeline WebUI ở `0762e82`. Chat đơn dùng cùng vòng đời 
 | Zone 1, `system` | Quy tắc lõi `writer.core_rules`, luật và văn phong world, persona người chơi, roster một dòng, constant lore. |
 | Zone 2, nối trước Zone 3 trong `user` | `story_arc` rồi `recent_scenes`. |
 | Zone 3, cùng message `user` | Opening khi lịch sử chưa tóm tắt, rồi lịch sử roleplay từ `summarized_upto`, có speaker, turn ID và dấu kênh. |
-| Zone 4, message `user` cuối | Snapshot state → lore động → hard memory → stage directions và witnesses → profile active speaker → xưng hô → cue tương tác cuối. |
+| Zone 4, message `user` cuối | Profile active speaker → lore động → stage directions và witnesses → bảng kiểm, văn phong → tránh lặp → snapshot state → trang phục, cơ thể → hard memory → ký ức → mạch truyện → góc nhìn → việc đang nợ → chỉ đạo đạo diễn → tín hiệu người chơi → xưng hô → tin cần đáp lại → `writer.final_cue`. |
 
 `turn_pipeline.compile_turn` gọi `lore.activate` trước khi dựng ba message trên. Lorebook ngoài có hỗ trợ recursion, giới hạn quét mặc định 4 và ngân sách mặc định 6000, cùng cấu hình whole words. Builder lấy bốn lượt working history gần để quét cue, xếp hạng lore động theo kênh, speaker và vị trí, dùng lore được thừa hưởng theo cây địa điểm và lọc trùng với profile. Lore động trong Zone 4 có giới hạn 8 mục và ngưỡng 4.200 ký tự. Bộ lọc hard memory chọn tối đa 8 fact. Khi working history đạt 16 lượt, summary lấy 8 lượt cũ nhất. Khi đổi địa điểm hoặc ngày và đã có ít nhất 4 lượt, summary có thể lấy phần cảnh trước. `translator.apply_pivot_instruction` can thiệp có điều kiện sau khi ráp. Adapter Gemini chuyển system instruction và role sang payload tương ứng, còn adapter OpenAI nhận danh sách role/content.
 

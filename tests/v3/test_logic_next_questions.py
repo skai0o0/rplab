@@ -63,7 +63,7 @@ class ValidateTests(unittest.TestCase):
         self.assertEqual(out[1]["about"], "scene")
         self.assertEqual(out[1]["options"], ["A", "B"])
 
-    def test_resolve_and_writer_lines_do_not_leak_other_motives(self):
+    def test_resolve_attaches_the_decision_answers(self):
         qs = nq.validate([
             {"kind": "what_next", "about": "scene", "question": "Ai lên tiếng trước?", "options": ["Vy", "Khánh"]},
             {"kind": "hidden_motive", "about": "khanh", "question": "Khánh muốn gì thật sự?", "options": ["Trêu", "Thích"]},
@@ -72,10 +72,8 @@ class ValidateTests(unittest.TestCase):
         res = nq.resolve(qs, {"next__0": {"choice": "o2", "confidence": 0.8},
                               "next__1": {"choice": "o2", "confidence": 0.9}, "next__2": {"noul": 0.7}})
         self.assertEqual(res[0]["answer"]["option"], "Khánh")
-        lines = "\n".join(nq.writer_lines(res, "vy", lambda c: c.title()))
-        self.assertIn("Khánh", lines)
-        self.assertNotIn("Thích", lines)  # Khánh's hidden motive is not given to Vy's writer
-        self.assertIn("Khanh nhiều khả năng sẽ phản ứng", lines)
+        self.assertEqual(res[1]["answer"], {"option": "Thích", "confidence": 0.9})
+        self.assertEqual(res[2]["answer"], {"probability": 0.7})
 
 
 class PipelineTests(unittest.TestCase):

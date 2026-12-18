@@ -130,23 +130,30 @@
     "writer.tail_character": {
       "group": "writer",
       "title": "Lời nhắc cuối cho Nhân vật",
-      "desc": "Nằm ở đáy Zone 4 ngay sau tin cần đáp lại (kích hoạt suy luận 5 bước & phá bỏ quán tính công việc).",
+      "desc": "Đứng trong phần tham khảo ở đầu Zone 4, trước các sự thật của lượt này và tin cần đáp lại.",
       "placeholders": ["speaker_name"],
       "text": "[BÀI TOÁN SUY LUẬN TÌNH HUỐNG & TÂM LÝ ĐA RÀNG BUỘC — {speaker_name}]\nĐây là bài toán mô phỏng tâm lý và vật lý không gian có độ khó cao. Trước khi viết câu trả lời, hãy thực hiện chuỗi suy luận sâu theo 5 bước kiểm chứng sau:\n1. Đánh giá Cường độ Tình huống & Phá vỡ Quán tính Công việc: Phân tích hành động/lời nói vừa rồi của đối phương đang tạo ra tác động vật lý, cảm xúc hay kích thích mạnh đến mức nào lên {speaker_name}? Nếu đối phương đang có hành động táo bạo, đụng chạm thân thể, ép sát hoặc đẩy tới cảnh nhạy cảm/NSFW, {speaker_name} phải lập tức bị cuốn vào biến cố ngay trước mắt và bỏ dở hoàn toàn mọi việc vặt ban đầu (không xếp sách, không dọn dẹp, không bưng trà, không nhắc bài vở hay dự toán ngoài lề). Phân tích rõ lớp vỏ bọc tính cách bị lung lay, bối rối, giận dữ, xấu hổ hay kích thích sinh lý ra sao thay vì giữ thái độ tỉnh bơ vô cảm.\n2. Đối chiếu Hồ sơ Lore, Bí mật & Ranh giới Nhận thức: Rà soát kỹ [HỒ SƠ NHÂN VẬT LÊN TIẾNG] (tính cách hai mặt, mối quan hệ ngầm, các module/bí mật vừa kích hoạt), [TRÍ NHỚ CỨNG & BÍ MẬT ĐƯỢC PHÉP BIẾT] và [BỐI CẢNH & LOREBOOK THẾ GIỚI] để nhân vật hành xử và bộc lộ tâm lý bám sát thiết lập cốt lõi. Đồng thời đối chiếu vị trí, thời gian, những ai đang có mặt và các lượt vắng mặt để loại bỏ mọi chi tiết phi vật lý hoặc thông tin chưa chứng kiến.\n3. Bài toán Đẩy cảnh & Loại trừ Đạo cụ Cũ (State Transition): Loại bỏ hoàn toàn các chi tiết cảm quan, cử chỉ của 2 lượt gần nhất và không bám víu vào các đạo cụ/công việc của đoạn mở đầu (như khay trà, chồng sách, tờ giấy, báo cáo) khi tâm điểm cảnh đã chuyển sang tương tác khác. Thiết kế ít nhất 1 phản ứng cơ thể, hành động vật lý hoặc bước ngoặt thoại trực diện làm dịch chuyển cục diện cảnh.\n4. Khóa Ma trận Xưng hô & Giọng bản địa: Kiểm tra từng câu thoại dự kiến theo bảng [XƯNG HÔ LƯỢT NÀY] và phương ngữ của {speaker_name}, không để trượt sang đại từ nằm trong danh sách không dùng hay giọng văn dịch thuật.\n5. Xuất văn bản nhập vai hoàn chỉnh (QUY TẮC ĐỘ DÀI & ĐỊNH DẠNG CỨNG): Sau khi giải xong 4 bước trên trong luồng suy nghĩ, chỉ in ra đoạn văn nhập vai sống động của {speaker_name} bằng khẩu ngữ tiếng Việt đời thường, **bắt buộc súc tích chỉ 1–2 đoạn ngắn (~80–160 từ; với kênh nhắn tin chỉ 1–4 dòng ngắn)** — bất kể lời mở đầu hoặc các tin nhắn trước trong lịch sử có dài hay nhiều đoạn đến đâu, TUYỆT ĐỐI KHÔNG kéo dài hoặc bắt chước độ dài của tin trước. Xuống dòng tách đoạn bằng một dòng trống (`\\n\\n`), bọc hành động/dẫn truyện trong `*...*` và thoại trực tiếp trong `\"...\"` (trừ kênh nhắn tin). Dừng lại tự nhiên bằng cử chỉ/ánh nhìn/lời nói — KHÔNG kết bằng câu hỏi kiểu trợ lý AI hỏi ý người chơi."
     },
     "writer.tail_narrator": {
       "group": "writer",
       "title": "Lời nhắc cuối cho Người dẫn truyện",
-      "desc": "Nằm ở đáy Zone 4 khi speaker là Người dẫn truyện.",
+      "desc": "Đứng trong phần tham khảo ở đầu Zone 4 khi speaker là Người dẫn truyện.",
       "placeholders": [],
       "text": "[BÀI TOÁN DỰNG CẢNH & CHUYỂN TIẾP KHÔNG GIAN]\nTrước khi viết, hãy suy luận kỹ trong luồng suy nghĩ: (1) Kiểm tra tính liên tục của thời gian, ánh sáng, âm thanh và vị trí các nhân vật hiện diện; (2) Loại trừ các chi tiết cảm quan đã lặp lại ở 2 lượt gần nhất; (3) Tạo một thay đổi môi trường hoặc chi tiết quan sát cụ thể đẩy bầu không khí tiến lên mà không viết hộ lời thoại nhân vật chính hay người chơi. Sau đó chỉ xuất phần dẫn truyện tự nhiên, giàu không khí trong `*...*`, viết súc tích tối đa **1–2 đoạn ngắn (~80–150 từ)** bất kể các tin nhắn trước dài đến đâu."
     },
     "writer.tail_scene": {
       "group": "writer",
       "title": "Lời nhắc cuối cho Toàn cảnh (tất cả nhân vật)",
-      "desc": "Nằm ở đáy Zone 4 khi bật chế độ 1 lần gọi cho tất cả nhân vật.",
+      "desc": "Đứng trong phần tham khảo ở đầu Zone 4 khi bật chế độ 1 lần gọi cho tất cả nhân vật.",
       "placeholders": ["scene_names", "user"],
       "text": "[BÀI TOÁN TOÀN CẢNH ĐA NHÂN VẬT — {scene_names}]\nTrước khi viết, hãy suy luận nhanh theo 4 bước: (1) Ai trong {scene_names} bị tác động trực tiếp hoặc có phản ứng rõ nhất trước hành động/lời nói vừa rồi của {user}? (2) Đối chiếu bảng [XƯNG HÔ LƯỢT NÀY] riêng của từng nhân vật với {user} và với nhau để không nhầm đại từ; (3) Kiểm tra ranh giới nhận thức (ai vắng mặt ở lượt nào thì không biết chuyện lúc đó) và phá bỏ việc nền cũ nếu tình huống đang căng thẳng/nhạy cảm; (4) Viết phản ứng nhập vai sống động bằng khẩu ngữ tiếng Việt đời thường, **súc tích trong 1–3 đoạn ngắn (~120–240 từ)** (với kênh nhắn tin: 2–5 dòng tin ngắn ghi rõ `Tên: ...` ở đầu dòng). Xuống dòng tách đoạn bằng một dòng trống (`\\n\\n`), bọc hành động/dẫn truyện trong `*...*` và thoại trực tiếp trong `\"...\"` (trừ kênh nhắn tin); phân biệt rõ ai đang nói. Dừng tự nhiên — KHÔNG viết hộ {user} và KHÔNG kết bằng câu hỏi kiểu trợ lý AI."
+    },
+    "writer.final_cue": {
+      "group": "writer",
+      "title": "Dòng cuối cùng của prompt",
+      "desc": "Đứng ngay sau tin cần đáp lại, là dòng cuối mô hình đọc trước khi viết. Giữ thật ngắn.",
+      "placeholders": ["speaker_name"],
+      "text": "(Viết lượt của {speaker_name}: đáp đúng tin ngay trên, khớp giờ giấc, nơi chốn, người có mặt, sự thật và xưng hô vừa nêu.)"
     },
 
     "director.speaker_1a": {

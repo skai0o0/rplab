@@ -21,8 +21,8 @@ from rplab.domains.living_world import ensure_living_world, tick as living_world
 from rplab.domains.presence import ensure_v3_state
 from rplab.epistemic.embeddings import DEFAULT_EMBED_MODEL, HybridRetriever, OpenRouterEmbedder, normalize_vi_en
 from rplab.epistemic.projection import project_history
-from rplab.pipeline import request_budget as rb
-from rplab.pipeline.v3_pipeline import build_micro_context_pack, commit_v3_npc_reply, route_v3_turn
+from rplab.pipeline import orchestrator, request_budget as rb
+from rplab.pipeline.v3_pipeline import commit_v3_npc_reply, route_v3_turn
 
 DEFAULT_LOGIC_MODEL = "deepseek/deepseek-v4.1-flash-1214"
 DEFAULT_DECISION_MODEL = "microsoft/microsoft-decision-1"
@@ -121,10 +121,10 @@ def _live_openrouter_extract(api_key: str, model: str):
     return fn
 
 
-def _live_openrouter_writer(api_key: str, model: str, system_msg: str, user_msg: str) -> tuple[str, float]:
+def _live_openrouter_writer(api_key: str, model: str, messages: list[dict]) -> tuple[str, float]:
     body = {
         "model": model,
-        "messages": [{"role": "system", "content": system_msg}, {"role": "user", "content": user_msg}],
+        "messages": messages,
         "temperature": 0.8,
         "max_tokens": 500,
     }
@@ -166,8 +166,8 @@ def run_suite(
         d1, state, _ = route_v3_turn("", decision_model, logic_model, pack, state, history, new_user_turn=True, extract_fn=extract_fn, embedder=embedder)
         b2_text = '*Bình đỏ tai, nói nhỏ đủ cho Nem nghe.*\n"Không phải đâu... Mình có bạn gái tên Thảo học trường khác rồi."'
         if live and d1["speaker"] == "nguyen_thanh_binh":
-            micro = build_micro_context_pack(pack, state, history, d1, embedder=embedder, query_vec=d1.get("_v3_query_vec"))
-            b2_text, _ = _live_openrouter_writer(api_key, writer_model, micro, u1)
+            msgs, _, _ = orchestrator.compile_turn(pack, state, history, d1, [], {}, embedder=embedder)
+            b2_text, _ = _live_openrouter_writer(api_key, writer_model, msgs)
         t2, state = commit_v3_npc_reply(pack, state, history, d1, b2_text, embedder=embedder)
         history.append(t2)
         if b1.report()["requests"] > 3:

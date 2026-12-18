@@ -48,7 +48,6 @@ from rplab.pipeline.stage1_logic import (
     run_stage1,
 )
 from rplab.pipeline.v3_pipeline import (
-    build_micro_context_pack,
     commit_v3_npc_reply,
     make_embedder,
     route_v3_turn,
@@ -209,10 +208,9 @@ class Stage1LogicAndPipelineTests(unittest.TestCase):
         self.assertNotIn("Thảo", s2_public_hist)
         self.assertNotIn("Hiển á", s2_public_hist)
 
-        # Micro-Context Pack for Anh MUST NOT contain Thảo either
-        micro_anh = build_micro_context_pack(pack, state, history, d5)
-        self.assertNotIn("Thảo", micro_anh)
-        self.assertIn("[TRẠNG THÁI TƯƠNG TÁC & RANH GIỚI TIẾP NHẬN]", micro_anh)
+        # The prompt Anh's writer receives MUST NOT contain Thảo either
+        prompt_anh = "\n".join(m["content"] for m in turn_pipeline.compile_turn(pack, state, history, d5, [], {})[0])
+        self.assertNotIn("Thảo", prompt_anh)
 
     def test_decision_continuity_fallback_when_logic_llm_disabled(self):
         pack = make_k25_pack()

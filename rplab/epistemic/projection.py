@@ -184,6 +184,7 @@ def project_history(
         if not viewer_set:
             continue
         visible_parts: list[tuple[str, str]] = []
+        scene: dict = {}
         if isinstance(events, list) and events:
             pieces = []
             for ev in events:
@@ -201,6 +202,9 @@ def project_history(
                 if all(v == actor or v in witnesses for v in viewer_set):
                     pieces.append(ev["text"])
                     visible_parts.append((dstate, ev["text"]))
+                    # A phone message never tells where its sender is.
+                    if not scene and ev.get("location_id") and not _is_remote(dstate):
+                        scene = {"location_id": ev["location_id"], "clock": ev.get("clock")}
                 elif viewer_set.issubset(set(witnesses) | set(observers)):
                     cue = ev.get("observer_cue") or (pools.INTERACTION_STATE_POOL.get(dstate) or {}).get("observer_cue")
                     seen = _seen_gesture(ev, dstate)
@@ -225,9 +229,15 @@ def project_history(
                 entry["channel_type"] = msg["channel_type"]
             if msg.get("turn_id") is not None:
                 entry["turn_id"] = msg.get("turn_id")
+            if scene:
+                entry["scene"] = scene
             projected.append(_player_meta(msg, entry))
 
     return projected
+
+
+def _is_remote(delivery_state: str) -> bool:
+    return (pools.INTERACTION_STATE_POOL.get(delivery_state) or {}).get("channel", "in_person") != "in_person"
 
 
 def _player_meta(msg: dict, entry: dict) -> dict:

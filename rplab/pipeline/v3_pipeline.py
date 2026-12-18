@@ -198,6 +198,10 @@ def _clean_witness_log_text(text: object) -> str:
     return " ".join(s.split()).strip()
 
 
+MEMORY_CHARS = 320  # one recalled memory in the Writer prompt, cut at a sentence end
+NOTABLE_MINUTES = 5  # shorter than this, the passing of time is not worth a line
+
+
 def build_v3_context_sections(
     pack: dict,
     state: dict,
@@ -241,13 +245,15 @@ def build_v3_context_sections(
         f"- Thời điểm hiện tại: {clock_str}.",
     ]
     mins_elapsed = int(time_info.get("duration_minutes") or 0)
+    elapsed_line = ""
     if mins_elapsed > 0:
         b_short = time_engine.format_clock_short(time_info.get("clock_before"))
         a_short = time_engine.format_clock_short(time_info.get("clock_after") or state.get("clock"))
         reason_t = str(time_info.get("reason") or "").strip()
         span = f"{b_short} → {a_short}" if (b_short and a_short) else ""
         detail = " · ".join(x for x in (span, reason_t) if x)
-        world_lines.append(f"- Thời gian vừa trôi qua ở lượt này: +{mins_elapsed} phút" + (f" ({detail})." if detail else "."))
+        elapsed_line = f"Thời gian vừa trôi qua ở lượt này: +{mins_elapsed} phút" + (f" ({detail})." if detail else ".")
+        world_lines.append(f"- {elapsed_line}")
 
     toward = decision.get("reaction_toward") or "user"
     loc_id = ((entities.get(speaker) or {}).get("location_id") if speaker in chars else None) or frame.get("location_id") or user_loc
@@ -394,8 +400,14 @@ def build_v3_context_sections(
         lw_logs.append(ev)
     lw_logs = lw_logs[-2:]
 
+    # The memory that drives this reaction is already told in the POV block: tell it once.
+    drive = decision.get("_v3_appraisal")
+    drive_text = str(drive.get("drive_text") or "") if isinstance(drive, dict) and drive.get("id") == speaker else ""
     mem_lines: list[str] = []
     for m in recalled[:2]:
+        told = " ".join(str((m.get("summary") if m.get("tier") == "memory_atom" else "") or m.get("text") or "").split())
+        if told and drive_text and told[:60] in drive_text:
+            continue
         tid_part = f" · Lượt #{m['turn_id']}" if m.get("turn_id") is not None else ""
         hhmm = scenes.format_clock_hhmm(m.get("clock"))
         time_part = f" · {hhmm}" if hhmm else ""
@@ -404,10 +416,10 @@ def build_v3_context_sections(
         medium_part = f" · {medium}" if medium else ""
         if m.get("tier") == "memory_atom":
             kind_part = f" · {atom_lib.kind_label(m.get('kind')).split(',')[0]}" if m.get("kind") else ""
-            snippet = " ".join(str(m.get("summary") or m.get("text") or "").split())[:220]
+            snippet = memory.with_names(pack, memory.clip_sentences(told, MEMORY_CHARS))
             mem_lines.append(f"- [Ký ức{kind_part}{tid_part}{time_part}] {snippet}")
             continue
-        snippet = " ".join(str(m.get("text") or "").split())[:220]
+        snippet = memory.with_names(pack, memory.clip_sentences(told, MEMORY_CHARS))
         mem_lines.append(f"- [Hồi ức{tid_part}{time_part}{sp_part}{medium_part}] {snippet}")
     for b in beliefs[:3]:
         age_str = scenes.format_relative_age(b.get("clock"), now_clock) if b.get("clock") else ""
@@ -415,9 +427,10 @@ def build_v3_context_sections(
         time_tag = f"{hhmm}, {age_str}" if hhmm and age_str else (hhmm or age_str)
         src_lbl = _name(pack, b["source_actor"])
         meta_lbl = f"{src_lbl}; {time_tag}" if time_tag else src_lbl
-        mem_lines.append(f"- [niềm tin:{b['certainty']}] {b['subject']} {b['predicate']}: {b['value']} ({meta_lbl})")
+        told = memory.with_names(pack, f"{b['subject']} {b['predicate']}: {b['value']}")
+        mem_lines.append(f"- [niềm tin:{b['certainty']}] {told} ({meta_lbl})")
     for ag in agenda_items[:2]:
-        mem_lines.append(f"- [lịch hẹn] {ag['text']}")
+        mem_lines.append(memory.plan_line(pack, ag, viewers[0], lambda c: _name(pack, c)))
     for ev in lw_logs:
         cleaned_ev = _clean_witness_log_text(ev.get("text"))
         if cleaned_ev:
@@ -438,27 +451,6 @@ def build_v3_context_sections(
     if mem_lines:
         rag_block = "[KÝ ỨC, NIỀM TIN & SỰ KIỆN CHỨNG KIẾN ĐÃ LỌC QUYỀN]\n" + "\n".join(mem_lines)
 
-    # Psychology & Directed Relationship Axes (aimed at active partner + user when present)
-    psych_lines: list[str] = []
-    if speaker in chars:
-        ent = (state.get("entities") or {}).get(speaker) or {}
-        action = decision.get("reaction_action", "reply")
-        psych_lines.append("[TÂM LÝ & QUAN HỆ LƯỢT NÀY]")
-        psych_lines.append(
-            f"- Tâm trạng: {ent.get('mood', 'normal')} | Mục tiêu: {ent.get('reaction_goal', 'auto')} | Hành động: {action}."
-        )
-        phys = ent.get("physical_state")
-        if isinstance(phys, dict) and phys:
-            phys_txt = "; ".join(f"{k}: {v}" for k, v in phys.items() if str(v or "").strip())
-            if phys_txt:
-                psych_lines.append(f"- Trạng thái cơ thể/trang phục hiện tại: {phys_txt}.")
-        # Relationships and the appraisal live in the POV block (pov.py), in words, for every layout.
-        if decision.get("_group_answer"):
-            psych_lines.append("- Đáp lại câu hỏi chung ngắn gọn, tự nhiên; nếu không biết thì nói chưa rõ, không bịa tin đồn.")
-        if decision.get("_collective_all"):
-            psych_lines.append("- Lượt gọi 'mọi người/cả nhóm': chỉ viết phản ứng/lời chào của riêng nhân vật lượt này, KHÔNG viết hộ lời thoại của các thành viên khác vì họ sẽ tự đáp nối tiếp.")
-        psych_lines.extend(next_questions.writer_lines(decision.get("_next_questions") or [], speaker, lambda c: _name(pack, c)))
-
     director_note = str(decision.get("director_note") or "").strip()
     director_block = (
         f"[CHỈ ĐẠO ĐẠO DIỄN LƯỢT NÀY — ẩn với lịch sử, định hướng diễn xuất nhưng không nhắc lộ ra lời thoại]\n- {director_note}"
@@ -477,11 +469,11 @@ def build_v3_context_sections(
 
     return {
         "world_awareness": "\n".join(world_lines),
+        "elapsed_line": elapsed_line if mins_elapsed >= NOTABLE_MINUTES else "",
         "pov_block": pov_text,
         "rag_block": rag_block,
         "threads_block": threads_block,
         "commitments_block": commitments_block,
-        "psychology_block": "\n".join(psych_lines),
         "director_block": director_block,
         # Silent reactions of the other hearers, written by the writer in the same call (every layout).
         "ambient_block": "\n".join(ambient.writer_instruction(decision.get("_ambient") or [])) if speaker in chars else "",
@@ -497,40 +489,6 @@ def build_v3_context_sections(
         "toward_id": toward,
         "toward_name": _name(pack, toward),
     }
-
-
-def build_micro_context_pack(
-    pack: dict,
-    state: dict,
-    history: list[dict],
-    decision: dict,
-    *,
-    session_id: str = "",
-    embedder: OpenRouterEmbedder | None = None,
-    query_vec: list[float] | None = None,
-    exclude_turn_ids: set[Any] | None = None,
-) -> str:
-    """Compile a compact, high-signal Writer injection block optimized for 26B/31B models."""
-    sections = build_v3_context_sections(
-        pack,
-        state,
-        history,
-        decision,
-        session_id=session_id,
-        embedder=embedder,
-        query_vec=query_vec,
-        exclude_turn_ids=exclude_turn_ids,
-    )
-    return "\n\n".join(
-        p for p in (
-            sections["world_awareness"],
-            sections["rag_block"],
-            sections["threads_block"],
-            sections["commitments_block"],
-            sections["psychology_block"],
-            sections.get("director_block", ""),
-        ) if p
-    )
 
 
 def _resolve_reaction_toward(

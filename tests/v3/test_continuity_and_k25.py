@@ -46,7 +46,6 @@ from rplab.pipeline.stage1_logic import (
     run_stage1,
 )
 from rplab.pipeline.v3_pipeline import (
-    build_micro_context_pack,
     commit_v3_npc_reply,
     make_embedder,
     route_v3_turn,

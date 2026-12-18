@@ -285,9 +285,7 @@ class SessionContinuityTests(unittest.TestCase):
         hist = [
             {"turn_id": 1, "speaker": "user", "content": "Hội trường thứ Hai nộp báo cáo thế nào?", "witnesses": ["user", NGAN]},
         ]
-        v3_pack = v3_pipeline.build_micro_context_pack(
-            self.pack, self.state, hist, {"speaker": NGAN},
-        )
+        rag = v3_pipeline.build_v3_context_sections(self.pack, self.state, hist, {"speaker": NGAN})["rag_block"]
         # Ensure sec_fact is tagged secret and excluded from world_fact RAG items in v3_pipeline
         items = [
             it for it in memory.collect_searchable_items(self.pack, self.state, hist)
@@ -296,8 +294,8 @@ class SessionContinuityTests(unittest.TestCase):
         ids = [it["cache_key"] for it in items]
         self.assertIn("fact:pub_fact", ids)
         self.assertNotIn("fact:sec_fact", ids)
-        self.assertIn("nộp báo cáo cuối kỳ", v3_pack)
-        self.assertNotIn("quỹ đen", v3_pack)
+        self.assertIn("nộp báo cáo cuối kỳ", rag)
+        self.assertNotIn("quỹ đen", rag)
 
 
 if __name__ == "__main__":

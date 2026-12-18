@@ -46,7 +46,6 @@ from rplab.pipeline.stage1_logic import (
     run_stage1,
 )
 from rplab.pipeline.v3_pipeline import (
-    build_micro_context_pack,
     commit_v3_npc_reply,
     make_embedder,
     route_v3_turn,
@@ -222,8 +221,8 @@ class ResponderPoolsAndHandoffTests(unittest.TestCase):
         hien_hist = "\n".join(m["content"] for m in project_history(history, ["nguyen_minh_hien"], perspective="witness"))
         self.assertIn("làm mặt hề", hien_hist)
         self.assertNotIn("Tôi nhắn Ngân", hien_hist)
-        micro_hien = build_micro_context_pack(pack, state, history, d2)
-        self.assertNotIn("Tôi nhắn Ngân", micro_hien)
+        prompt_hien = "\n".join(m["content"] for m in turn_pipeline.compile_turn(pack, state, history, d2, [], {})[0])
+        self.assertNotIn("Tôi nhắn Ngân", prompt_hien)
 
     def test_case2b_private_dm_refusal_keeps_hien_blind_and_stops_chain(self):
         pack, state = _k25_all_present()

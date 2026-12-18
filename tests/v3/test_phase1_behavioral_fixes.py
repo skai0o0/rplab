@@ -51,7 +51,6 @@ from rplab.pipeline.stage1_logic import (
     run_stage1,
 )
 from rplab.pipeline.v3_pipeline import (
-    build_micro_context_pack,
     commit_v3_npc_reply,
     make_embedder,
     route_v3_turn,
@@ -265,8 +264,13 @@ class Phase1BehavioralFixesTests(unittest.TestCase):
         self.assertNotIn("Nội quy Phòng 302", z4)
         self.assertIn("Hành Lang Tầng 3", z4)
         self.assertIn("Nem KHÔNG có mặt tại đây", z4)
-        # Zone 4 must end with the verification tail, not a duplicated V3 append block
-        self.assertGreater(z4.rfind("[NHỊP DIỄN XUẤT & KIỂM CHỨNG"), z4.rfind("[NHẬN THỨC THỜI GIAN & KHÔNG GIAN HIỆN TẠI]"))
+        # What to look up (profile, checklist) first, then what is true now, then the message to answer.
+        order = [z4.index(x) for x in (
+            "[HỒ SƠ NHÂN VẬT LÊN TIẾNG —", "[NHỊP DIỄN XUẤT & KIỂM CHỨNG",
+            "[NHẬN THỨC THỜI GIAN & KHÔNG GIAN HIỆN TẠI]", "\n[XƯNG HÔ LƯỢT NÀY]\n", "(Viết lượt của",
+        )]
+        self.assertEqual(order, sorted(order))
+        self.assertEqual(z4.count("[NHẬN THỨC THỜI GIAN & KHÔNG GIAN HIỆN TẠI]"), 1)
         # Turn 13 is in Zone 3 window and MUST NOT be echoed inside RAG block
         if "[KÝ ỨC, NIỀM TIN" in z4:
             rag_part = z4.split("[KÝ ỨC, NIỀM TIN", 1)[1].split("\n\n[", 1)[0]

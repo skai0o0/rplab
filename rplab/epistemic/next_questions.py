@@ -4,7 +4,8 @@ The Logic model reasons over the player's message and proposes up to ``MAX_QUEST
 of a fixed kind (the quantitative bank below): who has a reason to react, what is about to happen,
 which condition just changed, what hidden motive drives someone. The engine validates them (kind,
 subject, option count and length), merges them into the R2 Decision call next to the per-NPC
-appraisal questions, then turns the answers into a few writer lines.
+appraisal questions and records the answers in the turn trace (X-Ray). The Writer does not get them:
+steering lines of this kind made the prose flatter.
 """
 
 from __future__ import annotations
@@ -13,8 +14,6 @@ import re
 from typing import Any
 
 MAX_QUESTIONS = 3
-MIN_CONFIDENCE = 0.35
-MIN_REACT_PROB = 0.55
 
 # kind -> (Decision question type, needs a character subject, description for the Logic prompt)
 NEXT_QUESTION_POOL: dict[str, dict[str, Any]] = {
@@ -107,22 +106,3 @@ def resolve(questions: list[dict], answers: dict | None) -> list[dict]:
                 res["answer"] = {"option": item["options"][idx], "confidence": round(float(a.get("confidence") or 0), 3)}
         out.append(res)
     return out
-
-
-def writer_lines(resolved: list[dict], speaker: str, name_of) -> list[str]:
-    """Lines for the speaking NPC's writer prompt. Another NPC's hidden motive never leaks in."""
-    lines: list[str] = []
-    for item in resolved or []:
-        ans = item.get("answer") or {}
-        if not ans:
-            continue
-        kind, about = item["kind"], item["about"]
-        if kind in ("what_next", "condition_change") and ans.get("confidence", 0) >= MIN_CONFIDENCE:
-            lines.append(f"- Diễn biến khả dĩ ({item['question']}): {ans['option']}.")
-        elif kind == "hidden_motive" and about == speaker and ans.get("confidence", 0) >= MIN_CONFIDENCE:
-            lines.append(f"- Động cơ ngầm của {name_of(speaker)} lúc này: {ans['option']} (không nói thẳng ra).")
-        elif kind == "who_reacts" and about != speaker and ans.get("probability", 0) >= MIN_REACT_PROB:
-            lines.append(f"- {name_of(about)} nhiều khả năng sẽ phản ứng ngay sau đó; chừa chỗ, đừng viết hộ.")
-    if lines:
-        lines.insert(0, "- Hướng tình huống kế tiếp (Logic đặt câu hỏi, Decision chọn):")
-    return lines

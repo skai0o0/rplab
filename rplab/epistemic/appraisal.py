@@ -362,14 +362,16 @@ def build_reaction_profiles(
             other_hooks.append({
                 "id": f"belief{i}",
                 "kind": "belief",
-                "text": f"Tin rằng {b.get('subject')} {b.get('predicate')}: {_clip(b.get('value'), 90)} ({b.get('certainty')})",
+                "text": memory.with_names(
+                    pack, f"Tin rằng {b.get('subject')} {b.get('predicate')}: {_clip(b.get('value'), 90)} ({b.get('certainty')})"
+                ),
             })
         try:
-            agenda = memory.active_agenda_for_viewers(state, [cid])
+            agenda = [a for a in memory.active_agenda_for_viewers(state, [cid]) if memory.plan_concerns(a, cid)]
         except Exception:
             agenda = []
         if agenda:
-            other_hooks.append({"id": "agenda", "kind": "agenda", "text": f"Đang bận tâm/lịch hẹn: {_clip(agenda[0].get('text'), 110)}"})
+            other_hooks.append({"id": "agenda", "kind": "agenda", "text": f"Đang bận tâm/lịch hẹn: {_clip(memory.with_names(pack, agenda[0].get('text')), 110)}"})
         beat = pending_beat(history, cid) if actor == "user" else ""
         if beat:
             other_hooks.insert(0, {

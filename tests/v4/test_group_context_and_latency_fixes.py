@@ -214,7 +214,7 @@ class StylePromptConsistencyTests(unittest.TestCase):
         self.assertIn("VĂN PHONG NGẮN GỌN", concise)
         self.assertIn("~30–70 từ", concise)
         self.assertNotIn("80–160 từ", concise)
-        self.assertTrue(concise.rstrip().endswith("Tối đa 2 tin."))
+        self.assertIn("Tối đa 2 tin.", concise)
 
         detailed = orchestrator.compile_turn(pack, state, history, dec, [], {"writer_style": "detailed"})[0][2]["content"]
         self.assertIn("VĂN PHONG CHI TIẾT", detailed)

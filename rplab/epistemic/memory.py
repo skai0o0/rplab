@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import copy
+import re
 from typing import Any
+
+from rplab.domains import time_engine
 
 from . import atoms as atom_lib
 from . import scenes
@@ -107,6 +110,55 @@ def _trust_for(state: dict, viewer: str, source_actor: str) -> int:
     edge = (edges.get(viewer) or {}).get(source_actor) or {}
     val = edge.get("trust", 50)
     return max(0, min(100, int(val))) if isinstance(val, (int, float)) and not isinstance(val, bool) else 50
+
+
+def with_names(pack: dict, text: object) -> str:
+    """Stored records point at people by id; a prompt names them ("duong_ngoc_anh" -> "Dương Ngọc Ánh")."""
+    out = str(text or "")
+    for cid, card in (pack.get("characters") or {}).items():
+        if cid in out:
+            name = str(((card or {}).get("meta") or {}).get("name") or cid)
+            out = re.sub(rf"(?<!\w){re.escape(cid)}(?!\w)", lambda _m, n=name: n, out)
+    player = str((pack.get("user") or {}).get("name") or "").strip()
+    if player:
+        out = re.sub(r"(?<!\w)user(?!\w)", lambda _m: player, out)
+    return out
+
+
+def clip_sentences(text: object, limit: int) -> str:
+    """Shorten to whole sentences; a single long sentence ends at a word, marked with an ellipsis."""
+    s = " ".join(str(text or "").split())
+    if len(s) <= limit:
+        return s
+    head = s[:limit]
+    ends = [m.end() for m in re.finditer(r"[.!?…][\"”*)]*(?=\s)", head)]
+    if ends and ends[-1] >= limit // 2:
+        return head[:ends[-1]]
+    return head.rsplit(" ", 1)[0].rstrip(" ,;:–-") + "…"
+
+
+def plan_concerns(item: dict, viewer: str) -> bool:
+    """A plan is the viewer's business when it names them or was made between them and the player alone."""
+    with_actors = item.get("with_actors") or []
+    if with_actors:
+        return viewer in with_actors
+    return not (set(item.get("witnesses") or []) - {"user", viewer})
+
+
+def plan_line(pack: dict, item: dict, viewer: str, name_of) -> str:
+    """One prompt line for a plan: who it involves, when, where it was said.
+
+    Without an ``atom_key`` it was read from the player's words, and whose plan it is may be unsaid.
+    """
+    turn = f"lượt #{item['turn_id']}" if item.get("turn_id") is not None else ""
+    said = turn if item.get("atom_key") else f"{name_of('user')} nhắc" + (f" ở {turn}" if turn else "")
+    people = ", ".join(name_of(a) for a in item.get("with_actors") or [])
+    due = time_engine.format_clock_rich(item["due_clock"]) if item.get("due_clock") else ""
+    meta = " · ".join(x for x in ("lịch hẹn", said, f"gồm {people}" if people else "", f"hẹn {due}" if due else "") if x)
+    line = f"- [{meta}] {with_names(pack, item.get('text'))}"
+    if not people and not plan_concerns(item, viewer):
+        line += f" (không nói rõ là của ai, {name_of(viewer)} đừng tự nhận là của mình)"
+    return line
 
 
 def resolve_beliefs_for_viewer(pack: dict, state: dict, viewer: str) -> list[dict]:

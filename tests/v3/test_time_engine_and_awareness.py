@@ -46,7 +46,6 @@ from rplab.pipeline.stage1_logic import (
     run_stage1,
 )
 from rplab.pipeline.v3_pipeline import (
-    build_micro_context_pack,
     commit_v3_npc_reply,
     make_embedder,
     route_v3_turn,
@@ -218,7 +217,7 @@ class TimeEngineAndAwarenessTests(unittest.TestCase):
         s_thought = run_stage1(pack, copy.deepcopy(state), [], "*Mình thầm nghĩ chuyện này hơi kỳ.*", use_logic_llm=False)
         self.assertEqual(s_thought["duration_minutes"], 0)
 
-    def test_micro_context_pack_gives_characters_full_time_elapsed_and_spatial_awareness(self):
+    def test_writer_prompt_gives_characters_full_time_elapsed_and_spatial_awareness(self):
         pack = _rich_k25_pack()
         state = ensure_v3_state(pack, {
             "clock": {"mode": "calendar", "year": 2026, "month": 10, "day": 17, "hour": 14, "minute": 20},
@@ -230,8 +229,11 @@ class TimeEngineAndAwarenessTests(unittest.TestCase):
             "k", "d", "e", pack, state, history,
             new_user_turn=True, options={"use_logic_llm": False},
         )
-        micro = build_micro_context_pack(pack, state, history, dec)
-        self.assertIn("[NHẬN THỨC THỜI GIAN & KHÔNG GIAN HIỆN TẠI]", micro)
+        z4 = turn_pipeline.compile_turn(pack, state, history, dec, [], {})[0][-1]["content"]
+        self.assertIn("15:50", z4)
+        self.assertIn("+90 phút (14:20 → 15:50", z4)
+        self.assertIn("máy chiếu và cửa kính", z4)
+        micro = pipeline.build_v3_context_sections(pack, state, history, dec)["world_awareness"]
         self.assertIn("Thứ Bảy, 17/10/2026 · 15:50", micro)
         self.assertIn("+90 phút (14:20 → 15:50", micro)
         self.assertIn("Thư Viện Khu B > Phòng Học Nhóm 302", micro)

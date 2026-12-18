@@ -64,7 +64,7 @@ class WriterStyleTest(unittest.TestCase):
         dec, state, _ = v3_pipeline.route_v3_turn("", "", "", pack, state, history, new_user_turn=True, options={"chain_max": 0})
         return orchestrator.compile_turn(pack, state, history, dec, [], options)[0][2]["content"]
 
-    def test_each_style_sets_the_last_words(self):
+    def test_each_style_overrides_the_checklist_and_the_prompt_ends_on_the_message(self):
         neutral = self._zone4({})
         self.assertNotIn("VĂN PHONG NGẮN GỌN", neutral)
         self.assertNotIn("VĂN PHONG CHI TIẾT", neutral)
@@ -72,10 +72,14 @@ class WriterStyleTest(unittest.TestCase):
         self.assertIn("VĂN PHONG NGẮN GỌN", concise)
         detailed = self._zone4({"writer_style": "detailed"})
         self.assertIn("VĂN PHONG CHI TIẾT", detailed)
-        # The style comes after the checklist so it overrides its 80-160 words; the split rule is last.
-        self.assertGreater(detailed.index("VĂN PHONG CHI TIẾT"), detailed.index("Tin vừa rồi cần đáp lại"))
+        # The style comes after the checklist so it overrides its 80-160 words.
+        self.assertGreater(detailed.index("VĂN PHONG CHI TIẾT"), detailed.index("[NHỊP DIỄN XUẤT & KIỂM CHỨNG"))
         for z4 in (neutral, concise, detailed):
-            self.assertTrue(z4.rstrip().endswith("Tối đa 2 tin."))
+            # Rules first, then what is true now, then the message itself: nothing generic after it.
+            self.assertLess(z4.index("Tối đa 2 tin."), z4.index("[TRẠNG THÁI THẾ GIỚI HIỆN TẠI]"))
+            tail = z4[z4.index("Tin vừa rồi cần đáp lại"):]
+            self.assertIn("Slide xong chưa?", tail)
+            self.assertLess(len(tail), 300)
             self.assertIn("MỘT TIN = MỘT NGƯỜI NGHE", z4)
             self.assertIn("Không thêm tin thứ hai chỉ để trêu chọc", z4)
 
