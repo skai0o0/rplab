@@ -22,6 +22,15 @@ const SCHEDULE_SLOTS: [string, string][] = [
 const OVERRIDES: [string, string][] = [
   ['private', 'Riêng tư'], ['public_formal', 'Nơi đông người'], ['tense', 'Lúc căng thẳng'],
 ];
+const LAW_KINDS: [string, string][] = [
+  ['location_access', 'Giới hạn địa điểm (location_access)'],
+  ['curfew', 'Giới nghiêm theo giờ (curfew)'],
+  ['channel_ban', 'Cấm kênh liên lạc (channel_ban)'],
+];
+const LAW_ENFORCEMENTS: [string, string][] = [
+  ['block', 'Chặn cứng (block)'],
+  ['violation', 'Ghi vi phạm để xử lý (violation)'],
+];
 
 type Edit = (fn: (w: World) => void) => void;
 
@@ -79,6 +88,25 @@ const locOptions = (w: World, empty: string): [string, string][] =>
   [['', empty], ...Object.entries(w.locations || {}).map(([k, v]: [string, any]) => [k, v.name || k] as [string, string])];
 
 function General({ w, edit }: { w: World; edit: Edit }) {
+  const laws = w.rules?.world_laws || { roles: {}, access_rules: [] };
+  const rolesEntries = Object.entries(laws.roles || {}) as [string, any][];
+  const accessRules: any[] = Array.isArray(laws.access_rules) ? laws.access_rules : [];
+  const [newRoleId, setNewRoleId] = useState('');
+
+  const ensureLaws = (x: World) => {
+    x.rules = x.rules || { writing_style: '', world_rules: [] };
+    x.rules.world_laws = x.rules.world_laws || { roles: {}, access_rules: [] };
+    x.rules.world_laws.roles = x.rules.world_laws.roles || {};
+    x.rules.world_laws.access_rules = x.rules.world_laws.access_rules || [];
+    return x.rules.world_laws;
+  };
+  const cleanupLawsIfEmpty = (x: World) => {
+    const wl = x.rules?.world_laws;
+    if (wl && !Object.keys(wl.roles || {}).length && !(wl.access_rules || []).length) {
+      delete x.rules.world_laws;
+    }
+  };
+
   return (
     <>
       <div className="ed-grid">
@@ -93,10 +121,147 @@ function General({ w, edit }: { w: World; edit: Edit }) {
         hint="Quy chuẩn viết chung cho mọi nhân vật (≤ 500 ký tự)."
       />
       <ListField label="Luật thế giới" hint="Mỗi dòng một luật." value={w.rules.world_rules} onChange={v => edit(x => { x.rules.world_rules = v; })} />
+
+      <details className="ed-more">
+        <summary>Luật cứng & Vai vế (World Laws): {rolesEntries.length} vai · {accessRules.length} luật</summary>
+        <div className="st-subblock">
+          <p className="muted">Khai báo vai vế (vd: guard, prisoner, student) và luật kiểm tra bằng engine (cửa khóa, giới nghiêm, cấm điện thoại).</p>
+          {rolesEntries.map(([rid, role]) => (
+            <div key={rid} className="ed-grid st-adj-row">
+              <Text label={`Vai: ${rid}`} value={role?.label || rid} onChange={v => edit(x => { ensureLaws(x).roles[rid] = { ...role, label: v }; })} />
+              <Text
+                label="Quyền hạn (số)"
+                type="number"
+                value={role?.authority ?? 0}
+                onChange={v => edit(x => { ensureLaws(x).roles[rid] = { ...role, authority: +v || 0 }; })}
+              />
+              <button
+                type="button"
+                className="icon-btn danger"
+                aria-label="Xóa vai"
+                onClick={() => edit(x => { delete ensureLaws(x).roles[rid]; cleanupLawsIfEmpty(x); })}
+              >
+                <IconTrash size={15} />
+              </button>
+            </div>
+          ))}
+          <div className="ed-inline">
+            <input
+              value={newRoleId}
+              onChange={e => setNewRoleId(e.target.value)}
+              placeholder="ID vai mới (vd: guard)"
+              aria-label="ID vai mới"
+            />
+            <button
+              type="button"
+              disabled={!newRoleId.trim()}
+              onClick={() => {
+                const rid = slug(newRoleId);
+                edit(x => {
+                  const wl = ensureLaws(x);
+                  if (!wl.roles[rid]) wl.roles[rid] = { label: newRoleId.trim(), authority: 0, enforces: [] };
+                });
+                setNewRoleId('');
+              }}
+            >
+              <IconPlus size={14} /> Thêm vai
+            </button>
+          </div>
+        </div>
+
+        <div className="st-subblock">
+          {accessRules.map((rule, ri) => (
+            <Card
+              key={rule.id || ri}
+              title={rule.label || rule.id || `Luật ${ri + 1}`}
+              onDelete={() => edit(x => { ensureLaws(x).access_rules.splice(ri, 1); cleanupLawsIfEmpty(x); })}
+            >
+              <div className="ed-grid">
+                <Text label="Tên luật" value={rule.label || ''} onChange={v => edit(x => { ensureLaws(x).access_rules[ri].label = v; })} />
+                <Select label="Loại luật" value={rule.kind || 'location_access'} options={LAW_KINDS} onChange={v => edit(x => { ensureLaws(x).access_rules[ri].kind = v; })} />
+                <Select label="Mức cưỡng chế" value={rule.enforcement || 'block'} options={LAW_ENFORCEMENTS} onChange={v => edit(x => { ensureLaws(x).access_rules[ri].enforcement = v; })} />
+                <ListField
+                  label="Địa điểm áp dụng (id)"
+                  sep=","
+                  hint="Để trống = toàn thế giới."
+                  value={rule.locations || []}
+                  onChange={v => edit(x => { ensureLaws(x).access_rules[ri].locations = v; })}
+                />
+              </div>
+              {rule.kind === 'channel_ban' && (
+                <ListField
+                  label="Kênh bị cấm"
+                  sep=","
+                  hint="Gõ phone để cấm toàn bộ nhắn/gọi, hoặc remote_dm, voice_call..."
+                  value={rule.channels || []}
+                  onChange={v => edit(x => { ensureLaws(x).access_rules[ri].channels = v; })}
+                />
+              )}
+              <div className="ed-grid">
+                <ListField label="Vai được miễn trừ (allow_roles)" sep="," value={rule.allow_roles || []} onChange={v => edit(x => { ensureLaws(x).access_rules[ri].allow_roles = v; })} />
+                <ListField label="Chỉ áp dụng cho vai (deny_roles)" sep="," hint="Để trống = áp dụng mọi người trừ allow_roles." value={rule.deny_roles || []} onChange={v => edit(x => { ensureLaws(x).access_rules[ri].deny_roles = v; })} />
+                <ListField label="Vai giữ trật tự (enforcers)" sep="," value={rule.enforcers || []} onChange={v => edit(x => { ensureLaws(x).access_rules[ri].enforcers = v; })} />
+                <div className="ed-grid">
+                  <Text
+                    label="Giờ bắt đầu (0–24)"
+                    type="number"
+                    value={Array.isArray(rule.hours) ? rule.hours[0] : ''}
+                    onChange={v => edit(x => {
+                      const ar = ensureLaws(x).access_rules[ri];
+                      if (v === '' && (!Array.isArray(ar.hours) || ar.hours[1] === undefined)) { ar.hours = null; return; }
+                      const cur = Array.isArray(ar.hours) ? ar.hours : [22, 6];
+                      ar.hours = v === '' ? null : [Math.max(0, Math.min(24, +v || 0)), cur[1] ?? 6];
+                    })}
+                  />
+                  <Text
+                    label="Giờ kết thúc (0–24)"
+                    type="number"
+                    value={Array.isArray(rule.hours) ? rule.hours[1] : ''}
+                    onChange={v => edit(x => {
+                      const ar = ensureLaws(x).access_rules[ri];
+                      if (v === '' && (!Array.isArray(ar.hours) || ar.hours[0] === undefined)) { ar.hours = null; return; }
+                      const cur = Array.isArray(ar.hours) ? ar.hours : [22, 6];
+                      ar.hours = v === '' ? null : [cur[0] ?? 22, Math.max(0, Math.min(24, +v || 0))];
+                    })}
+                  />
+                </div>
+              </div>
+            </Card>
+          ))}
+          <button
+            type="button"
+            className="ed-link"
+            onClick={() => edit(x => {
+              const wl = ensureLaws(x);
+              wl.access_rules.push({
+                id: uniq('law', wl.access_rules.map((r: any) => r.id)),
+                kind: 'location_access',
+                label: 'Luật mới',
+                locations: [],
+                channels: [],
+                allow_roles: [],
+                deny_roles: [],
+                hours: null,
+                enforcement: 'block',
+                enforcers: [],
+              });
+            })}
+          >
+            <IconPlus size={14} /> Thêm luật cứng
+          </button>
+        </div>
+      </details>
+
       <h3>Người chơi mặc định</h3>
       <div className="ed-grid">
         <Text label="Tên người chơi" value={w.user.name} onChange={v => edit(x => { x.user.name = v; })} />
         <ListField label="Tên gọi khác" sep="," hint="Cách nhau bằng dấu phẩy." value={w.user.aliases} onChange={v => edit(x => { x.user.aliases = v; })} />
+        <Text
+          label="Vai vế / phe của người chơi (tùy chọn)"
+          value={Array.isArray(w.user.social_role) ? w.user.social_role.join(', ') : (w.user.social_role || '')}
+          onChange={v => edit(x => { x.user.social_role = v; })}
+          hint="Khớp với ID vai trong Luật cứng (vd: student, prisoner)."
+        />
       </div>
       <Area label="Persona người chơi" value={w.user.persona} onChange={v => edit(x => { x.user.persona = v; })} />
     </>
@@ -595,6 +760,12 @@ function CharDetail({
       <div className="ed-grid">
         <IdField label="ID trong thế giới" value={id} onCommit={v => edit(x => renameChar(x, i, v))} />
         <Text label="Vai trò trong thế giới" value={entry.role_in_world} onChange={v => setE(en => { en.role_in_world = v; })} />
+        <Text
+          label="Vai vế / phe trong thế giới"
+          value={Array.isArray(entry.social_role) ? entry.social_role.join(', ') : (entry.social_role || '')}
+          onChange={v => setE(en => { en.social_role = v; })}
+          hint="Khớp với ID vai trong Luật cứng (vd: guard, student)."
+        />
       </div>
 
       <h3>Vị trí, Mục tiêu & Lịch sinh hoạt</h3>

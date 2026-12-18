@@ -38,8 +38,9 @@ from fastapi import FastAPI, Request  # noqa: E402
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response, StreamingResponse  # noqa: E402
 
 from rplab import api_creator, api_playground, api_single  # noqa: E402
-from rplab.providers import endpoints, spend  # noqa: E402
-from rplab.storage import vault  # noqa: E402
+from rplab.pipeline import npc_adapt  # noqa: E402
+from rplab.providers import decisions, endpoints, spend  # noqa: E402
+from rplab.storage import db as rplab_db, vault  # noqa: E402
 from web import server as legacy  # noqa: E402
 
 if __name__ == "__main__":
@@ -284,6 +285,128 @@ async def session_avatars(request: Request) -> Response:
         except ValueError as e:
             return JSONResponse({"error": str(e)}, 403)
     return JSONResponse({"ok": True, "pack": pack})
+
+
+@app.post("/v4/session/npc/adapt")
+async def session_npc_adapt(request: Request) -> Response:
+    v = opened_vault(request)
+    if not v:
+        return JSONResponse({"error": "Vault đang khóa."}, 401)
+    try:
+        body = await request.json()
+    except ValueError:
+        body = {}
+    body = body if isinstance(body, dict) else {}
+    sid = str(body.get("session_id") or "").strip()
+    if not sid:
+        return JSONResponse({"error": "Thiếu session_id."}, 400)
+    with vault.use(_ctx(v)), spend.tag(session=sid, route="/v4/session/npc/adapt"):
+        if not vault.may_access_session(sid):
+            return JSONResponse({"error": "Phiên này thuộc vault khác."}, 403)
+        sess = rplab_db.get_session(sid)
+        if not sess:
+            return JSONResponse({"error": "Không tìm thấy phiên."}, 404)
+        card = body.get("char_card")
+        card_id = str(body.get("card_id") or "").strip()
+        if not isinstance(card, dict) and card_id:
+            item = rplab_db.get_library_item(card_id)
+            if not item or item.get("kind") != "char":
+                return JSONResponse({"error": "Không tìm thấy card nhân vật trong thư viện."}, 404)
+            card = item["data"]
+        if not isinstance(card, dict):
+            return JSONResponse({"error": "Thiếu char_card hoặc card_id."}, 400)
+        extract_fn = None
+        if body.get("use_llm", True):
+            opts = rplab_db.get_settings("group") or {}
+            or_key = endpoints.provider_key("openrouter")
+            logic_ep = endpoints.logic_endpoint(opts)
+            if decisions.has_extract_auth(or_key, logic_ep):
+                extract_fn = lambda sys_p, u_txt: decisions.extract_json(
+                    or_key, logic_ep, sys_p, u_txt, max_tokens=2000, reasoning="low",
+                )
+        try:
+            adapt, cost = npc_adapt.adapt_npc_to_world(
+                sess["pack"], sess["state"], card,
+                extract_fn=extract_fn,
+                preferred_location=body.get("preferred_location") or None,
+                preferred_role=body.get("preferred_role") or None,
+                user_hint=str(body.get("hint") or ""),
+            )
+        except Exception as exc:  # noqa: BLE001
+            return JSONResponse({"error": f"Không thích nghi được nhân vật: {exc}"}, 400)
+        return JSONResponse({"card": card, "adaptation": adapt, "cost": cost})
+
+
+@app.post("/v4/session/npc/add")
+async def session_npc_add(request: Request) -> Response:
+    v = opened_vault(request)
+    if not v:
+        return JSONResponse({"error": "Vault đang khóa."}, 401)
+    try:
+        body = await request.json()
+    except ValueError:
+        body = {}
+    body = body if isinstance(body, dict) else {}
+    sid = str(body.get("session_id") or "").strip()
+    rev = body.get("simulation_revision")
+    card = body.get("char_card")
+    adaptation = body.get("adaptation")
+    if not sid or type(rev) is not int or not isinstance(card, dict):
+        return JSONResponse({"error": "Thiếu session_id, simulation_revision hoặc char_card."}, 400)
+    with vault.use(_ctx(v)):
+        if not vault.may_access_session(sid):
+            return JSONResponse({"error": "Phiên này thuộc vault khác."}, 403)
+        try:
+            res = rplab_db.mutate_session_cast(
+                sid, rev,
+                lambda p, s, h: npc_adapt.apply_add_npc(
+                    p, s, card, adaptation,
+                    turn_id=max((m.get("turn_id") for m in h if isinstance(m, dict) and isinstance(m.get("turn_id"), int)), default=0),
+                ),
+            )
+        except rplab_db.DeleteSessionNotFound as e:
+            return JSONResponse({"error": str(e)}, 404)
+        except rplab_db.DeleteRevisionConflict as e:
+            return JSONResponse({"error": str(e)}, 409)
+        except Exception as e:  # noqa: BLE001
+            return JSONResponse({"error": str(e)}, 400)
+        return JSONResponse({"ok": True, **res})
+
+
+@app.post("/v4/session/npc/remove")
+async def session_npc_remove(request: Request) -> Response:
+    v = opened_vault(request)
+    if not v:
+        return JSONResponse({"error": "Vault đang khóa."}, 401)
+    try:
+        body = await request.json()
+    except ValueError:
+        body = {}
+    body = body if isinstance(body, dict) else {}
+    sid = str(body.get("session_id") or "").strip()
+    rev = body.get("simulation_revision")
+    cid = str(body.get("char_id") or "").strip()
+    mode = str(body.get("mode") or "depart").strip()
+    reason = str(body.get("reason") or "").strip()
+    if not sid or type(rev) is not int or not cid:
+        return JSONResponse({"error": "Thiếu session_id, simulation_revision hoặc char_id."}, 400)
+    with vault.use(_ctx(v)):
+        if not vault.may_access_session(sid):
+            return JSONResponse({"error": "Phiên này thuộc vault khác."}, 403)
+        try:
+            res = rplab_db.mutate_session_cast(
+                sid, rev,
+                lambda p, s, _h: npc_adapt.apply_remove_npc(p, s, cid, mode=mode, reason=reason),
+            )
+        except rplab_db.DeleteSessionNotFound as e:
+            return JSONResponse({"error": str(e)}, 404)
+        except rplab_db.DeleteRevisionConflict as e:
+            return JSONResponse({"error": str(e)}, 409)
+        except KeyError as e:
+            return JSONResponse({"error": str(e)}, 404)
+        except Exception as e:  # noqa: BLE001
+            return JSONResponse({"error": str(e)}, 400)
+        return JSONResponse({"ok": True, **res})
 
 
 # ---- bridge to the existing engine server ------------------------------------------------

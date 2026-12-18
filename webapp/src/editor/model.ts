@@ -64,6 +64,9 @@ export function normalize(raw: World | null): World {
   w.format = 'world-v2';
   w.meta = { name: 'Thế giới mới', genre: '', ...w.meta };
   w.rules = { writing_style: '', world_rules: [], ...w.rules };
+  if (w.rules.world_laws && typeof w.rules.world_laws === 'object') {
+    w.rules.world_laws = { roles: {}, access_rules: [], ...w.rules.world_laws };
+  }
   w.user = { id: 'user', name: 'Bạn', aliases: [], persona: '', ...w.user };
   w.clock = { mode: 'calendar', ...w.clock };
   w.clock.start = { year: 2027, month: 8, day: 30, hour: 12, minute: 30, ...w.clock.start };
@@ -165,6 +168,9 @@ export function renameLocation(w: World, old: string, raw: string): string {
     if (c.start_location === old) c.start_location = nid;
     for (const slot of Object.keys(c.schedule_hint || {})) if (c.schedule_hint[slot] === old) c.schedule_hint[slot] = nid;
   }
+  for (const rule of w.rules?.world_laws?.access_rules || []) {
+    if (Array.isArray(rule.locations)) rule.locations = rule.locations.map((l: string) => (l === old ? nid : l));
+  }
   return nid;
 }
 
@@ -177,6 +183,9 @@ export function deleteLocation(w: World, id: string): void {
     if (c.start_location === id) c.start_location = '';
     for (const slot of Object.keys(c.schedule_hint || {})) if (c.schedule_hint[slot] === id) delete c.schedule_hint[slot];
     if (c.schedule_hint && !Object.keys(c.schedule_hint).length) delete c.schedule_hint;
+  }
+  for (const rule of w.rules?.world_laws?.access_rules || []) {
+    if (Array.isArray(rule.locations)) rule.locations = rule.locations.filter((l: string) => l !== id);
   }
 }
 

@@ -338,6 +338,8 @@ def _build_char_profile(cid, pack, state, history, dec, chars, user, mode_key, s
         f"- Nhân vật: {cname} ({c_v2['meta'].get('age', '?')} tuổi, {c_v2['meta'].get('gender', '')})",
         f"- Vai trò trong thế giới: {rpformat.fill_placeholders(c_cast.get('role_in_world', ''), user, cname)}",
     ]
+    if (c_cast.get("adaptation_note") or "").strip():
+        prof_lines.append(f"- Thích nghi theo thế giới này: {rpformat.fill_placeholders(c_cast['adaptation_note'], user, cname)}")
     if (c_cast.get("goal") or "").strip():
         goal_hdr = "- Việc nền lúc rảnh: " if compact else (
             "- Việc nền / mối bận tâm lúc rảnh (chỉ nhắc tới khi câu chuyện đang xoay quanh chủ đề này; "
@@ -407,7 +409,7 @@ def v3_window_start(n: int) -> int:
 _REACTION_TEXT = {1: "rất không hài lòng", 2: "không hài lòng", 3: "bình thường", 4: "hài lòng", 5: "rất hài lòng"}
 
 
-def _player_signals(pack, history, speaker, user):
+def _player_signals(pack, history, speaker, user, *, world_first=False):
     """Zone 4: the message the player is quoting, and how they rated recent messages (V4 chat only)."""
     parts = []
     last = history[-1] if history else {}
@@ -420,10 +422,14 @@ def _player_signals(pack, history, speaker, user):
             f"[{user} ĐANG TRẢ LỜI TRÍCH DẪN]\nTin mới nhất của {user} là câu trả lời trực tiếp cho tin {whose}: "
             f"\"{rt.get('excerpt') or ''}\". Đáp đúng vào chỗ đó."
         )
-    rated = [
-        m for m in history[-12:]
-        if m.get("speaker") not in (None, "user") and m.get("reaction") in _REACTION_TEXT and m.get("reaction") != 3
-    ][-4:]
+    rated = (
+        [
+            m for m in history[-12:]
+            if m.get("speaker") not in (None, "user") and m.get("reaction") in _REACTION_TEXT and m.get("reaction") != 3
+        ][-4:]
+        if not world_first
+        else []
+    )
     if rated:
         lines = []
         for m in rated:
@@ -1099,7 +1105,7 @@ def compile_context_4zones(pack, state, history, dec, v3_pack=None, lore4=None):
     z4_threads = v3_pack.get("threads_block", "") if v4 else ""
     z4_owed = v3_pack.get("commitments_block", "") if v4 and sp in chars else ""
     z4_director = v3_pack.get("director_block", "") if isinstance(v3_pack, dict) else ""
-    z4_player = _player_signals(pack, history, sp, user) if isinstance(v3_pack, dict) else ""
+    z4_player = _player_signals(pack, history, sp, user, world_first=bool(v3_pack.get("world_first_mode"))) if isinstance(v3_pack, dict) else ""
     z4_repeat = (
         _repetition_guard(
             history, sp, sp_name, names=[user] + [name_of(pack, c) for c in chars],

@@ -62,6 +62,14 @@ def ensure_v3_state(pack: dict, state: dict | None) -> dict:
             continue
         cid = entry["char_id"]
         ent = entities.setdefault(cid, {})
+        if ent.get("status") == "departed" or ent.get("presence_mode") == "departed":
+            ent["status"] = "departed"
+            ent["presence_mode"] = "departed"
+            ent["location_id"] = None
+            ent.pop("transit", None)
+            ent.pop("at_door", None)
+            ent.setdefault("physical_state", {})
+            continue
         loc = ent.get("location_id") or entry.get("start_location") or default_loc
         if loc not in locations:
             loc = default_loc
@@ -145,6 +153,7 @@ def present_entities_at(pack: dict, state: dict, location_id: str | None) -> lis
         ent = entities.get(cid) if cid else None
         if (
             isinstance(ent, dict)
+            and ent.get("status") != "departed"
             and ent.get("location_id") == location_id
             and not ent.get("transit")
             and not ent.get("at_door")

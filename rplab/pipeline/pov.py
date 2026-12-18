@@ -18,6 +18,7 @@ from typing import Any
 from rplab.domains.constants import MOODS
 from rplab.epistemic import appraisal
 from rplab.epistemic import projection as epistemic
+from rplab.world import baseline
 
 MAX_PEOPLE = 6
 RECENT = 8
@@ -116,6 +117,9 @@ def pov_block(pack: dict, state: dict, history: list[dict], decision: dict, *, s
     mood = ent.get("mood") or "normal"
     if mood != "normal":
         lines.append(f"- Trong lòng đang: {MOODS.get(mood, mood).lower()}.")
+    b_note = baseline.self_note(pack, state, speaker)
+    if b_note:
+        lines.append(f"- {b_note}")
     ap = decision.get("_v3_appraisal")
     if isinstance(ap, dict) and ap.get("id") == speaker:
         lines.extend(appraisal.writer_lines(ap, _name(pack, ap.get("toward"))))

@@ -14,7 +14,7 @@ from rplab.epistemic import projection as epistemic
 from . import request_budget as rb
 from rplab.text import names
 from . import director as scene_director
-from rplab.world import commitments
+from rplab.world import commitments, laws
 
 STAGE1_SYSTEM_PROMPT = (
     "# VAI TRÒ\n"
@@ -27,6 +27,7 @@ STAGE1_SYSTEM_PROMPT = (
     "- user_reply_to (nếu có): tin của nhân vật mà người chơi đang trích dẫn để trả lời. player_feedback: cảm xúc người chơi thả lên các tin gần đây.\n"
     "- active_frame: trạng thái tương tác đang diễn ra (state_id, participants, channel_type).\n"
     "- present_npcs (cùng chỗ với người chơi), absent_npcs (ở nơi khác, kèm location_id), known_locations {id:{name,parent,travel_min}}.\n"
+    "- world_order (nếu có): luật thế giới (world_rules), luật đang hiệu lực lúc này (active_laws) và vi phạm đang mở (open_violations).\n"
     "- candidate_states / candidate_durations / candidate_triggers: danh sách id DUY NHẤT được phép chọn cho các trường tương ứng.\n"
     "- open_commitments: việc đang nợ mà người chơi biết [{id, owner (người phải làm), for (làm cho ai), task, status: 'open' (chưa ghi nhận trả lời) | 'accepted', "
     "since, due?, owner_said? (lời owner nói ngay sau khi được nhờ, khi status còn 'open')}].\n\n"
@@ -209,6 +210,7 @@ def build_stage1_payload(
     candidate_triggers: list[dict] | None = None,
     continuity_questions: dict[str, dict],
     reply_to: dict | None = None,
+    world_first: bool = False,
 ) -> dict[str, Any]:
     """Build compact User-scoped payload (0% hidden NPC secrets)."""
     frame = continuity.get_active_frame(pack, state)
@@ -217,30 +219,40 @@ def build_stage1_payload(
     user_loc = user_ent.get("location_id")
     present = presence.co_located_npcs(pack, state, user_loc)
     chars = pack.get("characters") or {}
+    world_order = laws.summary_for_logic(pack, state)
+    world_laws = laws.get_world_laws(pack)
+    has_roles = bool(world_laws["roles"]) or any(laws.actor_roles(pack, state, eid) for eid in ["user", *chars])
+    user_roles = laws.actor_roles(pack, state, "user") if has_roles else []
+
+    def _npc_row(cid: str, *, include_loc: bool = False) -> dict[str, Any]:
+        row: dict[str, Any] = {
+            "id": cid,
+            "name": ((chars.get(cid) or {}).get("meta") or {}).get("name", cid),
+        }
+        if include_loc:
+            row["location_id"] = ((state.get("entities") or {}).get(cid) or {}).get("location_id")
+        if has_roles and (r := laws.actor_roles(pack, state, cid)):
+            row["roles"] = r
+        return row
+
+    def _is_departed(cid: str) -> bool:
+        ent = ((state.get("entities") or {}).get(cid) or {})
+        return ent.get("status") == "departed" or ent.get("presence_mode") == "departed"
 
     return {
         "user_name": str((pack.get("user") or {}).get("name") or "Người chơi"),
+        **({"user_roles": user_roles} if user_roles else {}),
         "user_location": user_loc,
         "user_sub_zone": user_ent.get("sub_zone", "main_area"),
         "clock": state.get("clock") or {},
         "active_frame": frame,
-        "present_npcs": [
-            {"id": cid, "name": ((chars.get(cid) or {}).get("meta") or {}).get("name", cid)}
-            for cid in present
-        ],
-        "absent_npcs": [
-            {
-                "id": cid,
-                "name": ((chars.get(cid) or {}).get("meta") or {}).get("name", cid),
-                "location_id": ((state.get("entities") or {}).get(cid) or {}).get("location_id"),
-            }
-            for cid in chars
-            if cid not in present
-        ],
+        "present_npcs": [_npc_row(cid) for cid in present if not _is_departed(cid)],
+        "absent_npcs": [_npc_row(cid, include_loc=True) for cid in chars if cid not in present and not _is_departed(cid)],
         "known_locations": {
             lid: {"name": node["name"], "parent": node["parent"], "travel_min": node["travel_min"]}
             for lid, node in list(locations.items())[:24]
         },
+        **({"world_order": world_order} if world_order else {}),
         "candidate_states": [
             {
                 "id": s["id"],
@@ -272,10 +284,10 @@ def build_stage1_payload(
         ],
         # continuity_questions are not sent: their options repeat candidate_* and present_npcs,
         # and the extra choices only made the reasoning model deliberate longer.
-        "player_feedback": player_feedback(pack, history),
+        "player_feedback": [] if world_first else player_feedback(pack, history),
         **({"user_reply_to": reply} if (reply := _reply_to(pack, reply_to)) else {}),
         "recent_user_history": _compact_history(epistemic.project_history(history, ["user"], perspective="user")[-4:]),
-        "open_commitments": commitments.logic_payload(state, history),
+        "open_commitments": commitments.logic_payload(state, history, present_ids=present),
         "user_message": user_text,
         "message_segments": msg_segments.for_payload(msg_segments.split(user_text)),
     }
@@ -468,6 +480,8 @@ def run_stage1(
     reply_to: dict | None = None,
     direct: bool = False,
     script: bool = True,
+    world_first: bool = False,
+    hooks: list[dict] | None = None,
 ) -> dict[str, Any]:
     """Run Stage 1 (User-scoped State Pool RAG + Logic/Decision + Physical Validator).
 
@@ -498,10 +512,14 @@ def run_stage1(
             candidate_triggers=cand_triggers,
             continuity_questions=questions,
             reply_to=reply_to,
+            world_first=world_first,
         )
         system = STAGE1_SYSTEM_PROMPT
         if direct:
-            payload.update(scene_director.payload_extras(pack, st, script=script, scene_loc=camera_location))
+            idle_hint = not names.QUOTED_RE.search(user_text)
+            payload.update(scene_director.payload_extras(
+                pack, st, script=script, scene_loc=camera_location, hooks=hooks, scene_idle=idle_hint,
+            ))
             system = scene_director.system_prompt(STAGE1_SYSTEM_PROMPT, script=script)
         try:
             with rb.role("logic"):
@@ -577,6 +595,41 @@ def run_stage1(
         raw_moves = location_tracker.extract_chat_movements(
             pack, result["state"], user_text, actor_id="user", llm_proposal=proposal if isinstance(proposal, dict) else None,
         )
+    law_blocks: list[dict[str, Any]] = []
+    law_violations: list[dict[str, Any]] = []
+    checked_moves: list[dict] = []
+    for mv in raw_moves:
+        aid = mv.get("actor_id")
+        trans = mv.get("transition")
+        to_loc = mv.get("to_location_id")
+        if aid and to_loc and trans in ("arrive_known", "depart_in_transit", "at_door"):
+            res_law = laws.check_location_access(pack, result["state"], aid, to_loc)
+            if res_law["blocked_by"]:
+                rule = res_law["blocked_by"]
+                law_blocks.append({
+                    "actor_id": aid,
+                    "kind": "location",
+                    "target": to_loc,
+                    "rule_id": rule["id"],
+                    "label": rule["label"],
+                })
+                continue
+            for rule in res_law["violations"]:
+                w_here = presence.present_entities_at(pack, result["state"], to_loc)
+                v_rec = laws.record_violation(
+                    result["state"],
+                    actor_id=aid,
+                    rule=rule,
+                    kind=rule["kind"],
+                    location_id=to_loc,
+                    clock=result["state"].get("clock"),
+                    witnesses=[aid, *w_here],
+                    detail=f"{aid} đi tới {to_loc}",
+                )
+                law_violations.append(v_rec)
+        checked_moves.append(mv)
+    raw_moves = checked_moves
+
     with_user_before = set(presence.co_located_npcs(pack, result["state"]))
     travel_min, applied_moves, move_events = location_tracker.apply_tracked_movements(
         pack, result["state"], raw_moves, clock=result["state"].get("clock"),
@@ -701,6 +754,34 @@ def run_stage1(
 
     for ev in result["events"]:
         ev["clock"] = copy.deepcopy(result["state"]["clock"])
+        if ev.get("delivery_state") == "inner_thought":
+            continue
+        ev_actor = ev.get("actor_id") or "user"
+        ev_loc = ev.get("location_id") or u_loc_now
+        res_ch = laws.check_channel_access(
+            pack, result["state"], ev_actor, ev.get("delivery_state"), ev_loc, clock=result["state"].get("clock"),
+        )
+        if res_ch["blocked_by"]:
+            rule = res_ch["blocked_by"]
+            law_blocks.append({
+                "actor_id": ev_actor,
+                "kind": "channel",
+                "target": ev.get("delivery_state"),
+                "rule_id": rule["id"],
+                "label": rule["label"],
+            })
+        for rule in res_ch["violations"]:
+            v_rec = laws.record_violation(
+                result["state"],
+                actor_id=ev_actor,
+                rule=rule,
+                kind=rule["kind"],
+                location_id=ev_loc,
+                clock=result["state"].get("clock"),
+                witnesses=list(ev.get("witnesses") or [ev_actor]),
+                detail=f"dùng kênh {ev.get('delivery_state')}",
+            )
+            law_violations.append(v_rec)
 
     # Ground optional natural plans into agenda
     plans: list[dict] = []
@@ -733,11 +814,17 @@ def run_stage1(
             "witnesses": list(parent_ev["witnesses"]),
         })
 
+    roles_now = result.get("participant_roles") or []
+    has_direct = any(isinstance(r, dict) and r.get("role") == "direct_addressee" for r in roles_now)
+    user_moved = any(m.get("actor_id") == "user" for m in applied_moves)
+    result["scene_idle"] = bool(not has_direct and not names.QUOTED_RE.search(user_text) and not user_moved)
     result["plans"] = plans
     result["moved_to"] = moved_to
     result["scene_location_id"] = scene_location_id
     result["entity_moves"] = applied_moves
     result["move_events"] = move_events
+    result["law_blocks"] = law_blocks
+    result["law_violations"] = law_violations
     if loc_sensor_meta is not None:
         result["location_sensor"] = loc_sensor_meta
     result["stage1_source"] = source

@@ -21,6 +21,7 @@ from rplab.domains.pronouns import (
 from rplab.domains.living_world import SCHEDULE_SLOTS
 from rplab.domains.spatial import location_breadcrumb, location_tags
 from rplab.domains.time_engine import WEEKDAYS_VI
+from rplab.world import laws
 from .cards import (
     FormatError,
     _auto_keywords,
@@ -371,6 +372,8 @@ def _normalize_world_v2(w, search_dirs=()):
             cast_entry["reciprocate"] = entry.get("reciprocate")
         if isinstance(entry.get("schedule_hint"), dict):
             cast_entry["schedule_hint"] = dict(entry["schedule_hint"])
+        if laws.norm_role_list(entry.get("social_role")):
+            cast_entry["social_role"] = entry["social_role"].strip() if isinstance(entry.get("social_role"), str) else laws.norm_role_list(entry.get("social_role"))
         cast_out.append(cast_entry)
 
     # Chuan hoa locations
@@ -458,6 +461,8 @@ def _normalize_world_v2(w, search_dirs=()):
         "gender": norm_gender(user_raw.get("gender")),
         "persona": str(user_raw.get("persona") or "").strip(),
     }
+    if laws.norm_role_list(user_raw.get("social_role")):
+        user_obj["social_role"] = user_raw["social_role"].strip() if isinstance(user_raw.get("social_role"), str) else laws.norm_role_list(user_raw.get("social_role"))
 
     op_raw = w.get("opening") if isinstance(w.get("opening"), dict) else {}
     opening = {
@@ -493,16 +498,20 @@ def _normalize_world_v2(w, search_dirs=()):
                 d["ref_3rd"] = name_map.get(tgt_id, tgt_id)
 
     rules = w.get("rules") if isinstance(w.get("rules"), dict) else {}
+    norm_laws = laws.normalize_world_laws(rules.get("world_laws"))
+    rules_out = {
+        "writing_style": str(rules.get("writing_style") or "").strip(),
+        "world_rules": list(rules.get("world_rules") or core_w.get("world_rules") or []),
+    }
+    if norm_laws["roles"] or norm_laws["access_rules"]:
+        rules_out["world_laws"] = norm_laws
     meta = w.get("meta") if isinstance(w.get("meta"), dict) else {}
     raw_facts = w.get("initial_facts") if isinstance(w.get("initial_facts"), list) else []
     pack = {
         "format": "world-v2",
         "id": w.get("id") or slug(meta.get("name", "world")),
         "meta": {"name": str(meta.get("name") or "Thế giới").strip(), "genre": str(meta.get("genre") or "").strip()},
-        "rules": {
-            "writing_style": str(rules.get("writing_style") or "").strip(),
-            "world_rules": list(rules.get("world_rules") or core_w.get("world_rules") or []),
-        },
+        "rules": rules_out,
         "user": user_obj,
         "clock": clock,
         "locations": locations,
@@ -577,6 +586,8 @@ def bootstrap_session(pack):
             "entered_turn": 0,
         }
     }
+    if u_roles := laws.norm_role_list((pack.get("user") or {}).get("social_role")):
+        entities["user"]["social_roles"] = u_roles
     for c in pack.get("cast") or []:
         cid = c["char_id"]
         entities[cid] = {
@@ -587,6 +598,8 @@ def bootstrap_session(pack):
             "silence_turns": 0,
             "entered_turn": 0,
         }
+        if c_roles := laws.norm_role_list(c.get("social_role")):
+            entities[cid]["social_roles"] = c_roles
 
     co_located = [c["char_id"] for c in (pack.get("cast") or []) if entities[c["char_id"]]["location_id"] == user_loc]
     ch_type = op.get("channel_type") or "in_person"
@@ -665,6 +678,12 @@ def fill_session(pack, state):
                 "silence_turns": 0,
                 "entered_turn": 0,
             }
+        if isinstance(entities.get(cid), dict) and not entities[cid].get("social_roles"):
+            if c_roles := laws.norm_role_list(c.get("social_role")):
+                entities[cid]["social_roles"] = c_roles
+    if isinstance(entities.get("user"), dict) and not entities["user"].get("social_roles"):
+        if u_roles := laws.norm_role_list((pack.get("user") or {}).get("social_role")):
+            entities["user"]["social_roles"] = u_roles
     s["entities"] = entities
     rel = copy.deepcopy(s.get("relationships") or {})
     if not isinstance(rel, dict):

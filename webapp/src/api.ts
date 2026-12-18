@@ -228,6 +228,28 @@ export const api = {
   /** Change only the avatars inside an existing session's world. */
   setSessionAvatars: (sessionId: string, avatars: Record<string, string | null>) =>
     post('/v4/session/avatars', { session_id: sessionId, avatars }).then(r => json<{ ok: boolean; pack: Pack }>(r)),
+  sessionNpcAdapt: (body: {
+    session_id: string;
+    card_id?: string;
+    char_card?: Record<string, any>;
+    preferred_location?: string;
+    preferred_role?: string;
+    hint?: string;
+    use_llm?: boolean;
+  }) => post('/v4/session/npc/adapt', body).then(r => json<{ card: Record<string, any>; adaptation: Record<string, any>; cost: number }>(r)),
+  sessionNpcAdd: (body: {
+    session_id: string;
+    simulation_revision: number;
+    char_card: Record<string, any>;
+    adaptation: Record<string, any>;
+  }) => post('/v4/session/npc/add', body).then(r => json<{ ok: boolean; pack: Pack; state: SimState; info: Record<string, any> }>(r)),
+  sessionNpcRemove: (body: {
+    session_id: string;
+    simulation_revision: number;
+    char_id: string;
+    mode?: 'depart' | 'purge';
+    reason?: string;
+  }) => post('/v4/session/npc/remove', body).then(r => json<{ ok: boolean; pack: Pack; state: SimState; info: Record<string, any> }>(r)),
   bootstrapRelations: (pack: unknown, options: Record<string, unknown>) =>
     post('/api/group/bootstrap', { pack, force_refresh: true, use_llm: true, options }).then(r => json<{ state?: SimState; cost?: number }>(r)),
 

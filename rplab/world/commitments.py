@@ -122,11 +122,17 @@ def owner_answer(item: dict, history: list[dict]) -> str:
     return text[:ANSWER_CHARS].rstrip() + ("…" if len(text) > ANSWER_CHARS else "")
 
 
-def logic_payload(state: dict, history: list[dict] | None = None) -> list[dict]:
-    """The open commitments the player knows of, for Logic and the director (``open_commitments``)."""
+def logic_payload(
+    state: dict,
+    history: list[dict] | None = None,
+    *,
+    present_ids: list[str] | set[str] | None = None,
+) -> list[dict]:
+    """Open commitments the player knows of (or owed by a present NPC), for Logic and the director."""
+    pset = set(present_ids or ())
     out = []
     for c in open_items(state):
-        if not knows(c, "user"):
+        if not knows(c, "user") and not (pset and c.get("owner") in pset and knows(c, c["owner"])):
             continue
         said = owner_answer(c, history or [])
         out.append({
@@ -156,7 +162,7 @@ def _new(state: dict, pack: dict, op: dict, *, user_text: str, events: list[dict
     if owner != "user" and owner not in chars:
         dropped.append(f"việc mới: người làm lạ '{raw_owner}'")
         return None
-    if (requester != "user" and requester not in chars) or requester == owner or "user" not in (owner, requester):
+    if (requester != "user" and requester not in chars) or requester == owner:
         dropped.append(f"việc mới: người nhờ không hợp lệ '{raw_req if raw_req is not None else requester}'")
         return None
     if len(task) < 4:
@@ -174,6 +180,8 @@ def _new(state: dict, pack: dict, op: dict, *, user_text: str, events: list[dict
     if owner != "user" and owner not in witnesses:
         dropped.append(f"việc mới cho {owner}: {owner} không nghe được lời nhờ")
         return None
+    if "user" in (owner, requester) and "user" not in witnesses:
+        witnesses = ["user", *witnesses]
     due = None
     hours = op.get("due_hours")
     if isinstance(hours, (int, float)) and not isinstance(hours, bool) and 0 < float(hours) <= 720:
@@ -183,7 +191,47 @@ def _new(state: dict, pack: dict, op: dict, *, user_text: str, events: list[dict
     item = {
         "id": _next_id(state), "owner": owner, "requester": requester, "task": task, "status": "open",
         "quote": quote[:200], "turn_id": turn_id, "clock": copy.deepcopy(clock or {}), "due_clock": due,
-        "witnesses": list(dict.fromkeys(["user", *witnesses])),
+        "witnesses": list(dict.fromkeys(witnesses)),
+    }
+    state.setdefault("commitments", []).append(item)
+    return item
+
+
+def add_npc_commitment(
+    state: dict,
+    pack: dict,
+    *,
+    owner: str,
+    requester: str,
+    task: str,
+    witnesses: list[str],
+    turn_id: Any = 0,
+    clock: dict | None = None,
+    due_clock: dict | None = None,
+) -> dict | None:
+    """Create a witnessed commitment between two characters (or with 'user')."""
+    chars = _chars(pack)
+    if (owner != "user" and owner not in chars) or (requester != "user" and requester not in chars) or owner == requester:
+        return None
+    clean_task = " ".join(str(task or "").split())[:TASK_MAX].strip(_STRIP)
+    if len(clean_task) < 4:
+        return None
+    norm_task = _norm(clean_task)
+    for c in open_items(state):
+        if c["owner"] == owner and (norm_task in _norm(c["task"]) or _norm(c["task"]) in norm_task):
+            return None
+    wits = list(dict.fromkeys([w for w in witnesses if isinstance(w, str) and w] + [owner, requester]))
+    item = {
+        "id": _next_id(state),
+        "owner": owner,
+        "requester": requester,
+        "task": clean_task,
+        "status": "open",
+        "quote": "",
+        "turn_id": turn_id,
+        "clock": copy.deepcopy(clock or state.get("clock") or {}),
+        "due_clock": copy.deepcopy(due_clock) if isinstance(due_clock, dict) else None,
+        "witnesses": wits,
     }
     state.setdefault("commitments", []).append(item)
     return item

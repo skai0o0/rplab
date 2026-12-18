@@ -40,6 +40,7 @@ export function withDefaults(s: S): S {
     use_logic_llm: s.use_logic_llm !== false,
     use_director: s.use_director !== false,
     director_script: s.director_script !== false,
+    world_first_mode: Boolean(s.world_first_mode),
     embed_model: s.embed_model || 'qwen/qwen3-embedding-8b',
   };
 }
@@ -210,6 +211,10 @@ export function ModelSettings({ onSaved }: { onSaved: (settings: S) => void }) {
       <label className="ed-check">
         <input type="checkbox" checked={form.director_script} disabled={!form.use_logic_llm || !form.use_director} onChange={e => set('director_script')(e.target.checked)} />
         Sinh kịch bản: một lượt có nhiều nhịp nối nhau (gọi điện, chuyển cảnh, một người nói nhiều lần). Tắt thì engine tự chọn ai đáp như cũ, Logic nhanh và rẻ hơn
+      </label>
+      <label className="ed-check">
+        <input type="checkbox" checked={Boolean(form.world_first_mode)} onChange={e => set('world_first_mode')(e.target.checked)} />
+        Ưu tiên trật tự thế giới (World-First): tắt bẻ hướng theo đánh giá 1–5 sao để thế giới vận hành khách quan theo luật
       </label>
       <Select label="Nhà cung cấp" value={exProv} options={PROVIDERS} onChange={v => { set('extract_provider')(v); set('extract_model')(LOGIC_PRESETS[v]?.[0] || ''); }} />
       {exProv === 'custom' && (

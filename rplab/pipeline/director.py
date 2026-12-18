@@ -42,10 +42,10 @@ import re
 import uuid
 from typing import Any
 
-from rplab.domains import location_tracker, pools, presence, spatial
+from rplab.domains import hooks as hooks_lib, location_tracker, pools, presence, spatial
 from rplab.epistemic import continuity, memory
 from rplab.text.names import QUOTED_RE as _QUOTED_RE, find_names as _find_names
-from rplab.world import commitments
+from rplab.world import commitments, laws
 
 NARRATOR = "nguoi_dan_truyen"
 _WS_RE = re.compile(r"\s+")
@@ -84,6 +84,7 @@ _STEP_TYPE = (
     "  then_go: LocId | null;  // xong bước thì đi đâu (null = ở lại)\n"
     "  with: CharId[];         // ai đi cùng khi then_go (phải đang ở 'location')\n"
     "  commitment: string | null;  // id trong open_commitments, chỉ cho action_type 'work_on'\n"
+    "  hook?: string | null;       // id trong hooks nếu bước này dùng mầm chuyện engine gợi ý\n"
     "}\n"
     "// action_type: reply = đáp người vừa nói/gọi; relay_order = chuyển lời/lệnh cho người khác; call_someone = liên lạc ai đó;\n"
     "// summon = gọi người tới/ra; react = phản ứng với điều vừa xảy ra; escort = dẫn người đi (then_go + with);\n"
@@ -117,6 +118,11 @@ _SCRIPT_RULES = (
     "Người chơi hỏi tới hay nhắc việc (kể cả nói trống 'vụ lúc nãy', 'việc mình nhờ') → bước ĐẦU TIÊN là 'work_on' của owner. "
     "Owner đang rảnh ở đúng chỗ làm được và cảnh đang chùng → cũng có thể cho bước 'work_on'. Việc cần đi chỗ khác thì đặt "
     "'location' là nơi làm. Đừng cho bước nào khác nói như thể việc đã xong. Owner là người chơi → không có bước work_on.\n"
+    "D8 luật thế giới (world_order): mọi bước và world_events phải tuân theo world_rules và active_laws. "
+    "Không xếp bước cho nhân vật vào nơi bị khóa/cấm hoặc dùng kênh bị cấm. Nếu có open_violations hoặc ai đó vừa phạm luật, "
+    "người giữ trật tự (enforcers) có mặt hoặc nhận được tin phải phản ứng theo luật thay vì bỏ qua.\n"
+    "D9 móc chuyện (hooks): hooks là mầm tình huống engine đã kiểm nhận thức (lệch nền, quan hệ căng, mục tiêu riêng, lịch sắp tới, vi phạm luật). "
+    "Dùng khi hợp cảnh (đặt hook=id, tối đa 1 bước/lượt, đặt sau bước đáp trực tiếp); nếu không hợp thì bỏ qua.\n"
 )
 _WORLD_RULE = (
     "D6 world_events: chỉ khi do điều vừa xảy ra hoặc đã có sẵn (mood, quan hệ, open_plans, giờ giấc); không lý do rõ → []. "
@@ -201,6 +207,11 @@ def _loc_of(state: dict, cid: str) -> str | None:
     return ((state.get("entities") or {}).get(cid) or {}).get("location_id")
 
 
+def _is_departed(state: dict, cid: str) -> bool:
+    ent = (state.get("entities") or {}).get(cid) or {}
+    return ent.get("status") == "departed" or ent.get("presence_mode") == "departed"
+
+
 def _muted(state: dict) -> set[str]:
     return {c for c in (state.get("director_muted") or []) if isinstance(c, str)}
 
@@ -244,8 +255,10 @@ def notable_bonds(pack: dict, state: dict, scene_loc: str | None = None, *, limi
     here = set(presence.co_located_npcs(pack, state, scene_loc or _loc_of(state, "user")))
     rows = []
     for a in _chars(pack):
+        if _is_departed(state, a):
+            continue
         for b, edge in (edges.get(a) or {}).items():
-            if b == a or b == "user" or b not in _chars(pack) or not isinstance(edge, dict) or a not in here:
+            if b == a or b == "user" or b not in _chars(pack) or not isinstance(edge, dict) or a not in here or _is_departed(state, b):
                 continue
             weight = _notable(edge)
             if weight < 0:
@@ -258,7 +271,15 @@ def notable_bonds(pack: dict, state: dict, scene_loc: str | None = None, *, limi
     return [r for _, _, r in rows[:limit]]
 
 
-def payload_extras(pack: dict, state: dict, *, script: bool = True, scene_loc: str | None = None) -> dict[str, Any]:
+def payload_extras(
+    pack: dict,
+    state: dict,
+    *,
+    script: bool = True,
+    scene_loc: str | None = None,
+    hooks: list[dict] | None = None,
+    scene_idle: bool = False,
+) -> dict[str, Any]:
     """Extra Logic payload for directing: where everyone is, public traits, mood, bonds, plans.
 
     Only what the player-scoped Logic may see: card one-liners (no secrets), the player's own plans,
@@ -269,6 +290,8 @@ def payload_extras(pack: dict, state: dict, *, script: bool = True, scene_loc: s
     muted = _muted(state)
     cast_state: dict[str, dict] = {}
     for cid, card in _chars(pack).items():
+        if _is_departed(state, cid):
+            continue
         ent = entities.get(cid) or {}
         rel = (edges.get(cid) or {}).get("user") or {}
         cast_state[cid] = {
@@ -278,6 +301,7 @@ def payload_extras(pack: dict, state: dict, *, script: bool = True, scene_loc: s
             "rel_to_user": {a: int(rel.get(a, 50)) for a in pools.PSYCHOLOGY_AXES},
             "silent_turns": int(ent.get("silence_turns") or 0),
             "muted": cid in muted,
+            **({"roles": r} if (r := laws.actor_roles(pack, state, cid)) else {}),
             **({"doing": d} if (d := (((state.get("offscreen") or {}).get("doing") or {}).get(cid) or {}).get("text")) else {}),
         }
     plans = []
@@ -295,6 +319,11 @@ def payload_extras(pack: dict, state: dict, *, script: bool = True, scene_loc: s
     scenes = live_side_scenes(state)
     if scenes:
         out["side_scenes"] = [{"people": s["participants"], "location_id": s["location_id"]} for s in scenes]
+    hook_rows = hooks_lib.payload_view(hooks)
+    if hook_rows:
+        out["hooks"] = hook_rows
+    if scene_idle:
+        out["scene_idle"] = True
     if script:
         out["max_steps"] = pools.DIRECTOR_MAX_BEATS
     return out
@@ -303,7 +332,7 @@ def payload_extras(pack: dict, state: dict, *, script: bool = True, scene_loc: s
 # --------------------------------------------------------------------------- parse
 
 
-def parse(raw: Any, pack: dict, state: dict, stage1: dict) -> dict | None:
+def parse(raw: Any, pack: dict, state: dict, stage1: dict, *, hooks: list[dict] | None = None) -> dict | None:
     """Check the model's ``direction`` for shape and ids. ``None`` when there is none.
 
     Causality (who knows what, who is where) is checked later by ``cast_script``, once the world
@@ -396,6 +425,8 @@ def parse(raw: Any, pack: dict, state: dict, stage1: dict) -> dict | None:
         seen.add((kind, actor))
 
     steps: list[dict] = []
+    hook_by_id = {h["id"]: h for h in (hooks or []) if isinstance(h, dict) and h.get("id")}
+    hook_used = False
     raw_steps_val = raw.get("steps")
     raw_steps = [s for s in (raw_steps_val if isinstance(raw_steps_val, list) else []) if isinstance(s, dict)]
     raw_steps.sort(key=lambda s: s.get("step_id") if isinstance(s.get("step_id"), (int, float)) else 1e9)
@@ -429,6 +460,15 @@ def parse(raw: Any, pack: dict, state: dict, stage1: dict) -> dict | None:
         via = _str_id(item.get("via"))
         mode = _str_id(item.get("mode"))
         go_valid = go if go and go in locations else None
+        raw_hook = _str_id(item.get("hook"))
+        hook_meta: dict[str, Any] = {}
+        if raw_hook:
+            h_obj = hook_by_id.get(raw_hook)
+            if not h_obj or h_obj.get("actor") != actor or hook_used:
+                dropped.append(f"bước {actor}: hook '{raw_hook}' không hợp lệ hoặc trùng lượt")
+            else:
+                hook_used = True
+                hook_meta = {"hook": h_obj["id"], "hook_fact": h_obj["fact"], "hook_key": h_obj.get("key")}
         steps.append({
             "actor": actor,
             "location": loc if loc and loc in locations else _loc_of(state, actor),
@@ -439,6 +479,7 @@ def parse(raw: Any, pack: dict, state: dict, stage1: dict) -> dict | None:
             "then_go": go_valid,
             "with": [c for c in dict.fromkeys(_ids(item.get("with"))) if c in chars and c != actor] if go_valid else [],
             **({"commitment": owed["id"], "task": owed["task"]} if owed else {}),
+            **hook_meta,
         })
 
     for ev in [w for w in world if w["kind"] == "bond"]:
@@ -537,6 +578,19 @@ def apply_world(pack: dict, state: dict, plan: dict, stage1: dict) -> dict:
             dest = scene_loc if kind == "arrive" else w.get("to")
             if kind == "arrive" and (not dest or dest not in locations):
                 continue
+            if dest:
+                res_law = laws.check_location_access(pack, state, actor, dest, clock=clock)
+                if res_law["blocked_by"]:
+                    plan.setdefault("dropped", []).append(
+                        f"world: {kind} {actor} → {dest} bị luật '{res_law['blocked_by']['label']}' chặn"
+                    )
+                    continue
+                for rule in res_law["violations"]:
+                    w_here = presence.present_entities_at(pack, state, dest)
+                    laws.record_violation(
+                        state, actor_id=actor, rule=rule, kind=rule["kind"], location_id=dest,
+                        clock=clock, witnesses=[actor, *w_here], detail=f"world {kind} → {dest}",
+                    )
             own = last_step.get(actor)
             if own and not own.get("then_go") and own["location"] != dest and dest:
                 own["then_go"] = dest
@@ -685,6 +739,8 @@ def cast_script(pack: dict, state: dict, reaction: dict, plan: dict, stage1: dic
         why = None
         if actor in muted and actor != force:
             why = "bị /mute"
+        elif _is_departed(state, actor):
+            why = "đã rời khỏi thế giới"
         elif actor not in knows:
             why = "chưa nhận được tin"
         elif loc not in locations:
@@ -693,15 +749,25 @@ def cast_script(pack: dict, state: dict, reaction: dict, plan: dict, stage1: dic
             why = "đang trên đường"
         elif far(pos.get(actor), loc):
             why = f"còn xa {_loc_name(state, loc)}, chưa tới kịp"
+        elif pos.get(actor) != loc:
+            res_loc = laws.check_location_access(pack, state, actor, loc)
+            if res_loc["blocked_by"]:
+                why = f"bị luật '{res_loc['blocked_by']['label']}' chặn"
         if why is None and s["via"] in FACE:
             away = {pos.get(t) for t in s["targets"] if pos.get(t) != loc}
             if len(away) == 1 and None not in away and not far(pos.get(actor), next(iter(away))):
-                # Face to face with someone a few steps away (in the cell, not the corridor): walk there.
-                loc = next(iter(away))
-                s = {**s, "location": loc}
+                cand_loc = next(iter(away))
+                if not laws.check_location_access(pack, state, actor, cand_loc)["blocked_by"]:
+                    # Face to face with someone a few steps away (in the cell, not the corridor): walk there.
+                    loc = cand_loc
+                    s = {**s, "location": loc}
             here = {c for c, at in pos.items() if at == loc}
             if any(t not in here for t in s["targets"]):
                 s = {**s, "targets": [t for t in s["targets"] if t in here]}
+        if why is None and s["via"] in ("call", "text"):
+            res_ch = laws.check_channel_access(pack, state, actor, laws.via_to_delivery(s["via"]), loc)
+            if res_ch["blocked_by"]:
+                why = f"kênh bị cấm theo luật '{res_ch['blocked_by']['label']}'"
         if why is None and s["via"] not in FACE and not s["targets"]:
             why = "gọi/nhắn mà không có người nhận"
         if why is None and s["via"] == "aside" and not s["targets"]:
@@ -715,12 +781,24 @@ def cast_script(pack: dict, state: dict, reaction: dict, plan: dict, stage1: dic
         else:
             knows |= {t for t in s["targets"] if t in chars}
         if s.get("then_go"):
-            s = {**s, "with": [c for c in s.get("with") or [] if pos.get(c) == loc and c not in in_transit]}
-            gone = far(loc, s["then_go"])
-            for c in [actor, *s["with"]]:
-                pos[c] = s["then_go"]
-                if gone:
-                    in_transit.add(c)
+            res_go = laws.check_location_access(pack, state, actor, s["then_go"])
+            if res_go["blocked_by"]:
+                plan.setdefault("dropped", []).append(
+                    f"bước {len(kept) + 1}: {actor} then_go {s['then_go']}: bị luật '{res_go['blocked_by']['label']}' chặn"
+                )
+                s = {**s, "then_go": None, "with": []}
+            else:
+                kept_with = [
+                    c for c in s.get("with") or []
+                    if pos.get(c) == loc and c not in in_transit
+                    and not laws.check_location_access(pack, state, c, s["then_go"])["blocked_by"]
+                ]
+                s = {**s, "with": kept_with}
+                gone = far(loc, s["then_go"])
+                for c in [actor, *s["with"]]:
+                    pos[c] = s["then_go"]
+                    if gone:
+                        in_transit.add(c)
         kept.append(s)
     for i, s in enumerate(kept):
         s["step_id"] = i + 1
@@ -954,7 +1032,7 @@ def step_events(pack: dict, state: dict, speaker: str, text: str, step: dict | N
 
 def writer_note(
     pack: dict, state: dict, speaker: str | None, step: dict | None, happenings: list[dict] | None = None,
-    *, after: str | None = None,
+    *, after: str | None = None, law_blocks: list[dict] | None = None,
 ) -> str:
     """What the writer needs to stage the step: where, which channel, the mechanical task, where to
     go after. Never an attitude: agreeing or refusing, and how, stays with the character.
@@ -963,6 +1041,18 @@ def writer_note(
     its own, so the second speaker of a chain used to get the first one's task again ("đáp lại Nem")
     and either answered the player's line a second time or echoed what was just said."""
     lines: list[str] = []
+    for blk in law_blocks or []:
+        if not isinstance(blk, dict):
+            continue
+        lbl = str(blk.get("label") or blk.get("rule_id") or "luật thế giới")
+        if blk.get("kind") == "channel":
+            lines.append(
+                f"Luật thế giới đang chặn kênh liên lạc ({lbl}): không thể gọi/nhắn tin lúc này, phản ứng theo thực tế bị chặn"
+            )
+        elif blk.get("kind") == "location":
+            lines.append(
+                f"Luật thế giới đang chặn lối vào {_loc_name(state, blk.get('target'))} ({lbl}): không qua được"
+            )
     for ev in happenings or []:
         if speaker in (ev.get("witnesses") or []):
             lines.append(f"Vừa xảy ra quanh đó: {str(ev.get('text') or '').strip('*')}")
@@ -983,6 +1073,8 @@ def writer_note(
         task = task.replace("{G}", _loc_name(state, step.get("then_go")) or "nơi khác")
         task = task.replace("{K}", str(step.get("task") or "việc được nhờ"))
         lines.append(f"Việc của nhịp này: {who} {task}.")
+        if step.get("hook_fact"):
+            lines.append(f"Bối cảnh thúc đẩy nhịp này: {step['hook_fact']}")
         if step.get("mode") == "act":
             lines.append("Nhịp này chỉ hành động, không nói thành lời: không có câu thoại nào trong ngoặc kép.")
         if step.get("then_go") and step.get("action_type") not in ("escort", "depart"):

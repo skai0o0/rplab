@@ -8,6 +8,7 @@ report them in ``v3_meta["causality"]`` so they show up in X-Ray instead of sile
 from __future__ import annotations
 
 from rplab.epistemic import scenes
+from rplab.world import laws
 
 
 def check_state(pack: dict, state: dict, *, clock_before: dict | None = None) -> list[dict]:
@@ -29,7 +30,7 @@ def check_state(pack: dict, state: dict, *, clock_before: dict | None = None) ->
                 issues.append({"rule": "transit_to_unknown_place", "detail": f"{eid} → {dest}"})
         elif loc and loc not in locations:
             issues.append({"rule": "unknown_location", "detail": f"{eid} @ {loc}"})
-        elif not loc and eid in chars and ent.get("presence_mode") not in ("occupied_away", "in_transit"):
+        elif not loc and eid in chars and ent.get("status") != "departed" and ent.get("presence_mode") not in ("occupied_away", "in_transit", "departed"):
             issues.append({"rule": "nowhere", "detail": eid})
 
     # Time only moves forward within a turn.
@@ -48,4 +49,11 @@ def check_state(pack: dict, state: dict, *, clock_before: dict | None = None) ->
             issues.append({"rule": "memory_unknown_holder", "detail": f"{fact.get('id')}: {', '.join(unknown)}"})
         if fact.get("clock") and now and (scenes.clock_diff_minutes(fact["clock"], now) or 0) < 0:
             issues.append({"rule": "memory_from_future", "detail": str(fact.get("id"))})
+
+    for hit in laws.audit_positions(pack, state):
+        if hit["enforcement"] == "block":
+            issues.append({
+                "rule": "law_location_blocked",
+                "detail": f"{hit['actor_id']} @ {hit['location_id']} ({hit['rule']['label']})",
+            })
     return issues

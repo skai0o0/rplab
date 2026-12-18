@@ -86,7 +86,9 @@ def compile_turn(pack, state, history, decision, lorebooks, options, *, session_
         query_vec=decision.get("_v3_query_vec"),
         exclude_turn_ids=window_tids,
     )
-    v3_sections["writer_style"] = str(options.get("writer_style") or "neutral")
+    opts = options or {}
+    v3_sections["writer_style"] = str(opts.get("writer_style") or "neutral")
+    v3_sections["world_first_mode"] = bool(opts.get("world_first_mode", False))
     books = [b for b in (lorebooks or []) if isinstance(b, dict) and b.get("format") == lore4.FORMAT]
     lore4_entries, entries, tokens = [], [], 0
     if books:

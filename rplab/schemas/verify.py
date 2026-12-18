@@ -14,6 +14,7 @@ from rplab.domains.pools import BARRIER_POOL
 from rplab.epistemic import lorebook
 from rplab.schemas.cards import FormatError, slug, validate_char_v2
 from rplab.schemas.world import bootstrap_session, load_world
+from rplab.world import laws
 
 ID_RE = re.compile(r"^[a-z0-9_]+$")
 CHANNELS = ("in_person", "dm_text", "group_text")
@@ -361,6 +362,53 @@ def verify_world(w: dict) -> dict[str, Any]:
             field="rules.writing_style",
         )
 
+    raw_laws = rules.get("world_laws")
+    defined_roles: set[str] = set()
+    if raw_laws is not None:
+        if not isinstance(raw_laws, dict):
+            col.err("world_laws_type", "rules.world_laws phải là object JSON.", at="general", field="rules.world_laws")
+        else:
+            raw_roles = raw_laws.get("roles")
+            if isinstance(raw_roles, dict):
+                defined_roles = {str(k).strip().lower() for k in raw_roles if str(k).strip()}
+            raw_access = raw_laws.get("access_rules")
+            if raw_access is not None and not isinstance(raw_access, list):
+                col.err("world_laws_access_type", "rules.world_laws.access_rules phải là danh sách.", at="general", field="rules.world_laws")
+            for r_idx, r_item in enumerate(raw_access if isinstance(raw_access, list) else []):
+                if not isinstance(r_item, dict):
+                    col.err("world_law_not_object", f"world_laws.access_rules[{r_idx}] phải là object.", at="general")
+                    continue
+                r_lbl = str(r_item.get("label") or r_item.get("id") or f"#{r_idx + 1}")
+                kind = r_item.get("kind")
+                if kind not in laws.VALID_KINDS:
+                    col.err("world_law_kind", f"Luật '{r_lbl}': kind phải là {', '.join(laws.VALID_KINDS)}.", at="general")
+                enf = r_item.get("enforcement") or "block"
+                if enf not in laws.VALID_ENFORCEMENTS:
+                    col.err("world_law_enforcement", f"Luật '{r_lbl}': enforcement phải là block hoặc violation.", at="general")
+                hrs = r_item.get("hours")
+                if hrs is not None:
+                    ok_hrs = (
+                        isinstance(hrs, (list, tuple)) and len(hrs) == 2
+                        and all(isinstance(h, int) and not isinstance(h, bool) and 0 <= h <= 24 for h in hrs)
+                    )
+                    if not ok_hrs:
+                        col.err("world_law_hours", f"Luật '{r_lbl}': hours phải là [giờ_bắt_đầu, giờ_kết_thúc] (0–24).", at="general")
+                r_locs = r_item.get("locations")
+                for lid_ref in (r_locs if isinstance(r_locs, list) else []):
+                    if not isinstance(lid_ref, str) or lid_ref not in locs:
+                        col.err("world_law_loc_missing", f"Luật '{r_lbl}': địa điểm '{lid_ref}' không tồn tại.", at="general")
+                if defined_roles:
+                    for field_r in ("allow_roles", "deny_roles", "enforcers"):
+                        for role_ref in laws.norm_role_list(r_item.get(field_r)):
+                            if role_ref not in defined_roles:
+                                col.warn("world_law_unknown_role", f"Luật '{r_lbl}' ({field_r}): vai '{role_ref}' chưa khai báo trong world_laws.roles.", at="general")
+
+    if defined_roles:
+        user_obj = w.get("user") if isinstance(w.get("user"), dict) else {}
+        for u_role in laws.norm_role_list(user_obj.get("social_role")):
+            if u_role not in defined_roles:
+                col.warn("user_unknown_role", f"user.social_role: vai '{u_role}' chưa khai báo trong world_laws.roles.", at="general")
+
     if not locs:
         col.err("world_no_locations", "Chưa có địa điểm nào.", at="places")
     if len(locs) > 20:
@@ -473,6 +521,10 @@ def verify_world(w: dict) -> dict[str, Any]:
                 col.err("secret_missing_known_by", f"cast.{cid}.secrets[{s.get('id')}]: thiếu known_by", at=at, field="secrets")
             if not s.get("reveal_when"):
                 col.warn("secret_missing_reveal_when", f"cast.{cid}.secrets[{s.get('id')}]: thiếu reveal_when", at=at, field="secrets")
+        if defined_roles:
+            for c_role in laws.norm_role_list(c.get("social_role")):
+                if c_role not in defined_roles:
+                    col.warn("cast_unknown_role", f"cast.{cid}.social_role: vai '{c_role}' chưa khai báo trong world_laws.roles.", at=at, field="social_role")
 
     allowed = people | {"user", "all"}
     rel = w.get("relationships") if isinstance(w.get("relationships"), dict) else {}

@@ -1,12 +1,12 @@
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useRef, useState } from 'react';
-import { api } from '../api';
+import { api, type LibraryItemMeta } from '../api';
 import { loadImage } from '../avatar';
 import { CropSheet } from '../editor/AvatarPicker';
 import type { Pack, SimState } from '../types';
 import { castIds, formatClock, formatDate, nameOf, placeName, presentHere, userLocation } from '../world';
 import { Avatar } from './Bubbles';
-import { IconTrash, IconUpload } from './Icons';
+import { IconPlus, IconTrash, IconUpload, IconWand } from './Icons';
 
 /**
  * A character's picture in the dashboard: click (or drop an image on it) to upload and crop a new one.
@@ -109,16 +109,108 @@ function Meter({ label, value, tone }: { label: string; value: number; tone?: 'w
 }
 
 /** Live stats of every character in the session: where, mood, doing what, how they see the player. */
-export function CastDashboard({ pack, state, sessionId, onPack }: {
-  pack: Pack | null; state: SimState | null; sessionId?: string; onPack?: (p: Pack) => void;
+export function CastDashboard({ pack, state, sessionId, onPack, onState }: {
+  pack: Pack | null; state: SimState | null; sessionId?: string;
+  onPack?: (p: Pack) => void;
+  onState?: (s: SimState) => void;
 }) {
+  const [addOpen, setAddOpen] = useState(false);
+  const [libChars, setLibChars] = useState<LibraryItemMeta[]>([]);
+  const [selCardId, setSelCardId] = useState('');
+  const [prefLoc, setPrefLoc] = useState('');
+  const [prefRole, setPrefRole] = useState('');
+  const [hint, setHint] = useState('');
+  const [adaptBusy, setAdaptBusy] = useState(false);
+  const [adaptPreview, setAdaptPreview] = useState<{ card: Record<string, any>; adaptation: Record<string, any>; cost: number } | null>(null);
+  const [castErr, setCastErr] = useState('');
+  const [removingId, setRemovingId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!addOpen || libChars.length) return;
+    api.libraryList('char').then(items => {
+      setLibChars(items);
+      if (items[0] && !selCardId) setSelCardId(items[0].id);
+    }).catch(e => setCastErr((e as Error).message));
+  }, [addOpen, libChars.length, selCardId]);
+
   if (!pack || !state) return <p className="muted cd-empty">Chọn một phiên để xem nhân vật.</p>;
   const st = state as any;
+  const allCast = castIds(pack);
+  const activeIds = allCast.filter(id => st.entities?.[id]?.status !== 'departed' && st.entities?.[id]?.presence_mode !== 'departed');
+  const departedIds = allCast.filter(id => st.entities?.[id]?.status === 'departed' || st.entities?.[id]?.presence_mode === 'departed');
   const here = new Set(presentHere(pack, state));
-  const ids = castIds(pack).sort((a, b) => Number(here.has(b)) - Number(here.has(a)));
+  const ids = activeIds.sort((a, b) => Number(here.has(b)) - Number(here.has(a)));
   const edges = st.relationships?.edges || (pack as any).relationships?.edges || {};
   const tension = Math.max(0, Math.min(4, Number(st.tension ?? 1) || 0));
   const vibe = st.scene_vibe ? VIBE[st.scene_vibe] || st.scene_vibe : '';
+  const canMutate = !!(sessionId && onPack && onState);
+  const locs = Object.entries((st.locations || (pack as any).locations || {}) as Record<string, any>);
+  const roles = Object.entries(((pack as any).rules?.world_laws?.roles || {}) as Record<string, any>);
+
+  const runAdapt = async (useLlm: boolean) => {
+    if (!sessionId || !selCardId) return;
+    setAdaptBusy(true);
+    setCastErr('');
+    try {
+      const res = await api.sessionNpcAdapt({
+        session_id: sessionId,
+        card_id: selCardId,
+        preferred_location: prefLoc || undefined,
+        preferred_role: prefRole || undefined,
+        hint: hint.trim() || undefined,
+        use_llm: useLlm,
+      });
+      setAdaptPreview(res);
+    } catch (e) {
+      setCastErr((e as Error).message);
+    } finally {
+      setAdaptBusy(false);
+    }
+  };
+
+  const confirmAdd = async () => {
+    if (!sessionId || !adaptPreview || !onPack || !onState) return;
+    setAdaptBusy(true);
+    setCastErr('');
+    try {
+      const res = await api.sessionNpcAdd({
+        session_id: sessionId,
+        simulation_revision: Number(st.simulation_revision || 0),
+        char_card: adaptPreview.card,
+        adaptation: adaptPreview.adaptation,
+      });
+      onPack(res.pack);
+      onState(res.state);
+      setAdaptPreview(null);
+      setAddOpen(false);
+      setHint('');
+    } catch (e) {
+      setCastErr((e as Error).message);
+    } finally {
+      setAdaptBusy(false);
+    }
+  };
+
+  const removeNpc = async (cid: string, mode: 'depart' | 'purge') => {
+    if (!sessionId || !onPack || !onState) return;
+    setAdaptBusy(true);
+    setCastErr('');
+    try {
+      const res = await api.sessionNpcRemove({
+        session_id: sessionId,
+        simulation_revision: Number(st.simulation_revision || 0),
+        char_id: cid,
+        mode,
+      });
+      onPack(res.pack);
+      onState(res.state);
+      setRemovingId(null);
+    } catch (e) {
+      setCastErr((e as Error).message);
+    } finally {
+      setAdaptBusy(false);
+    }
+  };
 
   return (
     <div className="cd">
@@ -129,7 +221,93 @@ export function CastDashboard({ pack, state, sessionId, onPack }: {
           <span className="muted">Độ căng</span>
           {[0, 1, 2, 3].map(i => <i key={i} className={i < tension ? 'on' : ''} />)}
         </div>
+        {canMutate && (
+          <div className="row-actions" style={{ marginTop: 8 }}>
+            <button type="button" onClick={() => { setAddOpen(v => !v); setCastErr(''); }}>
+              <IconPlus size={14} /> {addOpen ? 'Đóng thêm nhân vật' : 'Thêm nhân vật'}
+            </button>
+          </div>
+        )}
       </div>
+
+      {castErr && <p className="error-text" role="alert">{castErr}</p>}
+
+      {addOpen && canMutate && (
+        <div className="ed-card" style={{ marginBottom: 10 }}>
+          <label className="field">
+            <span>Chọn Card từ Thư viện</span>
+            <select value={selCardId} onChange={e => { setSelCardId(e.target.value); setAdaptPreview(null); }}>
+              {libChars.map(c => <option key={c.id} value={c.id}>{c.name} (v{c.version})</option>)}
+            </select>
+          </label>
+          <div className="ed-grid">
+            <label className="field">
+              <span>Vị trí xuất hiện</span>
+              <select value={prefLoc} onChange={e => setPrefLoc(e.target.value)}>
+                <option value="">(Tự chọn theo luật)</option>
+                {locs.map(([lid, node]) => <option key={lid} value={lid}>{node?.name || lid}</option>)}
+              </select>
+            </label>
+            {roles.length > 0 && (
+              <label className="field">
+                <span>Vai vế (World Laws)</span>
+                <select value={prefRole} onChange={e => setPrefRole(e.target.value)}>
+                  <option value="">(Tự chọn)</option>
+                  {roles.map(([rid, r]) => <option key={rid} value={rid}>{r?.label || rid}</option>)}
+                </select>
+              </label>
+            )}
+          </div>
+          <label className="field">
+            <span>Gợi ý bối cảnh vào (tùy chọn)</span>
+            <input value={hint} onChange={e => setHint(e.target.value)} placeholder="Vd: Mới chuyển tới lớp, vừa được điều tới trực..." />
+          </label>
+          <div className="row-actions" style={{ marginTop: 6 }}>
+            <button type="button" disabled={adaptBusy || !selCardId} onClick={() => runAdapt(true)}>
+              <IconWand size={14} /> {adaptBusy ? 'Đang thích nghi…' : 'AI Thích nghi'}
+            </button>
+            <button type="button" disabled={adaptBusy || !selCardId} onClick={() => runAdapt(false)}>
+              Thích nghi nhanh ($0)
+            </button>
+          </div>
+          {adaptPreview && (
+            <div className="st-subblock" style={{ marginTop: 8 }}>
+              <p className="muted">
+                <strong>{adaptPreview.card?.meta?.name}</strong> → <code>{adaptPreview.adaptation.start_location}</code>
+                {adaptPreview.adaptation.social_role ? ` · vai: ${adaptPreview.adaptation.social_role}` : ''}
+              </p>
+              <label className="field">
+                <span>Vai trò trong thế giới</span>
+                <input
+                  value={adaptPreview.adaptation.role_in_world || ''}
+                  onChange={e => setAdaptPreview(p => p ? { ...p, adaptation: { ...p.adaptation, role_in_world: e.target.value } } : p)}
+                />
+              </label>
+              <label className="field">
+                <span>Mục tiêu</span>
+                <input
+                  value={adaptPreview.adaptation.goal || ''}
+                  onChange={e => setAdaptPreview(p => p ? { ...p, adaptation: { ...p.adaptation, goal: e.target.value } } : p)}
+                />
+              </label>
+              <label className="field">
+                <span>Sự kiện xuất hiện</span>
+                <input
+                  value={adaptPreview.adaptation.entry_event || ''}
+                  onChange={e => setAdaptPreview(p => p ? { ...p, adaptation: { ...p.adaptation, entry_event: e.target.value } } : p)}
+                />
+              </label>
+              <div className="row-actions" style={{ marginTop: 6 }}>
+                <button type="button" className="primary" disabled={adaptBusy} onClick={confirmAdd}>
+                  <IconPlus size={14} /> Đưa vào phiên
+                </button>
+                <button type="button" onClick={() => setAdaptPreview(null)}>Hủy</button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
       <ul className="cd-list">
         {ids.map(id => {
           const e: any = state.entities?.[id] || {};
@@ -151,7 +329,25 @@ export function CastDashboard({ pack, state, sessionId, onPack }: {
                   {doing && <span className="cd-doing">{doing}</span>}
                 </div>
                 <span className={`cd-mood mood-${mood}`}>{MOOD[mood] || mood}{e.mood_intensity > 1 ? ` ×${e.mood_intensity}` : ''}</span>
+                {canMutate && (
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    title="Rời thế giới"
+                    aria-label={`Rời thế giới: ${nameOf(pack, id)}`}
+                    onClick={() => setRemovingId(cur => (cur === id ? null : id))}
+                  >
+                    <IconTrash size={14} />
+                  </button>
+                )}
               </div>
+              {removingId === id && canMutate && (
+                <div className="row-actions" style={{ marginBottom: 6 }}>
+                  <button type="button" disabled={adaptBusy} onClick={() => removeNpc(id, 'depart')}>Rời đi (giữ ký ức)</button>
+                  <button type="button" className="danger" disabled={adaptBusy} onClick={() => removeNpc(id, 'purge')}>Gỡ hẳn</button>
+                  <button type="button" onClick={() => setRemovingId(null)}>Hủy</button>
+                </div>
+              )}
               {e.activity && <p className="cd-line"><span className="muted">Đang làm</span> {e.activity}</p>}
               {outfit && <p className="cd-line cd-clamp" title={String(outfit)}><span className="muted">Trang phục</span> {String(outfit)}</p>}
               {phys.length > 0 && <div className="cd-chips">{phys.map(([k, v]) => <span key={k}>{v === true ? k : `${k}: ${String(v)}`}</span>)}</div>}
@@ -168,6 +364,15 @@ export function CastDashboard({ pack, state, sessionId, onPack }: {
           );
         })}
       </ul>
+
+      {departedIds.length > 0 && (
+        <details className="ed-more" style={{ marginTop: 8 }}>
+          <summary className="muted">Đã rời thế giới ({departedIds.length})</summary>
+          <ul className="muted" style={{ paddingLeft: 18 }}>
+            {departedIds.map(id => <li key={id}>{nameOf(pack, id)}</li>)}
+          </ul>
+        </details>
+      )}
     </div>
   );
 }

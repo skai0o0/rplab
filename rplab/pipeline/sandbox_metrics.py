@@ -70,6 +70,9 @@ def session_metrics(pack: dict, history: list[dict], ratings: dict | None = None
         "steps": 0, "steps_to_npc": 0, "steps_self_started": 0,
         "bonds_to_player": 0, "bonds_to_npc": 0,
         "private_npc_npc": 0,
+        "hooks_offered": 0, "hooks_used": 0,
+        "law_blocks": 0, "law_violations": 0,
+        "autonomous_turns": 0,
         "ratings": {k: [] for k in KINDS},
     }
     addressed: set[str] = set()
@@ -100,7 +103,13 @@ def session_metrics(pack: dict, history: list[dict], ratings: dict | None = None
                 out["private_npc_npc"] += 1
                 break
 
-        direction = (msg.get("v3_meta") or {}).get("direction")
+        v3m = msg.get("v3_meta") or {}
+        if v3m.get("stage1_source") == "autonomous_hook":
+            out["autonomous_turns"] += 1
+        out["hooks_offered"] += len(v3m.get("hooks") or [])
+        out["law_blocks"] += len(v3m.get("law_blocks") or [])
+        out["law_violations"] += len(v3m.get("law_violations") or [])
+        direction = v3m.get("direction")
         if not isinstance(direction, dict):
             continue
         out["directed_turns"] += 1
@@ -108,6 +117,8 @@ def session_metrics(pack: dict, history: list[dict], ratings: dict | None = None
             if not isinstance(step, dict):
                 continue
             out["steps"] += 1
+            if step.get("hook"):
+                out["hooks_used"] += 1
             targets = list(step.get("targets") or [])
             if targets and "user" not in targets:
                 out["steps_to_npc"] += 1
@@ -155,6 +166,12 @@ def summary(m: dict[str, Any]) -> dict[str, Any]:
         "bonds": bonds,
         "bonds_to_npc_pct": pct(m.get("bonds_to_npc", 0), bonds),
         "private_npc_npc": m.get("private_npc_npc", 0),
+        "hooks_offered": m.get("hooks_offered", 0),
+        "hooks_used": m.get("hooks_used", 0),
+        "hook_use_pct": pct(m.get("hooks_used", 0), m.get("hooks_offered", 0)),
+        "law_blocks": m.get("law_blocks", 0),
+        "law_violations": m.get("law_violations", 0),
+        "autonomous_turns": m.get("autonomous_turns", 0),
         "rating_avg": {k: avg(v) for k, v in (m.get("ratings") or {}).items()},
         "rating_n": {k: len(v) for k, v in (m.get("ratings") or {}).items()},
     }

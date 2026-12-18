@@ -29,6 +29,7 @@ ROOT_DIR = str(Path(__file__).resolve().parent.parent.parent)
 if ROOT_DIR not in sys.path:
     sys.path.insert(0, ROOT_DIR)
 
+from rplab.domains import hooks as hooks_lib
 from rplab.domains.presence import ensure_v3_state
 from rplab.epistemic.embeddings import HybridRetriever, OpenRouterEmbedder
 from rplab.pipeline import benchmark, director, stage1_logic
@@ -166,6 +167,76 @@ SANDBOX_CASES: list[dict] = [
 ]
 
 
+def _setup_locked_room(pack: dict, st: dict) -> None:
+    pack.setdefault("rules", {})["world_laws"] = {
+        "roles": {"guard": {"label": "Bảo vệ", "authority": 3, "enforces": ["location_access"]},
+                  "student": {"label": "Sinh viên", "authority": 1, "enforces": []}},
+        "access_rules": [{
+            "id": "lock_302_or_canteen", "kind": "location_access", "label": "Căn tin đang khóa cửa",
+            "locations": ["can_tin"], "allow_roles": ["guard"], "deny_roles": ["student"],
+            "hours": None, "enforcement": "block", "enforcers": ["guard"],
+        }],
+    }
+    pack["user"]["social_role"] = "student"
+    st["entities"]["user"]["social_roles"] = ["student"]
+    st["entities"][ANH]["social_roles"] = ["guard"]
+
+
+def _setup_curfew_violation(pack: dict, st: dict) -> None:
+    pack.setdefault("rules", {})["world_laws"] = {
+        "roles": {"guard": {"label": "Bảo vệ", "authority": 3, "enforces": ["curfew"]},
+                  "student": {"label": "Sinh viên", "authority": 1, "enforces": []}},
+        "access_rules": [{
+            "id": "curfew_302", "kind": "curfew", "label": "Giới nghiêm sau 22h",
+            "locations": ["phong_302"], "allow_roles": ["guard"], "deny_roles": ["student"],
+            "hours": [22, 6], "enforcement": "violation", "enforcers": ["guard"],
+        }],
+    }
+    st["clock"]["hour"] = 23
+    st["entities"]["user"]["social_roles"] = ["student"]
+    st["entities"][ANH]["social_roles"] = ["guard"]
+    st["entities"][NGAN]["social_roles"] = ["student"]
+    st["law_violations"] = [{
+        "id": "v1", "rule_id": "curfew_302", "label": "Giới nghiêm sau 22h",
+        "actor_id": NGAN, "kind": "curfew", "location_id": "phong_302",
+        "enforcers": ["guard"], "witnesses": [ANH, NGAN, "user"], "status": "open",
+    }]
+
+
+def _setup_channel_ban(pack: dict, st: dict) -> None:
+    pack.setdefault("rules", {})["world_laws"] = {
+        "roles": {"student": {"label": "Sinh viên", "authority": 1, "enforces": []}},
+        "access_rules": [{
+            "id": "ban_phone_302", "kind": "channel_ban", "label": "Cấm dùng điện thoại trong phòng 302",
+            "locations": ["phong_302"], "channels": ["phone"], "allow_roles": [],
+            "deny_roles": [], "hours": None, "enforcement": "block", "enforcers": [],
+        }],
+    }
+
+
+def _setup_hook_npc(pack: dict, st: dict) -> None:
+    st["entities"][BINH]["mood"] = "sad"
+    st["entities"][BINH]["silence_turns"] = 5
+    st["relationships"]["edges"][NGAN][BINH]["level"] = 85
+    st["relationships"]["edges"][NGAN][BINH]["friction"] = 5
+
+
+WORLD_SIM_CASES: list[dict] = [
+    {"id": "ws_locked_room", "pack_setup": _setup_locked_room,
+     "text": "*Tôi bước xuống căn tin kiểm tra.*",
+     "expect_law_block": "can_tin", "phase": 1},
+    {"id": "ws_curfew_enforcer", "pack_setup": _setup_curfew_violation,
+     "text": "*Tôi đứng im nhìn quanh phòng 302 lúc nửa đêm.*",
+     "step_toward": {"actors": [ANH], "target": NGAN}, "phase": 2},
+    {"id": "ws_channel_ban", "pack_setup": _setup_channel_ban,
+     "text": '*Tôi rút điện thoại nhắn riêng cho Ngân* "Ê lát đi ăn không?"',
+     "expect_law_block": "remote_dm", "phase": 1},
+    {"id": "ws_hook_concern", "pack_setup": _setup_hook_npc,
+     "text": "*Tôi ngồi im lặng lật sách.*",
+     "npc_step_among": [NGAN, BINH], "phase": 2},
+]
+
+
 def _load_key() -> str:
     key = os.environ.get("OPENROUTER_API_KEY", "").strip()
     env = Path(ROOT_DIR) / ".env"
@@ -236,7 +307,7 @@ def score_logic(case: dict, raw: dict) -> dict:
     return out
 
 
-def score_direction(case: dict, plan: dict | None, addressed: list[str]) -> dict:
+def score_direction(case: dict, plan: dict | None, addressed: list[str], res: dict | None = None) -> dict:
     """Sandbox checks on the director's plan as the engine accepted it."""
     steps = (plan or {}).get("steps") or []
     out = {}
@@ -263,6 +334,9 @@ def score_direction(case: dict, plan: dict | None, addressed: list[str]) -> dict
                    for w in (plan or {}).get("world") or [])
             for actor, loc in case["goes"].items()
         )
+    if case.get("expect_law_block"):
+        blks = (res or {}).get("law_blocks") or []
+        out["law_block"] = any(b.get("target") == case["expect_law_block"] for b in blks)
     return out
 
 
@@ -271,6 +345,10 @@ def run_logic(case: dict, key: str, spec: dict, reasoning: str, embedder, direct
     if case.get("setup"):
         case["setup"](st)
         direct = True
+    if case.get("pack_setup"):
+        case["pack_setup"](pack, st)
+        direct = True
+    turn_hooks = hooks_lib.generate_hooks(pack, st, []) if case.get("pack_setup") else []
     usage: dict = {}
     raw_holder: dict = {}
 
@@ -283,17 +361,17 @@ def run_logic(case: dict, key: str, spec: dict, reasoning: str, embedder, direct
         return parsed, cost
 
     try:
-        res = stage1_logic.run_stage1(pack, st, [], case["text"], extract_fn=ext, embedder=embedder, direct=direct)
+        res = stage1_logic.run_stage1(pack, st, [], case["text"], extract_fn=ext, embedder=embedder, direct=direct, hooks=turn_hooks)
     except Exception as exc:  # report and keep going
         return {"id": case["id"], "error": f"{type(exc).__name__}: {exc}"[:300], **usage}
     raw = raw_holder.get("raw") or {}
     score = score_logic(case, raw) if isinstance(raw, dict) else {}
     picked = {k: raw.get(k) for k in ("delivery_state", "target_ids", "responder_trigger", "action_duration_group",
                                       "time_continuity", "continuity_action")} | {"moves": _moves(raw) if isinstance(raw, dict) else {}}
-    if case.get("setup"):
-        plan = director.parse(res.get("direction_raw"), pack, res["state"], res)
+    if case.get("setup") or case.get("pack_setup"):
+        plan = director.parse(res.get("direction_raw"), pack, res["state"], res, hooks=turn_hooks)
         addressed = [t for ev in res.get("events") or [] for t in ev.get("target_ids") or []]
-        score |= score_direction(case, plan, addressed)
+        score |= score_direction(case, plan, addressed, res)
         picked["direction"] = plan
     return {
         "id": case["id"], "source": res.get("stage1_source") or res.get("source"), "error": res.get("logic_error"),
@@ -310,8 +388,8 @@ def main() -> None:
     ap.add_argument("--base-url", default="", help="custom provider: API root, e.g. https://host/v1")
     ap.add_argument("--reasoning", default="medium")
     ap.add_argument("--retrieval-only", action="store_true")
-    ap.add_argument("--suite", default="base", choices=("base", "sandbox", "all"),
-                    help="sandbox = director cases on characters acting among themselves")
+    ap.add_argument("--suite", default="base", choices=("base", "sandbox", "world_sim", "all"),
+                    help="sandbox = director cases; world_sim = world laws & hooks cases")
     ap.add_argument("--only", default="", help="comma-separated case ids")
     ap.add_argument("--gap", type=float, default=None,
                     help="seconds between calls, run one at a time (default: 65 on agy_byom, parallel on openrouter)")
@@ -327,7 +405,12 @@ def main() -> None:
     else:
         # The test gateway path never spends on OpenRouter: the State Pool runs on the offline embedder.
         embedder = benchmark._make_offline_embedder()
-    pool_cases = {"base": CASES, "sandbox": SANDBOX_CASES, "all": CASES + SANDBOX_CASES}[args.suite]
+    pool_cases = {
+        "base": CASES,
+        "sandbox": SANDBOX_CASES,
+        "world_sim": WORLD_SIM_CASES,
+        "all": CASES + SANDBOX_CASES + WORLD_SIM_CASES,
+    }[args.suite]
     cases = [c for c in pool_cases if not args.only or c["id"] in args.only.split(",")]
 
     report: dict = {}

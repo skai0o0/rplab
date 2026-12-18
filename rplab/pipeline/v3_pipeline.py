@@ -8,7 +8,7 @@ import threading
 from typing import Any, Callable
 
 from rplab.domains.constants import SCENE_VIBES, VIBE_TO_TENSION
-from rplab.domains import living_world, location_tracker, pools, presence, spatial, time_engine
+from rplab.domains import hooks as hooks_lib, living_world, location_tracker, pools, presence, spatial, time_engine
 from rplab.epistemic import appraisal, atoms as atom_lib, continuity, memory, scenes
 from rplab.epistemic.embeddings import DEFAULT_EMBED_MODEL, HybridRetriever, OpenRouterEmbedder
 from rplab.epistemic import projection as epistemic
@@ -19,10 +19,11 @@ from rplab.text import names
 from rplab.text import vi_lexicon as lex
 from rplab.schemas import llm_io
 from rplab.epistemic import ambient, causality, next_questions
-from rplab.world import commitments
+from rplab.world import commitments, laws
 
 NARRATOR = "nguoi_dan_truyen"
 SCENE_SPEAKER = "toan_canh"
+AUTONOMOUS_STEP_MIN = 3
 
 
 def _name(pack: dict, cid: str | None) -> str:
@@ -346,6 +347,15 @@ def build_v3_context_sections(
     world_lines.append(
         "- Nhận thức thực tế: Phản ánh tự nhiên giờ giấc, không gian đang đứng và tiến độ việc đang làm."
     )
+    for blk in decision.get("_law_blocks") or []:
+        if not isinstance(blk, dict):
+            continue
+        lbl = str(blk.get("label") or blk.get("rule_id") or "luật thế giới")
+        if blk.get("kind") == "channel":
+            world_lines.append(f"- Rào cản theo luật thế giới: kênh liên lạc bị chặn ({lbl}).")
+        elif blk.get("kind") == "location":
+            t_name = str((locations.get(blk.get("target")) or {}).get("name") or blk.get("target") or "")
+            world_lines.append(f"- Rào cản theo luật thế giới: lối vào {t_name} đang bị chặn ({lbl}).")
 
     state_spec = pools.INTERACTION_STATE_POOL.get(eff_state_id) or pools.INTERACTION_STATE_POOL["public_room"]
     witness_names = ", ".join(_name(pack, c) for c in local_recipients) or _name(pack, speaker)
@@ -739,7 +749,7 @@ def route_v3_turn(
     st = presence.ensure_v3_state(pack, state)
     epistemic.sanitize_legacy_history_witnesses(pack, st, history)
     effective_user_turn = bool(new_user_turn) or (
-        source != "npc_chain" and bool(history) and history[-1].get("speaker") == "user"
+        source not in ("npc_chain", "continue") and bool(history) and history[-1].get("speaker") == "user"
     )
     user_text = ""
     if effective_user_turn and history and history[-1].get("speaker") == "user":
@@ -839,10 +849,23 @@ def route_v3_turn(
             camera_location = script_beat["location"]
 
     # ----------------------------------------------------------------- STAGE 1
+    turn_hooks: list[dict] = []
+    ticked = False
+    lw_events: list[dict] = []
     if effective_user_turn and user_text:
         st["v3_turn_queue"] = {"pending_responders": [], "deferred_audience": [], "trigger_id": None}
         st.pop("script_queue", None)  # a new player message ends whatever was left of the last script
         use_logic = opts.get("use_logic_llm", True) is not False
+        cur_turn = max((m.get("turn_id") for m in history or [] if isinstance(m, dict) and isinstance(m.get("turn_id"), int)), default=0) + 1
+        try:
+            hook_atoms = memory_atoms.load_live_atoms(session_id, history, db_path=db_path) if session_id else []
+        except Exception:
+            hook_atoms = []
+        turn_hooks = hooks_lib.generate_hooks(
+            pack, st, history,
+            scene_loc=camera_location or ((st.get("entities") or {}).get("user") or {}).get("location_id"),
+            atoms=hook_atoms, current_turn=cur_turn,
+        )
         stage1 = stage1_logic.run_stage1(
             pack,
             st,
@@ -856,6 +879,8 @@ def route_v3_turn(
             reply_to=history[-1].get("reply_to") if history else None,
             direct=use_director,
             script=use_script,
+            world_first=bool(opts.get("world_first_mode", False)),
+            hooks=turn_hooks,
             forced_state=(
                 channel_override if channel_override in continuity.CALL_STATES
                 else {"dm_text": "remote_dm", "group_text": "remote_group", "in_person": "public_room"}.get(channel_override)
@@ -895,7 +920,7 @@ def route_v3_turn(
             turn_id=history[-1].get("turn_id", len(history)), clock=st.get("clock"),
         )
         # Director: the world answers this turn on its own before anyone is picked to speak.
-        plan = scene_director.parse(stage1.get("direction_raw"), pack, st, stage1)
+        plan = scene_director.parse(stage1.get("direction_raw"), pack, st, stage1, hooks=turn_hooks)
         if plan and not use_script:
             plan["steps"] = []
         if plan:
@@ -926,6 +951,53 @@ def route_v3_turn(
         else:
             present = presence.co_located_npcs(pack, st)
             target_npcs = [c for c in frame["participants"] if c != "user"] or present
+        auto_clock_before = None
+        auto_clock_after = None
+        auto_dur = 0
+        auto_reason = ""
+        auto_source = "continuation"
+        if (
+            source != "npc_chain"
+            and not script_beat
+            and not force
+            and not (q_state.get("pending_responders") or [])
+            and opts.get("autonomous_continue", True) is not False
+        ):
+            auto_clock_before = copy.deepcopy(st.get("clock"))
+            if isinstance(auto_clock_before, dict):
+                st["clock"] = stage1_logic.advance_clock(auto_clock_before, AUTONOMOUS_STEP_MIN)
+                auto_clock_after = copy.deepcopy(st["clock"])
+                auto_dur = AUTONOMOUS_STEP_MIN
+                auto_reason = "nhịp tự vận hành"
+                location_tracker.advance_in_transit_entities(pack, st, AUTONOMOUS_STEP_MIN, clock=st["clock"])
+            memory_atoms.sync_appointments(session_id, st, history, db_path=db_path)
+            lw_events = living_world.tick(pack, st)
+            for hit in laws.audit_positions(pack, st):
+                if hit["enforcement"] == "violation":
+                    w_here = presence.present_entities_at(pack, st, hit["location_id"])
+                    laws.record_violation(
+                        st, actor_id=hit["actor_id"], rule=hit["rule"], kind=hit["rule"]["kind"],
+                        location_id=hit["location_id"], clock=st.get("clock"),
+                        witnesses=[hit["actor_id"], *w_here], detail=f"vị trí {hit['location_id']}",
+                    )
+            ticked = True
+            auto_cur_turn = max(
+                (m.get("turn_id") for m in history or [] if isinstance(m, dict) and isinstance(m.get("turn_id"), int)),
+                default=0,
+            ) + 1
+            try:
+                auto_atoms = memory_atoms.load_live_atoms(session_id, history, db_path=db_path) if session_id else []
+            except Exception:
+                auto_atoms = []
+            turn_hooks = hooks_lib.generate_hooks(
+                pack, st, history, scene_loc=scene_loc or user_loc, atoms=auto_atoms, current_turn=auto_cur_turn,
+            )
+            if turn_hooks:
+                script_beat = hooks_lib.step_from_hook(pack, st, turn_hooks[0])
+                step_moves = scene_director.enter_step(pack, st, script_beat)
+                force = script_beat["actor"]
+                auto_source = "autonomous_hook"
+
         # The last message's events say who is in the scene, unless it was said somewhere else
         # (a remote character answering at her own place): the camera stays with the player.
         anchor = scene_loc or frame.get("location_id") or user_loc
@@ -936,15 +1008,23 @@ def route_v3_turn(
             for ev in last_events
         ):
             last_events = None
+        if ticked:
+            target_npcs = presence.co_located_npcs(pack, st, anchor)
+            if frame.get("state_id") == "public_room":
+                frame = {**frame, "participants": ["user"] + target_npcs}
         stage1 = {
             "state": st,
-            "events": last_events if (not explicit_cam and last_events) else [
+            "events": last_events if (not explicit_cam and not ticked and last_events) else [
                 {"delivery_state": frame["state_id"], "witnesses": ["user"] + target_npcs, "text": ""}
             ],
             "active_frame": frame,
             "continuity_action": "continue",
-            "duration_minutes": 0,
-            "stage1_source": "continuation",
+            "duration_minutes": auto_dur,
+            "action_duration_group": "dialogue_turn" if auto_dur else None,
+            "time_reason": auto_reason,
+            "clock_before": auto_clock_before,
+            "clock_after": auto_clock_after,
+            "stage1_source": auto_source,
             "candidate_states": [frame["state_id"]],
             "candidate_durations": [],
             "candidate_triggers": [],
@@ -956,8 +1036,22 @@ def route_v3_turn(
 
     # Living World tick when enabled. Appointments the characters made among themselves (memory atoms)
     # join the agenda first, so the tick takes them where they agreed to be.
-    memory_atoms.sync_appointments(session_id, st, history, db_path=db_path)
-    lw_events = living_world.tick(pack, st)
+    if not ticked:
+        memory_atoms.sync_appointments(session_id, st, history, db_path=db_path)
+        lw_events = living_world.tick(pack, st)
+        for hit in laws.audit_positions(pack, st):
+            if hit["enforcement"] == "violation":
+                w_here = presence.present_entities_at(pack, st, hit["location_id"])
+                laws.record_violation(
+                    st,
+                    actor_id=hit["actor_id"],
+                    rule=hit["rule"],
+                    kind=hit["rule"]["kind"],
+                    location_id=hit["location_id"],
+                    clock=st.get("clock"),
+                    witnesses=[hit["actor_id"], *w_here],
+                    detail=f"vị trí {hit['location_id']}",
+                )
 
     # ----------------------------------------------------------------- STAGE 2
     chars = pack.get("characters") or {}
@@ -1022,6 +1116,8 @@ def route_v3_turn(
     )
     if queued_reason:
         reaction["reason"] = queued_reason
+        if queued_reason == "autonomous_hook":
+            reaction["action"] = "react"
     if plan and use_script:
         reaction = scene_director.cast_script(
             pack, st, reaction, plan, stage1, force=force, arrived_now=world_result.get("arrived_now"),
@@ -1053,6 +1149,7 @@ def route_v3_turn(
         scene_director.writer_note(
             pack, st, speaker, script_beat, world_result.get("happenings"),
             after=_chain_previous(pack, history, speaker, effective_user_turn),
+            law_blocks=stage1.get("law_blocks"),
         ),
     )
     active_frame = stage1["active_frame"]
@@ -1095,6 +1192,9 @@ def route_v3_turn(
         "next_questions": stage1.get("_next_questions") or [],
         "direction": scene_director.public_meta(plan, world_result),
         **({"commitments": m} if (m := commitments.public_meta(st, owed)) else {}),
+        **({"law_blocks": lb} if (lb := stage1.get("law_blocks")) else {}),
+        **({"law_violations": lv} if (lv := stage1.get("law_violations")) else {}),
+        **({"hooks": hooks_lib.payload_view(turn_hooks)} if turn_hooks else {}),
         **({"director_beat": script_beat} if script_beat else {}),
         **({"director_moves": step_moves} if step_moves else {}),
         "logic_retry": stage1.get("logic_retry"),
@@ -1152,6 +1252,8 @@ def route_v3_turn(
         "lore_used": directed.get("lore_used") or [],
         "active_modules": directed.get("active_modules") or [],
         "director_note": str(director_note or "").strip()[:900],
+        "_law_blocks": list(stage1.get("law_blocks") or []),
+        "_law_violations": list(stage1.get("law_violations") or []),
         "_script_beat": script_beat,
         "cost": total_cost,
         "v3_meta": v3_meta,
@@ -1338,6 +1440,8 @@ def commit_v3_npc_reply(
             pack, st, raw_post_moves, clock=st.get("clock"),
         )
     owed_now = commitments.on_step_commit(st, decision.get("_script_beat"), speaker, turn_id=turn_id, text=clean_content)
+    if beat.get("hook_key") and beat.get("actor") == speaker:
+        hooks_lib.mark_used(st, beat["hook_key"], turn_id)
     if owed_now and isinstance(decision.get("v3_meta"), dict):
         before = decision["v3_meta"].get("commitments") or {}
         decision["v3_meta"]["commitments"] = commitments.public_meta(st, {

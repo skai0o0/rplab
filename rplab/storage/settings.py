@@ -23,7 +23,7 @@ KNOWN = frozenset({
     # Memory, lore and the living world
     "embed_model", "rag_embedding_enabled", "memory_gate", "memory_gate_candidates", "atomize_memory",
     "lore4_budget", "lore4_max_entries", "lore4_scan_depth", "offscreen_life", "ambient_bubble",
-    "use_appraisal", "appraisal_escalation", "appraisal_max_npcs", "chain_max",
+    "use_appraisal", "appraisal_escalation", "appraisal_max_npcs", "chain_max", "world_first_mode", "autonomous_continue",
     # Playground / direct LLM controls
     "json_mode", "include_venice_system_prompt",
     "settings_version",

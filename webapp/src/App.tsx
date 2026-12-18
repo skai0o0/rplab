@@ -421,7 +421,8 @@ export default function App() {
   const rightPane = (
     <RightPane mode={layout.rightMode} onMode={m => setLayout({ rightMode: m })} world={worldPanel}
       cast={<CastDashboard pack={session?.pack || null} state={session?.state || null} sessionId={session?.id}
-        onPack={p => setSession(s => (s ? { ...s, pack: p } : s))} />} />
+        onPack={p => setSession(s => (s ? { ...s, pack: p } : s))}
+        onState={st => setSession(s => (s ? { ...s, state: st } : s))} />} />
   );
   const slide = reduce ? { initial: { opacity: 0 }, animate: { opacity: 1 }, exit: { opacity: 0 } }
     : { initial: { opacity: 0, x: 16 }, animate: { opacity: 1, x: 0 }, exit: { opacity: 0, x: -16 } };

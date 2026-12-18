@@ -6,6 +6,7 @@ import copy
 import datetime
 
 from . import presence, spatial
+from rplab.world import baseline, laws
 
 # A cast entry's ``schedule_hint`` {slot: location_id} moves the character at these hours.
 _SLOTS: tuple[tuple[int, str], ...] = (
@@ -181,6 +182,8 @@ def tick(pack: dict, state: dict, *, new_clock: dict | None = None) -> list[dict
         old_min = new_min
     if new_min is None or old_min is None or new_min < old_min:
         return []
+    if new_min // 1440 > old_min // 1440:
+        baseline.roll_daily_events(pack, state)
     if not lw.get("enabled"):
         if new_min > old_min:
             from . import location_tracker
@@ -209,6 +212,25 @@ def tick(pack: dict, state: dict, *, new_clock: dict | None = None) -> list[dict
         cid = task.get("actor_id")
         dest = task.get("destination_id")
         ev_clock = task.get("due_clock") or target_clock
+        ent_c = (state.get("entities") or {}).get(cid) if cid else None
+        if isinstance(ent_c, dict) and (ent_c.get("status") == "departed" or ent_c.get("presence_mode") == "departed"):
+            continue
+        if cid and dest:
+            res_law = laws.check_location_access(pack, state, cid, dest, clock=ev_clock)
+            if res_law["blocked_by"]:
+                continue
+            for rule in res_law["violations"]:
+                w_here = presence.present_entities_at(pack, state, dest)
+                laws.record_violation(
+                    state,
+                    actor_id=cid,
+                    rule=rule,
+                    kind=rule["kind"],
+                    location_id=dest,
+                    clock=ev_clock,
+                    witnesses=[cid, *w_here],
+                    detail=f"lịch đi tới {dest}",
+                )
         if task.get("activity") and cid in (state.get("entities") or {}):
             state["entities"][cid]["activity"] = task["activity"]
         events = presence.apply_npc_move(

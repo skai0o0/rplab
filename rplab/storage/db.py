@@ -478,6 +478,34 @@ def update_background_state(session_id, revision, state, *, db_path=None):
         return updated
 
 
+def mutate_session_cast(session_id: str, revision: int, mutator, *, db_path=None) -> dict:
+    """Atomically mutate a live session's pack and state using ``simulation_revision`` CAS."""
+    with _LOCK, _db(db_path) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        vclause, vargs = vault_ctx.session_owner_clause()
+        row = conn.execute(
+            f"SELECT mode, pack_json, state_json, history_json FROM sessions WHERE id = ?{vclause}",
+            (session_id, *vargs),
+        ).fetchone()
+        if not row or row["mode"] not in SIMULATION_MODES:
+            raise DeleteSessionNotFound("Không tìm thấy phiên mô phỏng nhóm.")
+        current = _state(row["state_json"])
+        if not isinstance(current, dict):
+            raise DeleteSessionNotFound("Trạng thái phiên không hợp lệ.")
+        if current.get("simulation_revision") != revision:
+            raise DeleteRevisionConflict("Phiên đã thay đổi. Hãy tải lại trước khi tiếp tục.")
+        pack = _loads(row["pack_json"], {})
+        history = _loads(row["history_json"], [])
+        new_pack, new_state, info = mutator(pack, current, history if isinstance(history, list) else [])
+        new_state = copy.deepcopy(new_state)
+        new_state["simulation_revision"] = revision + 1
+        conn.execute(
+            "UPDATE sessions SET pack_json = ?, state_json = ?, updated_at = ? WHERE id = ?",
+            (_dumps(new_pack), _dumps(new_state), time.time(), session_id),
+        )
+        return {"pack": new_pack, "state": new_state, "info": info}
+
+
 def set_script_queue_status(session_id, status, *, db_path=None):
     """Pause the director's script queue at its cursor, or cancel what is left of it.
 

@@ -1031,7 +1031,7 @@ class Handler(BaseHTTPRequestHandler):
                 base_state = normalize_state(pack, copy.deepcopy(req.get("state") or {}))
                 v3_state = v3_presence.ensure_v3_state(pack, base_state)
                 v3_state["simulation_revision"] = 0
-                v3_living.ensure_living_world(v3_state)["enabled"] = bool(req.get("living_world_enabled", False))
+                v3_living.ensure_living_world(v3_state)["enabled"] = bool(req.get("living_world_enabled", True))
                 v3_state = v3_pipeline.sync_in_person_channel(pack, v3_state)
                 sid = (req.get("session_id") or f"simv3_{uuid.uuid4().hex[:10]}").strip()
                 title = (req.get("title") or ((pack.get("meta") or {}).get("name") or "Phiên mô phỏng V3")).strip()
