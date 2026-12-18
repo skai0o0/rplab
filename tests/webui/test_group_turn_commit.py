@@ -75,6 +75,25 @@ class TurnCommitTests(unittest.TestCase):
         self.assertIn("done", types)
         self.assertNotIn("error", types)
 
+    def test_autonomous_continue_hook_without_queue_index_commits_cleanly(self):
+        # Empty user_msg reproduces clicking Continue in the web app, where the autonomous hook
+        # returns dec["_script_beat"] without a script_queue "index".
+        record = _run([
+            {"text": "Chào Vy nha.", "writer": ['*Vy gật đầu.* "Chào ông."'], "no_chain": True},
+            {"kind": "director", "command": "/mood @Vy anxious"},
+            {"text": "", "writer": ['*Vy khẽ cắn môi, nhìn xuống bàn.* "Ừm, hôm nay hơi mệt chút."'], "no_chain": True},
+            {"text": "", "writer": ['*Khánh liếc nhìn Vy rồi hỏi nhỏ.* "Cậu ổn không đấy?"'], "no_chain": True},
+        ])
+        for turn_idx in (2, 3):
+            types = _types(record, turn=turn_idx)
+            self.assertNotIn("error", types)
+            self.assertIn("commit", types)
+            self.assertIn("done", types)
+        turn_events = [t["events"] for t in record["turns"] if "events" in t]
+        first_continue_dir = next(e for e in turn_events[1] if e.get("type") == "director")
+        self.assertEqual(first_continue_dir["v3_meta"]["stage1_source"], "autonomous_hook")
+        self.assertNotIn("index", first_continue_dir["v3_meta"]["director_beat"])
+
 
 if __name__ == "__main__":
     unittest.main()

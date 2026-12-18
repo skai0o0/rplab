@@ -590,7 +590,8 @@ class Handler(BaseHTTPRequestHandler):
             dec_public = {k: v for k, v in dec.items() if k not in ("decision_trace", "_v3_query_vec", "_script_beat")}
             emit({"type": "director", **dec_public})
             step_now = dec.get("_script_beat")
-            q_ev = v3_director.queue_event(state, active=step_now["index"] if step_now else None)
+            active_idx = step_now.get("index") if isinstance(step_now, dict) else None
+            q_ev = v3_director.queue_event(state, active=active_idx)
             if q_ev:
                 emit(q_ev)
 

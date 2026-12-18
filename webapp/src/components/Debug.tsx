@@ -205,8 +205,17 @@ export function DebugPanel({ pack, msg, steps, live }: { pack: Pack | null; msg:
       )}
       {vm.director_beat && (
         <details className="dbg-sec">
-          <summary>Bước {Number(vm.director_beat.index) + 1} của kịch bản</summary>
-          <p className="muted">{vm.director_beat.label || vm.director_beat.actor} · {vm.director_beat.action_type}</p>
+          <summary>
+            {typeof vm.director_beat.index === 'number'
+              ? `Bước ${vm.director_beat.index + 1} của kịch bản`
+              : vm.director_beat.engine === 'autonomous_hook'
+                ? 'Mầm sự kiện tự vận hành'
+                : 'Nhịp đạo diễn'}
+          </summary>
+          <p className="muted">
+            {vm.director_beat.label || vm.director_beat.actor} · {vm.director_beat.action_type}
+            {vm.director_beat.hook_fact ? ` — ${vm.director_beat.hook_fact}` : ''}
+          </p>
         </details>
       )}
 
