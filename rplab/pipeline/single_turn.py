@@ -11,7 +11,7 @@ import copy
 import time
 from typing import Any, Callable
 
-from rplab import schemas as rpformat
+from rplab import schemas as rpformat, turn_registry
 from rplab.domains import living_world, presence as v3_presence
 from rplab.domains.constants import SCENE_VIBES, TENSION_TO_VIBE
 from rplab.epistemic import projection as v3_epistemic
@@ -43,6 +43,20 @@ def run_single_turn(
     lorebooks: list[dict[str, Any]],
     emit: Callable[[dict[str, Any]], None],
 ) -> None:
+    """Run one 1-1 turn under its request id, so it can be stopped and its result asked for later."""
+    request_id = str(req.get("request_id") or "").strip()
+    with turn_registry.track(request_id, session_id):
+        _run(session_id, req, options=options, lorebooks=lorebooks, emit=turn_registry.event_writer(request_id, emit))
+
+
+def _run(
+    session_id: str,
+    req: dict[str, Any],
+    *,
+    options: dict[str, Any],
+    lorebooks: list[dict[str, Any]],
+    emit: Callable[[dict[str, Any]], None],
+) -> None:
     """Execute one 1-1 RP turn (``sim_lite`` or ``direct``) and emit SSE frames."""
     t0 = time.time()
     sess = db.get_session(session_id)
@@ -66,6 +80,7 @@ def run_single_turn(
     request_id = str(req.get("request_id") or "").strip()
     revision = int(state.get("simulation_revision") or 0)
     regen = req.get("regenerate_index")
+    seen = req.get("simulation_revision")  # what the player had on screen when they sent this
 
     if regen is not None:
         if not isinstance(regen, int) or not (0 <= regen < len(history)):
@@ -81,6 +96,8 @@ def run_single_turn(
             emit({**cached, "type": "commit"})
             emit({"type": "done"})
             return
+    if isinstance(seen, int) and seen != revision:
+        raise ValueError("Phiên đã thay đổi. Hãy tải lại trước khi tiếp tục.")
 
     state_before = copy.deepcopy(state)
     o = {"provider": "openrouter", **rp_settings.strip_secrets(options)}
@@ -253,6 +270,7 @@ def run_single_turn(
 
     sinfo = {"engine": "v3", "single_mode": engine_mode, "next_speaker": None}
     commit_payload: dict[str, Any] = {"type": "commit", "state": final_state, "info": sinfo, "turn": turn_result}
+    turn_registry.raise_if_cancelled(request_id)
     if regen is not None:
         resp, cutoff = db.commit_regenerated_turn(
             session_id, request_id or f"regen_{int(time.time() * 1000)}", revision,
@@ -269,6 +287,7 @@ def run_single_turn(
         final_state = commit_payload["state"]
     else:
         db.upsert_session(session_id, "single", sess.get("title") or cname, pack, final_state, history + [turn_result])
+    turn_registry.mark_saved(request_id)
 
     usage = rendered.get("usage") or {}
     writer_cost = float(usage["cost"]) if usage.get("cost") is not None else None

@@ -12,6 +12,7 @@ from typing import Any, Callable, Iterator
 from fastapi import Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
+from rplab import turn_registry
 from rplab.providers import spend
 from rplab.storage import vault
 
@@ -56,6 +57,8 @@ def sse_response(
         try:
             with vault.use(ctx), spend.tag(session=session_id, route=route), purpose_ctx:
                 worker(emit)
+        except turn_registry.TurnStopped:
+            pass  # the player stopped it: nothing to report
         except Exception as exc:  # noqa: BLE001
             emit({"type": "error", "text": str(exc)})
         finally:

@@ -1,14 +1,15 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api, ApiError, newRequestId, streamSse } from '../api';
+import { api, streamSse } from '../api';
 import { Avatar, Bubble, SystemNote, Typing } from '../components/Bubbles';
 import { Composer } from '../components/Composer';
-import { DebugPanel, sessionCost, type PhaseStep } from '../components/Debug';
+import { DebugPanel, sessionCost } from '../components/Debug';
 import { IconBug, IconChevron, IconClose, IconSms, IconUser, IconUsers } from '../components/Icons';
 import { DOCK_QUERY, SideDrawer, useMedia } from '../components/Sidebars';
-import type { Message, Pack, Session, SimState } from '../types';
-import { formatClock, formatRp, nameOf, NARRATOR, placeName } from '../world';
+import { runTurn, stopTurn, useResumeTurn, useTurnState } from '../turn';
+import type { Pack, Session, SimState } from '../types';
+import { formatClock, formatRp, nameOf, placeName } from '../world';
 import { SingleProfileDrawer } from './SingleProfileDrawer';
 
 type Note = { id: number; afterIndex: number; text: string; error?: boolean };
@@ -31,13 +32,8 @@ export function SingleChat({
   const reduce = useReducedMotion();
   const wide = useMedia(DOCK_QUERY);
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [live, setLive] = useState<Message | null>(null);
-  const [pendingUser, setPendingUser] = useState<string | null>(null);
-  const [phase, setPhase] = useState('');
-  const [hideFrom, setHideFrom] = useState<number | null>(null);
+  const { busy, lost, live, phase, steps, pendingUser, hideFrom } = useTurnState(session.id);
   const [notes, setNotes] = useState<Note[]>([]);
-  const [steps, setSteps] = useState<PhaseStep[]>([]);
   const [directorNote, setDirectorNote] = useState('');
   const [noteOpen, setNoteOpen] = useState(false);
   const [swipeDir, setSwipeDir] = useState(1);
@@ -45,14 +41,12 @@ export function SingleChat({
 
   const sessionRef = useRef(session);
   sessionRef.current = session;
-  const abortRef = useRef<AbortController | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const noteId = useRef(0);
 
   useEffect(() => {
     setSeenUpTo(session.history.length);
     setNotes([]);
-    setHideFrom(null);
   }, [session.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const scrollDown = useCallback(() => {
@@ -61,7 +55,7 @@ export function SingleChat({
       if (el) el.scrollTo({ top: el.scrollHeight, behavior: reduce ? 'auto' : 'smooth' });
     });
   }, [reduce]);
-  useEffect(scrollDown, [session.history.length, live?.content, pendingUser, notes.length, scrollDown]);
+  useEffect(scrollDown, [session.history.length, live?.content, lost, pendingUser, notes.length, scrollDown]);
 
   const addNote = (text: string, error = false) => {
     setNotes(n => [...n, { id: ++noteId.current, afterIndex: sessionRef.current.history.length - 1, text, error }]);
@@ -72,78 +66,25 @@ export function SingleChat({
   const chType = ((session.state as any).active_channel?.channel_type || 'in_person') as 'in_person' | 'dm_text';
   const engineMode = ((session.state as any).single_engine_mode || 'sim_lite') as 'sim_lite' | 'direct';
 
-  const runTurn = async (userMsg: string, regenIndex: number | null = null) => {
+  useResumeTurn(session, onSessionChange, text => addNote(text, true));
+
+  const playTurn = async (text: string, regenIndex: number | null = null) => {
     const s = sessionRef.current;
-    setBusy(true);
-    if (regenIndex != null) setHideFrom(regenIndex);
-    if (userMsg) setPendingUser(userMsg);
-    const msg: Message = { speaker: cid || NARRATOR, content: '' };
-    setLive({ ...msg });
-    setSteps([{ label: 'Gửi lượt 1-1', at: performance.now() }]);
-    const ctrl = new AbortController();
-    abortRef.current = ctrl;
-
-    let committed = false;
-    let error = '';
-    try {
-      await streamSse(
-        `/v4/single/${encodeURIComponent(s.id)}/turn`,
-        {
-          request_id: newRequestId(),
-          user_msg: userMsg,
-          channel_override: chType,
-          engine_mode: engineMode,
-          ...(regenIndex != null ? { regenerate_index: regenIndex } : {}),
-          ...(directorNote.trim() ? { director_note: directorNote.trim() } : {}),
-        },
-        ev => {
-          if (ev.type === 'phase') {
-            setPhase(ev.label || '');
-            if (ev.label) setSteps(st => [...st, { label: ev.label, at: performance.now() }]);
-          } else if (ev.type === 'director') {
-            msg.speaker = ev.speaker || msg.speaker;
-            msg.director = ev;
-            setLive({ ...msg });
-          } else if (ev.type === 'reasoning') {
-            if (!msg.reasoning) setPhase('Đang viết…');
-            msg.reasoning = String(msg.reasoning || '') + (ev.text || '');
-            setLive({ ...msg });
-          } else if (['usage', 'writer_route', 'lore'].includes(ev.type)) {
-            (msg as Record<string, unknown>)[ev.type] = ev;
-            setLive({ ...msg });
-          } else if (ev.type === 'content') {
-            msg.content += ev.text || '';
-            setLive({ ...msg });
-          } else if (ev.type === 'reset_content') {
-            msg.content = '';
-            setLive({ ...msg });
-          } else if (ev.type === 'commit') {
-            committed = true;
-          } else if (ev.type === 'error') {
-            error = ev.text || 'Lượt chưa hoàn tất.';
-          } else if (ev.type === 'notice' && ev.text) {
-            setPhase(ev.text);
-          }
-        },
-        { signal: ctrl.signal },
-      );
-    } catch (e) {
-      error = ctrl.signal.aborted ? 'Đã dừng.' : ((e as ApiError).message || 'Lỗi kết nối.');
-    }
-    abortRef.current = null;
-    setPhase('');
-    setLive(null);
-    setPendingUser(null);
-    setHideFrom(null);
-    setBusy(false);
-
-    if (committed && !error) {
-      const fresh = await api.session(s.id).catch(() => null);
-      if (fresh) onSessionChange(fresh);
-      if (directorNote.trim()) setDirectorNote('');
-    } else {
-      addNote(error || 'Lượt chưa hoàn tất.', true);
-    }
+    const note = directorNote.trim();
+    const end = await runTurn({
+      session: s, text, speaker: cid || null, regenIndex, onSession: onSessionChange,
+      stream: io => streamSse(`/v4/single/${encodeURIComponent(s.id)}/turn`, {
+        request_id: io.requestId,
+        simulation_revision: s.state.simulation_revision || 0,
+        user_msg: text,
+        channel_override: chType,
+        engine_mode: engineMode,
+        ...(regenIndex != null ? { regenerate_index: regenIndex } : {}),
+        ...(note ? { director_note: note } : {}),
+      }, io.onEvent, { signal: io.signal, onActivity: io.onActivity }),
+    });
+    if (end?.saved && note) setDirectorNote('');
+    if (end?.error) addNote(end.error, true);
   };
 
   const toggleConfig = async (patch: Record<string, unknown>) => {
@@ -303,7 +244,7 @@ export function SingleChat({
                 onRegen={!busy && m.speaker !== 'user' ? () => {
                   const after = history.length - 1 - i;
                   if (after > 0 && !confirm(`Tạo lại câu này sẽ thay ${after} tin phía sau. Tiếp tục?`)) return;
-                  runTurn('', i);
+                  playTurn('', i);
                 } : undefined}
                 onXray={m.speaker !== 'user' && m.turn_id ? () => onXray(m.turn_id as number) : undefined}
                 onEdit={!busy && m.in_context !== false ? async content => {
@@ -326,9 +267,6 @@ export function SingleChat({
           ))}
           {notes.filter(n => n.afterIndex < 0).map(n => <SystemNote key={n.id} text={n.text} error={n.error} />)}
           {pendingUser && <Bubble pack={session.pack} msg={{ speaker: 'user', content: pendingUser }} streaming />}
-          <AnimatePresence>
-            {live && !live.content && <Typing key="typing" pack={session.pack} id={cid || null} label={phase} />}
-          </AnimatePresence>
           {debug && live && !live.content && (
             <div className="row dbg-live-row">
               <span className="avatar avatar-ghost" />
@@ -336,6 +274,9 @@ export function SingleChat({
             </div>
           )}
           {live && live.content && <Bubble pack={session.pack} msg={live} streaming debug={debug} steps={steps} />}
+          <AnimatePresence>
+            {live && (!live.content || lost) && <Typing key="typing" pack={session.pack} id={live.content ? null : cid || null} label={phase} />}
+          </AnimatePresence>
         </div>
 
         <div className="sg-ooc-wrap">
@@ -368,10 +309,11 @@ export function SingleChat({
         </div>
 
         <Composer
+          sessionId={session.id}
           busy={busy}
-          onSend={t => runTurn(t)}
-          onStop={() => abortRef.current?.abort()}
-          onContinue={() => runTurn('')}
+          onSend={t => playTurn(t)}
+          onStop={() => stopTurn(session)}
+          onContinue={() => playTurn('')}
           mentionNames={[cname]}
         />
       </div>

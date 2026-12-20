@@ -321,6 +321,27 @@ def _without_pronoun_rules(text):
     return " ".join(_PRONOUN_RULE_RE.sub("", str(text or "")).split()).rstrip(" ,;")
 
 
+def _tics(voice):
+    """The catchphrases a card lists, one by one: "Vãi lồn / Đụ mẹ" is two."""
+    listed = [t for mode in (voice.get("modes") or {}).values() if isinstance(mode, dict) for t in (mode.get("tics") or [])]
+    return list(dict.fromkeys(part.strip() for t in listed for part in str(t).split("/") if part.strip()))
+
+
+def _spoken(text):
+    """Lower-case words only, so "Ý là…" is found in "ý là, mình"."""
+    return f" {' '.join(_WORD.findall(str(text or ''))).lower()} "
+
+
+def _resting_tics(char, history, speaker, look=2):
+    """Card catchphrases the speaker used in their last two messages: they sit this one out.
+
+    "Now and then" means nothing to a model that cannot count its own messages: it ticks the card's list
+    off every time, and its own history then teaches it to go on. The engine can count.
+    """
+    recent = [_spoken(m.get("content")) for m in history if m.get("speaker") == speaker][-look:]
+    return [t for t in _tics((char or {}).get("voice") or {}) if _spoken(t).strip() and any(_spoken(t) in text for text in recent)]
+
+
 def _build_char_profile(cid, pack, state, history, dec, chars, user, mode_key, scan_text, vibe_key, active_mod_ids=None, compact=False, outfit_elsewhere=False):
     """Xay dung khoi ho so Zone 4 cho 1 nhan vat (tai su dung cho ca che do 1-nguoi va Toan canh)."""
     c_v2 = chars[cid]
@@ -358,8 +379,10 @@ def _build_char_profile(cid, pack, state, history, dec, chars, user, mode_key, s
     tone_txt = _without_pronoun_rules(tone_txt)
     prof_lines.append(f"- Giọng & Phương ngữ ({voice.get('dialect', '')}): {tone_txt}")
     prof_lines.append(f"- Chế độ [{mode_key}]: {mode_obj.get('style', '')}")
-    if mode_obj.get("tics"):
-        prof_lines.append("- Câu cửa miệng (dùng thỉnh thoảng): " + " / ".join(mode_obj["tics"]))
+    resting = _resting_tics(c_v2, history, cid)
+    tics = [t for t in _tics({"modes": {mode_key: mode_obj}}) if t not in resting]
+    if tics:
+        prof_lines.append("- Câu cửa miệng (dùng thỉnh thoảng): " + " / ".join(tics))
     if sp_samples:
         prof_lines.append(
             prompts.get_text("writer.samples_header") + "\n"
@@ -495,7 +518,7 @@ def _said_lines(text, limit):
     return out[:limit]
 
 
-def _repetition_guard(history, speaker, speaker_name, look=4, names=(), prev_name=None):
+def _repetition_guard(history, speaker, speaker_name, look=4, names=(), prev_name=None, resting=()):
     """Zone 4 (engine, $0): the openings, gestures and lines this speaker keeps reusing, so the writer varies them.
 
     Gemma copies its own last few messages; the card's signature gesture then opens every reply, and a
@@ -504,6 +527,7 @@ def _repetition_guard(history, speaker, speaker_name, look=4, names=(), prev_nam
     like 'đồ án' on purpose), never a person's name; lines = what was said in the last two messages.
     In a chain (``prev_name`` spoke just before), what that character just said is listed too: the
     second speaker of a chain otherwise says it again in its own voice.
+    ``resting``: the card's catchphrases used in the last messages (``_resting_tics``).
     """
     own = [str(m.get("content") or "") for m in history if m.get("speaker") == speaker and m.get("content")][-look:]
     openers, seen = [], set()
@@ -525,7 +549,7 @@ def _repetition_guard(history, speaker, speaker_name, look=4, names=(), prev_nam
     prev_said = []
     if prev_name and history and history[-1].get("speaker") != speaker:
         prev_said = _said_lines(str(history[-1].get("content") or ""), 3)
-    if not tics and len(openers) < 2 and not said and not prev_said:
+    if not tics and len(openers) < 2 and not said and not prev_said and not resting:
         return ""
     lines = [f"[TRÁNH LẶP — {speaker_name} đã dùng ở các lượt gần đây]"]
     if len(openers) >= 2 or tics:
@@ -533,6 +557,9 @@ def _repetition_guard(history, speaker, speaker_name, look=4, names=(), prev_nam
             lines.append("- Câu mở đầu: " + " / ".join(openers[:8]))
         if tics:
             lines.append("- Cử chỉ, từ lặp lại: " + ", ".join(tics))
+    if resting:
+        lines.append("- Câu cửa miệng vừa dùng, lượt này cho nghỉ: " + ", ".join("\"" + x.strip(" .…?!,") + "\"" for x in resting)
+                     + ". Không viết các cụm này dù hồ sơ có nhắc tới; nói thẳng ý, giữ chất giọng bằng từ khác.")
     if said:
         lines.append(f"- Câu {speaker_name} đã nói: " + " / ".join(f"\"{x}\"" for x in said))
     if prev_said:
@@ -1110,6 +1137,7 @@ def compile_context_4zones(pack, state, history, dec, v3_pack=None, lore4=None):
         _repetition_guard(
             history, sp, sp_name, names=[user] + [name_of(pack, c) for c in chars],
             prev_name=(name_of(pack, history[-1]["speaker"]) if history and history[-1]["speaker"] in chars else None),
+            resting=_resting_tics(chars.get(sp), history, sp),
         )
         if isinstance(v3_pack, dict) and sp in chars
         else ""

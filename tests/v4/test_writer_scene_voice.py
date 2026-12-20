@@ -39,6 +39,26 @@ class RepetitionGuardTest(unittest.TestCase):
         self.assertEqual(compiler._repetition_guard(hist, ANH, "Ánh"), "")
 
 
+class RestingCatchphraseTest(unittest.TestCase):
+    """The card says "now and then"; the engine counts, so a phrase just used sits the next messages out."""
+
+    CHAR = {"voice": {"modes": {"in_person": {"tics": ["Ý là…", "Vãi lồn / Đụ mẹ", "Hiểu hông?"]}}}}
+
+    def test_only_phrases_of_the_last_two_own_messages_rest(self):
+        hist = [
+            _anh('"Đụ mẹ, trễ rồi."', 2),
+            _anh('"Ý là mình đi bộ, hiểu hông?"', 4),
+            {"turn_id": 5, "speaker": "kim_ngan", "content": '"Vãi lồn."'},
+            _anh('"Ừ, đi."', 6),
+        ]
+        self.assertEqual(compiler._resting_tics(self.CHAR, hist, ANH), ["Ý là…", "Hiểu hông?"])
+        self.assertEqual(compiler._resting_tics(self.CHAR, hist + [_anh('"Rồi."', 8)], ANH), [])
+
+    def test_whole_words_only(self):
+        hist = [_anh('"Chú ý làm cho xong đi."', 2)]
+        self.assertEqual(compiler._resting_tics(self.CHAR, hist, ANH), [])
+
+
 class MarkerLegendTest(unittest.TestCase):
     def test_thought_marker_is_spelled_out(self):
         from rplab.storage import prompts

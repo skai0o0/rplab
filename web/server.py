@@ -11,7 +11,7 @@ ROOT_DIR = os.path.dirname(HERE)
 if ROOT_DIR not in sys.path:
     sys.path.insert(0, ROOT_DIR)
 
-from rplab import schemas as rpformat  # noqa: E402
+from rplab import schemas as rpformat, turn_registry  # noqa: E402
 from rplab.domains import living_world as v3_living, presence as v3_presence, relocate as v3_relocate  # noqa: E402
 from rplab.epistemic import (  # noqa: E402
     lorebook as lore4,
@@ -44,23 +44,11 @@ ATOM_JOBS = {}  # session_key -> {running, done, status, atoms, error}
 OFFSCREEN_LOCK = threading.Lock()
 OFFSCREEN_JOBS = {}  # session_key -> {running, done, result | error}: the hourly off-screen life pulse
 ERROR_LOG_LOCK = threading.Lock()
-# Turns the player stopped. The server keeps running a turn after its stream drops (a phone that
-# backgrounds the app), so a stop has to be said explicitly: the turn ends at its next event and
-# never commits.
-CANCEL_LOCK = threading.Lock()
-CANCELLED_TURNS: dict[str, float] = {}
-
-
-class TurnStopped(Exception):
-    """The turn ends here and nothing is saved: the client is gone or the player stopped it.
-
-    Only the turn's own SSE writer raises it. A connection error from a model provider is a failed turn
-    (an error event, logged), not a client that went away.
-    """
-
-
-class TurnCancelled(TurnStopped):
-    """The player pressed Stop on this turn."""
+# How each turn ended, and which ones the player stopped (``rplab.turn_registry``).
+TurnStopped = turn_registry.TurnStopped
+TurnCancelled = turn_registry.TurnCancelled
+cancel_turn = turn_registry.cancel
+turn_cancelled = turn_registry.cancelled
 
 
 def sse_writer(wfile):
@@ -73,20 +61,6 @@ def sse_writer(wfile):
             raise TurnStopped("client disconnected") from e
     return emit
 
-
-def cancel_turn(request_id: str) -> None:
-    with CANCEL_LOCK:
-        now = time.time()
-        for rid in [r for r, t in CANCELLED_TURNS.items() if now - t > 900]:
-            CANCELLED_TURNS.pop(rid, None)
-        CANCELLED_TURNS[request_id] = now
-
-
-def turn_cancelled(request_id: str | None) -> bool:
-    if not request_id:
-        return False
-    with CANCEL_LOCK:
-        return request_id in CANCELLED_TURNS
 
 _InlineThoughtSplitter = llm._InlineThoughtSplitter
 is_gemini_provider = llm.is_gemini_provider
@@ -391,6 +365,10 @@ class Handler(BaseHTTPRequestHandler):
         return job_id
 
     def _group_turn(self, req, *, emit_callback=None):
+        with turn_registry.track((req.get("request_id") or "").strip(), (req.get("session_id") or "").strip()):
+            self._run_group_turn(req, emit_callback=emit_callback)
+
+    def _run_group_turn(self, req, *, emit_callback=None):
         """1 luot group chat (V2 hoac V3 simulation). Stream SSE hoac tra ve qua emit_callback."""
         raw_pack = req["pack"]
         pack = raw_pack if raw_pack.get("format") == "world-v2" else rpformat.load_world(raw_pack)[0]
@@ -436,10 +414,7 @@ class Handler(BaseHTTPRequestHandler):
 
         send = emit_callback if emit_callback is not None else sse_writer(self.wfile)
 
-        def emit(ev):
-            if turn_cancelled(request_id):
-                raise TurnCancelled(request_id)
-            send(ev)
+        emit = turn_registry.event_writer(request_id, send)
 
         if regen is not None and (not saved or not request_id):
             emit({"type": "error", "text": "Cần lưu phiên V3 trước khi tạo lại."})
@@ -509,15 +484,16 @@ class Handler(BaseHTTPRequestHandler):
                 history_before = copy.deepcopy(history[:-1] if user_input else history)
 
             def persist_turn(payload):
-                if turn_cancelled(request_id):
-                    raise TurnCancelled(request_id)
+                turn_registry.raise_if_cancelled(request_id)
                 rev = int(state_before.get("simulation_revision") or 0)
                 payload["turn"]["channel_override"] = channel_override
                 if regen is None:
-                    return db.commit_simulation_turn(session_id, request_id, rev, payload, user_input)
-                result, cutoff = db.commit_regenerated_turn(
-                    session_id, request_id, rev, regen, payload, snapshot, session_id,
-                )
+                    result, cutoff = db.commit_simulation_turn(session_id, request_id, rev, payload, user_input), None
+                else:
+                    result, cutoff = db.commit_regenerated_turn(
+                        session_id, request_id, rev, regen, payload, snapshot, session_id,
+                    )
+                turn_registry.mark_saved(request_id)
                 if cutoff is not None:
                     prompts.forget_trace_suffix(session_id, cutoff)
                 return result

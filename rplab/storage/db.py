@@ -458,6 +458,15 @@ def check_simulation_turn(session_id: str, request_id: str, revision: int, *, db
         return response
 
 
+def last_committed_turn(session_id: str, *, db_path: str | None = None) -> tuple[str, dict]:
+    """``(request id, handoff info)`` of the session's last saved turn."""
+    with _LOCK, _db(db_path) as conn:
+        row = conn.execute("SELECT request_id, response_json FROM simulation_commits WHERE session_id = ?", (session_id,)).fetchone()
+    if not row:
+        return "", {}
+    return row["request_id"], (_loads(row["response_json"], None) or {}).get("info") or {}
+
+
 def update_background_state(session_id, revision, state, *, db_path=None):
     """CAS an existing simulation state without replacing its history or pack."""
     with _LOCK, _db(db_path) as conn:

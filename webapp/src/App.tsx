@@ -1,6 +1,6 @@
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api, ApiError, newRequestId, streamTurn, type LibraryItemMeta } from './api';
+import { api, REFUSED, streamTurn, type LibraryItemMeta } from './api';
 import { AmbientLine, Bubble, SystemNote, Typing } from './components/Bubbles';
 import { Composer } from './components/Composer';
 import { QueueBar } from './components/QueueBar';
@@ -14,9 +14,11 @@ import { Playground } from './playground/Playground';
 import { CastDashboard } from './components/CastDashboard';
 import { DOCK_QUERY, RightPane, SideDrawer, useLayout, useMedia } from './components/Sidebars';
 import { SceneStrip } from './components/SceneStrip';
-import { DebugPanel, sessionCost, useDebugMode, type PhaseStep } from './components/Debug';
+import { DebugPanel, sessionCost, useDebugMode } from './components/Debug';
 import { XrayDrawer } from './components/Xray';
-import type { Message, QueueView, ScriptQueue, Session, SessionMeta, StreamEvent, VaultInfo } from './types';
+import { clearDrafts, giveBack, readDraft, setDraft, useDraftQuote, type Quote } from './drafts';
+import { runTurn, stopTurn, useResumeTurn, useTurnState } from './turn';
+import type { QueueView, ScriptQueue, Session, SessionMeta, VaultInfo } from './types';
 import { castIds, formatRp, locations, nameOf, NARRATOR } from './world';
 
 type Tab = 'sessions' | 'chat' | 'map' | 'editor' | 'playground' | 'world';
@@ -62,22 +64,6 @@ function optionsFrom(S: Record<string, any>): Record<string, unknown> {
   };
 }
 
-/** No byte for this long, heartbeats included, means the stream is dead. */
-const STREAM_DEAD_MS = 35_000;
-/** After the app comes back to the foreground, a live stream delivers a heartbeat within this time. */
-const RESUME_GRACE_MS = 12_000;
-
-/** Poll the saved session until the turn that lost its stream shows up (about 4 minutes at most). */
-async function waitForSavedTurn(start: Session, regen: boolean): Promise<Session | null> {
-  const rev = start.state.simulation_revision || 0;
-  for (let i = 0; i < 80; i++) {
-    const fresh = await api.session(start.id).catch(() => null);
-    if (fresh && (fresh.state.simulation_revision || 0) > rev && (regen || fresh.history.length > start.history.length)) return fresh;
-    await new Promise(r => setTimeout(r, 3000));
-  }
-  return null;
-}
-
 export default function App() {
   const reduce = useReducedMotion();
   const [vault, setVault] = useState<VaultInfo | null>(null);
@@ -85,11 +71,8 @@ export default function App() {
   const [sessions, setSessions] = useState<SessionMeta[]>([]);
   const [session, setSession] = useState<Session | null>(null);
   const [options, setOptions] = useState<Record<string, unknown>>({});
-  const [busy, setBusy] = useState(false);
-  const [live, setLive] = useState<Message | null>(null);
-  const [pendingUser, setPendingUser] = useState<string | null>(null);
-  const [phase, setPhase] = useState('');
-  const [hideFrom, setHideFrom] = useState<number | null>(null);
+  const { busy, lost, live, phase, steps, pendingUser, pendingReply, hideFrom, queue: liveQueue } = useTurnState(session?.id);
+  const replyTo = useDraftQuote(session?.id || '');
   const [notes, setNotes] = useState<Note[]>([]);
   const [camera, setCamera] = useState<string | null>(null);
   const [xray, setXray] = useState<number | null>(null);
@@ -102,17 +85,7 @@ export default function App() {
   const wide = useMedia(DOCK_QUERY);
   const [drawer, setDrawer] = useState<'left' | 'right' | null>(null);
   const closeDrawer = useCallback(() => setDrawer(null), []);
-  const [steps, setSteps] = useState<PhaseStep[]>([]);
   const [seenUpTo, setSeenUpTo] = useState(0); // messages before this index were there when the chat opened
-  const abortRef = useRef<AbortController | null>(null);
-  /** The running turn's request id, and the stop request sent for it (the stream waits for it). */
-  const requestRef = useRef<string | null>(null);
-  const stopRef = useRef<Promise<unknown> | null>(null);
-  /** The director's queue as the running turn reports it (``queue_state``); else the saved one is shown. */
-  const [liveQueue, setLiveQueue] = useState<QueueView | null>(null);
-  type Quote = { turn_id: number; speaker: string; excerpt: string };
-  const [replyTo, setReplyTo] = useState<Quote | null>(null);
-  const [pendingReply, setPendingReply] = useState<Quote | null>(null);
   /** Set when the player rates a message 1-2 while a chain of replies is running: the chain stops there. */
   const haltChain = useRef(false);
   const sessionRef = useRef<Session | null>(null);
@@ -121,6 +94,13 @@ export default function App() {
   sessionRef.current = session;
 
   useEffect(() => { api.vaultStatus().then(setVault).catch(() => setVault({ open: false })); }, []);
+
+  // Opening the vault again reloads the session, and with it a turn that was on its way.
+  useEffect(() => {
+    const check = () => { api.vaultStatus().then(v => { if (!v.open) { setVault(v); setSession(null); } }).catch(() => undefined); };
+    window.addEventListener(REFUSED, check);
+    return () => window.removeEventListener(REFUSED, check);
+  }, []);
 
   const loadSessions = useCallback(async () => {
     const list = await api.sessions();
@@ -133,9 +113,7 @@ export default function App() {
     setSession(s);
     setSeenUpTo(s.history.length);
     setNotes([]);
-    setHideFrom(null);
     setCamera(null);
-    setReplyTo(null);
     localStorage.setItem('rplab.v4.session', id);
     setTab('chat');
   }, []);
@@ -175,6 +153,7 @@ export default function App() {
 
   const deleteSession = useCallback(async (id: string) => {
     await api.deleteSession(id);
+    setDraft(id, { text: '', quote: null, sent: null });
     if (sessionRef.current?.id === id) {
       setSession(null);
       localStorage.removeItem('rplab.v4.session');
@@ -196,7 +175,7 @@ export default function App() {
       if (el) el.scrollTo({ top: el.scrollHeight, behavior: reduce ? 'auto' : 'smooth' });
     });
   }, [reduce]);
-  useEffect(scrollDown, [session?.history.length, live?.content, pendingUser, notes.length, scrollDown]);
+  useEffect(scrollDown, [session?.history.length, live?.content, lost, pendingUser, notes.length, scrollDown]);
 
   const addNote = (text: string, error = false) => {
     const s = sessionRef.current;
@@ -210,129 +189,38 @@ export default function App() {
     return castIds(pack).find(id => fold(id) === q || fold(nameOf(pack, id)) === q || fold(nameOf(pack, id).split(/\s+/).pop() || '') === q) || null;
   };
 
-  const runTurn = useCallback(async (userMsg: string, forceSpeaker: string | null, depth: number, reason: string | null, regenIndex: number | null = null, note?: string, quote?: Quote | null) => {
+  /** A turn's result, unless the player has opened another session since. */
+  const showSession = useCallback((s: Session) => setSession(cur => (cur?.id === s.id ? s : cur)), []);
+  useResumeTurn(session?.mode === 'single' ? null : session, showSession, text => addNote(text, true));
+
+  type GroupTurn = { text?: string; typed?: string; quote?: Quote | null; speaker?: string | null; reason?: string; depth?: number; regenIndex?: number; note?: string };
+  const playTurn = useCallback(async ({ text = '', typed, quote, speaker = null, reason, depth = 0, regenIndex, note }: GroupTurn) => {
     const s = sessionRef.current;
     if (!s) return;
     if (depth === 0) haltChain.current = false;
-    setBusy(true);
-    setPendingReply(userMsg && quote ? quote : null);
-    if (regenIndex != null) setHideFrom(regenIndex); // hide the replaced messages at once
-    if (userMsg) setPendingUser(userMsg);
-    const msg: Message = { speaker: forceSpeaker || NARRATOR, content: '' };
-    setLive({ ...msg });
-    setSteps([{ label: 'Gửi lượt', at: performance.now() }]);
-    const ctrl = new AbortController();
-    abortRef.current = ctrl;
-    const requestId = newRequestId();
-    requestRef.current = requestId;
-    stopRef.current = null;
-    let committed: StreamEvent | null = null;
-    let error = '';
-    // The server keeps running a turn after the connection drops (iOS suspends a backgrounded web
-    // app and its stream never resumes). Detect a dead stream, then wait for the saved turn instead.
-    let lastByte = Date.now();
-    let shownAt = document.visibilityState === 'visible' ? Date.now() : 0;
-    let lost = false;
-    const onVisible = () => { if (document.visibilityState === 'visible') shownAt = Date.now(); };
-    document.addEventListener('visibilitychange', onVisible);
-    const watchdog = window.setInterval(() => {
-      const now = Date.now();
-      const silent = now - lastByte > STREAM_DEAD_MS;
-      const notResumed = shownAt > 0 && lastByte < shownAt && now - shownAt > RESUME_GRACE_MS;
-      if (document.visibilityState === 'visible' && (silent || notResumed)) { lost = true; ctrl.abort(); }
-    }, 1000);
-    try {
-      await streamTurn({
-        session: s, options, userMsg, forceSpeaker, forceReason: reason, depth, regenerateIndex: regenIndex, signal: ctrl.signal, requestId,
-        replyTo: quote || null,
-        onActivity: () => { lastByte = Date.now(); },
+    const end = await runTurn({
+      session: s, text, typed, quote, speaker, regenIndex, onSession: showSession,
+      stream: io => streamTurn({
+        ...io, session: s, options, userMsg: text, forceSpeaker: speaker, forceReason: reason, depth, regenerateIndex: regenIndex, replyTo: quote,
         director: { ...(camera ? { camera_location: camera } : {}), ...(note ? { director_note: note } : {}) },
-      }, ev => {
-        if (ev.type === 'phase') {
-          setPhase(ev.label || '');
-          if (ev.label) setSteps(st => [...st, { label: ev.label, at: performance.now() }]);
-        }
-        else if (ev.type === 'director') {
-          msg.speaker = ev.speaker || msg.speaker;
-          msg.director = ev;
-          setSteps(st => [...st, { label: `Đạo diễn chọn ${nameOf(s.pack, ev.speaker)}`, at: performance.now() }]);
-          setLive({ ...msg });
-        }
-        else if (ev.type === 'reasoning') {
-          if (!msg.reasoning) setPhase('Đang viết…');
-          msg.reasoning = String(msg.reasoning || '') + (ev.text || '');
-          setLive({ ...msg });
-        }
-        else if (['usage', 'writer_route', 'xray', 'lore'].includes(ev.type)) {
-          (msg as Record<string, unknown>)[ev.type] = ev;
-          setLive({ ...msg });
-        }
-        else if (ev.type === 'content') { msg.content += ev.text || ''; setLive({ ...msg }); }
-        else if (ev.type === 'reset_content') { msg.content = ''; setLive({ ...msg }); }
-        else if (ev.type === 'commit') committed = ev;
-        else if (ev.type === 'queue_state') setLiveQueue(ev as unknown as QueueView);
-        else if (ev.type === 'error') error = ev.text || 'Lượt chưa hoàn tất.';
-        else if (ev.type === 'notice' && ev.text) setPhase(ev.text);
-      });
-    } catch (e) {
-      const dropped = lost || (!ctrl.signal.aborted && !(e instanceof ApiError));
-      error = dropped ? '' : ctrl.signal.aborted ? 'Đã dừng.' : (e as Error).message;
-      lost = dropped;
+      }),
+    });
+    if (!end || sessionRef.current?.id !== s.id) return;
+    if (end.error) addNote(end.error, true);
+    if (!end.saved || !end.session) return;
+    const { info, session: fresh } = end;
+    const chainMax = Number(options.chain_max) || 0;
+    const nxt = info.next_speaker;
+    // A "mọi người" call sets its own length (the server caps it at 7); a director script runs to its
+    // end, also after one of its steps was redone.
+    const canChain = depth < chainMax || (!!info.collective_all && depth < 7) || (!!info.scripted && depth < 12);
+    if (nxt && haltChain.current) {
+      if (info.scripted) api.scriptQueue(fresh, 'stop').then(r => { if (r.state) setSession(cur => (cur && cur.id === s.id ? { ...cur, state: r.state! } : cur)); }).catch(() => undefined);
+      addNote('Đã dừng chuỗi phản ứng vì bạn không hài lòng với tin vừa rồi. Lượt sau sẽ tính tới phản hồi đó.');
+    } else if ((regenIndex == null || info.scripted) && nxt && chainMax > 0 && canChain) {
+      playTurn({ speaker: nxt, depth: depth + 1, reason: 'phản ứng dây chuyền: ' + (info.next_why || 'chen vào sau lượt trước') });
     }
-    window.clearInterval(watchdog);
-    document.removeEventListener('visibilitychange', onVisible);
-    requestRef.current = null;
-    setLiveQueue(null);
-    if (!committed && !error && lost) {
-      abortRef.current = null;
-      setPhase('Mất kết nối, đang lấy lượt đã lưu…');
-      const saved = await waitForSavedTurn(s, regenIndex != null);
-      setPhase('');
-      setLive(null);
-      setPendingUser(null);
-      setHideFrom(null);
-      setBusy(false);
-      if (saved) setSession(saved);
-      else addNote('Mất kết nối với máy chủ và chưa thấy lượt được lưu. Lượt có thể vẫn đang chạy: tải lại phiên sau ít phút.', true);
-      return;
-    }
-    abortRef.current = null;
-    setPhase('');
-    if (committed && !error) {
-      const fresh = await api.session(s.id).catch(() => null);
-      setLive(null);
-      setPendingUser(null);
-      setHideFrom(null);
-      if (fresh) setSession(fresh);
-      setBusy(false);
-      const info = (committed as StreamEvent).info || {};
-      const chainMax = Number(options.chain_max) || 0;
-      const nxt = info.next_speaker;
-      // A "mọi người" call sets its own length (the server caps it at 7); a director script runs to its
-      // end, also after one of its steps was redone.
-      const canChain = depth < chainMax || (!!info.collective_all && depth < 7) || (!!info.scripted && depth < 12);
-      if (nxt && haltChain.current) {
-        if (info.scripted) api.scriptQueue(fresh || s, 'stop').then(r => { if (r.state) setSession(cur => (cur && cur.id === s.id ? { ...cur, state: r.state! } : cur)); }).catch(() => undefined);
-        addNote('Đã dừng chuỗi phản ứng vì bạn không hài lòng với tin vừa rồi. Lượt sau sẽ tính tới phản hồi đó.');
-      } else if ((regenIndex == null || info.scripted) && nxt && chainMax > 0 && canChain && fresh) {
-        sessionRef.current = fresh;
-        runTurn('', nxt, depth + 1, 'phản ứng dây chuyền: ' + (info.next_why || 'chen vào sau lượt trước'));
-      }
-      return;
-    }
-    // failed or stopped: bring the old messages back and say why
-    if (stopRef.current) {
-      // Stopped by the player: nothing of this step was saved; the script now waits at this step.
-      await stopRef.current;
-      const fresh = await api.session(s.id).catch(() => null);
-      if (fresh) setSession(fresh);
-    }
-    setLive(null);
-    setPendingUser(null);
-    setHideFrom(null);
-    setBusy(false);
-    addNote(error || 'Lượt chưa hoàn tất.', true);
-  }, [options, camera]);
+  }, [options, camera, showSession]);
 
   const send = async (text: string) => {
     const s = sessionRef.current;
@@ -340,10 +228,12 @@ export default function App() {
     const head = text.split(/\s+/)[0].toLowerCase();
     const arg = text.slice(head.length).trim();
     if (!text.startsWith('/')) {
-      const q = replyTo;
-      setReplyTo(null);
-      return runTurn(text, null, 0, null, null, undefined, q);
+      const { quote } = readDraft(s.id);
+      setDraft(s.id, { quote: null });
+      return playTurn({ text, quote });
     }
+    // A command that did not work goes back to the box, to be corrected instead of retyped.
+    const refuse = (why: string) => { giveBack(s.id, text); addNote(why, true); };
     try {
       if (SERVER_DIRECTOR.includes(head)) {
         const r = await api.director(s, text);
@@ -352,33 +242,26 @@ export default function App() {
       } else if (head === '/say') {
         const m = arg.match(/^@?(\S+)\s*([\s\S]*)$/);
         const id = m ? resolveChar(m[1]) : null;
-        if (!id) return addNote('Cú pháp: /say @Vy <hướng nói>', true);
-        return runTurn('', id, 0, 'đạo diễn chỉ định người nói', null, m?.[2]?.trim() || undefined);
+        if (!id) return refuse('Cú pháp: /say @Vy <hướng nói>');
+        return playTurn({ typed: text, speaker: id, reason: 'đạo diễn chỉ định người nói', note: m?.[2]?.trim() || undefined });
       } else if (head === '/goto') {
         if (!arg) { setCamera(null); return addNote('Camera theo bạn.'); }
         const fold = (x: string) => x.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').toLowerCase();
         const locs = locations(s.pack, s.state);
         const hit = Object.entries(locs).find(([id, n]) => fold(id) === fold(arg).replace(/\s+/g, '_') || fold(n.name || '').includes(fold(arg)));
-        if (!hit) return addNote(`Không tìm thấy địa điểm "${arg}".`, true);
+        if (!hit) return refuse(`Không tìm thấy địa điểm "${arg}".`);
         setCamera(hit[0]);
         addNote(`Camera: ${hit[1].name || hit[0]}. Lượt tới diễn ở đó.`);
       } else if (head === '/event') {
-        if (!arg) return addNote('Cú pháp: /event <biến cố>', true);
+        if (!arg) return refuse('Cú pháp: /event <biến cố>');
         await api.event(s, camera || s.state.entities?.user?.location_id || null, arg);
         setSession(await api.session(s.id));
       } else {
         addNote(await api.command(s, text, options) || 'Không có kết quả.');
       }
     } catch (e) {
-      addNote((e as Error).message, true);
+      refuse((e as Error).message);
     }
-  };
-
-  const stopTurn = () => {
-    const s = sessionRef.current;
-    const rid = requestRef.current;
-    if (s && rid && !stopRef.current) stopRef.current = api.scriptQueue(s, 'stop', rid).catch(() => null);
-    abortRef.current?.abort();
   };
 
   const history = session?.history || [];
@@ -412,7 +295,7 @@ export default function App() {
   const worldPanel = (
     <WorldPanel debug={debug} onDebug={setDebug} onSettings={s => setOptions(optionsFrom(s))} sessionId={busy ? undefined : session?.id}
       onPack={p => setSession(s => (s ? { ...s, pack: p } : s))} vault={vault} pack={session?.pack || null} onVault={setVault}
-      onLocked={() => { setVault({ open: false }); setSession(null); }} layout={layout} onLayout={setLayout} />
+      onLocked={() => { clearDrafts(); setVault({ open: false }); setSession(null); }} layout={layout} onLayout={setLayout} />
   );
   const mapPanel = (
     <MapTree pack={session?.pack || null} state={session?.state || null} session={session} busy={busy}
@@ -476,7 +359,7 @@ export default function App() {
             {tab === 'chat' && session?.mode === 'single' && (
               <SingleChat
                 session={session}
-                onSessionChange={setSession}
+                onSessionChange={showSession}
                 debug={debug}
                 onDebug={setDebug}
                 onXray={tid => setXray(tid)}
@@ -516,7 +399,7 @@ export default function App() {
                         onRegen={!busy && m.speaker !== 'user' ? () => {
                           const after = history.length - 1 - i;
                           if (after > 0 && !confirm(`Tạo lại câu này sẽ thay ${after} tin phía sau. Tiếp tục?`)) return;
-                          runTurn('', m.speaker, 0, 'tạo lại (giữ người nói)', i);
+                          playTurn({ speaker: m.speaker, reason: 'tạo lại (giữ người nói)', regenIndex: i });
                         } : undefined}
                         onXray={m.speaker !== 'user' && m.turn_id ? () => setXray(m.turn_id as number) : undefined}
                         onEdit={!busy && m.in_context !== false ? async content => {
@@ -527,7 +410,7 @@ export default function App() {
                         } : undefined}
                         onReply={m.speaker !== 'user' && m.speaker !== NARRATOR && typeof m.turn_id === 'number' && m.in_context !== false ? () => {
                           const text = String(m.content || '').replace(/\s+/g, ' ').trim();
-                          setReplyTo({ turn_id: m.turn_id as number, speaker: m.speaker, excerpt: text.length > 90 ? text.slice(0, 90) + '…' : text });
+                          setDraft(session!.id, { quote: { turn_id: m.turn_id as number, speaker: m.speaker, excerpt: text.length > 90 ? text.slice(0, 90) + '…' : text } });
                         } : undefined}
                         reaction={typeof m.turn_id === 'number' ? session?.reactions?.[String(m.turn_id)] : undefined}
                         onReact={m.speaker !== 'user' && typeof m.turn_id === 'number' ? async level => {
@@ -557,9 +440,6 @@ export default function App() {
                   ))}
                   {notes.filter(n => n.afterIndex < 0).map(n => <SystemNote key={n.id} text={n.text} error={n.error} />)}
                   {pendingUser && <Bubble pack={session?.pack || null} msg={{ speaker: 'user', content: pendingUser, ...(pendingReply ? { reply_to: pendingReply } : {}) }} streaming />}
-                  <AnimatePresence>
-                    {live && !live.content && <Typing key="typing" pack={session?.pack || null} id={live.speaker === NARRATOR ? null : live.speaker} label={phase} />}
-                  </AnimatePresence>
                   {debug && live && !live.content && (
                     <div className="row dbg-live-row">
                       <span className="avatar avatar-ghost" />
@@ -567,12 +447,15 @@ export default function App() {
                     </div>
                   )}
                   {live && live.content && <Bubble pack={session?.pack || null} msg={live} streaming debug={debug} steps={steps} />}
+                  <AnimatePresence>
+                    {live && (!live.content || lost) && <Typing key="typing" pack={session?.pack || null} id={live.content || live.speaker === NARRATOR ? null : live.speaker} label={phase} />}
+                  </AnimatePresence>
                 </div>
                 {queueView && (
                   <QueueBar queue={queueView} running={busy}
                     onContinue={() => {
                       const first = queueView.steps[0];
-                      if (sessionRef.current && first) runTurn('', first.actor, 1, 'tiếp kịch bản: ' + first.label);
+                      if (first) playTurn({ speaker: first.actor, depth: 1, reason: 'tiếp kịch bản: ' + first.label });
                     }}
                     onCancel={async () => {
                       const s = sessionRef.current;
@@ -585,10 +468,10 @@ export default function App() {
                       }
                     }} />
                 )}
-                <Composer busy={busy} onSend={send} onStop={stopTurn}
+                <Composer sessionId={session?.id || ''} busy={busy} onSend={send} onStop={() => { if (session) stopTurn(session); }}
                   quote={replyTo ? { name: nameOf(session?.pack || null, replyTo.speaker), excerpt: replyTo.excerpt } : null}
-                  onClearQuote={() => setReplyTo(null)}
-                  onContinue={() => { if (sessionRef.current) runTurn('', null, 0, null); }} mentionNames={mentionNames} />
+                  onClearQuote={() => { if (session) setDraft(session.id, { quote: null }); }}
+                  onContinue={() => playTurn({})} mentionNames={mentionNames} />
               </div>
               {rightDock && <aside className="dock dock-right">{rightPane}</aside>}
               </div>

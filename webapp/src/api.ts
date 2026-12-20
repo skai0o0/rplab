@@ -1,8 +1,12 @@
 import type { Message, Pack, Session, SessionMeta, SimState, StreamEvent, VaultInfo } from './types';
 
+/** Fired when a call is refused with 401: the vault may be closed (a restarted server forgets open vaults). */
+export const REFUSED = 'rplab:refused';
+
 export class ApiError extends Error {
   constructor(message: string, public status: number) {
     super(message);
+    if (status === 401) window.dispatchEvent(new Event(REFUSED));
   }
 }
 
@@ -207,6 +211,13 @@ export const api = {
     post('/api/group/simulation/script', { session_id: session.id, action, ...(requestId ? { request_id: requestId } : {}) })
       .then(r => json<{ ok: boolean; state?: SimState }>(r)),
 
+  /** How a turn ended: running, saved (with its handoff ``info``), failed, stopped, or unknown to this server. */
+  turnStatus: (sessionId: string, requestId: string) =>
+    fetch(`/v4/turns/status?session_id=${encodeURIComponent(sessionId)}&request_id=${encodeURIComponent(requestId)}`, { signal: AbortSignal.timeout(8_000) })
+      .then(r => json<{ status: string; reason?: string; info?: Record<string, any> }>(r)),
+  stopTurn: (sessionId: string, requestId: string) =>
+    post('/v4/turns/stop', { session_id: sessionId, request_id: requestId }).then(r => json<{ ok: boolean }>(r)),
+
   director: (session: Session, command: string) =>
     post('/api/group/director', { session_id: session.id, simulation_revision: session.state.simulation_revision || 0, command })
       .then(r => json<{ ok: boolean; summary: string; state: SimState }>(r)),
@@ -341,6 +352,7 @@ export async function streamSse(
     throw new ApiError(errText, res.status);
   }
   const reader = res.body.getReader();
+  // Aborting must end a read that is stuck on a dead connection, not only a pending fetch.
   const stop = () => { reader.cancel().catch(() => undefined); };
   opts?.signal?.addEventListener('abort', stop, { once: true });
   const dec = new TextDecoder();
@@ -391,19 +403,21 @@ export type TurnRequest = {
   onActivity?: () => void;
   /** The character message the player is answering; that character speaks next. */
   replyTo?: { turn_id: number } | null;
-  /** Names this turn for the server, so a stop can reach it. */
-  requestId?: string;
+  /** Names this turn for the server, so a stop can reach it and its result can be asked for. */
+  requestId: string;
+  /** Called for every SSE frame. */
+  onEvent: (ev: StreamEvent) => void;
 };
 
 export const newRequestId = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2));
 
-/** Stream one turn; calls ``onEvent`` for every SSE frame. */
-export async function streamTurn(req: TurnRequest, onEvent: (ev: StreamEvent) => void): Promise<void> {
+/** Stream one group turn. */
+export async function streamTurn(req: TurnRequest): Promise<void> {
   const { session, depth, regenerateIndex } = req;
   const body = {
     session_id: session.id,
     ...(regenerateIndex != null ? { regenerate_index: regenerateIndex } : {}),
-    request_id: req.requestId || newRequestId(),
+    request_id: req.requestId,
     pack: session.pack as Pack,
     state: session.state,
     history: regenerateIndex != null ? [] : rpHistory(session.history),
@@ -416,31 +430,5 @@ export async function streamTurn(req: TurnRequest, onEvent: (ev: StreamEvent) =>
     ...(req.replyTo && req.userMsg ? { reply_to: { turn_id: req.replyTo.turn_id } } : {}),
     ...(depth === 0 ? req.director || {} : {}),
   };
-  const res = await fetch('/api/group/turn', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: req.signal,
-  });
-  if (!res.ok || !res.body) throw new ApiError(`HTTP ${res.status}`, res.status);
-  const reader = res.body.getReader();
-  // Aborting must end a read that is stuck on a dead connection, not only a pending fetch.
-  const stop = () => { reader.cancel().catch(() => undefined); };
-  req.signal?.addEventListener('abort', stop, { once: true });
-  const dec = new TextDecoder();
-  let buf = '';
-  try {
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      req.onActivity?.();
-      buf += dec.decode(value, { stream: true });
-      let k: number;
-      while ((k = buf.indexOf('\n\n')) >= 0) {
-        const line = buf.slice(0, k).trim();
-        buf = buf.slice(k + 2);
-        if (line.startsWith('data:')) onEvent(JSON.parse(line.slice(5)));
-      }
-    }
-  } finally {
-    req.signal?.removeEventListener('abort', stop);
-  }
-  if (req.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+  await streamSse('/api/group/turn', body, req.onEvent, { signal: req.signal, onActivity: req.onActivity });
 }

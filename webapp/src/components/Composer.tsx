@@ -1,5 +1,6 @@
 import { AnimatePresence, motion } from 'motion/react';
-import { useMemo, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { setDraft, useDraftText } from '../drafts';
 import { IconClose, IconContinue, IconReply, IconSend, IconStop } from './Icons';
 
 export const COMMANDS: { cmd: string; desc: string }[] = [
@@ -22,6 +23,8 @@ export const COMMANDS: { cmd: string; desc: string }[] = [
 ];
 
 type Props = {
+  /** The text in the box belongs to this session and survives leaving the chat. */
+  sessionId: string;
   busy: boolean;
   onSend: (text: string) => void;
   onStop: () => void;
@@ -33,8 +36,9 @@ type Props = {
   onClearQuote?: () => void;
 };
 
-export function Composer({ busy, onSend, onStop, onContinue, mentionNames, quote, onClearQuote }: Props) {
-  const [text, setText] = useState('');
+export function Composer({ sessionId, busy, onSend, onStop, onContinue, mentionNames, quote, onClearQuote }: Props) {
+  const text = useDraftText(sessionId);
+  const setText = (t: string) => setDraft(sessionId, { text: t });
   const [active, setActive] = useState(0);
   const ref = useRef<HTMLTextAreaElement>(null);
 
@@ -51,19 +55,19 @@ export function Composer({ busy, onSend, onStop, onContinue, mentionNames, quote
     return COMMANDS.filter(c => c.cmd.trim().startsWith(head)).slice(0, 8);
   }, [text, mentionNames]);
 
-  const autosize = () => {
+  useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
     el.style.height = 'auto';
-    el.style.height = Math.min(el.scrollHeight, 180) + 'px';
-  };
-  const pick = (v: string) => { setText(v); setActive(0); requestAnimationFrame(() => { ref.current?.focus(); autosize(); }); };
+    const borders = el.offsetHeight - el.clientHeight; // not part of scrollHeight
+    el.style.height = Math.min(el.scrollHeight + borders, 180) + 'px';
+  }, [text]);
+  const pick = (v: string) => { setText(v); setActive(0); requestAnimationFrame(() => ref.current?.focus()); };
   const submit = () => {
     const t = text.trim();
     if (!t || busy) return;
-    onSend(t);
     setText('');
-    requestAnimationFrame(autosize);
+    onSend(t);
   };
 
   return (
@@ -92,7 +96,7 @@ export function Composer({ busy, onSend, onStop, onContinue, mentionNames, quote
         rows={1}
         value={text}
         placeholder="Nhắn tin, gõ / để ra lệnh, hoặc để trống rồi bấm Tiếp diễn"
-        onChange={e => { setText(e.target.value); setActive(0); autosize(); }}
+        onChange={e => { setText(e.target.value); setActive(0); }}
         onKeyDown={e => {
           if (suggestions.length && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
             e.preventDefault();

@@ -24,8 +24,10 @@ def _message(turn_id, text, *scene, **kw):
 
 
 class WriterPromptTests(unittest.TestCase):
-    def _prompt(self, history=None, change=None):
+    def _prompt(self, history=None, change=None, tics=None):
         pack = make_k25_pack()
+        if tics:
+            pack["characters"][ANH]["voice"]["modes"] = {"in_person": {"tics": tics}}
         state = presence.ensure_v3_state(pack, {})
         history = history or [{"turn_id": 1, "speaker": "user", "content": '*Tôi quay sang Ánh* "Slide xong chưa?"'}]
         dec, state, _ = v3_pipeline.route_v3_turn(
@@ -42,6 +44,14 @@ class WriterPromptTests(unittest.TestCase):
         z4 = self._prompt(change=cast)[-1]["content"]
         self.assertIn("tay phải: đang bó bột", z4)
         self.assertNotIn("lá thư", z4)  # what another character carries is not hers to know
+
+    def test_a_catchphrase_just_used_rests(self):
+        z4 = self._prompt(tics=["Ý là…", "Hiểu hông?", "Đụ mẹ"], history=[
+            {"turn_id": 1, "speaker": ANH, "content": '"Ý là mình mệt."', "witnesses": ["user", ANH]},
+            {"turn_id": 2, "speaker": "user", "content": '*Tôi quay sang Ánh* "Slide xong chưa?"'},
+        ])[-1]["content"]
+        self.assertIn('lượt này cho nghỉ: "Ý là".', z4.split("[TRÁNH LẶP")[1])
+        self.assertIn("- Câu cửa miệng (dùng thỉnh thoảng): Hiểu hông? / Đụ mẹ\n", z4)
 
     def test_history_says_where_and_when_once_per_scene(self):
         locs = list(make_k25_pack()["locations"])

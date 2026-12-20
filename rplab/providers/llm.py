@@ -1,6 +1,7 @@
 """LLM streaming adapters (OpenAI-compatible, OpenRouter, Gemini, Vertex, agy-byom)."""
 
 import copy
+import functools
 import hashlib
 import json
 import time
@@ -24,6 +25,10 @@ VENICE_BASE_URL = "https://api.venice.ai/api/v1"
 # urllib names itself "Python-urllib/3.x", and Cloudflare's browser check answers that name with
 # 403 (error 1010). A self-hosted model behind a Cloudflare tunnel then failed on every call.
 USER_AGENT = "RP-Lab/4"
+# The provider is overloaded or briefly down: the same request a few seconds later usually works.
+BUSY_CODES = (429, 500, 502, 503, 529)
+SEND_ATTEMPTS = 3
+MAX_RETRY_WAIT = 10
 # Fields an OpenAI-compatible server may not know. Most ignore them; one that refuses the request
 # (OpenAI itself does) is asked once more without them, so the turn still gets its answer.
 CUSTOM_OPTIONAL_FIELDS = ("thinking", "chat_template_kwargs", "reasoning_effort", "stream_options", "response_format")
@@ -187,20 +192,72 @@ def http_error_text(code, text, url, body=None, headers=None) -> str:
     return raw
 
 
+class StreamError(RuntimeError):
+    """The provider answered 200 and then reported an error inside the stream."""
+
+    def __init__(self, error):
+        super().__init__(json.dumps(error, ensure_ascii=False)[:1500])
+        code = error.get("code") if isinstance(error, dict) else None
+        self.code = int(code) if str(code).isdigit() else None
+
+
+def retry_wait(err, attempt):
+    """Seconds to wait before sending the same model request again, or None when it must not be sent again.
+
+    The one rule for every model call: the provider was busy or never got the request, so asking again
+    is likely to work and cannot run an answer twice. Callers stop asking once any text has arrived.
+    """
+    if attempt >= SEND_ATTEMPTS - 1:
+        return None
+    if isinstance(err, (urllib.error.HTTPError, StreamError)):
+        if err.code not in BUSY_CODES or rb.current() is not None:  # a budgeted run counts every request
+            return None
+        headers = getattr(err, "headers", None)
+        asked = str((headers.get("Retry-After") if headers else None) or "")
+        return min(max(2 * (attempt + 1), int(asked) if asked.isdigit() else 0), MAX_RETRY_WAIT)
+    return 1 + attempt if connect_failed(err) else None
+
+
 def open_stream(url, body, headers):
     rb.before_send()
     req = urllib.request.Request(
         url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json", "User-Agent": USER_AGENT, **headers}
     )
-    for attempt in range(3):
+    for attempt in range(SEND_ATTEMPTS):
         try:
             return urllib.request.urlopen(req, timeout=300)
-        except urllib.error.HTTPError as e:
-            raise RuntimeError(http_error_text(e.code, e.read().decode(errors="replace"), url, body, headers))
-        except urllib.error.URLError:
-            if attempt == 2:
+        except urllib.error.URLError as e:
+            wait = retry_wait(e, attempt)
+            if wait is None:
+                if isinstance(e, urllib.error.HTTPError):
+                    raise RuntimeError(http_error_text(e.code, e.read().decode(errors="replace"), url, body, headers))
                 raise
-            time.sleep(1 + attempt)  # see connect_failed()
+            time.sleep(wait)
+
+
+def _ask_again_while_busy(stream_once):
+    """A provider stream that starts over when the provider gives up before its first word.
+
+    OpenRouter opens the stream (200) before it has a backend, so a busy model arrives as an error
+    inside the stream rather than as HTTP 429/503, which ``open_stream`` already retries.
+    """
+
+    @functools.wraps(stream_once)
+    def stream(*args, **kwargs):
+        for attempt in range(SEND_ATTEMPTS):
+            spoke = False
+            try:
+                for ev in stream_once(*args, **kwargs):
+                    spoke = spoke or ev["type"] in ("content", "reasoning")
+                    yield ev
+                return
+            except StreamError as e:
+                wait = None if spoke else retry_wait(e, attempt)
+                if wait is None:
+                    raise
+                time.sleep(wait)
+
+    return stream
 
 
 def connect_failed(err) -> bool:
@@ -273,6 +330,7 @@ def build_openai_body(msgs, o):
 
 
 
+@_ask_again_while_busy
 def stream_openai(msgs, o, env_fn=None, open_stream_fn=None):
     _env = env_fn or env
     _open_stream = open_stream_fn or open_stream
@@ -315,7 +373,7 @@ def stream_openai(msgs, o, env_fn=None, open_stream_fn=None):
             except json.JSONDecodeError:
                 continue
             if j.get("error"):
-                raise RuntimeError(json.dumps(j["error"], ensure_ascii=False)[:1500])
+                raise StreamError(j["error"])
             provider_name = j.get("provider") or provider_name
             gen_id = j.get("id") or gen_id
             for ch in j.get("choices") or []:
@@ -364,6 +422,7 @@ def to_gemini(msgs):
     return sys_inst, contents
 
 
+@_ask_again_while_busy
 def stream_gemini(msgs, o, env_fn=None, open_stream_fn=None):
     _env = env_fn or env
     _open_stream = open_stream_fn or open_stream
@@ -449,7 +508,7 @@ def stream_gemini(msgs, o, env_fn=None, open_stream_fn=None):
         except json.JSONDecodeError:
             continue
         if j.get("error"):
-            raise RuntimeError(json.dumps(j["error"], ensure_ascii=False)[:1500])
+            raise StreamError(j["error"])
         version = j.get("modelVersion", version)
         for c in j.get("candidates") or []:
             for p in (c.get("content") or {}).get("parts", []):

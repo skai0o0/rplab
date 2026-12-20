@@ -37,7 +37,7 @@ sys.path.insert(0, ROOT_DIR)
 from fastapi import FastAPI, Request  # noqa: E402
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response, StreamingResponse  # noqa: E402
 
-from rplab import api_creator, api_playground, api_single  # noqa: E402
+from rplab import api_creator, api_playground, api_single, api_turns  # noqa: E402
 from rplab.pipeline import npc_adapt  # noqa: E402
 from rplab.providers import decisions, endpoints, spend  # noqa: E402
 from rplab.storage import db as rplab_db, vault  # noqa: E402
@@ -61,6 +61,7 @@ app = FastAPI(title="RP Lab V4", docs_url=None, redoc_url=None, openapi_url=None
 app.include_router(api_creator.router)
 app.include_router(api_single.router)
 app.include_router(api_playground.router)
+app.include_router(api_turns.router)
 
 _SESSIONS: dict[str, dict] = {}  # cookie token -> {"vault": {...}, "exp": ts}
 _FAILS: dict[str, collections.deque] = collections.defaultdict(collections.deque)

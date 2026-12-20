@@ -37,7 +37,7 @@ def _post_headers(url, headers, body, timeout=60):
         headers={"Content-Type": "application/json", "User-Agent": llm.USER_AGENT, **headers},
     )
     last = None
-    for attempt in range(3):
+    for attempt in range(llm.SEND_ATTEMPTS):
         try:
             rb.before_send()
             result = json.loads(urllib.request.urlopen(req, timeout=timeout).read())
@@ -50,18 +50,12 @@ def _post_headers(url, headers, body, timeout=60):
             return result
         except rb.BudgetExceeded:
             raise
-        except urllib.error.HTTPError as e:
-            last = f"HTTP {e.code}: {e.read().decode(errors='replace')[:300]}"
-            if rb.current() is None and e.code in (429, 500, 502, 503, 529) and attempt < 2:
-                time.sleep(2 * (attempt + 1))
-                continue
-            break
         except urllib.error.URLError as e:
-            last = str(e)
-            if llm.connect_failed(e) and attempt < 2:
-                time.sleep(1 + attempt)
-                continue
-            break
+            last = f"HTTP {e.code}: {e.read().decode(errors='replace')[:300]}" if isinstance(e, urllib.error.HTTPError) else str(e)
+            wait = llm.retry_wait(e, attempt)
+            if wait is None:
+                break
+            time.sleep(wait)
         except Exception as e:
             last = str(e)
             break
@@ -69,6 +63,18 @@ def _post_headers(url, headers, body, timeout=60):
 
 
 def _custom_chat(url, headers, body):
+    """``_custom_chat_once``, asked again while the server is busy (nothing has been used from the answer yet)."""
+    for attempt in range(llm.SEND_ATTEMPTS):
+        try:
+            return _custom_chat_once(url, headers, body)
+        except llm.StreamError as e:
+            wait = llm.retry_wait(e, attempt)
+            if wait is None:
+                raise
+            time.sleep(wait)
+
+
+def _custom_chat_once(url, headers, body):
     """One chat completion from an OpenAI-compatible server, read as a stream, returned in the plain shape.
 
     Self-hosted models sit behind tunnels and proxies that drop a request whose answer has not begun
@@ -89,7 +95,7 @@ def _custom_chat(url, headers, body):
             except json.JSONDecodeError:
                 continue
             if j.get("error"):
-                raise RuntimeError(json.dumps(j["error"], ensure_ascii=False)[:1500])
+                raise llm.StreamError(j["error"])
             gen_id = j.get("id") or gen_id
             for ch in j.get("choices") or []:
                 if (ch.get("delta") or {}).get("content"):

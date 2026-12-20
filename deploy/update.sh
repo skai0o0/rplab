@@ -13,6 +13,13 @@ cp data/rplab.db "$BACKUP_DIR/rplab-$(git rev-parse --short HEAD)-$(date +%Y%m%d
 git pull --ff-only
 "$VENV/bin/pip" install -q -r requirements.txt
 (cd webapp && npm ci --no-audit --no-fund && npm run build)
+# A restart kills running turns. Wait up to 3 minutes for them to be saved (0 when the server is down).
+for _ in $(seq 60); do
+  running=$(curl -fsS --max-time 5 "http://127.0.0.1:$PORT/v4/turns/running" 2>/dev/null | tr -dc 0-9 || true)
+  [ "${running:-0}" = 0 ] && break
+  echo "waiting for $running running turn(s)"
+  sleep 3
+done
 systemctl restart rplab
 sleep 3
 systemctl is-active rplab
