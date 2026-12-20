@@ -5,7 +5,7 @@ import { IconClose, IconContinue, IconReply, IconSend, IconStop } from './Icons'
 
 export const COMMANDS: { cmd: string; desc: string }[] = [
   { cmd: '/say @', desc: 'NPC nói tiếp, kèm hướng' },
-  { cmd: '/goto ', desc: 'Chuyển camera (trống = theo bạn)' },
+  { cmd: '/goto ', desc: 'Cắt cảnh sang một nơi hoặc @người (trống = về chỗ bạn)' },
   { cmd: '/skip ', desc: 'Tua giờ: 2 tiếng, tối nay, sáng mai' },
   { cmd: '/move @', desc: 'Kéo nhân vật sang nơi khác' },
   { cmd: '/mood @', desc: 'Đổi tâm trạng' },

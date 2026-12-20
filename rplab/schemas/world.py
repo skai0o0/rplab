@@ -19,6 +19,7 @@ from rplab.domains.pronouns import (
     resolve_pronouns,
 )
 from rplab.domains.living_world import SCHEDULE_SLOTS
+from rplab.domains import spatial
 from rplab.domains.spatial import location_breadcrumb, location_tags
 from rplab.domains.time_engine import WEEKDAYS_VI
 from rplab.world import laws
@@ -116,6 +117,7 @@ def _norm_location_node(loc_id, val):
             **({"adjacent": list(val["adjacent"])} if isinstance(val.get("adjacent"), list) else {}),
             **({"routes": list(val["routes"])} if isinstance(val.get("routes"), list) else {}),
             **({"scale": val["scale"]} if isinstance(val.get("scale"), str) else {}),
+            **spatial.naming_fields(val),
         }
     s = str(val or "").strip()
     if ":" in s:

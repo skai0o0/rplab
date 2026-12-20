@@ -150,6 +150,19 @@ class DirectorEndpointTests(unittest.TestCase):
 
         self.assertEqual(self._cmd("/move @Vy sao Hỏa")["code"], 400)
 
+    def test_goto_cuts_the_scene_and_keeps_it_in_the_saved_session(self):
+        here = self.state["entities"]["user"]["location_id"]
+        self.assertEqual(self._cmd("/move @Vy thư viện")["code"], 200)
+        self.assertEqual(self._cmd("/goto @Vy")["code"], 200)
+        saved = self.server.db.get_session(self.sid)["state"]
+        self.assertEqual(saved["camera"]["location_id"], "thu_vien")
+        self.assertEqual(saved["v3_turn_queue"]["scene_location_id"], "thu_vien")  # "continue" plays there too
+        self.assertEqual(saved["entities"]["user"]["location_id"], here)
+
+        self.assertEqual(self._cmd("/goto sao Hỏa")["code"], 400)
+        self.assertEqual(self._cmd("/goto")["code"], 200)
+        self.assertNotIn("camera", self.server.db.get_session(self.sid)["state"])
+
 
 if __name__ == "__main__":
     unittest.main()

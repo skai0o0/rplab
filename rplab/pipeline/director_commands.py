@@ -11,11 +11,11 @@ Server-side commands (``parse_director_command`` -> action dict):
 - ``/rel @Vy [@Khánh] level=70 trust=40 friction=20``  relationship of Vy toward Khánh (default: the player)
 - ``/fact <nội dung> @Vy @Hân``                  a memory only the tagged characters know
 - ``/mute @Vy`` / ``/unmute @Vy``                Vy stays silent (still hears) until unmuted
+- ``/goto căn tin`` | ``/goto @Vy`` | ``/goto``   cut the scene to a place or to someone; empty = back to the player
 - ``/checkpoint [nhãn]``                         save a point to rewind or branch from
 
 Client-side commands (handled in the page, listed here for /help): ``/say @Vy <hướng>`` (Vy speaks
-next, steered by the note), ``/goto <nơi>`` (move the camera, for scenes the player does not
-witness), ``/event <biến cố>`` (inject an event where the camera is).
+next, steered by the note), ``/event <biến cố>`` (inject an event where the camera is).
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ import re
 from rplab.domains import pools
 from rplab.domains.location_tracker import resolve_location_mention
 from rplab.domains.time_engine import parse_narration_time_lapse
-from rplab.pipeline import commands
+from rplab.pipeline import camera, commands
 
 MAX_SKIP_MIN = 1440
 
@@ -37,11 +37,11 @@ SERVER_COMMANDS: dict[str, str] = {
     "/fact": "Thêm ký ức chỉ người được gắn biết: /fact <nội dung> @Vy @Hân",
     "/mute": "Bắt NPC im lặng (vẫn nghe): /mute @Vy",
     "/unmute": "Cho NPC nói lại: /unmute @Vy",
+    "/goto": "Chuyển camera sang nơi khác (cảnh người chơi không thấy): /goto thư viện · /goto @Vy · /goto (về chỗ bạn)",
     "/checkpoint": "Lưu điểm để tua lại/rẽ nhánh: /checkpoint [nhãn]",
 }
 CLIENT_COMMANDS: dict[str, str] = {
     "/say": "Chỉ định NPC nói tiếp theo hướng: /say @Vy trêu Nem chuyện hôm qua",
-    "/goto": "Chuyển camera sang nơi khác (cảnh người chơi không thấy): /goto thư viện · /goto (về chỗ người chơi)",
     "/event": "Bơm biến cố vào nơi camera đang đứng: /event Mất điện cả tầng",
 }
 _MENTION_RE = re.compile(r"@([^\s,]+)")
@@ -128,6 +128,16 @@ def parse_director_command(text: str, pack: dict, state: dict) -> dict:
 
     if cmd == "/checkpoint":
         return {"action": "checkpoint", "label": arg[:80] or None, "summary": f"Lưu điểm {arg[:80]}".strip()}
+
+    if cmd == "/goto":
+        locations = state.get("locations") or pack.get("locations") or {}
+        if not arg:
+            return {"action": "camera", "location_id": None, "summary": "Camera theo bạn."}
+        lid = arg if arg in locations else camera.find_target(pack, state, arg.replace("@", ""))
+        if not lid:
+            raise ValueError(f"Không tìm thấy địa điểm hay nhân vật '{arg}'.")
+        return {"action": "camera", "location_id": lid,
+                "summary": f"Camera: {(locations.get(lid) or {}).get('name') or lid}. Lượt tới diễn ở đó."}
 
     ids = _mentions(pack, arg)
     rest = _strip_mentions(arg)

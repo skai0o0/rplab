@@ -397,7 +397,7 @@ export type TurnRequest = {
   forceReason?: string | null;
   depth: number;
   regenerateIndex?: number | null;
-  director?: { camera_location?: string; director_note?: string };
+  director?: { director_note?: string };
   signal?: AbortSignal;
   /** Called for every chunk the server sends, heartbeats included. */
   onActivity?: () => void;

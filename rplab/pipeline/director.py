@@ -46,6 +46,7 @@ from rplab.domains import hooks as hooks_lib, location_tracker, pools, presence,
 from rplab.epistemic import continuity, memory
 from rplab.text.names import QUOTED_RE as _QUOTED_RE, find_names as _find_names
 from rplab.world import commitments, laws
+from . import camera
 
 NARRATOR = "nguoi_dan_truyen"
 _WS_RE = re.compile(r"\s+")
@@ -108,7 +109,8 @@ _SCRIPT_RULES = (
     "D3 bước đầu: người nhận trực tiếp trong target_ids (kể cả qua tin nhắn/cuộc gọi) LUÔN có bước, thường đứng đầu; "
     "người được trích dẫn trả lời (R10) đứng đầu. Người chỉ nghe thấy mà không có việc gì → không cho bước. Không chọn người muted=true.\n"
     "D4 kênh: in_person thì 'targets' phải đang ở 'location' (người chơi chỉ khi người chơi ở đó). "
-    "Bước diễn ở nơi người chơi không có mặt là cảnh cắt: người chơi không chứng kiến.\n"
+    "Bước diễn ở nơi người chơi không có mặt là cảnh cắt: người chơi không chứng kiến. "
+    "Khi camera (R13) không ở chỗ người chơi thì các bước diễn ở nơi của camera, giữa những người ở đó, không hướng tới 'user'.\n"
     "D5 chuyện riêng giữa các nhân vật: không phải mọi thứ đều hướng về người chơi. Hai nhân vật có thể có chuyện riêng của họ "
     "(kéo nhau ra góc thì thầm, rủ nhau đi chỗ khác) qua via 'aside', targets không có 'user'. side_scenes trong payload là những nhóm "
     "đang nói riêng: bước tiếp theo giữa họ vẫn là aside cho tới khi một người quay ra nói với người khác hoặc rời đi. "
@@ -1056,12 +1058,13 @@ def writer_note(
     for ev in happenings or []:
         if speaker in (ev.get("witnesses") or []):
             lines.append(f"Vừa xảy ra quanh đó: {str(ev.get('text') or '').strip('*')}")
+    place = step["location"] if step else camera.current(state)
+    if place and place != _loc_of(state, "user") and (step or _loc_of(state, speaker or "") == place):
+        lines.append(f"Cảnh ở {_loc_name(state, place)}; người chơi không có mặt, không nghe thấy cảnh này.")
     if step:
         who = _name(pack, speaker)
         names = lambda ids: ", ".join(_name(pack, t) for t in ids)  # noqa: E731
         targets = list(step.get("targets") or [])
-        if step["location"] != _loc_of(state, "user"):
-            lines.append(f"Cảnh ở {_loc_name(state, step['location'])}; người chơi không có mặt, không nghe thấy cảnh này.")
         if step["via"] == "call":
             lines.append(f"{who} đang nói chuyện điện thoại với {names(targets)}: chỉ viết phía {who}, người kia ở đầu dây bên kia.")
         elif step["via"] == "text":

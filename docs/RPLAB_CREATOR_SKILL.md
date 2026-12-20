@@ -233,7 +233,7 @@ format, id, meta, rules, user, clock, locations, lore, characters, cast, relatio
 
 Đồng hồ tự chạy theo hành động và di chuyển. Giờ bắt đầu phải khớp với lời dẫn mở đầu.
 
-## `locations`: cây địa điểm
+## `locations`: mạng lưới địa điểm
 
 Lưu dạng từ điển phẳng, mỗi khóa là `id` của một địa điểm.
 
@@ -246,6 +246,13 @@ Lưu dạng từ điển phẳng, mỗi khóa là `id` của một địa điể
 | `lore_ids` | `id` các mục world `lore` bật khi đứng ở đây. Địa điểm con kế thừa của cha. Mọi `id` phải có thật trong `lore`. |
 | `adjacent` | Nơi thông cửa hoặc sát vách: `[{"to", "travel_min", "barrier"}]` |
 | `routes` | Nơi xa nhưng đi tới được: `[{"to", "travel_min"}]`, tối đa 180 phút |
+| `aliases` | Tên người chơi hay gọi nơi này: `["quán cô Năm", "quán cũ"]` |
+| `owners` | Phòng hoặc nhà của ai: `id` nhân vật, `"user"` là người chơi. Bỏ trống thì engine đọc từ tên ("Phòng của Ánh") |
+| `level` | Tầng, số nguyên: 0 là tầng trệt, 1 là lầu 1. Bỏ trống thì engine đọc từ tên và mô tả ("Hành lang lầu 1") |
+
+Bản đồ là một mạng lưới. `parent` chỉ nói nơi này **thuộc về** đâu; `adjacent` và `routes` mới là lối đi, và một nơi nối được với nhiều nơi. Engine đi theo đường ngắn nhất trong cả ba loại. Hai phòng thông cửa hay hai quán gần nhau thì khai báo lối nối, đừng để engine đi vòng qua nơi cha.
+
+`aliases`, `owners` và `level` giúp engine hiểu "ghé quán cô Năm", "sang phòng Ánh", "về phòng mình", "xuống lầu".
 
 Các giá trị `barrier`, quyết định phòng bên nghe được gì:
 
@@ -257,7 +264,7 @@ Các giá trị `barrier`, quyết định phòng bên nghe được gì:
 | `closed_curtain_glass` | Kính kéo rèm, vách ngăn mỏng | Lõm bõm |
 | `soundproof_locked` | Đóng kín, cách âm | Không |
 
-Mọi `to` trong `adjacent` và `routes` phải là địa điểm có thật.
+Mọi `to` trong `adjacent` và `routes` phải là địa điểm có thật. Mọi `owners` phải là nhân vật có thật hoặc `"user"`.
 
 ## `lore`: kiến thức đi kèm thế giới (2–6 mục)
 
@@ -812,7 +819,7 @@ Rà từng dòng dưới đây. Dòng nào sai thì sửa rồi mới xuất.
 
 **Thế giới**
 - [ ] `locations`: 5–15 nơi, đúng 1 gốc `parent: null`, mọi `parent` có thật, không vòng lặp, không nơi nào vừa `public` vừa `private_possible`.
-- [ ] Mọi `lore_ids`, `adjacent.to`, `routes.to` trỏ tới thứ có thật. `barrier` nằm trong 5 giá trị hợp lệ.
+- [ ] Mọi `lore_ids`, `adjacent.to`, `routes.to`, `owners` trỏ tới thứ có thật. `barrier` nằm trong 5 giá trị hợp lệ.
 - [ ] `lore`: `id` không trùng; mục `keyword` có `keys`; mục `director` có `when`.
 - [ ] `cast`:
   - `char_id` có trong `characters`;

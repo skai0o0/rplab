@@ -20,6 +20,7 @@ from rplab.epistemic import (  # noqa: E402
 )
 from rplab.pipeline import (  # noqa: E402
     commands,
+    camera,
     director_commands,
     group,
     director as v3_director,
@@ -1144,6 +1145,10 @@ class Handler(BaseHTTPRequestHandler):
                     v3_living.ensure_living_world(st)["enabled"] = was_enabled
                     st = v3_pipeline.sync_in_person_channel(session["pack"], st)
                     res = {"state": db.update_background_state(sid, rev, st), "events": events}
+                elif act["action"] == "camera":
+                    st = v3_presence.ensure_v3_state(session["pack"], session["state"])
+                    camera.look_at(st, act["location_id"])
+                    res = {"state": db.update_background_state(sid, rev, st, edits_world=False)}
                 else:  # mute / unmute
                     st = director_commands.apply_mute(copy.deepcopy(session["state"]), act["ids"], act["action"] == "mute")
                     res = {"state": db.update_background_state(sid, rev, st)}

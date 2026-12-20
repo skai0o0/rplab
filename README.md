@@ -220,7 +220,7 @@ Lệnh đạo diễn gõ thẳng trong ô chat:
 | `/mute`, `/unmute` | Cho nhân vật im lặng hoặc nói lại. |
 | `/checkpoint` | Lưu một điểm để quay lại hoặc rẽ nhánh. |
 | `/say` | Bắt một nhân vật nói tiếp, kèm hướng dẫn. |
-| `/goto` | Chuyển camera sang nơi khác. |
+| `/goto` | Cắt cảnh sang một nơi (`/goto thư viện`) hoặc chỗ một người (`/goto @Vy`). Để trống: camera về chỗ bạn. Viết thẳng trong tin nhắn cũng được: "Cắt cảnh sang thư viện". |
 | `/event` | Chèn một biến cố tại chỗ camera đang ở. |
 
 Danh sách đầy đủ ở đầu file `rplab/pipeline/director_commands.py`.

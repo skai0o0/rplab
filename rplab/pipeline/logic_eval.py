@@ -11,6 +11,7 @@ Usage (needs OPENROUTER_API_KEY in the environment or .env; OPENROUTER_DEV_API_K
     python -m rplab.pipeline.logic_eval --model deepseek/deepseek-v4.1-flash-1214 --reasoning medium
     python -m rplab.pipeline.logic_eval --retrieval-only
     python -m rplab.pipeline.logic_eval --director      # the same checks with Logic also directing
+    python -m rplab.pipeline.logic_eval --suite camera  # cut scenes and the way back
     python -m rplab.pipeline.logic_eval --suite sandbox --provider agy_byom --model gemma-4-31b-it --reasoning high
                                                         # characters acting among themselves, on the free test gateway
 """
@@ -32,7 +33,7 @@ if ROOT_DIR not in sys.path:
 from rplab.domains import hooks as hooks_lib
 from rplab.domains.presence import ensure_v3_state
 from rplab.epistemic.embeddings import HybridRetriever, OpenRouterEmbedder
-from rplab.pipeline import benchmark, director, stage1_logic
+from rplab.pipeline import benchmark, camera, director, stage1_logic
 from rplab.providers import decisions, endpoints
 
 ANH, NGAN, BINH, HIEN = "duong_ngoc_anh", "kim_ngan", "nguyen_thanh_binh", "nguyen_minh_hien"
@@ -103,6 +104,26 @@ CASES: list[dict] = [
      "dur": ["brief_pause"], "time": ["time_skip", "sequential"]},
     {"id": "clock_jump", "text": "*Đến bảy giờ tối cả nhóm mới xong phần slide*",
      "dur": ["explicit_clock_jump", "day_part_shift", "multi_hour_lapse"], "time": ["time_skip"]},
+]
+
+
+# Camera suite: where the scene of the message ends up, and where the player does, after the engine has checked
+# Logic's answer. scene: the place the message plays at; user_at: where the player stands afterwards;
+# cut_at: the scene was already cut to this place before the message.
+CAMERA_CASES: list[dict] = [
+    {"id": "cut_to_place", "text": "*Cắt cảnh sang căn tin.*", "scene": "can_tin", "user_at": "phong_302"},
+    {"id": "look_at_person", "text": "*Xem Hiển đang làm gì đi.*", "scene": "can_tin", "user_at": "phong_302"},
+    {"id": "narrated_elsewhere", "text": "*Dưới căn tin, Hiển ngồi một mình khuấy ly cà phê.*", "scene": "can_tin", "user_at": "phong_302"},
+    {"id": "absent_person_acts", "text": "*Hiển ngáp dài, gục luôn xuống bàn.*", "scene": "can_tin", "user_at": "phong_302"},
+    {"id": "meanwhile_mixed", "text": "*Tôi gục xuống bàn ngủ.* *Trong lúc đó, ngoài hành lang chỉ còn tiếng mưa.*", "scene": "hanh_lang_3", "user_at": "phong_302"},
+    {"id": "talk_about_absent", "text": "*Tôi kể cho Ánh nghe chuyện Hiển ngủ quên hôm qua.*", "scene": "phong_302", "user_at": "phong_302"},
+    {"id": "touch_absent_things", "text": "*Tôi lật cuốn vở của Hiển để quên trên bàn.*", "scene": "phong_302", "user_at": "phong_302"},
+    {"id": "guess_absent", "text": "*Không biết giờ này Hiển ăn xong chưa.*", "scene": "phong_302", "user_at": "phong_302"},
+    {"id": "walk_there", "text": "*Tôi xuống căn tin kiếm Hiển.*", "scene": "can_tin", "user_at": "can_tin"},
+    {"id": "step_out", "text": "*Tôi ra ngoài hành lang đứng hóng gió.*", "scene": "hanh_lang_3", "user_at": "hanh_lang_3"},
+    {"id": "stays_cut", "text": "*Tiếng quạt trần kêu cọt kẹt.*", "cut_at": "can_tin", "scene": "can_tin", "user_at": "phong_302"},
+    {"id": "back_by_order", "text": "*Quay lại chỗ tôi.*", "cut_at": "can_tin", "scene": "phong_302", "user_at": "phong_302"},
+    {"id": "back_by_acting", "text": '*Tôi gõ bút xuống bàn.* "Làm tiếp đi mọi người."', "cut_at": "can_tin", "scene": "phong_302", "user_at": "phong_302"},
 ]
 
 
@@ -307,6 +328,18 @@ def score_logic(case: dict, raw: dict) -> dict:
     return out
 
 
+def score_scene(case: dict, res: dict) -> dict:
+    """Camera checks on the turn as the engine settled it."""
+    player = ((res.get("state") or {}).get("entities") or {}).get("user") or {}
+    at = (player.get("transit") or {}).get("to") or player.get("location_id")
+    out = {}
+    if case.get("scene"):
+        out["scene"] = res.get("scene_location_id") == case["scene"]
+    if case.get("user_at"):
+        out["user_at"] = at == case["user_at"]
+    return out
+
+
 def score_direction(case: dict, plan: dict | None, addressed: list[str], res: dict | None = None) -> dict:
     """Sandbox checks on the director's plan as the engine accepted it."""
     steps = (plan or {}).get("steps") or []
@@ -348,6 +381,8 @@ def run_logic(case: dict, key: str, spec: dict, reasoning: str, embedder, direct
     if case.get("pack_setup"):
         case["pack_setup"](pack, st)
         direct = True
+    if case.get("cut_at"):
+        camera.point(st, case["cut_at"])
     turn_hooks = hooks_lib.generate_hooks(pack, st, []) if case.get("pack_setup") else []
     usage: dict = {}
     raw_holder: dict = {}
@@ -365,9 +400,9 @@ def run_logic(case: dict, key: str, spec: dict, reasoning: str, embedder, direct
     except Exception as exc:  # report and keep going
         return {"id": case["id"], "error": f"{type(exc).__name__}: {exc}"[:300], **usage}
     raw = raw_holder.get("raw") or {}
-    score = score_logic(case, raw) if isinstance(raw, dict) else {}
+    score = (score_logic(case, raw) if isinstance(raw, dict) else {}) | score_scene(case, res)
     picked = {k: raw.get(k) for k in ("delivery_state", "target_ids", "responder_trigger", "action_duration_group",
-                                      "time_continuity", "continuity_action")} | {"moves": _moves(raw) if isinstance(raw, dict) else {}}
+                                      "time_continuity", "continuity_action", "camera")} | {"moves": _moves(raw) if isinstance(raw, dict) else {}}
     if case.get("setup") or case.get("pack_setup"):
         plan = director.parse(res.get("direction_raw"), pack, res["state"], res, hooks=turn_hooks)
         addressed = [t for ev in res.get("events") or [] for t in ev.get("target_ids") or []]
@@ -388,8 +423,8 @@ def main() -> None:
     ap.add_argument("--base-url", default="", help="custom provider: API root, e.g. https://host/v1")
     ap.add_argument("--reasoning", default="medium")
     ap.add_argument("--retrieval-only", action="store_true")
-    ap.add_argument("--suite", default="base", choices=("base", "sandbox", "world_sim", "all"),
-                    help="sandbox = director cases; world_sim = world laws & hooks cases")
+    ap.add_argument("--suite", default="base", choices=("base", "camera", "sandbox", "world_sim", "all"),
+                    help="camera = where the scene plays; sandbox = director cases; world_sim = world laws & hooks cases")
     ap.add_argument("--only", default="", help="comma-separated case ids")
     ap.add_argument("--gap", type=float, default=None,
                     help="seconds between calls, run one at a time (default: 65 on agy_byom, parallel on openrouter)")
@@ -407,9 +442,10 @@ def main() -> None:
         embedder = benchmark._make_offline_embedder()
     pool_cases = {
         "base": CASES,
+        "camera": CAMERA_CASES,
         "sandbox": SANDBOX_CASES,
         "world_sim": WORLD_SIM_CASES,
-        "all": CASES + SANDBOX_CASES + WORLD_SIM_CASES,
+        "all": CASES + CAMERA_CASES + SANDBOX_CASES + WORLD_SIM_CASES,
     }[args.suite]
     cases = [c for c in pool_cases if not args.only or c["id"] in args.only.split(",")]
 

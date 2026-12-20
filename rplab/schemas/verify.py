@@ -10,7 +10,7 @@ import copy
 import re
 from typing import Any
 
-from rplab.domains.pools import BARRIER_POOL
+from rplab.domains.pools import BARRIER_POOL, barrier_id
 from rplab.epistemic import lorebook
 from rplab.schemas.cards import FormatError, slug, validate_char_v2
 from rplab.schemas.world import bootstrap_session, load_world
@@ -457,13 +457,16 @@ def verify_world(w: dict) -> dict[str, Any]:
         for x in lore_refs:
             if not isinstance(x, str) or x not in lore_ids:
                 col.err("loc_lore_missing", f"locations.{lid}.lore_ids: {x} không có trong lore", at="places")
+        for who in node.get("owners") if isinstance(node.get("owners"), list) else []:
+            if who != "user" and who not in chars_map:
+                col.err("loc_owner_missing", f"locations.{lid}.owners: {who} không phải nhân vật trong thế giới", at="places")
         for kind in ("adjacent", "routes"):
             edges_list = node.get(kind) if isinstance(node.get(kind), list) else []
             for e in edges_list:
                 to = e.get("to") if isinstance(e, dict) else e
                 if not isinstance(to, str) or to not in locs:
                     col.err("loc_link_missing", f"locations.{lid}.{kind}: {to} không tồn tại", at="places")
-                if kind == "adjacent" and isinstance(e, dict) and e.get("barrier") and e["barrier"] not in BARRIER_POOL:
+                if kind == "adjacent" and isinstance(e, dict) and e.get("barrier") and not barrier_id(e["barrier"]):
                     col.err(
                         "loc_barrier_invalid",
                         f"locations.{lid}.adjacent: barrier {e['barrier']} không hợp lệ ({', '.join(BARRIER_POOL)})",

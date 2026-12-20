@@ -15,7 +15,8 @@ import threading
 from typing import Any, Callable, Iterator
 
 from rplab import schemas as rpformat
-from rplab.domains.pools import BARRIER_POOL
+from rplab.domains import spatial
+from rplab.domains.pools import barrier_id
 from rplab.domains.pronouns import DEFAULT_PRONOUN_DEFAULTS
 from rplab.epistemic import lorebook as lore4
 from rplab.pipeline import orchestrator, pronoun_fix, writer as turn_writer
@@ -137,7 +138,9 @@ def _world_schema_hint() -> str:
         "clock": {"mode": "calendar", "start": {"year": 2027, "month": 9, "day": 15, "hour": 9, "minute": 0}},
         "locations": {
             "khu_chinh": {"name": "Khu chính (gốc)", "parent": None, "desc": "Mô tả", "tags": ["outdoor", "public"], "travel_min": 0, "lore_ids": []},
-            "phong_rieng": {"name": "Phòng riêng", "parent": "khu_chinh", "desc": "Mô tả", "tags": ["indoor", "private_possible"], "travel_min": 2, "lore_ids": []},
+            "phong_rieng": {"name": "Phòng riêng", "parent": "khu_chinh", "desc": "Mô tả", "tags": ["indoor", "private_possible"], "travel_min": 2, "lore_ids": [],
+                            "aliases": ["tên người chơi hay gọi"], "owners": ["nhan_vat_1"],
+                            "adjacent": [{"to": "khu_chinh", "travel_min": 1, "barrier": "door_ajar"}]},
         },
         "lore": [
             {"id": "lore_1", "title": "Tiêu đề", "activation": "keyword", "keys": ["từ khóa"], "when": "", "content": "Nội dung"}
@@ -403,6 +406,7 @@ def _coerce_world_draft(raw: Any, preserved: dict[str, dict] | None = None) -> d
             "lore_ids": [str(x).strip() for x in (nd.get("lore_ids") or []) if str(x).strip()] if isinstance(nd.get("lore_ids"), list) else [],
             **({"adjacent": nd["adjacent"]} if isinstance(nd.get("adjacent"), list) else {}),
             **({"routes": nd["routes"]} if isinstance(nd.get("routes"), list) else {}),
+            **spatial.naming_fields(nd),
         }
 
     # Remap parent / adjacent / routes and enforce exactly 1 acyclic root
@@ -437,8 +441,8 @@ def _coerce_world_draft(raw: Any, preserved: dict[str, dict] | None = None) -> d
                     if isinstance(e, dict):
                         to = loc_remap.get(str(e.get("to") or ""), str(e.get("to") or ""))
                         if to in locs_out and to != lid:
-                            bar = str(e.get("barrier") or "").strip()
-                            adj_clean.append({"to": to, **({"barrier": bar} if bar in BARRIER_POOL else {})})
+                            bar = barrier_id(str(e.get("barrier") or "").strip())
+                            adj_clean.append({"to": to, **({"barrier": bar} if bar else {})})
                     elif isinstance(e, str):
                         to = loc_remap.get(e, e)
                         if to in locs_out and to != lid:
@@ -616,6 +620,10 @@ def _coerce_world_draft(raw: Any, preserved: dict[str, dict] | None = None) -> d
 
     # Coerce relationships.edges (nested dict or edge list)
     allowed_people = set(chars_out) | {"user"}
+    for nd in locs_out.values():
+        named = [char_remap.get(o, o) for o in nd.pop("owners", [])]
+        if kept := [o for o in named if o in allowed_people]:
+            nd["owners"] = kept
     rel_raw = world.get("relationships") if isinstance(world.get("relationships"), dict) else {}
     edges_in = rel_raw.get("edges")
     edges_out: dict[str, dict[str, dict[str, Any]]] = {}

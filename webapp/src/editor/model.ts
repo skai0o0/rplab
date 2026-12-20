@@ -5,14 +5,19 @@ export type Issue = { level: 'err' | 'warn'; at: string; text: string };
 
 export const TENSION = ['Rất thoải mái', 'Bình thường', 'Hơi căng', 'Căng thẳng', 'Rất căng'];
 export const LOCATION_TAGS = ['indoor', 'outdoor', 'public', 'private_possible'];
+/** Ids of the engine's BARRIER_POOL (rplab/domains/pools.py): what is heard through the link. */
 export const BARRIER_OPTIONS: [string, string][] = [
-  ['', '(Không)'],
-  ['open', 'Thông thoáng (open)'],
-  ['curtain', 'Rèm / vách nhẹ (curtain)'],
-  ['thin_wall', 'Tường mỏng (thin_wall)'],
-  ['closed_door', 'Cửa đóng (closed_door)'],
-  ['soundproof', 'Cách âm (soundproof)'],
+  ['door_ajar', 'Cửa khép hờ: nghe lõm bõm'],
+  ['open_air', 'Thông thoáng: nghe rõ'],
+  ['shared_room', 'Cùng một phòng: nghe rõ'],
+  ['closed_curtain_glass', 'Vách mỏng, cửa đóng: nghe lõm bõm'],
+  ['soundproof_locked', 'Cách âm: không nghe được'],
 ];
+/** Names this editor wrote before; the engine reads them as the ids on the right. */
+const OLD_BARRIERS: Record<string, string> = {
+  open: 'open_air', curtain: 'closed_curtain_glass', thin_wall: 'closed_curtain_glass', closed_door: 'closed_curtain_glass', soundproof: 'soundproof_locked',
+};
+export const barrierId = (b?: string) => (b ? OLD_BARRIERS[b] || b : 'door_ajar');
 
 export function slug(t: string): string {
   return (t || '').toLowerCase().replace(/đ/g, 'd').normalize('NFD').replace(/[̀-ͯ]/g, '')
@@ -141,6 +146,7 @@ export function renameChar(w: World, i: number, raw: string): void {
   for (const s of Object.values(edges) as World[]) if (old in s) { s[nid] = s[old]; delete s[old]; }
   for (const s of entry.secrets || []) s.known_by = (s.known_by || []).map((k: string) => (k === old ? nid : k));
   for (const f of w.initial_facts) f.known_by = (f.known_by || []).map((k: string) => (k === old ? nid : k));
+  for (const l of Object.values(w.locations) as World[]) if (Array.isArray(l.owners)) l.owners = l.owners.map((o: string) => (o === old ? nid : o));
 }
 
 export function deleteChar(w: World, i: number): void {
@@ -149,6 +155,18 @@ export function deleteChar(w: World, i: number): void {
   delete w.characters[id];
   delete w.relationships.edges[id];
   for (const s of Object.values(w.relationships.edges) as World[]) delete s[id];
+  for (const l of Object.values(w.locations) as World[]) if (Array.isArray(l.owners)) l.owners = l.owners.filter((o: string) => o !== id);
+}
+
+/** Doors and routes point at places by id: follow a rename, drop the ones to a deleted place (`to` null). */
+function relink(w: World, from: string, to: string | null): void {
+  for (const l of Object.values(w.locations) as World[]) {
+    for (const kind of ['adjacent', 'routes']) {
+      if (!Array.isArray(l[kind])) continue;
+      l[kind] = l[kind].map((e: World | string) => (typeof e === 'string' ? { to: e } : e))
+        .map((e: World) => (e.to === from ? { ...e, to } : e)).filter((e: World) => e.to);
+    }
+  }
 }
 
 /** Rename a location id and every reference to it. */
@@ -161,6 +179,7 @@ export function renameLocation(w: World, old: string, raw: string): string {
     copy[k === old ? nid : k] = v;
   }
   w.locations = copy;
+  relink(w, old, nid);
   if (w.opening.user_start_location === old) w.opening.user_start_location = nid;
   for (const c of w.cast) {
     if (c.start_location === old) c.start_location = nid;
@@ -176,6 +195,7 @@ export function deleteLocation(w: World, id: string): void {
   const parent = w.locations[id]?.parent || null;
   delete w.locations[id];
   for (const v of Object.values(w.locations) as World[]) if (v.parent === id) v.parent = parent;
+  relink(w, id, null);
   if (w.opening.user_start_location === id) w.opening.user_start_location = '';
   for (const c of w.cast) {
     if (c.start_location === id) c.start_location = '';

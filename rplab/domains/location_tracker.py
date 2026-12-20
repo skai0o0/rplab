@@ -7,6 +7,7 @@ import re
 from typing import Any, Callable
 
 from . import living_world, pools, presence, spatial
+from .places import owners, resolve_location_mention, way_out
 from rplab.epistemic import continuity
 from rplab.epistemic.embeddings import normalize_vi_en
 from rplab.pipeline import request_budget as rb
@@ -55,7 +56,7 @@ def _extract_narration(text: str) -> str:
     return " ".join(parts).strip()
 
 
-def _split_actor_clauses(pack: dict, sentence: str) -> list[str]:
+def split_actor_clauses(pack: dict, sentence: str) -> list[str]:
     """Split a sentence on commas/semicolons only where a new actor subject starts."""
     parts = [p.strip() for p in re.split(r"[,;]+", sentence) if p and p.strip()]
     if len(parts) <= 1:
@@ -349,45 +350,21 @@ def build_character_location_questions(
     return questions
 
 
-def resolve_location_mention(locations: dict[str, dict], phrase: str) -> str | None:
-    """Match a Vietnamese/English place phrase to an existing location_id in `locations`."""
-    if not phrase or not isinstance(locations, dict):
-        return None
-    norm_phrase = normalize_vi_en(phrase)
-    if not norm_phrase or norm_phrase in lex.GENERIC_STOP_PLACES:
-        return None
+def known_destination(pack: dict, state: dict, phrase: str, *, actor: str, verb: str = "") -> str | None:
+    """The known place ``actor`` goes to in "<verb> <phrase>", read from where they stand.
 
-    # 1. Exact ID or full normalized name match
-    best_lid: str | None = None
-    best_len = 0
-    for lid, node in locations.items():
-        name_norm = normalize_vi_en(node.get("name") or lid)
-        lid_norm = lid.replace("_", " ").casefold()
-        for cand in (name_norm, lid_norm):
-            if cand and re.search(r"(?<!\w)" + re.escape(cand) + r"(?!\w)", norm_phrase):
-                if len(cand) > best_len:
-                    best_lid = lid
-                    best_len = len(cand)
-    if best_lid:
-        return best_lid
-
-    # 2. Distinctive multi-token prefix/core match (e.g. 'can tin' -> 'Can Tin Khu B', 'phong 302' -> 'Phong Hoc Nhom 302')
-    phrase_tokens = set(norm_phrase.split())
-    scored: list[tuple[int, int, str]] = []
-    for lid, node in locations.items():
-        name_norm = normalize_vi_en(node.get("name") or lid)
-        ntoks = [t for t in name_norm.split() if len(t) >= 2 and t not in ("khu", "tang", "toa", "nhom")]
-        if not ntoks:
-            continue
-        overlap = [t for t in ntoks if t in phrase_tokens]
-        # Require either >=2 matching meaningful tokens or a specific room number
-        has_number = any(t.isdigit() for t in overlap)
-        if len(overlap) >= 2 or (has_number and len(overlap) >= 1 and "phong" in phrase_tokens):
-            scored.append((len(overlap), -len(ntoks), lid))
-    if scored:
-        scored.sort(reverse=True)
-        return scored[0][2]
-    return None
+    "Chỗ Hiển" is where Hiển is now, "phòng Hiển" is his room."""
+    locations = state.get("locations") or pack.get("locations") or {}
+    entities = state.get("entities") or {}
+    here = (entities.get(actor) or {}).get("location_id")
+    someone = lex.WHERE_SOMEONE_IS_RE.match(phrase)
+    if someone or not verb:
+        rest = lex.PERSON_TITLE_RE.sub("", phrase[someone.end():].strip() if someone else phrase.strip())
+        who = next((c for c in pack.get("characters") or {} if c != actor and _first_alias_pos(pack, rest, c) == 0), None)
+        there = (entities.get(who) or {}).get("location_id") if who else None
+        if there in locations:
+            return there
+    return resolve_location_mention(locations, phrase, pack=pack, actor=actor, here=here, verb=verb)
 
 
 def _extract_new_place_name(phrase: str) -> str | None:
@@ -407,7 +384,7 @@ def _extract_new_place_name(phrase: str) -> str | None:
         flags=re.I,
     )[0].strip()
     norm = normalize_vi_en(candidate)
-    if len(norm) < 4 or norm in lex.GENERIC_STOP_PLACES:
+    if len(norm) < 4 or norm in lex.GENERIC_STOP_PLACES or norm in lex.BARE_PLACE_NOUNS:
         return None
     # Capitalize every word for display, keeping words the narration already capitalized
     candidate = " ".join(w if w[:1].isupper() else w[:1].upper() + w[1:] for w in candidate.split())
@@ -498,16 +475,13 @@ def _destination_phrases(pack: dict, text: str):
 
 
 def _resolve_fallback_exit_location(state: dict, origin_loc: str | None) -> tuple[str | None, dict | None]:
-    """Find an adjacent corridor/parent exit, or create a clean 'Bên Ngoài / Trên Đường Về' node."""
+    """Where leaving without a named destination ends: the corridor, yard or lane outside the door, or a clean
+    'Bên Ngoài / Trên Đường Về' node."""
     locations = state.setdefault("locations", {})
     node = locations.get(origin_loc) or {}
-    # Prefer an adjacent corridor/hallway/exterior if one exists
-    for edge in node.get("adjacent") or []:
-        tgt = edge.get("to") if isinstance(edge, dict) else edge
-        if isinstance(tgt, str) and tgt in locations:
-            tname = normalize_vi_en((locations[tgt] or {}).get("name") or tgt)
-            if any(k in tname for k in ("hanh lang", "san", "cong", "ngoai", "cau thang")):
-                return tgt, None
+    out = way_out(locations, origin_loc)
+    if out:
+        return out, None
     if "ben_ngoai_khu_vuc" in locations:
         return "ben_ngoai_khu_vuc", None
     root_parent = node.get("parent") if node.get("parent") in locations else origin_loc
@@ -550,6 +524,55 @@ def _is_valid_evidence_quote(quote: str, narration: str) -> bool:
     if len(nq) < 4 or nq not in nn:
         return False
     return not bool(lex.NEGATED_OR_PLAN_RE.search(quote))
+
+
+def _read_narration_moves(pack: dict, state: dict, narration: str, *, actor_id: str) -> list[dict]:
+    """What the wording alone says about who went where."""
+    return extract_chat_movements(pack, state, narration, actor_id=actor_id)
+
+
+def _settle_destination(
+    pack: dict, state: dict, aid: str, quote: str, trans: str, dest: str | None, new_loc: dict | None,
+) -> tuple[str, str | None, dict | None]:
+    """Check Logic's destination against itself and against the sentence it comes from.
+
+    A small model often sees that someone moved but files it wrong: "left, nobody knows where" next to the right
+    place id, a trip with no destination ("Tôi lên trường"), or the neighbouring room. A destination Logic gives
+    means the trip went there; and when the sentence itself names a known place, that place wins, unless Logic's
+    is named there too or is the actor's own corner of it ("về ký túc xá" -> their room)."""
+    locations = state.get("locations") or {}
+    if trans not in ("arrive_known", "depart_in_transit", "depart_unspecified"):
+        return trans, dest, new_loc
+    if dest not in locations and new_loc:
+        # A place of its own ("quầy pha chế của căn tin"), or a known one Logic named instead of picking its id.
+        known = known_destination(pack, state, str(new_loc.get("name") or ""), actor=aid, verb="tới")
+        dest, new_loc = (known, None) if known else (None, new_loc)
+    if trans == "depart_unspecified" and (dest in locations or new_loc):
+        trans = "arrive_known"
+    if new_loc and dest not in locations:
+        return trans, dest, new_loc
+    said = next((mv for mv in _read_narration_moves(pack, state, quote, actor_id="user") if mv["actor_id"] == aid), None)
+    place = (said or {}).get("to_location_id")
+    if place in locations and dest != place:
+        inside = dest in locations and place in spatial.ancestors(locations, dest) and _has_reason_to_be(pack, state, aid, quote, dest)
+        if not inside and not (dest in locations and _names_place(pack, state, aid, quote, dest)):
+            return ("depart_in_transit" if trans == "depart_in_transit" else "arrive_known"), place, None
+    if said and said["transition"] == "depart_unspecified" and trans == "depart_in_transit" and not dest:
+        return "depart_unspecified", None, None
+    return trans, dest, new_loc
+
+
+def _has_reason_to_be(pack: dict, state: dict, aid: str, quote: str, lid: str) -> bool:
+    """``lid`` is the actor's own room, or somebody the sentence names is there."""
+    if aid in owners(pack, (state.get("locations") or {}).get(lid) or {}):
+        return True
+    return bool(names.find_names(pack, quote, [c for c in presence.co_located_npcs(pack, state, lid) if c != aid]))
+
+
+def _names_place(pack: dict, state: dict, aid: str, quote: str, lid: str) -> bool:
+    """Some part of the sentence, read alone, means ``lid``."""
+    parts = [p for p in re.split(r"[,;]|\b(?:rồi|và|xong|để|sang|qua|tới|đến|ra|vào|lên|xuống|về|ở|tại)\b", quote) if p.strip()]
+    return any(known_destination(pack, state, p.strip(), actor=aid) == lid for p in parts)
 
 
 def extract_chat_movements(
@@ -663,18 +686,21 @@ def extract_chat_movements(
             new_name = str(lu.get("new_location_name") or "").strip()
             new_loc = _llm_place_spec(lu, new_name, ev_quote) if new_name else None
             if trans in ("arrive_known", "depart_in_transit") and isinstance(dest, str) and dest not in locations:
-                matched = resolve_location_mention(locations, dest)
+                matched = known_destination(pack, state, dest, actor=aid)
                 if matched:
                     dest = matched
                 elif trans == "depart_in_transit" and not new_name:
-                    continue
+                    dest = None
                 else:
                     name = new_name or _name_from_narration(dest, ev_quote or narration_full) or _name_from_id(dest)
                     new_loc = _llm_place_spec(lu, name, ev_quote)
                     dest = None
                     if trans == "arrive_known":
                         trans = "arrive_new_place"
-            elif trans == "arrive_known" and not dest and new_loc:
+            trans, dest, new_loc = _settle_destination(
+                pack, state, aid, ev_quote or narration_full, trans, dest if isinstance(dest, str) else None, new_loc,
+            )
+            if trans == "arrive_known" and not dest and new_loc:
                 trans = "arrive_new_place"
             if trans == "depart_in_transit" and not dest and not new_loc:
                 continue
@@ -737,7 +763,7 @@ def extract_chat_movements(
         sent = sent.strip()
         if not sent:
             continue
-        for clause in _split_actor_clauses(pack, sent):
+        for clause in split_actor_clauses(pack, sent):
             clause = clause.strip()
             if not clause or "?" in clause or lex.NEGATED_OR_PLAN_RE.search(clause):
                 continue
@@ -825,7 +851,7 @@ def extract_chat_movements(
 
             # A. Doorway check (`gõ cửa / đứng ngoài cửa`)
             if lex.DOORWAY_RE.search(clause):
-                door_loc = resolve_location_mention(locations, clause) or user_loc
+                door_loc = resolve_location_mention(locations, clause, pack=pack) or user_loc
                 if door_loc:
                     for aid in clause_actors:
                         if aid != "user":
@@ -841,9 +867,10 @@ def extract_chat_movements(
                 for verb_text, dest_phrase in _destination_phrases(pack, step_text):
                     if not dest_phrase or re.match(r"^khỏi\b", dest_phrase, re.I):
                         continue
-                    known_lid = resolve_location_mention(locations, dest_phrase)
+                    mover = clause_actors[0] if clause_actors else actor_id
+                    known_lid = known_destination(pack, state, dest_phrase, actor=mover, verb=verb_text)
                     head_name = _extract_new_place_name(dest_phrase)
-                    if known_lid and head_name and resolve_location_mention(locations, head_name) != known_lid:
+                    if known_lid and head_name and known_destination(pack, state, head_name, actor=mover, verb=verb_text) != known_lid:
                         # The match came from trailing words ("nhà sách X ở trung tâm" vs "Căn tin trung tâm"),
                         # not from the place the phrase is actually about.
                         known_lid = None
@@ -972,7 +999,7 @@ def apply_tracked_movements(
             if cache_key in created_cache:
                 dest_id = created_cache[cache_key]
             else:
-                existing = resolve_location_mention(locations, raw_name)
+                existing = known_destination(pack, state, raw_name, actor=aid)
                 if existing:
                     dest_id = existing
                 else:

@@ -36,6 +36,12 @@ export function userLocation(state: SimState | null): string | null {
   return state?.entities?.user?.location_id || null;
 }
 
+/** The place the scene is cut to, or null while it follows the player. */
+export function cameraLocation(pack: Pack | null, state: SimState | null): string | null {
+  const id = state?.camera?.location_id;
+  return id && id !== userLocation(state) && locations(pack, state)[id] ? id : null;
+}
+
 /** NPCs standing where the player is (present, not travelling). */
 export function presentHere(pack: Pack | null, state: SimState | null): string[] {
   const loc = userLocation(state);

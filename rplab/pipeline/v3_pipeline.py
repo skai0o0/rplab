@@ -12,7 +12,7 @@ from rplab.domains import hooks as hooks_lib, living_world, location_tracker, po
 from rplab.epistemic import appraisal, atoms as atom_lib, continuity, memory, scenes
 from rplab.epistemic.embeddings import DEFAULT_EMBED_MODEL, HybridRetriever, OpenRouterEmbedder
 from rplab.epistemic import projection as epistemic
-from . import decision_rounds, director as scene_director, memory_atoms, request_budget as rb, stage1_logic
+from . import camera, decision_rounds, director as scene_director, memory_atoms, request_budget as rb, stage1_logic
 from . import pov as pov_lib
 from . import stage2_responder as responder
 from rplab.text import names
@@ -748,6 +748,9 @@ def route_v3_turn(
     opts = options or {}
     st = presence.ensure_v3_state(pack, state)
     epistemic.sanitize_legacy_history_witnesses(pack, st, history)
+    if camera_location in (st.get("locations") or {}):
+        # A place asked for outright holds like a cut written in the story, until the player comes back.
+        camera.look_at(st, camera_location)
     effective_user_turn = bool(new_user_turn) or (
         source not in ("npc_chain", "continue") and bool(history) and history[-1].get("speaker") == "user"
     )
@@ -863,7 +866,7 @@ def route_v3_turn(
             hook_atoms = []
         turn_hooks = hooks_lib.generate_hooks(
             pack, st, history,
-            scene_loc=camera_location or ((st.get("entities") or {}).get("user") or {}).get("location_id"),
+            scene_loc=camera.current(st) or ((st.get("entities") or {}).get("user") or {}).get("location_id"),
             atoms=hook_atoms, current_turn=cur_turn,
         )
         stage1 = stage1_logic.run_stage1(
@@ -1182,6 +1185,7 @@ def route_v3_turn(
         "clock_before": stage1.get("clock_before"),
         "clock_after": stage1.get("clock_after") or copy.deepcopy(st.get("clock")),
         "created_location": stage1.get("created_location"),
+        **({"camera": stage1["camera"]} if (stage1.get("camera") or {}).get("cut") else {}),
         "entity_moves": list(stage1.get("entity_moves") or []),
         "occupied_locations": presence.occupied_locations_summary(pack, st),
         "stage2_viewers": stage2_viewers,

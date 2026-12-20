@@ -8,7 +8,7 @@ from difflib import SequenceMatcher
 import re
 import unicodedata
 
-from .pools import BARRIER_POOL, DEFAULT_SUBZONES
+from .pools import BARRIER_POOL, DEFAULT_SUBZONES, barrier_id
 
 _CONTROL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f<>]")
 
@@ -67,7 +67,7 @@ def _parse_adjacent_entry(entry: object) -> tuple[str, int, str] | None:
         if isinstance(mins, bool) or not isinstance(mins, (int, float)):
             mins = 1
         mins = max(0, min(180, int(round(mins))))
-        barrier = entry.get("barrier") if entry.get("barrier") in BARRIER_POOL else "door_ajar"
+        barrier = barrier_id(entry.get("barrier")) or "door_ajar"
         return target.strip(), mins, barrier
     return None
 
@@ -104,7 +104,21 @@ def normalize_locations(pack: dict | None, state: dict | None = None) -> dict[st
             "routes": routes_norm,
             "dynamic": bool(node.get("dynamic")),
             **({"scale": node["scale"]} if isinstance(node.get("scale"), str) else {}),
+            **naming_fields(node),
         }
+    return out
+
+
+def naming_fields(node: dict) -> dict[str, Any]:
+    """The optional fields that say what a place is called and whose it is (see ``places``), cleaned."""
+    out: dict[str, Any] = {}
+    for field in ("aliases", "owners"):
+        values = node.get(field)
+        kept = [_clean_text(v, 80) for v in values if isinstance(v, str) and v.strip()] if isinstance(values, list) else []
+        if kept:
+            out[field] = list(dict.fromkeys(kept))[:12]
+    if isinstance(node.get("level"), int) and not isinstance(node["level"], bool):
+        out["level"] = node["level"]
     return out
 
 
@@ -132,20 +146,22 @@ def _build_graph(locations: dict[str, dict]) -> dict[str, list[tuple[str, int]]]
     return graph
 
 
-def travel_time(locations: dict[str, dict], loc_a: str | None, loc_b: str | None) -> int | None:
-    """Compute shortest travel time (minutes) across parent tree and adjacent edges."""
-    if not loc_a or not loc_b or loc_a not in locations or loc_b not in locations:
-        return None
-    if loc_a == loc_b:
-        return 0
-    norm = normalize_locations(None, {"locations": locations})
-    graph = _build_graph(norm)
-    dist = {loc_a: 0}
-    pq: list[tuple[int, str]] = [(0, loc_a)]
+def neighbours(locations: dict[str, dict], lid: str | None) -> list[str]:
+    """Places that share a door or a wall with ``lid``, whichever of the two declares the link."""
+    out = [a.get("to") for a in (locations.get(lid or "") or {}).get("adjacent") or [] if isinstance(a, dict)]
+    out += [o for o, node in locations.items() if any(isinstance(a, dict) and a.get("to") == lid for a in node.get("adjacent") or [])]
+    return [o for o in dict.fromkeys(out) if o in locations and o != lid]
+
+
+def travel_times(locations: dict[str, dict], origin: str | None) -> dict[str, int]:
+    """Shortest minutes from ``origin`` to every place it reaches, over the whole network."""
+    if not origin or origin not in locations:
+        return {}
+    graph = _build_graph(normalize_locations(None, {"locations": locations}))
+    dist = {origin: 0}
+    pq: list[tuple[int, str]] = [(0, origin)]
     while pq:
         cost, cur = heapq.heappop(pq)
-        if cur == loc_b:
-            return cost
         if cost > dist.get(cur, 10**9):
             continue
         for nxt, weight in graph.get(cur, ()):
@@ -153,10 +169,15 @@ def travel_time(locations: dict[str, dict], loc_a: str | None, loc_b: str | None
             if ncost < dist.get(nxt, 10**9):
                 dist[nxt] = ncost
                 heapq.heappush(pq, (ncost, nxt))
-    return None
+    return dist
 
 
-def _ancestors(locations: dict[str, dict], lid: str | None) -> list[str]:
+def travel_time(locations: dict[str, dict], loc_a: str | None, loc_b: str | None) -> int | None:
+    """Shortest minutes between two places, or ``None`` when nothing links them."""
+    return travel_times(locations, loc_a).get(loc_b) if loc_b else None
+
+
+def ancestors(locations: dict[str, dict], lid: str | None) -> list[str]:
     chain: list[str] = []
     seen: set[str] = set()
     cur = lid
@@ -183,8 +204,8 @@ def proximity(locations: dict[str, dict], loc_a: str | None, loc_b: str | None) 
     pa, pb = norm[loc_a].get("parent"), norm[loc_b].get("parent")
     if pa and pa == pb:
         return "sibling_same_parent"
-    anc_a = set(_ancestors(norm, loc_a))
-    anc_b = set(_ancestors(norm, loc_b))
+    anc_a = set(ancestors(norm, loc_a))
+    anc_b = set(ancestors(norm, loc_b))
     if anc_a & anc_b:
         return "same_branch"
     return "distant"
@@ -365,7 +386,7 @@ def create_dynamic_place(
         else:
             proposal["routes"] = [{"to": origin, "travel_min": minutes}]
     else:
-        root = _ancestors(locations, origin)[-1]
+        root = ancestors(locations, origin)[-1]
         proposal["routes"] = [{"to": root, "travel_min": minutes}]
     return validate_and_create_location(state, proposal)
 

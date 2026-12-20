@@ -18,7 +18,7 @@ relationships, initial_facts, opening
 ## `clock`
 Ví dụ: `{"mode": "calendar", "start": {"year", "month", "day", "hour", "minute"}}`. Đồng hồ tự chạy theo hành động và di chuyển. Phải khớp với thời điểm mô tả trong `opening.narration`.
 
-## `locations`: cây địa điểm
+## `locations`: mạng lưới địa điểm
 Lưu dạng từ điển phẳng, mỗi khóa là `id` của một địa điểm.
 
 | Trường | Ghi chú |
@@ -30,6 +30,13 @@ Lưu dạng từ điển phẳng, mỗi khóa là `id` của một địa điể
 | `lore_ids` | `id` các mục world `lore` bật khi đứng ở đây. Địa điểm con kế thừa của địa điểm cha. |
 | `adjacent` | Nơi thông cửa hoặc sát vách: `[{"to", "travel_min", "barrier"}]` |
 | `routes` | Nơi xa nhưng đi tới được: `[{"to", "travel_min"}]`, tối đa 180 phút |
+| `aliases` | Tên người chơi hay gọi nơi này: `["quán cô Năm", "quán cũ"]` |
+| `owners` | Phòng hoặc nhà của ai: `id` nhân vật, `"user"` là người chơi. Bỏ trống thì engine đọc từ tên ("Phòng của Ánh") |
+| `level` | Tầng, số nguyên: 0 là tầng trệt, 1 là lầu 1. Bỏ trống thì engine đọc từ tên và mô tả ("Hành lang lầu 1") |
+
+Bản đồ là một mạng lưới. `parent` chỉ nói nơi này **thuộc về** đâu; `adjacent` và `routes` mới là lối đi, và một nơi nối được với nhiều nơi. Engine đi theo đường ngắn nhất trong cả ba loại. Hai phòng thông cửa hay hai quán gần nhau thì khai báo lối nối, đừng để engine đi vòng qua nơi cha.
+
+`aliases`, `owners` và `level` giúp engine hiểu "ghé quán cô Năm", "sang phòng Ánh", "về phòng mình", "xuống lầu".
 
 Các giá trị `barrier`, quyết định phòng bên nghe được gì:
 

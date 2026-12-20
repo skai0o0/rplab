@@ -249,6 +249,22 @@ BARRIER_POOL: dict[str, dict] = {
     },
 }
 
+# Names the world editor used to write before it offered the ids above.
+BARRIER_ALIASES: dict[str, str] = {
+    "open": "open_air",
+    "curtain": "closed_curtain_glass",
+    "thin_wall": "closed_curtain_glass",
+    "closed_door": "closed_curtain_glass",
+    "soundproof": "soundproof_locked",
+}
+
+
+def barrier_id(value: object) -> str | None:
+    """The engine's id for a barrier written in a world file, or ``None`` when it is not one."""
+    name = BARRIER_ALIASES.get(value, value) if isinstance(value, str) else None
+    return name if name in BARRIER_POOL else None
+
+
 DEFAULT_SUBZONES: tuple[str, ...] = ("main_area", "corner", "doorway", "window_balcony")
 
 SPATIAL_TRANSITION_POOL: dict[str, dict] = {

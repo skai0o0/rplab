@@ -83,6 +83,14 @@ class DeleteRestoresWorldTest(unittest.TestCase):
         self.assertFalse(res["body"]["state_restored"])
         self.assertEqual(db.get_session(self.sid)["state"]["scene_vibe"], "conflict")
 
+    def test_aiming_the_camera_does_not_keep_the_message_from_being_undone(self):
+        self._turn("awkward", user_input="*Tôi ngồi xuống.*")
+        rev = self._turn("intimate")["state"]["simulation_revision"]
+        res = self._post("/api/group/director", {"session_id": self.sid, "simulation_revision": rev, "command": "/goto căn tin"})
+        self.assertEqual(res["code"], 200, res)
+        self.assertTrue(self._delete(2)["body"]["state_restored"])
+        self.assertEqual(db.get_session(self.sid)["state"]["scene_vibe"], "awkward")
+
     def test_a_snapshot_saved_in_the_old_shape_still_walks_back(self):
         """Snapshots from before state_version 1 carry the mirrored keys and the old flags."""
         import zlib

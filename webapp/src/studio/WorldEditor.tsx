@@ -5,9 +5,10 @@ import { api, type LibraryItemMeta, type VerifyIssue } from '../api';
 import { IconBook, IconChevron, IconDownload, IconPlus, IconRegen, IconTrash, IconUpload, IconWand } from '../components/Icons';
 import { Area, Check, ListField, Select, Text, WhenAlone } from '../editor/fields';
 import {
-  addChar, BARRIER_OPTIONS, blankCast, charName, deleteChar, deleteLocation, issues, normalize,
+  addChar, barrierId, BARRIER_OPTIONS, blankCast, charName, deleteChar, deleteLocation, issues, normalize,
   renameChar, renameLocation, slug, TENSION, uniq, type World,
 } from '../editor/model';
+import { PlaceNaming } from '../editor/PlaceNaming';
 import { hueOf, initials } from '../world';
 import { CharEditor } from './CharEditor';
 
@@ -285,7 +286,9 @@ function Places({ w, edit }: { w: World; edit: Edit }) {
 
   return (
     <>
-      <p className="muted">Cần đúng 1 nơi gốc (parent null). Nhãn gợi ý: indoor, outdoor, public, private_possible (tránh gắn cả public lẫn private_possible).</p>
+      <p className="muted">
+        Các nơi là một mạng lưới: "nơi cha" nói nó thuộc về đâu, "sát vách" và "tuyến đường" nối thẳng các nơi với nhau. Cần đúng 1 nơi gốc (parent null). Nhãn gợi ý: indoor, outdoor, public, private_possible (tránh gắn cả public lẫn private_possible).
+      </p>
       {order.map(id => {
         const node = w.locations[id];
         const adjacent: { to: string; barrier?: string }[] = Array.isArray(node.adjacent) ? node.adjacent : [];
@@ -315,6 +318,7 @@ function Places({ w, edit }: { w: World; edit: Edit }) {
                   onChange={v => edit(x => { x.locations[id].travel_min = +v || 0; })}
                 />
               </div>
+              <PlaceNaming w={w} edit={edit} id={id} />
               <ListField label="Nhãn" sep="," value={node.tags} onChange={v => edit(x => { x.locations[id].tags = v; })} />
               <ListField label="lore_ids" sep="," value={node.lore_ids} onChange={v => edit(x => { x.locations[id].lore_ids = v; })} />
               <Area label="Mô tả" rows={2} value={node.desc} onChange={v => edit(x => { x.locations[id].desc = v; })} />
@@ -332,9 +336,9 @@ function Places({ w, edit }: { w: World; edit: Edit }) {
                       />
                       <Select
                         label="Vật cản (barrier)"
-                        value={adj.barrier || ''}
+                        value={barrierId(adj.barrier)}
                         options={BARRIER_OPTIONS}
-                        onChange={v => edit(x => { x.locations[id].adjacent[ai] = { ...adj, barrier: v || undefined }; })}
+                        onChange={v => edit(x => { x.locations[id].adjacent[ai] = { ...adj, barrier: v }; })}
                       />
                       <button
                         type="button"
@@ -350,7 +354,7 @@ function Places({ w, edit }: { w: World; edit: Edit }) {
                     type="button"
                     className="ed-link"
                     onClick={() => edit(x => {
-                      x.locations[id].adjacent = [...(x.locations[id].adjacent || []), { to: otherLocs[1]?.[0] || '', barrier: 'thin_wall' }];
+                      x.locations[id].adjacent = [...(x.locations[id].adjacent || []), { to: otherLocs[1]?.[0] || '', barrier: 'door_ajar' }];
                     })}
                   >
                     <IconPlus size={14} /> Thêm phòng sát vách

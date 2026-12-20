@@ -1,14 +1,14 @@
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useRef, useState } from 'react';
-import { api, type LibraryItemMeta, type RelocateMove } from '../api';
-import type { Pack, Session, SessionMeta, SimState, VaultInfo } from '../types';
-import { castIds, locations, nameOf, userLocation } from '../world';
+import { api, type LibraryItemMeta } from '../api';
+import type { Pack, SessionMeta, VaultInfo } from '../types';
+import { castIds, nameOf } from '../world';
 import { Avatar } from './Bubbles';
 import { Lorebooks } from './Lorebooks';
 import { ModelSettings } from './ModelSettings';
 import { PromptStudio } from './PromptStudio';
 import type { Layout } from './Sidebars';
-import { IconBook, IconBug, IconLayout, IconChevron, IconChip, IconClose, IconKey, IconLock, IconPen, IconPlus, IconRegen, IconSpark, IconTrash, IconUpload } from './Icons';
+import { IconBook, IconBug, IconLayout, IconChevron, IconChip, IconClose, IconKey, IconLock, IconPen, IconPlus, IconSpark, IconTrash, IconUpload } from './Icons';
 
 export function VaultGate({ onOpen }: { onOpen: (v: VaultInfo) => void }) {
   const [key, setKey] = useState('');
@@ -240,94 +240,6 @@ export function NewSessionSheet({ open, onClose, onCreated, onEdit }: { open: bo
         </motion.div>
       )}
     </AnimatePresence>
-  );
-}
-
-export function MapTree({ pack, state, session, busy, onState }: {
-  pack: Pack | null; state: SimState | null;
-  /** With these the map offers a refresh: a cheap LLM re-reads the chat and fixes everyone's place. */
-  session?: Session | null; busy?: boolean; onState?: (state: SimState) => void;
-}) {
-  const [fixing, setFixing] = useState(false);
-  const [fix, setFix] = useState<{ moves: RelocateMove[]; cost: number } | null>(null);
-  const [fixError, setFixError] = useState('');
-  useEffect(() => { setFix(null); setFixError(''); }, [session?.id]);
-  const refresh = async () => {
-    if (!session || !onState) return;
-    setFixing(true);
-    setFixError('');
-    setFix(null);
-    try {
-      const r = await api.relocate(session);
-      onState(r.state);
-      setFix({ moves: r.moves, cost: r.cost });
-    } catch (e) {
-      setFixError((e as Error).message || 'Không làm mới được vị trí.');
-    } finally {
-      setFixing(false);
-    }
-  };
-  const locs = locations(pack, state);
-  const kids: Record<string, string[]> = {};
-  const roots: string[] = [];
-  for (const [id, node] of Object.entries(locs)) {
-    const p = node.parent && locs[node.parent] ? node.parent : null;
-    if (p) (kids[p] ||= []).push(id);
-    else roots.push(id);
-  }
-  // Someone on the way is shown at where they are going, faded, not at the place they just left.
-  const people: Record<string, string[]> = {};
-  const coming = new Set<string>();
-  for (const id of ['user', ...castIds(pack)]) {
-    const e = state?.entities?.[id];
-    const l = e?.transit?.to || e?.location_id;
-    if (e?.transit?.to) coming.add(id);
-    if (l) (people[l] ||= []).push(id);
-  }
-  const here = userLocation(state);
-  const Node = ({ id, depth }: { id: string; depth: number }) => (
-    <li>
-      <div className={`node ${id === here ? 'here' : ''}`} style={{ '--depth': depth } as React.CSSProperties}>
-        <span className="node-name">{locs[id]?.name || id}</span>
-        <span className="node-people">
-          {(people[id] || []).map(p => (
-            <span key={p} className={coming.has(p) ? 'coming' : undefined}
-              title={coming.has(p) ? `${nameOf(pack, p)} · đang tới` : nameOf(pack, p)}>
-              <Avatar pack={pack} id={p} size={20} />
-            </span>
-          ))}
-        </span>
-      </div>
-      {kids[id] && <ul>{kids[id].map(k => <Node key={k} id={k} depth={depth + 1} />)}</ul>}
-    </li>
-  );
-  return (
-    <div className="panel">
-      <div className="map-head">
-        <h2>Bản đồ</h2>
-        {session && onState && (
-          <button type="button" className={`map-refresh ${fixing ? 'spin' : ''}`} onClick={refresh} disabled={fixing || busy}
-            title="Đọc lại đoạn chat gần nhất để sửa vị trí mọi người (DeepSeek)" aria-label="Làm mới vị trí nhân vật">
-            <IconRegen size={18} />
-          </button>
-        )}
-      </div>
-      {fixing && <p className="muted map-note">Đang đọc lại đoạn chat…</p>}
-      {fixError && <p className="map-note map-error" role="alert">{fixError}</p>}
-      {fix && (
-        <div className="map-note">
-          {fix.moves.length ? (
-            <ul className="map-moves">
-              {fix.moves.map(m => (
-                <li key={m.id}><strong>{m.name}</strong>: {m.from_name} → {m.to_name}</li>
-              ))}
-            </ul>
-          ) : <p className="muted">Vị trí đã khớp với đoạn chat, không cần sửa.</p>}
-          <p className="muted">Chi phí ${fix.cost.toFixed(5)}</p>
-        </div>
-      )}
-      <ul className="tree">{roots.map(r => <Node key={r} id={r} depth={0} />)}</ul>
-    </div>
   );
 }
 

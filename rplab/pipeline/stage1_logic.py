@@ -7,13 +7,13 @@ import datetime
 import json
 from typing import Any, Callable
 
-from rplab.domains import location_tracker, pools, presence, spatial
+from rplab.domains import location_tracker, places, pools, presence, spatial
 from rplab.epistemic import continuity, segments as msg_segments
 from rplab.epistemic.embeddings import HybridRetriever, OpenRouterEmbedder
 from rplab.epistemic import projection as epistemic
 from . import request_budget as rb
 from rplab.text import names
-from . import director as scene_director
+from . import camera, director as scene_director
 from rplab.world import commitments, laws
 
 STAGE1_SYSTEM_PROMPT = (
@@ -24,9 +24,12 @@ STAGE1_SYSTEM_PROMPT = (
     "# INPUT\n"
     "- message_segments: tin nhắn mới đã được engine chia đoạn [{id:'s1',text}, …]. Trỏ tới id đoạn, KHÔNG chép lại chữ.\n"
     "- user_message, recent_user_history (vài tin gần nhất), clock, user_location, user_sub_zone.\n"
+    "- camera_location: nơi cảnh đang được kể; khác user_location khi người chơi đã cắt cảnh sang nơi khác.\n"
     "- user_reply_to (nếu có): tin của nhân vật mà người chơi đang trích dẫn để trả lời. player_feedback: cảm xúc người chơi thả lên các tin gần đây.\n"
     "- active_frame: trạng thái tương tác đang diễn ra (state_id, participants, channel_type).\n"
-    "- present_npcs (cùng chỗ với người chơi), absent_npcs (ở nơi khác, kèm location_id), known_locations {id:{name,parent,travel_min}}.\n"
+    "- present_npcs (cùng chỗ với người chơi), absent_npcs (ở nơi khác, kèm location_id), known_locations.\n"
+    "- known_locations {id:{name, aliases? (tên gọi khác), owners? (phòng/nhà của ai), floor? (0 = tầng trệt), inside? (nằm trong nơi nào), "
+    "min (số phút đi từ chỗ người chơi), next_door? (thông cửa hoặc sát vách chỗ người chơi)}}, gần trước xa sau.\n"
     "- world_order (nếu có): luật thế giới (world_rules), luật đang hiệu lực lúc này (active_laws) và vi phạm đang mở (open_violations).\n"
     "- candidate_states / candidate_durations / candidate_triggers: danh sách id DUY NHẤT được phép chọn cho các trường tương ứng.\n"
     "- open_commitments: việc đang nợ mà người chơi biết [{id, owner (người phải làm), for (làm cho ai), task, status: 'open' (chưa ghi nhận trả lời) | 'accepted', "
@@ -43,6 +46,7 @@ STAGE1_SYSTEM_PROMPT = (
     "  responder_trigger: string;         // ∈ candidate_triggers[].id\n"
     "  participant_roles: { id: CharId; role: 'direct_addressee' | 'scene_co_actor' | 'action_target' | 'frame_partner'\n"
     "    | 'collective_member' | 'intended_audience' | 'bystander_witness' | 'mentioned_only'; priority: number; reason: string }[];\n"
+    "  camera: LocId;                     // nơi cảnh của tin này diễn ra (R13)\n"
     "  sub_zone: 'main_area' | 'corner' | 'doorway' | 'window_balcony' | string;\n"
     "  time_continuity: 'simultaneous' | 'sequential' | 'ongoing_activity' | 'time_skip' | 'future_mention_only';\n"
     "  action_duration_group: string;     // ∈ candidate_durations[].id\n"
@@ -81,8 +85,12 @@ STAGE1_SYSTEM_PROMPT = (
     "Nói với 'mọi người / cả nhóm / cả phòng / tất cả / các cậu' (kể cả khi gọi thêm 1 tên riêng, vd 'tạm biệt mọi người, chào Ngân nha!') "
     "→ responder_trigger='collective_all_present', người được gọi tên là direct_addressee, mọi nhân vật có mặt còn lại là collective_member.\n"
     "R5 di chuyển (location_updates): CHỈ ghi nhân vật THỰC SỰ bước đi/rời đi/bước vào trong phần dẫn truyện (ngoài ngoặc kép), "
+    "cắt cảnh sang nơi khác (R13) không phải là người chơi đi tới đó, "
     "evidence_segments trỏ tới đoạn dẫn truyện đó. KHÔNG ghi suy nghĩ, mong muốn ('muốn về', 'khao khát rời đi') hay lời rủ rê trong ngoặc kép. "
     "Nhiều nhóm ở nhiều nơi → tách từng actor theo đúng vị trí của họ; move_to chỉ là điểm đến của người chơi. "
+    "Người chơi hay gọi tắt: 'phòng Ánh' = nơi có owners là Ánh, 'lên trường', 'ra quán', 'xuống lầu' = nơi hợp nhất trong known_locations "
+    "(xem name, aliases, floor, min); đi tới đó → phase='arrived' kèm to_location_id; "
+    "phase='left_unspecified' chỉ khi rời đi mà KHÔNG biết đi đâu (to_location_id=null). "
     "Điểm đến chưa có trong known_locations → to_location_id=null, new_location_name là tên riêng có dấu đầy đủ (không phải id), "
     "new_location_scale: sub_area (khu bên trong nơi đang đứng) | next_door (sát vách) | same_building (cùng tòa/khuôn viên) | "
     "nearby (đi bộ vài phút) | city (phải đi xe trong thành phố) | far (liên tỉnh); new_location_parent_id là id nơi chứa nó nếu biết; "
@@ -113,12 +121,18 @@ STAGE1_SYSTEM_PROMPT = (
     "(lời khoe đã xong mà cảnh không hề có thì KHÔNG tính); 'cancelled' khi người chơi rút lại lời nhờ. "
     "commitments chỉ có hai op 'new' và 'update'; cho owner bắt tay làm việc là bước 'work_on' trong direction, không ghi ở đây. "
     "Bằng chứng trong tin người chơi → evidence_segments; trong owner_said hoặc tin cũ → evidence_quote chép nguyên văn 3-12 chữ liền nhau. "
-    "Không có gì → [].\n\n"
+    "Không có gì → [].\n"
+    "R13 camera: cảnh mà tin này kể diễn ra ở đâu? Nhìn chủ ngữ và chỗ chốn trong lời dẫn, đừng mặc định là chỗ người chơi.\n"
+    "- Người chơi tự nói, tự làm, tự nghĩ, hoặc kể về người đang ở cạnh mình → chỗ người chơi (user_location, hoặc điểm đến nếu người chơi vừa đi).\n"
+    "- Lời kể chuyển sang nơi khác ('ở căn tin, Bình đang…', 'trong lúc đó dưới sân…', 'cắt cảnh sang…', 'xem X đang làm gì') "
+    "hoặc tả người vắng mặt đang làm/nói gì → id nơi đó (người vắng mặt đứng ở đâu: xem location_id trong absent_npcs).\n"
+    "- Chỉ nhắc, nhớ, đoán, hỏi về người vắng mặt, hay đụng tới đồ của họ → vẫn là chỗ người chơi.\n"
+    "- Không có dấu hiệu nào → giữ camera_location.\n\n"
     "# CÁCH SUY NGHĨ\n"
     "Suy nghĩ ngắn gọn như đang trace code, mỗi bước 1-2 dòng, rồi xuất JSON:\n"
     "1. Duyệt s1..sN: đoạn nào là dẫn truyện, đoạn nào là lời nói; mỗi đoạn đi qua kênh nào, tới ai.\n"
     "2. Có >= 2 kênh khác nhau? → R3. Ngược lại so với active_frame để chọn continue / switch_state / exit_to_default.\n"
-    "3. Ai thực sự di chuyển trong dẫn truyện? Tới id nào? (R5)\n"
+    "3. Ai thực sự di chuyển trong dẫn truyện? Tới id nào? (R5) Cảnh đang kể ở đâu? (R13)\n"
     "4. Thời gian trôi bao lâu? Chọn nhóm trong candidate_durations và số phút. (R6)\n"
     "5. Ai được nhắm tới, ai sẽ phản ứng? Chọn target_ids, participant_roles, responder_trigger. (R4, R10, R11)\n"
     "6. Claims, plans, commitments (R12: lời nhờ mới? việc trong open_commitments vừa được nhận lời/từ chối/làm xong/rút lại?), "
@@ -158,6 +172,7 @@ def advance_clock(clock: dict | None, minutes: int) -> dict:
     return {"mode": mode, "day": day, "hour": rem // 60, "minute": rem % 60}
 
 
+KNOWN_LOCATIONS_MAX = 24
 HISTORY_CLIP = (300, 300, 500, 700)  # oldest -> newest of the last 4 messages
 
 
@@ -197,6 +212,37 @@ def _reply_to(pack: dict, rt: dict | None) -> dict | None:
     if isinstance(rt, dict) and rt.get("speaker") in (pack.get("characters") or {}):
         return {"speaker": rt["speaker"], "excerpt": rt.get("excerpt") or ""}
     return None
+
+
+def _known_locations(pack: dict, state: dict, locations: dict[str, dict], user_text: str) -> dict[str, dict]:
+    """The map as the player would describe it from where they stand: nearest first, with owners and floors.
+
+    Big maps are cut to ``KNOWN_LOCATIONS_MAX``; places with somebody in them, the camera's and the one the message
+    names stay whatever their distance."""
+    entities = state.get("entities") or {}
+    here = (entities.get("user") or {}).get("location_id")
+    minutes, beside = spatial.travel_times(locations, here), spatial.neighbours(locations, here)
+    keep = {here, camera.current(state), *((entities.get(c) or {}).get("location_id") for c in pack.get("characters") or {})}
+    keep.add(places.resolve_location_mention(locations, names.strip_quotes(user_text), pack=pack, here=here))
+    nearest = sorted(locations, key=lambda lid: minutes.get(lid, 10**6))
+    room = KNOWN_LOCATIONS_MAX - len([lid for lid in nearest if lid in keep])
+    far = [lid for lid in nearest if lid not in keep][max(0, room):]
+    out: dict[str, dict] = {}
+    for lid in nearest:
+        if lid in far:
+            continue
+        node = locations[lid]
+        own, floor = places.owners(pack, node), places.level(locations, lid)
+        out[lid] = {
+            "name": node["name"],
+            **({"aliases": node["aliases"]} if node.get("aliases") else {}),
+            **({"owners": own} if own else {}),
+            **({"floor": "sân thượng" if floor == places.ROOF_LEVEL else floor} if floor is not None else {}),
+            **({"inside": node["parent"]} if node["parent"] else {}),
+            **({"min": minutes[lid]} if lid in minutes else {}),
+            **({"next_door": True} if lid in beside else {}),
+        }
+    return out
 
 
 def build_stage1_payload(
@@ -244,14 +290,12 @@ def build_stage1_payload(
         **({"user_roles": user_roles} if user_roles else {}),
         "user_location": user_loc,
         "user_sub_zone": user_ent.get("sub_zone", "main_area"),
+        "camera_location": camera.current(state) or user_loc,
         "clock": state.get("clock") or {},
         "active_frame": frame,
         "present_npcs": [_npc_row(cid) for cid in present if not _is_departed(cid)],
         "absent_npcs": [_npc_row(cid, include_loc=True) for cid in chars if cid not in present and not _is_departed(cid)],
-        "known_locations": {
-            lid: {"name": node["name"], "parent": node["parent"], "travel_min": node["travel_min"]}
-            for lid, node in list(locations.items())[:24]
-        },
+        "known_locations": _known_locations(pack, state, locations, user_text),
         **({"world_order": world_order} if world_order else {}),
         "candidate_states": [
             {
@@ -443,6 +487,86 @@ def _phone_partner_arrived(pack: dict, result: dict, arrived: list[str]) -> None
             ev["delivery_state"] = "public_room"
 
 
+def _ids(value: Any) -> list[str]:
+    return [v for v in value if isinstance(v, str)] if isinstance(value, list) else []
+
+
+def _is_room_event(ev: dict) -> bool:
+    """Said or done face to face (not a text, a call or a thought), so it happens at a place."""
+    state_id = ev.get("delivery_state")
+    return state_id != "inner_thought" and (pools.INTERACTION_STATE_POOL.get(state_id) or {}).get("channel") == "in_person"
+
+
+def _play_events_at(pack: dict, result: dict, location_id: str, *, asked: list[str], with_player: set[str],
+                    by_wording: bool = False) -> None:
+    """Cut scene: the message's room events happen at ``location_id``, among the people who are there.
+
+    When the wording itself set the scene there (``by_wording``) but Logic filed the whole message as a text or a
+    thought of the player, it is still that scene.
+
+    The player's own frame is left as a plain room: nobody is whispering to them while the story
+    looks elsewhere."""
+    st = result["state"]
+    there = presence.co_located_npcs(pack, st, location_id)
+    result["events"] = camera.split_events(pack, st, result["events"], with_player=with_player)
+    last = result["events"][-1]
+    last_state = last.get("delivery_state")
+    moved: list[dict] = []
+    misfiled = by_wording and not any(_is_room_event(ev) for ev in result["events"])
+    for ev in result["events"]:
+        if ev.pop("at_player", False) or not (_is_room_event(ev) or misfiled):
+            continue
+        text = str(ev.get("text") or "")
+        # A whisper between two people there is heard by those two, anything else by everyone there.
+        named = names.find_names(pack, text, there) if ev.get("delivery_state") != "public_room" else []
+        hearing = named if len(named) >= 2 else there
+        targets = continuity.resolve_vocative_addressees(pack, text, hearing) or [t for t in asked if t in hearing]
+        ev.pop("target_id", None)
+        ev.update(
+            delivery_state="public_room", location_id=location_id, sub_zone="main_area", target_ids=targets,
+            witnesses=["user", *hearing], observers=[c for c in there if c not in hearing],
+        )
+        moved.append(ev)
+    for claim in result.get("claims") or []:
+        ev = next((e for e in moved if claim.get("evidence_quote") and claim["evidence_quote"] in e["text"]), None)
+        if ev:
+            claim["witnesses"] = list(ev["witnesses"])
+    if not any(ev is last for ev in moved):
+        return
+    if last_state != "public_room":
+        user_loc = ((st.get("entities") or {}).get("user") or {}).get("location_id")
+        room = ["user", *presence.co_located_npcs(pack, st, user_loc)]
+        st["interaction_frame"] = {
+            "state_id": "public_room", "participants": room, "sub_zone": "main_area", "location_id": user_loc,
+            "channel_type": "in_person", "barrier_id": None, "sticky": False,
+        }
+        st["active_channel"] = {"channel_type": "in_person", "medium": "spoken", "participants": list(room)}
+    result["active_frame"] = {
+        "state_id": "public_room", "participants": list(last["witnesses"]), "sub_zone": "main_area",
+        "location_id": location_id, "channel_type": "in_person", "barrier_id": None, "sticky": False,
+    }
+    result["vocatives"] = list(last["target_ids"])
+    result["participant_roles"] = []
+
+
+def _refresh_reception(pack: dict, result: dict, user_text: str, user_loc: str | None, *, cut_to: str | None) -> None:
+    """Someone moved: work out again who hears the room events that stay with the player."""
+    present = presence.co_located_npcs(pack, result["state"], user_loc)
+    for ev in result["events"]:
+        if ev.get("delivery_state") != "public_room" or (cut_to and ev.get("location_id") == cut_to):
+            continue
+        called = continuity.resolve_vocative_addressees(pack, str(ev.get("text") or user_text), present)
+        ev["location_id"] = user_loc
+        ev["witnesses"], ev["observers"], _ = continuity.compute_reception(
+            pack, result["state"], "public_room", "user", called,
+        )
+        if called:
+            ev["target_ids"] = called
+        if ev is result["events"][-1]:
+            result["vocatives"] = called
+            result["participant_roles"] = []
+
+
 def retrieve_candidates(pack: dict, st: dict, user_text: str, embedder=None, query_vec=None) -> tuple[list, list, list]:
     """State Pool RAG for Logic: the only states, durations and triggers it may pick from."""
     active_frame = continuity.get_active_frame(pack, st)
@@ -518,7 +642,7 @@ def run_stage1(
         if direct:
             idle_hint = not names.QUOTED_RE.search(user_text)
             payload.update(scene_director.payload_extras(
-                pack, st, script=script, scene_loc=camera_location, hooks=hooks, scene_idle=idle_hint,
+                pack, st, script=script, scene_loc=camera.current(st), hooks=hooks, scene_idle=idle_hint,
             ))
             system = scene_director.system_prompt(STAGE1_SYSTEM_PROMPT, script=script)
         try:
@@ -630,6 +754,11 @@ def run_stage1(
         checked_moves.append(mv)
     raw_moves = checked_moves
 
+    if camera.ordered_cut(pack, result["state"], user_text):
+        # "Cắt cảnh sang căn tin" moves the camera: the player stays where they are.
+        raw_moves = [mv for mv in raw_moves if mv.get("actor_id") != "user"]
+
+    user_loc_before = ((result["state"].get("entities") or {}).get("user") or {}).get("location_id")
     with_user_before = set(presence.co_located_npcs(pack, result["state"]))
     travel_min, applied_moves, move_events = location_tracker.apply_tracked_movements(
         pack, result["state"], raw_moves, clock=result["state"].get("clock"),
@@ -659,98 +788,24 @@ def run_stage1(
     if arrived:
         _phone_partner_arrived(pack, result, arrived)
 
-    # Refresh reception on public_room events (supporting both user-loc moves and off-screen director scenes)
-    chars_map = pack.get("characters") or {}
+    # Where this message's scene is (around the player, or a cut), then who takes it in there.
     u_loc_now = (result["state"].get("entities") or {}).get("user", {}).get("location_id")
-    present_at_user = presence.co_located_npcs(pack, result["state"], u_loc_now)
-    locs_now = result["state"].get("locations") or {}
-    explicit_camera = (
-        camera_location.strip()
-        if isinstance(camera_location, str) and camera_location.strip() in locs_now
-        else None
+    scene = camera.decide(
+        pack, result["state"], user_text,
+        explicit=camera_location.strip() if isinstance(camera_location, str) else None,
+        logic=(proposal or {}).get("camera") if source == "logic_llm" else None,
+        user_from=user_loc_before if moved_to else None,
+        with_player=with_user_before,
+        in_room=any(_is_room_event(ev) for ev in result["events"]),
     )
-    scene_location_id = explicit_camera or u_loc_now
-    moved_away_unspec = {
-        m["actor_id"] for m in applied_moves if m.get("transition") == "depart_unspecified"
-    }
-    for ev in result["events"]:
-        if ev.get("delivery_state") != "public_room":
-            continue
-        ev_text = str(ev.get("text") or user_text)
-        if explicit_camera and explicit_camera != u_loc_now:
-            ev_npcs = presence.co_located_npcs(pack, result["state"], explicit_camera)
-            ev["location_id"] = explicit_camera
-            ev["witnesses"] = list(dict.fromkeys(["user"] + ev_npcs))
-            ev["observers"] = []
-            voc_cam = continuity.resolve_vocative_addressees(pack, ev_text, ev_npcs)
-            if voc_cam:
-                ev["target_ids"] = voc_cam
-            scene_location_id = explicit_camera
-            if result["active_frame"].get("state_id") == "public_room":
-                result["active_frame"]["location_id"] = explicit_camera
-                result["active_frame"]["participants"] = list(ev["witnesses"])
-            if ev is result["events"][-1]:
-                result["vocatives"] = voc_cam
-                result["participant_roles"] = []
-            continue
-        ev_unquoted = names.strip_quotes(ev_text)
-        voc_at_user = continuity.resolve_vocative_addressees(pack, ev_text, present_at_user)
-        has_user_speech = bool(names.QUOTED_RE.search(ev_text))
-        moved_with_user = {
-            m["actor_id"] for m in applied_moves
-            if m["actor_id"] != "user" and m.get("to") == u_loc_now
-        }
-        speech_voc_at_user = (
-            voc_at_user
-            if has_user_speech
-            else [c for c in voc_at_user if c not in moved_with_user]
+    cut_to = scene["location_id"] if scene["cut"] else None
+    if cut_to:
+        _play_events_at(
+            pack, result, cut_to, asked=_ids((proposal or {}).get("target_ids")), with_player=with_user_before,
+            by_wording=scene["by"] == "narration",
         )
-        mentioned_all = names.find_names(pack, ev_unquoted or ev_text, list(chars_map.keys()))
-
-        offscreen_by_loc: dict[str, list[str]] = {}
-        for cid in mentioned_all:
-            if cid in moved_away_unspec:
-                continue
-            c_loc = ((result["state"].get("entities") or {}).get(cid) or {}).get("location_id")
-            if c_loc and c_loc != u_loc_now:
-                offscreen_by_loc.setdefault(c_loc, []).append(cid)
-
-        offscreen_loc = None
-        if offscreen_by_loc and not speech_voc_at_user and not (has_user_speech and present_at_user):
-            ranked_locs = sorted(
-                offscreen_by_loc.items(),
-                key=lambda kv: (-len(kv[1]), -len(presence.co_located_npcs(pack, result["state"], kv[0]))),
-            )
-            best_loc, best_cids = ranked_locs[0]
-            user_loc_mentioned = [c for c in mentioned_all if c in present_at_user and c not in moved_with_user]
-            if len(best_cids) >= 2 or not user_loc_mentioned:
-                offscreen_loc = best_loc
-
-        if offscreen_loc:
-            ev_npcs = presence.co_located_npcs(pack, result["state"], offscreen_loc)
-            ev["location_id"] = offscreen_loc
-            ev["witnesses"] = list(dict.fromkeys(["user"] + ev_npcs))
-            ev["observers"] = []
-            voc_off = continuity.resolve_vocative_addressees(pack, ev_text, ev_npcs)
-            if voc_off:
-                ev["target_ids"] = voc_off
-            scene_location_id = offscreen_loc
-            if result["active_frame"].get("state_id") == "public_room":
-                result["active_frame"]["location_id"] = offscreen_loc
-                result["active_frame"]["participants"] = list(ev["witnesses"])
-            if ev is result["events"][-1]:
-                result["vocatives"] = voc_off
-                result["participant_roles"] = []
-        elif applied_moves or arrived:
-            ev["location_id"] = u_loc_now
-            w_now, o_now, _ = continuity.compute_reception(pack, result["state"], "public_room", "user", voc_at_user)
-            ev["witnesses"] = w_now
-            ev["observers"] = o_now
-            if voc_at_user:
-                ev["target_ids"] = voc_at_user
-            if ev is result["events"][-1]:
-                result["vocatives"] = voc_at_user
-                result["participant_roles"] = []
+    if applied_moves or arrived:
+        _refresh_reception(pack, result, user_text, u_loc_now, cut_to=cut_to)
 
     for ev in result["events"]:
         ev["clock"] = copy.deepcopy(result["state"]["clock"])
@@ -820,7 +875,8 @@ def run_stage1(
     result["scene_idle"] = bool(not has_direct and not names.QUOTED_RE.search(user_text) and not user_moved)
     result["plans"] = plans
     result["moved_to"] = moved_to
-    result["scene_location_id"] = scene_location_id
+    result["scene_location_id"] = scene["location_id"]
+    result["camera"] = scene
     result["entity_moves"] = applied_moves
     result["move_events"] = move_events
     result["law_blocks"] = law_blocks

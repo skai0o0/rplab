@@ -20,7 +20,15 @@ export type Message = {
 
 export type Entity = { location_id?: string | null; sub_zone?: string; presence_mode?: string; mood?: string; transit?: { to?: string } | null };
 
-export type Location = { name?: string; parent?: string | null };
+export type Location = {
+  name?: string; desc?: string; parent?: string | null; travel_min?: number;
+  /** A door or a shared wall; `barrier` says what is heard through it. */
+  adjacent?: ({ to: string; travel_min?: number; barrier?: string } | string)[];
+  /** A way to walk or ride between two places that do not touch. */
+  routes?: { to: string; travel_min?: number }[];
+  /** Other names for the place, whose it is ("user" = the player) and its floor. */
+  aliases?: string[]; owners?: string[]; level?: number;
+};
 
 export type SimState = {
   clock?: Clock;
@@ -29,6 +37,8 @@ export type SimState = {
   state_version?: number;
   simulation_revision?: number;
   director_muted?: string[];
+  /** Set while the scene is cut away from the player (rplab/pipeline/camera.py). */
+  camera?: { location_id?: string; by?: string };
   [key: string]: unknown;
 };
 

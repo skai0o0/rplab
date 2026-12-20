@@ -43,12 +43,13 @@ TRANSIT_ONLY_RE = re.compile(
 MOVE_DEST_RE = re.compile(
     r"\b(?:bước\s+(?:ra|vào|sang|tới|đến|xuống|lên)|"
     r"đi\s+(?:bộ\s+)?(?:ra|vào|sang|qua|tới|đến|xuống|lên|về)|"
-    r"chạy\s+(?:ra|vào|sang|qua|tới|đến|xuống|lên|về)|"
+    r"(?:chạy|leo|trèo)\s+(?:ra|vào|sang|qua|tới|đến|xuống|lên|về)|"
     r"kéo\s+[\w\s]{1,20}?\s+(?:ra|vào|sang|qua|về)|"
     r"dắt\s+[\w\s]{1,20}?\s+(?:ra|vào|sang|qua|về)|"
     r"đẩy\s+cửa\s+(?:bước\s+)?vào|mở\s+cửa\s+bước\s+(?:vào|ra)|"
     r"rời\s+(?:khỏi\s+)?[\w\s]{0,20}?\s*(?:để\s+)?(?:đi\s+|bước\s+)?(?:sang|qua|về|tới|ra|xuống|lên)|"
-    r"ghé\s+(?:qua|vào|về)|di\s+chuyển\s+(?:sang|tới|về|ra|vào)|về\s+tới|đến\s+nơi|"
+    r"ghé(?:\s+(?:qua|vào|về|lên|xuống))?|di\s+chuyển\s+(?:sang|tới|về|ra|vào)|về\s+tới|đến\s+nơi|"
+    r"đi(?=\s+(?:chợ|siêu\s+thị|rạp|công\s+viên|quán|bar|pub|club|karaoke|biển|phố|nhà\s+(?:sách|vệ\s+sinh)|toilet|wc|bệnh\s+viện)\b)|"
     r"quay\s+(?:trở\s+)?(?:lại|về|vào|ra|lên|xuống)|trở\s+(?:lại|về|vào|ra|lên|xuống)|"
     r"trên\s+đường\s+(?:đi\s+)?(?:ra|về|tới|đến|sang|qua|lên|xuống|vào)|"
     r"(?:bắt|đón|gọi|lên)\s+(?:xe\s+buýt|xe\s+ôm|xe|taxi|grab|tàu|máy\s+bay)(?:\s+[\wÀ-ỹ]+){0,2}?\s+(?:ra|về|tới|đến|sang|qua|lên|xuống|vào)|"
@@ -147,6 +148,8 @@ GENERIC_STOP_PLACES = frozenset({
     "ngoai", "ben ngoai", "trong", "ben trong", "day", "do", "kia", "nay",
     "cho cu", "ban", "ghe", "cua", "goc", "goc phong",
 })
+# "Vào phòng", "ra quán": a kind of place, not the name of a new one.
+BARE_PLACE_NOUNS = frozenset({"phong", "nha", "quan", "tiem", "toa nha", "can phong", "lop"})
 MOTION_SIGNAL_RE = re.compile(
     r"\b(?:đi(?:\s+(?:bộ|ra|vào|sang|qua|tới|đến|xuống|lên|về|cùng|theo|khỏi))?|"
     r"bước(?:\s+(?:ra|vào|sang|qua|tới|đến|xuống|lên|khỏi))?|"
@@ -179,7 +182,7 @@ OWNER_SUFFIX_RE = re.compile(
     r"\s+(?:của|trong|bên\s+trong)\s+(?:quán|phòng|tiệm|nhà|lớp|cửa\s+hàng|siêu\s+thị|rạp|chỗ\s+này|đây)(?:\s+(?:này|đó|kia))?$",
     re.I,
 )
-SELF_OWNER_RE = re.compile(r"\s+của\s+(?:mình|tôi|tao|tớ|tui|em|anh)$", re.I)
+SELF_OWNER_RE = re.compile(r"\s+(?:của\s+(?:mình|tôi|tao|tớ|tui|em|anh)|(?:mình|tôi|tao|tớ|tui))$", re.I)
 NEXT_DOOR_HEAD_RE = re.compile(r"^(?:hành\s+lang|ban\s+công|phòng\s+(?:bên\s+cạnh|kế\s+bên|bên|kế)|nhà\s+bên\s+cạnh)\b", re.I)
 SAME_BUILDING_HEAD_RE = re.compile(
     r"^(?:sảnh|thang\s+máy|cầu\s+thang|nhà\s+xe|bãi\s+(?:đỗ|giữ|gửi)\s+xe|sân\s+thượng|tầng|lầu|căn\s+tin|thư\s+viện|"
@@ -192,3 +195,77 @@ CITY_CUE_RE = re.compile(
     r"trung\s+tâm(?:\s+thành\s+phố)?|quận\s+[\wÀ-ỹ0-9]+|bên\s+kia\s+thành\s+phố|trên\s+phố\b",
     re.I,
 )
+
+# ----------------------------------------------------------------------------- Camera (where a message's scene is)
+# "Cắt cảnh sang căn tin", "chuyển qua chỗ Hiển", "cho xem Hiển với Bình đang làm gì", "camera: sân trường".
+# The film words count anywhere in a sentence; the everyday ones only when the sentence starts with them, because
+# "tôi đưa máy cho xem ảnh Hiển" shows a photo and "chuyển máy cho Hiển" passes a call on.
+_CAMERA_TO = r"(?:\s*(?:sang|qua|tới|đến|về|lên|xuống|ra|vào)\b)?\s*([^.!?\n*\"“”]{0,80})"
+CAMERA_COMMAND_RE = re.compile(
+    r"(?:\b(?:cắt|chuyển|đổi|nhảy)\s+(?:cảnh|camera|ống\s+kính|góc\s+(?:nhìn|máy))\b|\blia\s+(?:máy|camera|ống\s+kính)\b|"
+    r"\b(?:cảnh|camera)\s*(?::|(?:chuyển|cắt|quay|nhảy)(?=\s+(?:sang|qua|tới|đến|về)\b))|\bquay\s+sang\s+cảnh\b)" + _CAMERA_TO,
+    re.I,
+)
+CAMERA_ASK_RE = re.compile(
+    r"^(?:(?:hãy|giờ|ok|rồi|thôi)\s+)?(?:(?:cắt|chuyển|quay\s+(?:lại|về|trở\s+lại)|trở\s+(?:lại|về))"
+    r"(?=\s+(?:(?:sang|qua|tới|đến|về)\s+)?(?:chỗ|bên|phía|nhóm|góc|với)\b)|"
+    r"cắt(?=\s+(?:sang|qua|tới|đến|về|lên|xuống|ra|vào)\b)|cho\s+(?:(?:tôi|mình|tui)\s+)?xem|xem\s+thử|theo\s+chân|"
+    r"xem(?=\s[^.!?\n]*\b(?:đang|làm\s+gì|ra\s+sao|thế\s+nào|sao\s+rồi)\b)|"
+    r"quay(?=\s+(?:sang|qua|tới|đến)\s+(?:chỗ|phía|cảnh)\b))\b" + _CAMERA_TO,
+    re.I,
+)
+# ... and back: "quay lại chỗ tôi", "về chỗ mình", "trở lại với tôi".
+CAMERA_HOME_RE = re.compile(
+    r"\b(?:chỗ|phía|bên|với|cảnh(?:\s+của)?|góc(?:\s+nhìn)?(?:\s+của)?)\s+(?:tôi|mình|tui|tao|tớ|chúng\s+tôi|tụi\s+mình|người\s+chơi)\b",
+    re.I,
+)
+# "Quay lại phòng khách." with no subject: an order to the camera while it is away, the player walking otherwise.
+CAMERA_RETURN_RE = re.compile(r"^(?:quay|trở)\s+(?:lại|về|trở\s+lại)\b" + _CAMERA_TO, re.I)
+# Openers that say nothing about who or where: they are dropped before the sentence is read.
+CAMERA_OPENER_RE = re.compile(
+    r"^(?:(?:và|rồi|còn|thì|riêng|lúc\s+(?:này|đó|ấy)|khi\s+(?:đó|ấy)|bấy\s+giờ|(?:trong|cùng)\s+(?:lúc|khi)\s+(?:đó|ấy|này)|"
+    r"trong\s+khi|cùng\s+lúc|song\s+song|lát\s+sau|một\s+(?:lúc|lát)\s+sau|sau\s+đó|ít\s+phút\s+sau|giờ\s+này|hiện\s+tại|"
+    r"thằng|con|nhỏ|bà|ông|chị|anh|cô|cậu|bạn)\b[\s,:]*)+",
+    re.I,
+)
+CAMERA_LOCATIVE_RE = re.compile(r"^(?:ở|tại|dưới|trên|trong|ngoài|bên|phía)\s+(?:(?:dưới|trên|trong|ngoài|bên|phía)\s+)?([^,:;\n]{2,70})", re.I)
+PLAYER_SUBJECT_RE = re.compile(
+    r"^(?:tôi|mình|tao|tớ|tui|chúng\s+tôi|tụi\s+(?:mình|tui|tao)|bọn\s+(?:mình|tôi|tao)|hai\s+đứa\s+(?:mình|tôi)|cả\s+(?:đám|nhóm|bọn)\s+(?:tôi|mình))\b",
+    re.I,
+)
+# Anywhere in a sentence "mình" is mostly reflexive ("ngồi một mình", "nhìn mình trong gương"), so it is left out.
+PLAYER_PRONOUN_RE = re.compile(r"\b(?:tôi|tao|tớ|tui)\b", re.I)
+# "Trong khi tôi dọn bếp thì ngoài biển Vy…": the second half is a scene of its own.
+MEANWHILE_RE = re.compile(r"^\W*(?:trong\s+(?:khi|lúc)|lúc)\b", re.I)
+# Said from where the player is: someone is missed, waited for or guessed about, not watched.
+ABSENCE_VIEW_RE = re.compile(
+    r"\b(?:(?:vẫn\s+)?chưa\s+(?:thấy|về|tới|đến|quay|ra|lên|xuống)|lâu\s+(?:quá|thế|vậy|dữ|ghê)|đâu\s+(?:rồi|mất)|chắc|hình\s+như|có\s+lẽ|"
+    r"không\s+biết|hổng\s+biết|chẳng\s+biết)\b",
+    re.I,
+)
+# A text or call reaches the player where they are.
+REMOTE_CUE_RE = re.compile(r"\b(?:nhắn|tin\s+nhắn|gọi\s+(?:điện|video|tới|đến|cho)|điện\s+thoại|chuông|rep|seen|inbox|màn\s+hình)\b", re.I)
+
+# ------------------------------------------------------------------------------- what places are called (places)
+PLACE_NAME_SPLIT_RE = re.compile(r"\s*[&(),;/]\s*|\s+[—–-]\s+")
+# "Phòng của Ngọc Ánh & Minh Thư", "Phòng trọ của Nem — hẻm 41": who the place belongs to.
+PLACE_OWNER_RE = re.compile(
+    r"\b(?:phòng|nhà|trọ|căn\s+hộ|chung\s+cư|biệt\s+thự|giường)\b[^.;:]{0,30}?\bcủa\s+([^.;:—–(]{2,80})", re.I
+)
+ROOM_NAME_RE = re.compile(r"^(?:phòng|nhà\s+trọ|trọ|căn\s+hộ|studio|buồng|nhà\s+của)\b", re.I)
+PLACE_OWNER_TAIL_RE = re.compile(r"\bcủa\s+[^—–(]{2,80}", re.I)
+ROOF_RE = re.compile(r"^\s*(?:sân\s+thượng|tầng\s+thượng|mái\s+nhà)\b", re.I)
+GROUND_FLOOR_RE = re.compile(r"\btầng\s+trệt\b", re.I)
+FLOOR_RE = re.compile(r"\b(?:lầu|tầng)\s+(\d{1,2})\b", re.I)
+# The patterns below read text that went through normalize_vi_en (lower case, no accents).
+PASSAGE_RE = re.compile(r"\b(?:hanh lang|cau thang|san(?! thuong)|cong|ngoai|hem|ngo|sanh|via he)\b")
+NEXT_DOOR_RE = re.compile(r"^(?:can |cai )?(?:phong|nha|can ho) (?:(?:o )?(?:ngay )?)?(?:ben canh|ke ben|ke|sat vach|ben)(?: (?:do|kia|minh|toi))?$")
+STAIRS_RE = re.compile(
+    r"(?:(?:di|chay|buoc|leo|phong|quay) )?"
+    r"(?:(?<!\w)(?:len|xuong) (?:tren |duoi )?(?:lau|tang (?:tren|duoi|tret))(?! \d)|(?<!\w)xuong (?:duoi )?nha(?= |$)(?! \w)|(?<!\w)(?:len tren|xuong duoi)$)"
+)
+HOME_PHRASE_RE = re.compile(r"^(?:lai )?(?:can )?(?:phong tro|nha tro|can ho|phong ngu|phong rieng|phong|nha|tro)(?!\w)(?: rieng| ngu)?(?: cua)?")
+PERSON_TITLE_RE = re.compile(r"^(?:(?:chị|anh|em|cô|bà|ông|bé|nhỏ|con|thằng|cậu|bạn|sếp|hai\s+đứa|tụi|nhóm)\s+)+", re.I)
+SELF_WORD_RE = re.compile(r"^(?:minh|toi|tao|tui|to|em|anh|rieng)(?!\w)(?: (?:thoi|nghi|ngu|luon|nhe|nha))?$")
+# "sang chỗ Hiển": where that person is right now.
+WHERE_SOMEONE_IS_RE = re.compile(r"^(?:chỗ|bên\s+(?:cạnh\s+)?|cạnh|gặp|phía)\b", re.I)

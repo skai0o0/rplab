@@ -59,6 +59,15 @@ export const IconPen = ({ size }: P) => (
 export const IconPlus = ({ size }: P) => (
   <svg {...base(size)}><path d="M12 5v14M5 12h14" /></svg>
 );
+export const IconMinus = ({ size }: P) => (
+  <svg {...base(size)}><path d="M5 12h14" /></svg>
+);
+export const IconTarget = ({ size }: P) => (
+  <svg {...base(size)}><circle cx="12" cy="12" r="6" /><path d="M12 2v4M12 18v4M2 12h4M18 12h4" /></svg>
+);
+export const IconCamera = ({ size }: P) => (
+  <svg {...base(size)}><path d="M3 8a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" /><path d="m15 11 6-3v8l-6-3" /></svg>
+);
 export const IconTrash = ({ size }: P) => (
   <svg {...base(size)}><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg>
 );

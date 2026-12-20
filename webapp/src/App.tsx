@@ -4,8 +4,9 @@ import { api, REFUSED, streamTurn, type LibraryItemMeta } from './api';
 import { AmbientLine, Bubble, SystemNote, Typing } from './components/Bubbles';
 import { Composer } from './components/Composer';
 import { QueueBar } from './components/QueueBar';
-import { IconBug, IconChat, IconFlask, IconGlobe, IconList, IconMap, IconPen, IconUsers } from './components/Icons';
-import { MapTree, NewSessionSheet, SessionList, VaultGate, WorldPanel } from './components/Panels';
+import { IconBug, IconCamera, IconChat, IconFlask, IconGlobe, IconList, IconMap, IconPen, IconUsers } from './components/Icons';
+import { MapPanel } from './components/MapPanel';
+import { NewSessionSheet, SessionList, VaultGate, WorldPanel } from './components/Panels';
 import { Studio } from './studio/Studio';
 import { SingleChat } from './single/SingleChat';
 import { NewSingleSheet } from './single/NewSingleSheet';
@@ -19,7 +20,7 @@ import { XrayDrawer } from './components/Xray';
 import { clearDrafts, giveBack, readDraft, setDraft, useDraftQuote, type Quote } from './drafts';
 import { runTurn, stopTurn, useResumeTurn, useTurnState } from './turn';
 import type { QueueView, ScriptQueue, Session, SessionMeta, VaultInfo } from './types';
-import { castIds, formatRp, locations, nameOf, NARRATOR } from './world';
+import { cameraLocation, castIds, formatRp, nameOf, NARRATOR, placeName, userLocation } from './world';
 
 type Tab = 'sessions' | 'chat' | 'map' | 'editor' | 'playground' | 'world';
 const TAB_PATHS: Record<Tab, string> = {
@@ -40,7 +41,7 @@ function initialTabFromUrl(): Tab {
   return 'chat';
 }
 type Note = { id: number; afterIndex: number; text: string; error?: boolean };
-const SERVER_DIRECTOR = ['/skip', '/move', '/mood', '/rel', '/fact', '/mute', '/unmute', '/checkpoint'];
+const SERVER_DIRECTOR = ['/skip', '/move', '/mood', '/rel', '/fact', '/mute', '/unmute', '/goto', '/checkpoint'];
 
 /** Engine options from the saved group settings (same keys as the legacy page's collectOptions). */
 function optionsFrom(S: Record<string, any>): Record<string, unknown> {
@@ -74,7 +75,6 @@ export default function App() {
   const { busy, lost, live, phase, steps, pendingUser, pendingReply, hideFrom, queue: liveQueue } = useTurnState(session?.id);
   const replyTo = useDraftQuote(session?.id || '');
   const [notes, setNotes] = useState<Note[]>([]);
-  const [camera, setCamera] = useState<string | null>(null);
   const [xray, setXray] = useState<number | null>(null);
   const [newOpen, setNewOpen] = useState(false);
   const [newSingleOpen, setNewSingleOpen] = useState(false);
@@ -113,7 +113,6 @@ export default function App() {
     setSession(s);
     setSeenUpTo(s.history.length);
     setNotes([]);
-    setCamera(null);
     localStorage.setItem('rplab.v4.session', id);
     setTab('chat');
   }, []);
@@ -202,7 +201,7 @@ export default function App() {
       session: s, text, typed, quote, speaker, regenIndex, onSession: showSession,
       stream: io => streamTurn({
         ...io, session: s, options, userMsg: text, forceSpeaker: speaker, forceReason: reason, depth, regenerateIndex: regenIndex, replyTo: quote,
-        director: { ...(camera ? { camera_location: camera } : {}), ...(note ? { director_note: note } : {}) },
+        director: note ? { director_note: note } : undefined,
       }),
     });
     if (!end || sessionRef.current?.id !== s.id) return;
@@ -220,7 +219,7 @@ export default function App() {
     } else if ((regenIndex == null || info.scripted) && nxt && chainMax > 0 && canChain) {
       playTurn({ speaker: nxt, depth: depth + 1, reason: 'phản ứng dây chuyền: ' + (info.next_why || 'chen vào sau lượt trước') });
     }
-  }, [options, camera, showSession]);
+  }, [options, showSession]);
 
   const send = async (text: string) => {
     const s = sessionRef.current;
@@ -244,17 +243,9 @@ export default function App() {
         const id = m ? resolveChar(m[1]) : null;
         if (!id) return refuse('Cú pháp: /say @Vy <hướng nói>');
         return playTurn({ typed: text, speaker: id, reason: 'đạo diễn chỉ định người nói', note: m?.[2]?.trim() || undefined });
-      } else if (head === '/goto') {
-        if (!arg) { setCamera(null); return addNote('Camera theo bạn.'); }
-        const fold = (x: string) => x.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').toLowerCase();
-        const locs = locations(s.pack, s.state);
-        const hit = Object.entries(locs).find(([id, n]) => fold(id) === fold(arg).replace(/\s+/g, '_') || fold(n.name || '').includes(fold(arg)));
-        if (!hit) return refuse(`Không tìm thấy địa điểm "${arg}".`);
-        setCamera(hit[0]);
-        addNote(`Camera: ${hit[1].name || hit[0]}. Lượt tới diễn ở đó.`);
       } else if (head === '/event') {
         if (!arg) return refuse('Cú pháp: /event <biến cố>');
-        await api.event(s, camera || s.state.entities?.user?.location_id || null, arg);
+        await api.event(s, cameraLocation(s.pack, s.state) || userLocation(s.state), arg);
         setSession(await api.session(s.id));
       } else {
         addNote(await api.command(s, text, options) || 'Không có kết quả.');
@@ -264,6 +255,20 @@ export default function App() {
     }
   };
 
+  /** Cut the scene to a place, or bring it back to the player (the map and the label above the chat). */
+  const aimCamera = async (locationId: string | null) => {
+    const s = sessionRef.current;
+    if (!s) return;
+    try {
+      const r = await api.director(s, `/goto ${locationId || ''}`.trim());
+      setSession(cur => (cur && cur.id === s.id ? { ...cur, state: r.state } : cur));
+      addNote(r.summary);
+    } catch (e) {
+      addNote((e as Error).message, true);
+    }
+  };
+
+  const camera = cameraLocation(session?.pack || null, session?.state || null);
   const history = session?.history || [];
   const savedQueue = session?.state?.script_queue as ScriptQueue | undefined;
   const queueView = useMemo<QueueView | null>(() => {
@@ -298,8 +303,8 @@ export default function App() {
       onLocked={() => { clearDrafts(); setVault({ open: false }); setSession(null); }} layout={layout} onLayout={setLayout} />
   );
   const mapPanel = (
-    <MapTree pack={session?.pack || null} state={session?.state || null} session={session} busy={busy}
-      onState={st => setSession(cur => (cur ? { ...cur, state: st } : cur))} />
+    <MapPanel pack={session?.pack || null} state={session?.state || null} session={session} busy={busy}
+      onState={st => setSession(cur => (cur ? { ...cur, state: st } : cur))} onCamera={aimCamera} />
   );
   const rightPane = (
     <RightPane mode={layout.rightMode} onMode={m => setLayout({ rightMode: m })} world={worldPanel}
@@ -389,7 +394,12 @@ export default function App() {
                     )}
                   </div>
                 ) : null}
-                {camera && <div className="camera-tag">Camera: {locations(session?.pack || null, session?.state || null)[camera]?.name || camera} <button type="button" onClick={() => setCamera(null)}>về chỗ bạn</button></div>}
+                {camera && (
+                  <div className="camera-tag">
+                    <IconCamera size={14} /> <span>Cảnh đang ở {placeName(session?.pack || null, session?.state || null, camera)}, bạn không có mặt.</span>
+                    <button type="button" disabled={busy} onClick={() => aimCamera(null)}>về chỗ bạn</button>
+                  </div>
+                )}
                 <div className="messages" ref={scrollRef}>
                   {!session && <p className="muted center">Chọn hoặc tạo một phiên ở tab Phiên.</p>}
                   {opening && <div className="opening" dangerouslySetInnerHTML={{ __html: formatRp(opening) }} />}

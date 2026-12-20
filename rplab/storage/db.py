@@ -467,8 +467,11 @@ def last_committed_turn(session_id: str, *, db_path: str | None = None) -> tuple
     return row["request_id"], (_loads(row["response_json"], None) or {}).get("info") or {}
 
 
-def update_background_state(session_id, revision, state, *, db_path=None):
-    """CAS an existing simulation state without replacing its history or pack."""
+def update_background_state(session_id, revision, state, *, edits_world=True, db_path=None):
+    """CAS an existing simulation state without replacing its history or pack.
+
+    ``edits_world=False`` for a change that only steers the telling (the camera): deleting the newest message
+    still puts the world back."""
     with _LOCK, _db(db_path) as conn:
         conn.execute("BEGIN IMMEDIATE")
         row = conn.execute("SELECT mode, state_json, history_json FROM sessions WHERE id = ?", (session_id,)).fetchone()
@@ -480,7 +483,7 @@ def update_background_state(session_id, revision, state, *, db_path=None):
         updated = copy.deepcopy(state)
         updated["simulation_revision"] = revision + 1
         history = _loads(row["history_json"], [])
-        if isinstance(history, list):
+        if edits_world and isinstance(history, list):
             _mark_world_edited(history)
         conn.execute("UPDATE sessions SET state_json = ?, history_json = ?, updated_at = ? WHERE id = ?",
                      (_dumps(updated), _dumps(history), time.time(), session_id))
