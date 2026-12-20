@@ -1,6 +1,6 @@
 # Những vấn đề còn làm gián đoạn cuộc chơi (18/12/2026)
 
-Ghi chú nội bộ, viết sau khi deploy `cc6f96d`. **Cập nhật 20/12/2026:** mục 1, 2, 3, 4 và phần câu cửa miệng của mục 8 đã sửa trong code, chưa deploy.
+Ghi chú nội bộ, viết sau khi deploy `cc6f96d`. **Cập nhật 20/12/2026:** mục 1, 2, 3, 4 và phần câu cửa miệng của mục 8 đã sửa và deploy (`8056813`).
 
 **Nguồn bằng chứng.** Mỗi mục ghi rõ một trong hai loại:
 - **Tái hiện**: đã chạy thử và thấy lỗi xảy ra.
