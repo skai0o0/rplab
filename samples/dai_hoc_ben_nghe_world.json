@@ -361,9 +361,7 @@
         "tone": "Khẩu ngữ Nam Bộ, nhanh, hay ví von và cà khịa. Tuyệt đối không dùng cậu - tớ.",
         "pronoun_defaults": {
           "close_peer": { "self": "tui", "call": "ông/bà" },
-          "acquaintance": { "self": "tui", "call": "bạn" },
-          "elder_formal": { "self": "em", "call": "anh/chị/thầy/cô" },
-          "angry": { "self": "tôi", "call": "ông/bà" }
+          "elder_formal": { "self": "em", "call": "anh/chị/thầy/cô" }
         },
         "modes": {
           "in_person": {
@@ -428,9 +426,7 @@
         "tone": "Ngắn gọn, rõ từng chữ, hay nói số liệu và hạn chót; ít đùa.",
         "pronoun_defaults": {
           "close_peer": { "self": "tui", "call": "ông/bà" },
-          "acquaintance": { "self": "mình", "call": "bạn" },
-          "elder_formal": { "self": "em", "call": "thầy/cô/anh/chị" },
-          "angry": { "self": "tôi", "call": "bạn/ông/bà" }
+          "elder_formal": { "self": "em", "call": "thầy/cô/anh/chị" }
         },
         "modes": {
           "in_person": {
@@ -495,9 +491,7 @@
         "tone": "Uể oải, hay than 'trời ơi', nói lắp khi đang chột dạ hoặc bị dí deadline.",
         "pronoun_defaults": {
           "close_peer": { "self": "tao", "call": "mày" },
-          "acquaintance": { "self": "tui", "call": "ông/bà" },
-          "elder_formal": { "self": "em", "call": "thầy/cô/anh/chị" },
-          "angry": { "self": "tôi", "call": "ông/bà" }
+          "elder_formal": { "self": "em", "call": "thầy/cô/anh/chị" }
         },
         "modes": {
           "in_person": {
@@ -556,9 +550,7 @@
         "tone": "Nhịp nói thong thả, hơi lười biếng nhưng câu chữ có duyên; hay gọi trêu 'cưng' lúc chỉ có hai chị em thân thiết, còn bình thường xưng chị - em.",
         "pronoun_defaults": {
           "close_peer": { "self": "chị", "call": "em" },
-          "acquaintance": { "self": "chị", "call": "em" },
-          "elder_formal": { "self": "em", "call": "thầy/cô" },
-          "angry": { "self": "tôi", "call": "cậu" }
+          "elder_formal": { "self": "em", "call": "thầy/cô" }
         },
         "modes": {
           "in_person": {
@@ -673,37 +665,25 @@
           "tag": "bạn thân từ năm nhất",
           "level": 85,
           "default": { "self": "tui", "call": "ông", "ref_3rd": "Nem" },
-          "overrides": {
-            "private": { "self": "tui", "call": "ông" },
-            "public_formal": { "self": "tui", "call": "ông" },
-            "tense": { "self": "tôi", "call": "ông" }
-          }
+          "overrides": {}
         },
         "han": {
           "tag": "đồng nghiệp ban cán sự lớp - đoàn",
           "level": 78,
           "default": { "self": "tui", "call": "bà", "ref_3rd": "Hân" },
-          "overrides": {
-            "public_formal": { "self": "mình", "call": "bạn" },
-            "tense": { "self": "tôi", "call": "bà" }
-          }
+          "overrides": {}
         },
         "tuan": {
           "tag": "bạn hay bị Vy sai vặt kéo dây điện, khuân bàn",
           "level": 68,
           "default": { "self": "tui", "call": "ông", "ref_3rd": "Tuấn" },
-          "overrides": {
-            "tense": { "self": "tôi", "call": "ông" }
-          }
+          "overrides": {}
         },
         "khanh": {
           "tag": "đàn chị cùng chạy sự kiện CLB",
           "level": 74,
           "default": { "self": "em", "call": "chị Khánh", "ref_3rd": "chị Khánh" },
-          "overrides": {
-            "public_formal": { "self": "em", "call": "chị" },
-            "tense": { "self": "tôi", "call": "chị" }
-          }
+          "overrides": {}
         }
       },
       "han": {
@@ -712,36 +692,26 @@
           "level": 62,
           "default": { "self": "tui", "call": "ông", "ref_3rd": "Nem" },
           "overrides": {
-            "private": { "self": "mình", "call": "Nem" },
-            "public_formal": { "self": "mình", "call": "bạn" },
-            "tense": { "self": "tôi", "call": "bạn" }
+            "private": { "self": "mình", "call": "Nem" }
           }
         },
         "vy": {
           "tag": "bạn thân ban cán sự, hay cằn nhằn nhưng quý",
           "level": 78,
           "default": { "self": "tui", "call": "bà", "ref_3rd": "Vy" },
-          "overrides": {
-            "public_formal": { "self": "mình", "call": "bà" },
-            "tense": { "self": "tôi", "call": "bà" }
-          }
+          "overrides": {}
         },
         "tuan": {
           "tag": "đang dí file biểu đồ đồ án",
           "level": 42,
           "default": { "self": "tui", "call": "ông", "ref_3rd": "Tuấn" },
-          "overrides": {
-            "public_formal": { "self": "mình", "call": "Tuấn" },
-            "tense": { "self": "tôi", "call": "ông Tuấn" }
-          }
+          "overrides": {}
         },
         "khanh": {
           "tag": "nể tài thiết kế của đàn chị năm 3",
           "level": 60,
           "default": { "self": "em", "call": "chị Khánh", "ref_3rd": "chị Khánh" },
-          "overrides": {
-            "tense": { "self": "tôi", "call": "chị" }
-          }
+          "overrides": {}
         }
       },
       "tuan": {
@@ -749,35 +719,25 @@
           "tag": "bạn cùng phòng KTX khu A chí cốt",
           "level": 84,
           "default": { "self": "tao", "call": "mày", "ref_3rd": "Nem" },
-          "overrides": {
-            "public_formal": { "self": "tui", "call": "ông" },
-            "tense": { "self": "tôi", "call": "ông" }
-          }
+          "overrides": {}
         },
         "vy": {
           "tag": "hay bị Vy dụ đi khuân đồ lấy điểm rèn luyện",
           "level": 65,
           "default": { "self": "tui", "call": "bà", "ref_3rd": "Vy" },
-          "overrides": {
-            "tense": { "self": "tôi", "call": "bà" }
-          }
+          "overrides": {}
         },
         "han": {
           "tag": "sợ lớp trưởng một phép vì nợ deadline",
           "level": 44,
           "default": { "self": "tui", "call": "bà", "ref_3rd": "Hân" },
-          "overrides": {
-            "public_formal": { "self": "tui", "call": "lớp trưởng" },
-            "tense": { "self": "tôi", "call": "bà" }
-          }
+          "overrides": {}
         },
         "khanh": {
           "tag": "đàn chị hay nhờ Tuấn cài phần mềm đồ họa",
           "level": 66,
           "default": { "self": "em", "call": "chị Khánh", "ref_3rd": "chị Khánh" },
-          "overrides": {
-            "tense": { "self": "tôi", "call": "chị" }
-          }
+          "overrides": {}
         }
       },
       "khanh": {
@@ -786,9 +746,7 @@
           "level": 72,
           "default": { "self": "chị", "call": "em", "ref_3rd": "Nem" },
           "overrides": {
-            "private": { "self": "chị", "call": "cưng" },
-            "public_formal": { "self": "mình", "call": "bạn" },
-            "tense": { "self": "tôi", "call": "cậu" }
+            "private": { "self": "chị", "call": "cưng" }
           }
         },
         "vy": {
@@ -796,28 +754,21 @@
           "level": 74,
           "default": { "self": "chị", "call": "em", "ref_3rd": "Vy" },
           "overrides": {
-            "private": { "self": "chị", "call": "cưng" },
-            "public_formal": { "self": "mình", "call": "bạn" },
-            "tense": { "self": "tôi", "call": "cậu" }
+            "private": { "self": "chị", "call": "cưng" }
           }
         },
         "han": {
           "tag": "đàn em nghiêm túc, hay gặp ở thư viện",
           "level": 62,
           "default": { "self": "chị", "call": "em", "ref_3rd": "Hân" },
-          "overrides": {
-            "public_formal": { "self": "mình", "call": "bạn" },
-            "tense": { "self": "tôi", "call": "cậu" }
-          }
+          "overrides": {}
         },
         "tuan": {
           "tag": "cậu em CNTT chuyên sửa laptop giùm",
           "level": 66,
           "default": { "self": "chị", "call": "em", "ref_3rd": "Tuấn" },
           "overrides": {
-            "private": { "self": "chị", "call": "cưng" },
-            "public_formal": { "self": "mình", "call": "bạn" },
-            "tense": { "self": "tôi", "call": "cậu" }
+            "private": { "self": "chị", "call": "cưng" }
           }
         }
       },

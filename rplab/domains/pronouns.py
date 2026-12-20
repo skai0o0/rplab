@@ -6,11 +6,10 @@ import re
 from .constants import NARRATOR, SCENE_SPEAKER
 from .spatial import location_tags
 
+# For people the world gives no pair for: by who the listener is, never by the mood or the place.
 DEFAULT_PRONOUN_DEFAULTS = {
     "close_peer": {"self": "tui", "call": "ông/bà"},
-    "acquaintance": {"self": "mình", "call": "bạn"},
     "elder_formal": {"self": "em", "call": "anh/chị"},
-    "angry": {"self": "tôi", "call": "ông/bà"},
 }
 
 _MALE_CALLS = ("ông", "anh", "thầy", "chú", "bác")
@@ -312,27 +311,18 @@ def _resolve_sparse_edge(pack, edges, src_id, tgt_id):
         "\n".join([core.get("character_sheet", ""), core.get("one_liner", ""), voice.get("tone", ""), ip_samples])
     )
     pd = voice.get("pronoun_defaults") or DEFAULT_PRONOUN_DEFAULTS
-    base_pair = dict(inferred or pd.get("close_peer") or pd.get("acquaintance") or {"self": "tui", "call": "ông/bà"})
     src_age = (char_v2.get("meta") or {}).get("age")
     tgt_age = None if tgt_id == "user" else (((pack.get("characters") or {}).get(tgt_id) or {}).get("meta") or {}).get("age")
     target_is_elder = isinstance(src_age, int) and isinstance(tgt_age, int) and tgt_age - src_age >= 3
-    formal_src = pd.get("elder_formal") if target_is_elder else (pd.get("acquaintance") or base_pair)
-    formal = dict(formal_src or base_pair)
-    angry = dict(pd.get("angry") or {"self": "tôi", "call": base_pair.get("call", "ông/bà")})
-    tgt_gender = gender_of(pack, tgt_id)
-    for pair in (base_pair, formal, angry):
-        pair["call"] = adapt_call(pair.get("call", "ông/bà"), tgt_gender, target_name)
+    base_pair = dict((pd.get("elder_formal") if target_is_elder else None) or inferred or pd.get("close_peer") or DEFAULT_PRONOUN_DEFAULTS["close_peer"])
+    base_pair["call"] = adapt_call(base_pair.get("call", "ông/bà"), gender_of(pack, tgt_id), target_name)
     return {
         "tag": "quen biết",
         "level": 50,
         "is_fallback": True,
         "lock": None,
         "default": {"self": base_pair["self"], "call": base_pair["call"], "ref_3rd": target_name},
-        "overrides": {
-            "private": dict(base_pair),
-            "public_formal": dict(formal),
-            "tense": dict(angry),
-        },
+        "overrides": {},
     }
 
 
@@ -358,13 +348,24 @@ def _earshot(pack, state, speaker_id, loc_id):
     return set(present_entities_at(pack, state, loc_id)) | {speaker_id}
 
 
-def resolve_pronouns(pack, state, speaker_id, channel_participants, focus_id=None):
-    """Chon cap xung ho cho tung nguoi nghe.
+def pair_when_alone(edge):
+    """The pair an author gave two people for when nobody else hears them, or None if it is not a different one.
 
-    Thu tu: tense (speaker tuc gian hoac xung dot cang) > public_formal > private > default.
-    "Cong khai" nghia la co NGUOI THU BA nghe duoc khi noi truc tiep, khong phai vi noi do gan nhan
-    `public`: hai nguoi ban than dung giua rap van xung ho nhu cu; nhan tin thi khong ai khac nghe.
-    "Rieng tu" la khong co nguoi thu ba va (dang nhan rieng hoac noi do khong phai noi dong nguoi).
+    Pairs the relationship generator used to add here are guesses, not a secret between two people.
+    """
+    if edge.get("source") == "llm" or edge.get("is_fallback"):
+        return None
+    usual = edge.get("default") or {}
+    written = (edge.get("overrides") or {}).get("private") or {}
+    pair = {part: written.get(part) or usual.get(part) for part in ("self", "call")}
+    return pair if any(pair[part] != usual.get(part) for part in pair) else None
+
+
+def resolve_pronouns(pack, state, speaker_id, channel_participants, focus_id=None):
+    """The xưng hô pair for each listener: one pair per relationship, whatever the mood or the crowd.
+
+    The only exception is ``pair_when_alone``, for two people who hide how close they are: it applies
+    when nobody else hears them (texting, or alone in a place that is not crowded).
     """
     if speaker_id not in (pack.get("characters") or {}):
         return {"tier": "default", "pairs": [], "ref_3rd": [], "lines": [], "summary_text": "", "strict_rule_text": "", "focus_rule_text": "", "focus_pair": None}
@@ -373,21 +374,12 @@ def resolve_pronouns(pack, state, speaker_id, channel_participants, focus_id=Non
     loc_id = sp_ent.get("location_id") or (entities.get("user") or {}).get("location_id")
     tags = set(location_tags(state.get("locations") or pack.get("locations") or {}, loc_id))
     ch_type = (state.get("active_channel") or {}).get("channel_type", "in_person")
-    tension = int(state.get("tension", 1))
-    sp_angry = (sp_ent.get("mood") == "angry")
     in_person = ch_type == "in_person"
     if in_person:
         hearers = _earshot(pack, state, speaker_id, loc_id)
     else:  # texting / calls: only the people in this channel read or hear it
         hearers = set(channel_participants) | {speaker_id}
     crowded_place = "public" in tags
-
-    def _third_parties(tid):
-        return hearers - {speaker_id, tid}
-
-    listeners = hearers - {speaker_id}
-    is_public = in_person and len(listeners) >= 2
-    is_private = len(listeners) <= 1 and (not in_person or not crowded_place)
 
     edges = ((state.get("relationships") or {}).get("edges") or {}).get(speaker_id) or {}
     user_name = pack["user"]["name"]
@@ -396,7 +388,6 @@ def resolve_pronouns(pack, state, speaker_id, channel_participants, focus_id=Non
 
     raw_world_edges = (pack.get("relationships") or {}).get("edges") or {}
     pairs = []
-    tiers_used = []
     for tid in channel_participants:
         if tid == speaker_id:
             continue
@@ -412,24 +403,11 @@ def resolve_pronouns(pack, state, speaker_id, channel_participants, focus_id=Non
             edge = _resolve_sparse_edge(pack, raw_world_edges, speaker_id, tid)
         is_fb = bool(edge.get("is_fallback", False)) or is_stale_fb
         lvl = int(edge.get("level", 50))
-        ov = edge.get("overrides") or {}
         dflt = edge.get("default") or {"self": "tui", "call": "ông/bà"}
-        tier = "default"
-        pair = dflt
-        # Chi kich hoat tense khi CHINH speaker dang buc boi (angry) hoac dung nhip xung dot (conflict)
-        use_tense = sp_angry or (state.get("scene_vibe") in (None, "", "conflict") and tension >= 4 and lvl < 70)
-        if use_tense:
-            tier = "tense"
-            pair = ov.get("tense") or dflt
-        else:
-            others = _third_parties(tid)
-            if in_person and others and ov.get("public_formal"):
-                tier = "public_formal"
-                pair = ov["public_formal"]
-            elif not others and (not in_person or not crowded_place) and ov.get("private"):
-                tier = "private"
-                pair = ov["private"]
-        tiers_used.append(tier)
+        tier, pair = "default", dflt
+        alone_pair = pair_when_alone(edge)
+        if alone_pair and not hearers - {speaker_id, tid} and (not in_person or not crowded_place):
+            tier, pair = "private", alone_pair
         tname = target_name(tid)
         short_name = user_name if tid == "user" else (chars.get(tid, {}).get("meta", {}).get("name") or tid).split()[-1]
         g = gender_of(pack, tid)
@@ -475,7 +453,7 @@ def resolve_pronouns(pack, state, speaker_id, channel_participants, focus_id=Non
             )
         else:
             lines.append(
-                f"- {focus_prefix}Với {p['target_name']} ({g_prefix}{p['tag']}, thân thiết {p['level']}/100, chế độ [{p['tier']}]): xưng \"{p['self']}\", gọi \"{p['call']}\"{forb_txt}"
+                f"- {focus_prefix}Với {p['target_name']} ({g_prefix}{p['tag']}, thân thiết {p['level']}/100{', đang chỉ có hai người' if p['tier'] == 'private' else ''}): xưng \"{p['self']}\", gọi \"{p['call']}\"{forb_txt}"
             )
     if ref_3rd:
         lines.append("- Khi nhắc ngôi thứ 3 về người vắng mặt: " + "; ".join(f"{r['name']} → gọi là \"{r['ref_3rd']}\"" for r in ref_3rd))
@@ -489,9 +467,8 @@ def resolve_pronouns(pack, state, speaker_id, channel_participants, focus_id=Non
         f"với {focus_strict['target_name']}: xưng '{focus_strict['self']}' - gọi '{focus_strict['call']}'"
         if focus_strict else ""
     )
-    dominant_tier = tiers_used[0] if tiers_used else ("tense" if sp_angry else "public_formal" if is_public else "private" if is_private else "default")
     return {
-        "tier": dominant_tier,
+        "tier": pairs[0]["tier"] if pairs else "default",
         "pairs": pairs,
         "ref_3rd": ref_3rd,
         "lines": lines,

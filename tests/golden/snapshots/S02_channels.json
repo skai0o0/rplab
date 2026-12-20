@@ -742,8 +742,8 @@
         "- Việc của nhịp này: Lê Phương Vy đáp lại Nem. Thái độ, lời lẽ và việc đồng ý hay không do Lê Phương Vy tự quyết theo tính cách và hoàn cảnh.",
         "",
         "[XƯNG HÔ LƯỢT NÀY]",
-        "- [ĐANG NÓI CHUYỆN TRỰC TIẾP] Với Nem (nam; bạn thân từ năm nhất, thân thiết 85/100, chế độ [default]): xưng \"tui\", gọi \"ông\" (không dùng: cậu, tớ, bạn, bà, em, tôi)",
-        "- Với Phạm Minh Tuấn (nam; bạn hay bị Vy sai vặt kéo dây điện, khuân bàn, thân thiết 68/100, chế độ [default]): xưng \"tui\", gọi \"ông\" (không dùng: cậu, tớ, bạn, bà, em, tôi)",
+        "- [ĐANG NÓI CHUYỆN TRỰC TIẾP] Với Nem (nam; bạn thân từ năm nhất, thân thiết 85/100): xưng \"tui\", gọi \"ông\" (không dùng: cậu, tớ, bạn, bà, em, tôi)",
+        "- Với Phạm Minh Tuấn (nam; bạn hay bị Vy sai vặt kéo dây điện, khuân bàn, thân thiết 68/100): xưng \"tui\", gọi \"ông\" (không dùng: cậu, tớ, bạn, bà, em, tôi)",
         "- Khi nhắc ngôi thứ 3 về người vắng mặt: Đặng Vân Khánh → gọi là \"chị Khánh\"; Trịnh Gia Hân → gọi là \"Hân\"",
         "",
         "Tin vừa rồi cần đáp lại:",
@@ -1027,7 +1027,7 @@
         "- Cảnh ở Phòng 402 KTX khu A; người chơi không có mặt, không nghe thấy cảnh này. Phạm Minh Tuấn nhắn tin cho Nem: viết hành động gõ tin và nội dung tin nhắn. Việc của nhịp này: Phạm Minh Tuấn đáp lại Nem. Thái độ, lời lẽ và việc đồng ý hay không do Phạm Minh Tuấn tự quyết theo tính cách và hoàn cảnh. Lê Phương Vy vừa lên tiếng ngay trước: điều Lê Phương Vy đã đáp thì Phạm Minh Tuấn không đáp lại lần nữa, không nhắc lại hay nói theo ý Lê Phương Vy; Phạm Minh Tuấn góp phần của riêng mình (việc đang làm, điều muốn, điều để ý thấy, kể cả phản ứng với chính Lê Phương Vy), nối tiếp từ chỗ cuộc nói chuyện đang tới.",
         "",
         "[XƯNG HÔ LƯỢT NÀY]",
-        "- [ĐANG NÓI CHUYỆN TRỰC TIẾP] Với Nem (nam; bạn cùng phòng KTX khu A chí cốt, thân thiết 84/100, chế độ [default]): xưng \"tao\", gọi \"mày\" (không dùng: cậu, tớ, bạn, bà, em, tôi)",
+        "- [ĐANG NÓI CHUYỆN TRỰC TIẾP] Với Nem (nam; bạn cùng phòng KTX khu A chí cốt, thân thiết 84/100): xưng \"tao\", gọi \"mày\" (không dùng: cậu, tớ, bạn, bà, em, tôi)",
         "- Khi nhắc ngôi thứ 3 về người vắng mặt: Lê Phương Vy → gọi là \"Vy\"; Đặng Vân Khánh → gọi là \"chị Khánh\"; Trịnh Gia Hân → gọi là \"Hân\"",
         "",
         "Bối cảnh vừa dẫn tại hiện trường cần diễn tiếp:",
@@ -1732,7 +1732,7 @@
         "- Cảnh ở Phòng 402 KTX khu A; người chơi không có mặt, không nghe thấy cảnh này. Phạm Minh Tuấn đang nói chuyện điện thoại với Nem: chỉ viết phía Phạm Minh Tuấn, người kia ở đầu dây bên kia. Việc của nhịp này: Phạm Minh Tuấn đáp lại Nem. Thái độ, lời lẽ và việc đồng ý hay không do Phạm Minh Tuấn tự quyết theo tính cách và hoàn cảnh.",
         "",
         "[XƯNG HÔ LƯỢT NÀY]",
-        "- [ĐANG NÓI CHUYỆN TRỰC TIẾP] Với Nem (nam; bạn cùng phòng KTX khu A chí cốt, thân thiết 84/100, chế độ [default]): xưng \"tao\", gọi \"mày\" (không dùng: cậu, tớ, bạn, bà, em, tôi)",
+        "- [ĐANG NÓI CHUYỆN TRỰC TIẾP] Với Nem (nam; bạn cùng phòng KTX khu A chí cốt, thân thiết 84/100): xưng \"tao\", gọi \"mày\" (không dùng: cậu, tớ, bạn, bà, em, tôi)",
         "- Khi nhắc ngôi thứ 3 về người vắng mặt: Lê Phương Vy → gọi là \"Vy\"; Đặng Vân Khánh → gọi là \"chị Khánh\"; Trịnh Gia Hân → gọi là \"Hân\"",
         "",
         "Tin vừa rồi cần đáp lại:",
@@ -2331,20 +2331,7 @@
            "call": "ông",
            "ref_3rd": "Nem"
           },
-          "overrides": {
-           "private": {
-            "self": "tui",
-            "call": "ông"
-           },
-           "public_formal": {
-            "self": "tui",
-            "call": "ông"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "ông"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -2358,16 +2345,7 @@
            "call": "chị Khánh",
            "ref_3rd": "chị Khánh"
           },
-          "overrides": {
-           "public_formal": {
-            "self": "em",
-            "call": "chị"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "chị"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -2381,16 +2359,7 @@
            "call": "bà",
            "ref_3rd": "Hân"
           },
-          "overrides": {
-           "public_formal": {
-            "self": "mình",
-            "call": "bạn"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "bà"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -2404,12 +2373,7 @@
            "call": "ông",
            "ref_3rd": "Tuấn"
           },
-          "overrides": {
-           "tense": {
-            "self": "tôi",
-            "call": "ông"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -2429,14 +2393,6 @@
            "private": {
             "self": "chị",
             "call": "cưng"
-           },
-           "public_formal": {
-            "self": "mình",
-            "call": "bạn"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "cậu"
            }
           },
           "is_fallback": false,
@@ -2456,14 +2412,6 @@
            "private": {
             "self": "chị",
             "call": "cưng"
-           },
-           "public_formal": {
-            "self": "mình",
-            "call": "bạn"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "cậu"
            }
           },
           "is_fallback": false,
@@ -2479,16 +2427,7 @@
            "call": "em",
            "ref_3rd": "Hân"
           },
-          "overrides": {
-           "public_formal": {
-            "self": "mình",
-            "call": "bạn"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "cậu"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -2506,14 +2445,6 @@
            "private": {
             "self": "chị",
             "call": "cưng"
-           },
-           "public_formal": {
-            "self": "mình",
-            "call": "bạn"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "cậu"
            }
           },
           "is_fallback": false,
@@ -2535,14 +2466,6 @@
            "private": {
             "self": "mình",
             "call": "Nem"
-           },
-           "public_formal": {
-            "self": "mình",
-            "call": "bạn"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "bạn"
            }
           },
           "is_fallback": false,
@@ -2558,16 +2481,7 @@
            "call": "bà",
            "ref_3rd": "Vy"
           },
-          "overrides": {
-           "public_formal": {
-            "self": "mình",
-            "call": "bà"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "bà"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -2581,12 +2495,7 @@
            "call": "chị Khánh",
            "ref_3rd": "chị Khánh"
           },
-          "overrides": {
-           "tense": {
-            "self": "tôi",
-            "call": "chị"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -2600,16 +2509,7 @@
            "call": "ông",
            "ref_3rd": "Tuấn"
           },
-          "overrides": {
-           "public_formal": {
-            "self": "mình",
-            "call": "Tuấn"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "ông Tuấn"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -2625,16 +2525,7 @@
            "call": "mày",
            "ref_3rd": "Nem"
           },
-          "overrides": {
-           "public_formal": {
-            "self": "tui",
-            "call": "ông"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "ông"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -2648,12 +2539,7 @@
            "call": "bà",
            "ref_3rd": "Vy"
           },
-          "overrides": {
-           "tense": {
-            "self": "tôi",
-            "call": "bà"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -2667,12 +2553,7 @@
            "call": "chị Khánh",
            "ref_3rd": "chị Khánh"
           },
-          "overrides": {
-           "tense": {
-            "self": "tôi",
-            "call": "chị"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -2686,16 +2567,7 @@
            "call": "bà",
            "ref_3rd": "Hân"
           },
-          "overrides": {
-           "public_formal": {
-            "self": "tui",
-            "call": "lớp trưởng"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "bà"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -3683,8 +3555,8 @@
           "- Việc của nhịp này: Lê Phương Vy đáp lại Nem. Thái độ, lời lẽ và việc đồng ý hay không do Lê Phương Vy tự quyết theo tính cách và hoàn cảnh.",
           "",
           "[XƯNG HÔ LƯỢT NÀY]",
-          "- [ĐANG NÓI CHUYỆN TRỰC TIẾP] Với Nem (nam; bạn thân từ năm nhất, thân thiết 85/100, chế độ [default]): xưng \"tui\", gọi \"ông\" (không dùng: cậu, tớ, bạn, bà, em, tôi)",
-          "- Với Phạm Minh Tuấn (nam; bạn hay bị Vy sai vặt kéo dây điện, khuân bàn, thân thiết 68/100, chế độ [default]): xưng \"tui\", gọi \"ông\" (không dùng: cậu, tớ, bạn, bà, em, tôi)",
+          "- [ĐANG NÓI CHUYỆN TRỰC TIẾP] Với Nem (nam; bạn thân từ năm nhất, thân thiết 85/100): xưng \"tui\", gọi \"ông\" (không dùng: cậu, tớ, bạn, bà, em, tôi)",
+          "- Với Phạm Minh Tuấn (nam; bạn hay bị Vy sai vặt kéo dây điện, khuân bàn, thân thiết 68/100): xưng \"tui\", gọi \"ông\" (không dùng: cậu, tớ, bạn, bà, em, tôi)",
           "- Khi nhắc ngôi thứ 3 về người vắng mặt: Đặng Vân Khánh → gọi là \"chị Khánh\"; Trịnh Gia Hân → gọi là \"Hân\"",
           "",
           "Tin vừa rồi cần đáp lại:",
@@ -4808,20 +4680,7 @@
            "call": "ông",
            "ref_3rd": "Nem"
           },
-          "overrides": {
-           "private": {
-            "self": "tui",
-            "call": "ông"
-           },
-           "public_formal": {
-            "self": "tui",
-            "call": "ông"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "ông"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -4835,16 +4694,7 @@
            "call": "chị Khánh",
            "ref_3rd": "chị Khánh"
           },
-          "overrides": {
-           "public_formal": {
-            "self": "em",
-            "call": "chị"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "chị"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -4858,16 +4708,7 @@
            "call": "bà",
            "ref_3rd": "Hân"
           },
-          "overrides": {
-           "public_formal": {
-            "self": "mình",
-            "call": "bạn"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "bà"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -4881,12 +4722,7 @@
            "call": "ông",
            "ref_3rd": "Tuấn"
           },
-          "overrides": {
-           "tense": {
-            "self": "tôi",
-            "call": "ông"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -4906,14 +4742,6 @@
            "private": {
             "self": "chị",
             "call": "cưng"
-           },
-           "public_formal": {
-            "self": "mình",
-            "call": "bạn"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "cậu"
            }
           },
           "is_fallback": false,
@@ -4933,14 +4761,6 @@
            "private": {
             "self": "chị",
             "call": "cưng"
-           },
-           "public_formal": {
-            "self": "mình",
-            "call": "bạn"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "cậu"
            }
           },
           "is_fallback": false,
@@ -4956,16 +4776,7 @@
            "call": "em",
            "ref_3rd": "Hân"
           },
-          "overrides": {
-           "public_formal": {
-            "self": "mình",
-            "call": "bạn"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "cậu"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -4983,14 +4794,6 @@
            "private": {
             "self": "chị",
             "call": "cưng"
-           },
-           "public_formal": {
-            "self": "mình",
-            "call": "bạn"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "cậu"
            }
           },
           "is_fallback": false,
@@ -5012,14 +4815,6 @@
            "private": {
             "self": "mình",
             "call": "Nem"
-           },
-           "public_formal": {
-            "self": "mình",
-            "call": "bạn"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "bạn"
            }
           },
           "is_fallback": false,
@@ -5035,16 +4830,7 @@
            "call": "bà",
            "ref_3rd": "Vy"
           },
-          "overrides": {
-           "public_formal": {
-            "self": "mình",
-            "call": "bà"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "bà"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -5058,12 +4844,7 @@
            "call": "chị Khánh",
            "ref_3rd": "chị Khánh"
           },
-          "overrides": {
-           "tense": {
-            "self": "tôi",
-            "call": "chị"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -5077,16 +4858,7 @@
            "call": "ông",
            "ref_3rd": "Tuấn"
           },
-          "overrides": {
-           "public_formal": {
-            "self": "mình",
-            "call": "Tuấn"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "ông Tuấn"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -5102,16 +4874,7 @@
            "call": "mày",
            "ref_3rd": "Nem"
           },
-          "overrides": {
-           "public_formal": {
-            "self": "tui",
-            "call": "ông"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "ông"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -5125,12 +4888,7 @@
            "call": "bà",
            "ref_3rd": "Vy"
           },
-          "overrides": {
-           "tense": {
-            "self": "tôi",
-            "call": "bà"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -5144,12 +4902,7 @@
            "call": "chị Khánh",
            "ref_3rd": "chị Khánh"
           },
-          "overrides": {
-           "tense": {
-            "self": "tôi",
-            "call": "chị"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -5163,16 +4916,7 @@
            "call": "bà",
            "ref_3rd": "Hân"
           },
-          "overrides": {
-           "public_formal": {
-            "self": "tui",
-            "call": "lớp trưởng"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "bà"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -5979,20 +5723,7 @@
            "call": "ông",
            "ref_3rd": "Nem"
           },
-          "overrides": {
-           "private": {
-            "self": "tui",
-            "call": "ông"
-           },
-           "public_formal": {
-            "self": "tui",
-            "call": "ông"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "ông"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -6006,16 +5737,7 @@
            "call": "chị Khánh",
            "ref_3rd": "chị Khánh"
           },
-          "overrides": {
-           "public_formal": {
-            "self": "em",
-            "call": "chị"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "chị"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -6029,16 +5751,7 @@
            "call": "bà",
            "ref_3rd": "Hân"
           },
-          "overrides": {
-           "public_formal": {
-            "self": "mình",
-            "call": "bạn"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "bà"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -6052,12 +5765,7 @@
            "call": "ông",
            "ref_3rd": "Tuấn"
           },
-          "overrides": {
-           "tense": {
-            "self": "tôi",
-            "call": "ông"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -6077,14 +5785,6 @@
            "private": {
             "self": "chị",
             "call": "cưng"
-           },
-           "public_formal": {
-            "self": "mình",
-            "call": "bạn"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "cậu"
            }
           },
           "is_fallback": false,
@@ -6104,14 +5804,6 @@
            "private": {
             "self": "chị",
             "call": "cưng"
-           },
-           "public_formal": {
-            "self": "mình",
-            "call": "bạn"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "cậu"
            }
           },
           "is_fallback": false,
@@ -6127,16 +5819,7 @@
            "call": "em",
            "ref_3rd": "Hân"
           },
-          "overrides": {
-           "public_formal": {
-            "self": "mình",
-            "call": "bạn"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "cậu"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -6154,14 +5837,6 @@
            "private": {
             "self": "chị",
             "call": "cưng"
-           },
-           "public_formal": {
-            "self": "mình",
-            "call": "bạn"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "cậu"
            }
           },
           "is_fallback": false,
@@ -6183,14 +5858,6 @@
            "private": {
             "self": "mình",
             "call": "Nem"
-           },
-           "public_formal": {
-            "self": "mình",
-            "call": "bạn"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "bạn"
            }
           },
           "is_fallback": false,
@@ -6206,16 +5873,7 @@
            "call": "bà",
            "ref_3rd": "Vy"
           },
-          "overrides": {
-           "public_formal": {
-            "self": "mình",
-            "call": "bà"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "bà"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -6229,12 +5887,7 @@
            "call": "chị Khánh",
            "ref_3rd": "chị Khánh"
           },
-          "overrides": {
-           "tense": {
-            "self": "tôi",
-            "call": "chị"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -6248,16 +5901,7 @@
            "call": "ông",
            "ref_3rd": "Tuấn"
           },
-          "overrides": {
-           "public_formal": {
-            "self": "mình",
-            "call": "Tuấn"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "ông Tuấn"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -6273,16 +5917,7 @@
            "call": "mày",
            "ref_3rd": "Nem"
           },
-          "overrides": {
-           "public_formal": {
-            "self": "tui",
-            "call": "ông"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "ông"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -6296,12 +5931,7 @@
            "call": "bà",
            "ref_3rd": "Vy"
           },
-          "overrides": {
-           "tense": {
-            "self": "tôi",
-            "call": "bà"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -6315,12 +5945,7 @@
            "call": "chị Khánh",
            "ref_3rd": "chị Khánh"
           },
-          "overrides": {
-           "tense": {
-            "self": "tôi",
-            "call": "chị"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -6334,16 +5959,7 @@
            "call": "bà",
            "ref_3rd": "Hân"
           },
-          "overrides": {
-           "public_formal": {
-            "self": "tui",
-            "call": "lớp trưởng"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "bà"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -7307,7 +6923,7 @@
      "cache_status": "first",
      "prefix_hash": "c5de9eb826b7",
      "prefix_tokens": 1117,
-     "total_tokens": 3677
+     "total_tokens": 3667
     },
     {
      "type": "phase",
@@ -7908,7 +7524,7 @@
           "- Cảnh ở Phòng 402 KTX khu A; người chơi không có mặt, không nghe thấy cảnh này. Phạm Minh Tuấn nhắn tin cho Nem: viết hành động gõ tin và nội dung tin nhắn. Việc của nhịp này: Phạm Minh Tuấn đáp lại Nem. Thái độ, lời lẽ và việc đồng ý hay không do Phạm Minh Tuấn tự quyết theo tính cách và hoàn cảnh. Lê Phương Vy vừa lên tiếng ngay trước: điều Lê Phương Vy đã đáp thì Phạm Minh Tuấn không đáp lại lần nữa, không nhắc lại hay nói theo ý Lê Phương Vy; Phạm Minh Tuấn góp phần của riêng mình (việc đang làm, điều muốn, điều để ý thấy, kể cả phản ứng với chính Lê Phương Vy), nối tiếp từ chỗ cuộc nói chuyện đang tới.",
           "",
           "[XƯNG HÔ LƯỢT NÀY]",
-          "- [ĐANG NÓI CHUYỆN TRỰC TIẾP] Với Nem (nam; bạn cùng phòng KTX khu A chí cốt, thân thiết 84/100, chế độ [default]): xưng \"tao\", gọi \"mày\" (không dùng: cậu, tớ, bạn, bà, em, tôi)",
+          "- [ĐANG NÓI CHUYỆN TRỰC TIẾP] Với Nem (nam; bạn cùng phòng KTX khu A chí cốt, thân thiết 84/100): xưng \"tao\", gọi \"mày\" (không dùng: cậu, tớ, bạn, bà, em, tôi)",
           "- Khi nhắc ngôi thứ 3 về người vắng mặt: Lê Phương Vy → gọi là \"Vy\"; Đặng Vân Khánh → gọi là \"chị Khánh\"; Trịnh Gia Hân → gọi là \"Hân\"",
           "",
           "Bối cảnh vừa dẫn tại hiện trường cần diễn tiếp:",
@@ -8780,20 +8396,7 @@
            "call": "ông",
            "ref_3rd": "Nem"
           },
-          "overrides": {
-           "private": {
-            "self": "tui",
-            "call": "ông"
-           },
-           "public_formal": {
-            "self": "tui",
-            "call": "ông"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "ông"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -8807,16 +8410,7 @@
            "call": "chị Khánh",
            "ref_3rd": "chị Khánh"
           },
-          "overrides": {
-           "public_formal": {
-            "self": "em",
-            "call": "chị"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "chị"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -8830,16 +8424,7 @@
            "call": "bà",
            "ref_3rd": "Hân"
           },
-          "overrides": {
-           "public_formal": {
-            "self": "mình",
-            "call": "bạn"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "bà"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -8853,12 +8438,7 @@
            "call": "ông",
            "ref_3rd": "Tuấn"
           },
-          "overrides": {
-           "tense": {
-            "self": "tôi",
-            "call": "ông"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -8878,14 +8458,6 @@
            "private": {
             "self": "chị",
             "call": "cưng"
-           },
-           "public_formal": {
-            "self": "mình",
-            "call": "bạn"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "cậu"
            }
           },
           "is_fallback": false,
@@ -8905,14 +8477,6 @@
            "private": {
             "self": "chị",
             "call": "cưng"
-           },
-           "public_formal": {
-            "self": "mình",
-            "call": "bạn"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "cậu"
            }
           },
           "is_fallback": false,
@@ -8928,16 +8492,7 @@
            "call": "em",
            "ref_3rd": "Hân"
           },
-          "overrides": {
-           "public_formal": {
-            "self": "mình",
-            "call": "bạn"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "cậu"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -8955,14 +8510,6 @@
            "private": {
             "self": "chị",
             "call": "cưng"
-           },
-           "public_formal": {
-            "self": "mình",
-            "call": "bạn"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "cậu"
            }
           },
           "is_fallback": false,
@@ -8984,14 +8531,6 @@
            "private": {
             "self": "mình",
             "call": "Nem"
-           },
-           "public_formal": {
-            "self": "mình",
-            "call": "bạn"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "bạn"
            }
           },
           "is_fallback": false,
@@ -9007,16 +8546,7 @@
            "call": "bà",
            "ref_3rd": "Vy"
           },
-          "overrides": {
-           "public_formal": {
-            "self": "mình",
-            "call": "bà"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "bà"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -9030,12 +8560,7 @@
            "call": "chị Khánh",
            "ref_3rd": "chị Khánh"
           },
-          "overrides": {
-           "tense": {
-            "self": "tôi",
-            "call": "chị"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -9049,16 +8574,7 @@
            "call": "ông",
            "ref_3rd": "Tuấn"
           },
-          "overrides": {
-           "public_formal": {
-            "self": "mình",
-            "call": "Tuấn"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "ông Tuấn"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -9074,16 +8590,7 @@
            "call": "mày",
            "ref_3rd": "Nem"
           },
-          "overrides": {
-           "public_formal": {
-            "self": "tui",
-            "call": "ông"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "ông"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -9097,12 +8604,7 @@
            "call": "bà",
            "ref_3rd": "Vy"
           },
-          "overrides": {
-           "tense": {
-            "self": "tôi",
-            "call": "bà"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -9116,12 +8618,7 @@
            "call": "chị Khánh",
            "ref_3rd": "chị Khánh"
           },
-          "overrides": {
-           "tense": {
-            "self": "tôi",
-            "call": "chị"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -9135,16 +8632,7 @@
            "call": "bà",
            "ref_3rd": "Hân"
           },
-          "overrides": {
-           "public_formal": {
-            "self": "tui",
-            "call": "lớp trưởng"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "bà"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -9950,20 +9438,7 @@
            "call": "ông",
            "ref_3rd": "Nem"
           },
-          "overrides": {
-           "private": {
-            "self": "tui",
-            "call": "ông"
-           },
-           "public_formal": {
-            "self": "tui",
-            "call": "ông"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "ông"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -9977,16 +9452,7 @@
            "call": "chị Khánh",
            "ref_3rd": "chị Khánh"
           },
-          "overrides": {
-           "public_formal": {
-            "self": "em",
-            "call": "chị"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "chị"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -10000,16 +9466,7 @@
            "call": "bà",
            "ref_3rd": "Hân"
           },
-          "overrides": {
-           "public_formal": {
-            "self": "mình",
-            "call": "bạn"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "bà"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -10023,12 +9480,7 @@
            "call": "ông",
            "ref_3rd": "Tuấn"
           },
-          "overrides": {
-           "tense": {
-            "self": "tôi",
-            "call": "ông"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -10048,14 +9500,6 @@
            "private": {
             "self": "chị",
             "call": "cưng"
-           },
-           "public_formal": {
-            "self": "mình",
-            "call": "bạn"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "cậu"
            }
           },
           "is_fallback": false,
@@ -10075,14 +9519,6 @@
            "private": {
             "self": "chị",
             "call": "cưng"
-           },
-           "public_formal": {
-            "self": "mình",
-            "call": "bạn"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "cậu"
            }
           },
           "is_fallback": false,
@@ -10098,16 +9534,7 @@
            "call": "em",
            "ref_3rd": "Hân"
           },
-          "overrides": {
-           "public_formal": {
-            "self": "mình",
-            "call": "bạn"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "cậu"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -10125,14 +9552,6 @@
            "private": {
             "self": "chị",
             "call": "cưng"
-           },
-           "public_formal": {
-            "self": "mình",
-            "call": "bạn"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "cậu"
            }
           },
           "is_fallback": false,
@@ -10154,14 +9573,6 @@
            "private": {
             "self": "mình",
             "call": "Nem"
-           },
-           "public_formal": {
-            "self": "mình",
-            "call": "bạn"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "bạn"
            }
           },
           "is_fallback": false,
@@ -10177,16 +9588,7 @@
            "call": "bà",
            "ref_3rd": "Vy"
           },
-          "overrides": {
-           "public_formal": {
-            "self": "mình",
-            "call": "bà"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "bà"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -10200,12 +9602,7 @@
            "call": "chị Khánh",
            "ref_3rd": "chị Khánh"
           },
-          "overrides": {
-           "tense": {
-            "self": "tôi",
-            "call": "chị"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -10219,16 +9616,7 @@
            "call": "ông",
            "ref_3rd": "Tuấn"
           },
-          "overrides": {
-           "public_formal": {
-            "self": "mình",
-            "call": "Tuấn"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "ông Tuấn"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -10244,16 +9632,7 @@
            "call": "mày",
            "ref_3rd": "Nem"
           },
-          "overrides": {
-           "public_formal": {
-            "self": "tui",
-            "call": "ông"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "ông"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -10267,12 +9646,7 @@
            "call": "bà",
            "ref_3rd": "Vy"
           },
-          "overrides": {
-           "tense": {
-            "self": "tôi",
-            "call": "bà"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -10286,12 +9660,7 @@
            "call": "chị Khánh",
            "ref_3rd": "chị Khánh"
           },
-          "overrides": {
-           "tense": {
-            "self": "tôi",
-            "call": "chị"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -10305,16 +9674,7 @@
            "call": "bà",
            "ref_3rd": "Hân"
           },
-          "overrides": {
-           "public_formal": {
-            "self": "tui",
-            "call": "lớp trưởng"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "bà"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -11019,7 +10379,7 @@
      "cache_status": "hit",
      "prefix_hash": "c5de9eb826b7",
      "prefix_tokens": 1117,
-     "total_tokens": 3975
+     "total_tokens": 3970
     },
     {
      "type": "phase",
@@ -11543,20 +10903,7 @@
            "call": "ông",
            "ref_3rd": "Nem"
           },
-          "overrides": {
-           "private": {
-            "self": "tui",
-            "call": "ông"
-           },
-           "public_formal": {
-            "self": "tui",
-            "call": "ông"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "ông"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -11570,16 +10917,7 @@
            "call": "chị Khánh",
            "ref_3rd": "chị Khánh"
           },
-          "overrides": {
-           "public_formal": {
-            "self": "em",
-            "call": "chị"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "chị"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -11593,16 +10931,7 @@
            "call": "bà",
            "ref_3rd": "Hân"
           },
-          "overrides": {
-           "public_formal": {
-            "self": "mình",
-            "call": "bạn"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "bà"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -11616,12 +10945,7 @@
            "call": "ông",
            "ref_3rd": "Tuấn"
           },
-          "overrides": {
-           "tense": {
-            "self": "tôi",
-            "call": "ông"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -11641,14 +10965,6 @@
            "private": {
             "self": "chị",
             "call": "cưng"
-           },
-           "public_formal": {
-            "self": "mình",
-            "call": "bạn"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "cậu"
            }
           },
           "is_fallback": false,
@@ -11668,14 +10984,6 @@
            "private": {
             "self": "chị",
             "call": "cưng"
-           },
-           "public_formal": {
-            "self": "mình",
-            "call": "bạn"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "cậu"
            }
           },
           "is_fallback": false,
@@ -11691,16 +10999,7 @@
            "call": "em",
            "ref_3rd": "Hân"
           },
-          "overrides": {
-           "public_formal": {
-            "self": "mình",
-            "call": "bạn"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "cậu"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -11718,14 +11017,6 @@
            "private": {
             "self": "chị",
             "call": "cưng"
-           },
-           "public_formal": {
-            "self": "mình",
-            "call": "bạn"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "cậu"
            }
           },
           "is_fallback": false,
@@ -11747,14 +11038,6 @@
            "private": {
             "self": "mình",
             "call": "Nem"
-           },
-           "public_formal": {
-            "self": "mình",
-            "call": "bạn"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "bạn"
            }
           },
           "is_fallback": false,
@@ -11770,16 +11053,7 @@
            "call": "bà",
            "ref_3rd": "Vy"
           },
-          "overrides": {
-           "public_formal": {
-            "self": "mình",
-            "call": "bà"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "bà"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -11793,12 +11067,7 @@
            "call": "chị Khánh",
            "ref_3rd": "chị Khánh"
           },
-          "overrides": {
-           "tense": {
-            "self": "tôi",
-            "call": "chị"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -11812,16 +11081,7 @@
            "call": "ông",
            "ref_3rd": "Tuấn"
           },
-          "overrides": {
-           "public_formal": {
-            "self": "mình",
-            "call": "Tuấn"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "ông Tuấn"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -11837,16 +11097,7 @@
            "call": "mày",
            "ref_3rd": "Nem"
           },
-          "overrides": {
-           "public_formal": {
-            "self": "tui",
-            "call": "ông"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "ông"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -11860,12 +11111,7 @@
            "call": "bà",
            "ref_3rd": "Vy"
           },
-          "overrides": {
-           "tense": {
-            "self": "tôi",
-            "call": "bà"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -11879,12 +11125,7 @@
            "call": "chị Khánh",
            "ref_3rd": "chị Khánh"
           },
-          "overrides": {
-           "tense": {
-            "self": "tôi",
-            "call": "chị"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -11898,16 +11139,7 @@
            "call": "bà",
            "ref_3rd": "Hân"
           },
-          "overrides": {
-           "public_formal": {
-            "self": "tui",
-            "call": "lớp trưởng"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "bà"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -12663,20 +11895,7 @@
            "call": "ông",
            "ref_3rd": "Nem"
           },
-          "overrides": {
-           "private": {
-            "self": "tui",
-            "call": "ông"
-           },
-           "public_formal": {
-            "self": "tui",
-            "call": "ông"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "ông"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -12690,16 +11909,7 @@
            "call": "chị Khánh",
            "ref_3rd": "chị Khánh"
           },
-          "overrides": {
-           "public_formal": {
-            "self": "em",
-            "call": "chị"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "chị"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -12713,16 +11923,7 @@
            "call": "bà",
            "ref_3rd": "Hân"
           },
-          "overrides": {
-           "public_formal": {
-            "self": "mình",
-            "call": "bạn"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "bà"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -12736,12 +11937,7 @@
            "call": "ông",
            "ref_3rd": "Tuấn"
           },
-          "overrides": {
-           "tense": {
-            "self": "tôi",
-            "call": "ông"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -12761,14 +11957,6 @@
            "private": {
             "self": "chị",
             "call": "cưng"
-           },
-           "public_formal": {
-            "self": "mình",
-            "call": "bạn"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "cậu"
            }
           },
           "is_fallback": false,
@@ -12788,14 +11976,6 @@
            "private": {
             "self": "chị",
             "call": "cưng"
-           },
-           "public_formal": {
-            "self": "mình",
-            "call": "bạn"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "cậu"
            }
           },
           "is_fallback": false,
@@ -12811,16 +11991,7 @@
            "call": "em",
            "ref_3rd": "Hân"
           },
-          "overrides": {
-           "public_formal": {
-            "self": "mình",
-            "call": "bạn"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "cậu"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -12838,14 +12009,6 @@
            "private": {
             "self": "chị",
             "call": "cưng"
-           },
-           "public_formal": {
-            "self": "mình",
-            "call": "bạn"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "cậu"
            }
           },
           "is_fallback": false,
@@ -12867,14 +12030,6 @@
            "private": {
             "self": "mình",
             "call": "Nem"
-           },
-           "public_formal": {
-            "self": "mình",
-            "call": "bạn"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "bạn"
            }
           },
           "is_fallback": false,
@@ -12890,16 +12045,7 @@
            "call": "bà",
            "ref_3rd": "Vy"
           },
-          "overrides": {
-           "public_formal": {
-            "self": "mình",
-            "call": "bà"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "bà"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -12913,12 +12059,7 @@
            "call": "chị Khánh",
            "ref_3rd": "chị Khánh"
           },
-          "overrides": {
-           "tense": {
-            "self": "tôi",
-            "call": "chị"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -12932,16 +12073,7 @@
            "call": "ông",
            "ref_3rd": "Tuấn"
           },
-          "overrides": {
-           "public_formal": {
-            "self": "mình",
-            "call": "Tuấn"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "ông Tuấn"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -12957,16 +12089,7 @@
            "call": "mày",
            "ref_3rd": "Nem"
           },
-          "overrides": {
-           "public_formal": {
-            "self": "tui",
-            "call": "ông"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "ông"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -12980,12 +12103,7 @@
            "call": "bà",
            "ref_3rd": "Vy"
           },
-          "overrides": {
-           "tense": {
-            "self": "tôi",
-            "call": "bà"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -12999,12 +12117,7 @@
            "call": "chị Khánh",
            "ref_3rd": "chị Khánh"
           },
-          "overrides": {
-           "tense": {
-            "self": "tôi",
-            "call": "chị"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -13018,16 +12131,7 @@
            "call": "bà",
            "ref_3rd": "Hân"
           },
-          "overrides": {
-           "public_formal": {
-            "self": "tui",
-            "call": "lớp trưởng"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "bà"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -13888,7 +12992,7 @@
           "- Cảnh ở Phòng 402 KTX khu A; người chơi không có mặt, không nghe thấy cảnh này. Phạm Minh Tuấn đang nói chuyện điện thoại với Nem: chỉ viết phía Phạm Minh Tuấn, người kia ở đầu dây bên kia. Việc của nhịp này: Phạm Minh Tuấn đáp lại Nem. Thái độ, lời lẽ và việc đồng ý hay không do Phạm Minh Tuấn tự quyết theo tính cách và hoàn cảnh.",
           "",
           "[XƯNG HÔ LƯỢT NÀY]",
-          "- [ĐANG NÓI CHUYỆN TRỰC TIẾP] Với Nem (nam; bạn cùng phòng KTX khu A chí cốt, thân thiết 84/100, chế độ [default]): xưng \"tao\", gọi \"mày\" (không dùng: cậu, tớ, bạn, bà, em, tôi)",
+          "- [ĐANG NÓI CHUYỆN TRỰC TIẾP] Với Nem (nam; bạn cùng phòng KTX khu A chí cốt, thân thiết 84/100): xưng \"tao\", gọi \"mày\" (không dùng: cậu, tớ, bạn, bà, em, tôi)",
           "- Khi nhắc ngôi thứ 3 về người vắng mặt: Lê Phương Vy → gọi là \"Vy\"; Đặng Vân Khánh → gọi là \"chị Khánh\"; Trịnh Gia Hân → gọi là \"Hân\"",
           "",
           "Tin vừa rồi cần đáp lại:",
@@ -14833,20 +13937,7 @@
            "call": "ông",
            "ref_3rd": "Nem"
           },
-          "overrides": {
-           "private": {
-            "self": "tui",
-            "call": "ông"
-           },
-           "public_formal": {
-            "self": "tui",
-            "call": "ông"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "ông"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -14860,16 +13951,7 @@
            "call": "chị Khánh",
            "ref_3rd": "chị Khánh"
           },
-          "overrides": {
-           "public_formal": {
-            "self": "em",
-            "call": "chị"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "chị"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -14883,16 +13965,7 @@
            "call": "bà",
            "ref_3rd": "Hân"
           },
-          "overrides": {
-           "public_formal": {
-            "self": "mình",
-            "call": "bạn"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "bà"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -14906,12 +13979,7 @@
            "call": "ông",
            "ref_3rd": "Tuấn"
           },
-          "overrides": {
-           "tense": {
-            "self": "tôi",
-            "call": "ông"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -14931,14 +13999,6 @@
            "private": {
             "self": "chị",
             "call": "cưng"
-           },
-           "public_formal": {
-            "self": "mình",
-            "call": "bạn"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "cậu"
            }
           },
           "is_fallback": false,
@@ -14958,14 +14018,6 @@
            "private": {
             "self": "chị",
             "call": "cưng"
-           },
-           "public_formal": {
-            "self": "mình",
-            "call": "bạn"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "cậu"
            }
           },
           "is_fallback": false,
@@ -14981,16 +14033,7 @@
            "call": "em",
            "ref_3rd": "Hân"
           },
-          "overrides": {
-           "public_formal": {
-            "self": "mình",
-            "call": "bạn"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "cậu"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -15008,14 +14051,6 @@
            "private": {
             "self": "chị",
             "call": "cưng"
-           },
-           "public_formal": {
-            "self": "mình",
-            "call": "bạn"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "cậu"
            }
           },
           "is_fallback": false,
@@ -15037,14 +14072,6 @@
            "private": {
             "self": "mình",
             "call": "Nem"
-           },
-           "public_formal": {
-            "self": "mình",
-            "call": "bạn"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "bạn"
            }
           },
           "is_fallback": false,
@@ -15060,16 +14087,7 @@
            "call": "bà",
            "ref_3rd": "Vy"
           },
-          "overrides": {
-           "public_formal": {
-            "self": "mình",
-            "call": "bà"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "bà"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -15083,12 +14101,7 @@
            "call": "chị Khánh",
            "ref_3rd": "chị Khánh"
           },
-          "overrides": {
-           "tense": {
-            "self": "tôi",
-            "call": "chị"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -15102,16 +14115,7 @@
            "call": "ông",
            "ref_3rd": "Tuấn"
           },
-          "overrides": {
-           "public_formal": {
-            "self": "mình",
-            "call": "Tuấn"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "ông Tuấn"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -15127,16 +14131,7 @@
            "call": "mày",
            "ref_3rd": "Nem"
           },
-          "overrides": {
-           "public_formal": {
-            "self": "tui",
-            "call": "ông"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "ông"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -15150,12 +14145,7 @@
            "call": "bà",
            "ref_3rd": "Vy"
           },
-          "overrides": {
-           "tense": {
-            "self": "tôi",
-            "call": "bà"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -15169,12 +14159,7 @@
            "call": "chị Khánh",
            "ref_3rd": "chị Khánh"
           },
-          "overrides": {
-           "tense": {
-            "self": "tôi",
-            "call": "chị"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -15188,16 +14173,7 @@
            "call": "bà",
            "ref_3rd": "Hân"
           },
-          "overrides": {
-           "public_formal": {
-            "self": "tui",
-            "call": "lớp trưởng"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "bà"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -16026,20 +15002,7 @@
            "call": "ông",
            "ref_3rd": "Nem"
           },
-          "overrides": {
-           "private": {
-            "self": "tui",
-            "call": "ông"
-           },
-           "public_formal": {
-            "self": "tui",
-            "call": "ông"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "ông"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -16053,16 +15016,7 @@
            "call": "chị Khánh",
            "ref_3rd": "chị Khánh"
           },
-          "overrides": {
-           "public_formal": {
-            "self": "em",
-            "call": "chị"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "chị"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -16076,16 +15030,7 @@
            "call": "bà",
            "ref_3rd": "Hân"
           },
-          "overrides": {
-           "public_formal": {
-            "self": "mình",
-            "call": "bạn"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "bà"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -16099,12 +15044,7 @@
            "call": "ông",
            "ref_3rd": "Tuấn"
           },
-          "overrides": {
-           "tense": {
-            "self": "tôi",
-            "call": "ông"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -16124,14 +15064,6 @@
            "private": {
             "self": "chị",
             "call": "cưng"
-           },
-           "public_formal": {
-            "self": "mình",
-            "call": "bạn"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "cậu"
            }
           },
           "is_fallback": false,
@@ -16151,14 +15083,6 @@
            "private": {
             "self": "chị",
             "call": "cưng"
-           },
-           "public_formal": {
-            "self": "mình",
-            "call": "bạn"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "cậu"
            }
           },
           "is_fallback": false,
@@ -16174,16 +15098,7 @@
            "call": "em",
            "ref_3rd": "Hân"
           },
-          "overrides": {
-           "public_formal": {
-            "self": "mình",
-            "call": "bạn"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "cậu"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -16201,14 +15116,6 @@
            "private": {
             "self": "chị",
             "call": "cưng"
-           },
-           "public_formal": {
-            "self": "mình",
-            "call": "bạn"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "cậu"
            }
           },
           "is_fallback": false,
@@ -16230,14 +15137,6 @@
            "private": {
             "self": "mình",
             "call": "Nem"
-           },
-           "public_formal": {
-            "self": "mình",
-            "call": "bạn"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "bạn"
            }
           },
           "is_fallback": false,
@@ -16253,16 +15152,7 @@
            "call": "bà",
            "ref_3rd": "Vy"
           },
-          "overrides": {
-           "public_formal": {
-            "self": "mình",
-            "call": "bà"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "bà"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -16276,12 +15166,7 @@
            "call": "chị Khánh",
            "ref_3rd": "chị Khánh"
           },
-          "overrides": {
-           "tense": {
-            "self": "tôi",
-            "call": "chị"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -16295,16 +15180,7 @@
            "call": "ông",
            "ref_3rd": "Tuấn"
           },
-          "overrides": {
-           "public_formal": {
-            "self": "mình",
-            "call": "Tuấn"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "ông Tuấn"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -16320,16 +15196,7 @@
            "call": "mày",
            "ref_3rd": "Nem"
           },
-          "overrides": {
-           "public_formal": {
-            "self": "tui",
-            "call": "ông"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "ông"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -16343,12 +15210,7 @@
            "call": "bà",
            "ref_3rd": "Vy"
           },
-          "overrides": {
-           "tense": {
-            "self": "tôi",
-            "call": "bà"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -16362,12 +15224,7 @@
            "call": "chị Khánh",
            "ref_3rd": "chị Khánh"
           },
-          "overrides": {
-           "tense": {
-            "self": "tôi",
-            "call": "chị"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -16381,16 +15238,7 @@
            "call": "bà",
            "ref_3rd": "Hân"
           },
-          "overrides": {
-           "public_formal": {
-            "self": "tui",
-            "call": "lớp trưởng"
-           },
-           "tense": {
-            "self": "tôi",
-            "call": "bà"
-           }
-          },
+          "overrides": {},
           "is_fallback": false,
           "lock": null,
           "trust": 50,
@@ -17191,7 +16039,7 @@
      "cache_status": "hit",
      "prefix_hash": "c5de9eb826b7",
      "prefix_tokens": 1117,
-     "total_tokens": 3825
+     "total_tokens": 3819
     },
     {
      "type": "phase",
@@ -17709,20 +16557,7 @@
         "call": "ông",
         "ref_3rd": "Nem"
        },
-       "overrides": {
-        "private": {
-         "self": "tui",
-         "call": "ông"
-        },
-        "public_formal": {
-         "self": "tui",
-         "call": "ông"
-        },
-        "tense": {
-         "self": "tôi",
-         "call": "ông"
-        }
-       },
+       "overrides": {},
        "is_fallback": false,
        "lock": null,
        "trust": 50,
@@ -17736,16 +16571,7 @@
         "call": "chị Khánh",
         "ref_3rd": "chị Khánh"
        },
-       "overrides": {
-        "public_formal": {
-         "self": "em",
-         "call": "chị"
-        },
-        "tense": {
-         "self": "tôi",
-         "call": "chị"
-        }
-       },
+       "overrides": {},
        "is_fallback": false,
        "lock": null,
        "trust": 50,
@@ -17759,16 +16585,7 @@
         "call": "bà",
         "ref_3rd": "Hân"
        },
-       "overrides": {
-        "public_formal": {
-         "self": "mình",
-         "call": "bạn"
-        },
-        "tense": {
-         "self": "tôi",
-         "call": "bà"
-        }
-       },
+       "overrides": {},
        "is_fallback": false,
        "lock": null,
        "trust": 50,
@@ -17782,12 +16599,7 @@
         "call": "ông",
         "ref_3rd": "Tuấn"
        },
-       "overrides": {
-        "tense": {
-         "self": "tôi",
-         "call": "ông"
-        }
-       },
+       "overrides": {},
        "is_fallback": false,
        "lock": null,
        "trust": 50,
@@ -17807,14 +16619,6 @@
         "private": {
          "self": "chị",
          "call": "cưng"
-        },
-        "public_formal": {
-         "self": "mình",
-         "call": "bạn"
-        },
-        "tense": {
-         "self": "tôi",
-         "call": "cậu"
         }
        },
        "is_fallback": false,
@@ -17834,14 +16638,6 @@
         "private": {
          "self": "chị",
          "call": "cưng"
-        },
-        "public_formal": {
-         "self": "mình",
-         "call": "bạn"
-        },
-        "tense": {
-         "self": "tôi",
-         "call": "cậu"
         }
        },
        "is_fallback": false,
@@ -17857,16 +16653,7 @@
         "call": "em",
         "ref_3rd": "Hân"
        },
-       "overrides": {
-        "public_formal": {
-         "self": "mình",
-         "call": "bạn"
-        },
-        "tense": {
-         "self": "tôi",
-         "call": "cậu"
-        }
-       },
+       "overrides": {},
        "is_fallback": false,
        "lock": null,
        "trust": 50,
@@ -17884,14 +16671,6 @@
         "private": {
          "self": "chị",
          "call": "cưng"
-        },
-        "public_formal": {
-         "self": "mình",
-         "call": "bạn"
-        },
-        "tense": {
-         "self": "tôi",
-         "call": "cậu"
         }
        },
        "is_fallback": false,
@@ -17913,14 +16692,6 @@
         "private": {
          "self": "mình",
          "call": "Nem"
-        },
-        "public_formal": {
-         "self": "mình",
-         "call": "bạn"
-        },
-        "tense": {
-         "self": "tôi",
-         "call": "bạn"
         }
        },
        "is_fallback": false,
@@ -17936,16 +16707,7 @@
         "call": "bà",
         "ref_3rd": "Vy"
        },
-       "overrides": {
-        "public_formal": {
-         "self": "mình",
-         "call": "bà"
-        },
-        "tense": {
-         "self": "tôi",
-         "call": "bà"
-        }
-       },
+       "overrides": {},
        "is_fallback": false,
        "lock": null,
        "trust": 50,
@@ -17959,12 +16721,7 @@
         "call": "chị Khánh",
         "ref_3rd": "chị Khánh"
        },
-       "overrides": {
-        "tense": {
-         "self": "tôi",
-         "call": "chị"
-        }
-       },
+       "overrides": {},
        "is_fallback": false,
        "lock": null,
        "trust": 50,
@@ -17978,16 +16735,7 @@
         "call": "ông",
         "ref_3rd": "Tuấn"
        },
-       "overrides": {
-        "public_formal": {
-         "self": "mình",
-         "call": "Tuấn"
-        },
-        "tense": {
-         "self": "tôi",
-         "call": "ông Tuấn"
-        }
-       },
+       "overrides": {},
        "is_fallback": false,
        "lock": null,
        "trust": 50,
@@ -18003,16 +16751,7 @@
         "call": "mày",
         "ref_3rd": "Nem"
        },
-       "overrides": {
-        "public_formal": {
-         "self": "tui",
-         "call": "ông"
-        },
-        "tense": {
-         "self": "tôi",
-         "call": "ông"
-        }
-       },
+       "overrides": {},
        "is_fallback": false,
        "lock": null,
        "trust": 50,
@@ -18026,12 +16765,7 @@
         "call": "bà",
         "ref_3rd": "Vy"
        },
-       "overrides": {
-        "tense": {
-         "self": "tôi",
-         "call": "bà"
-        }
-       },
+       "overrides": {},
        "is_fallback": false,
        "lock": null,
        "trust": 50,
@@ -18045,12 +16779,7 @@
         "call": "chị Khánh",
         "ref_3rd": "chị Khánh"
        },
-       "overrides": {
-        "tense": {
-         "self": "tôi",
-         "call": "chị"
-        }
-       },
+       "overrides": {},
        "is_fallback": false,
        "lock": null,
        "trust": 50,
@@ -18064,16 +16793,7 @@
         "call": "bà",
         "ref_3rd": "Hân"
        },
-       "overrides": {
-        "public_formal": {
-         "self": "tui",
-         "call": "lớp trưởng"
-        },
-        "tense": {
-         "self": "tôi",
-         "call": "bà"
-        }
-       },
+       "overrides": {},
        "is_fallback": false,
        "lock": null,
        "trust": 50,
@@ -18878,20 +17598,7 @@
           "call": "ông",
           "ref_3rd": "Nem"
          },
-         "overrides": {
-          "private": {
-           "self": "tui",
-           "call": "ông"
-          },
-          "public_formal": {
-           "self": "tui",
-           "call": "ông"
-          },
-          "tense": {
-           "self": "tôi",
-           "call": "ông"
-          }
-         },
+         "overrides": {},
          "is_fallback": false,
          "lock": null,
          "trust": 50,
@@ -18905,16 +17612,7 @@
           "call": "chị Khánh",
           "ref_3rd": "chị Khánh"
          },
-         "overrides": {
-          "public_formal": {
-           "self": "em",
-           "call": "chị"
-          },
-          "tense": {
-           "self": "tôi",
-           "call": "chị"
-          }
-         },
+         "overrides": {},
          "is_fallback": false,
          "lock": null,
          "trust": 50,
@@ -18928,16 +17626,7 @@
           "call": "bà",
           "ref_3rd": "Hân"
          },
-         "overrides": {
-          "public_formal": {
-           "self": "mình",
-           "call": "bạn"
-          },
-          "tense": {
-           "self": "tôi",
-           "call": "bà"
-          }
-         },
+         "overrides": {},
          "is_fallback": false,
          "lock": null,
          "trust": 50,
@@ -18951,12 +17640,7 @@
           "call": "ông",
           "ref_3rd": "Tuấn"
          },
-         "overrides": {
-          "tense": {
-           "self": "tôi",
-           "call": "ông"
-          }
-         },
+         "overrides": {},
          "is_fallback": false,
          "lock": null,
          "trust": 50,
@@ -18976,14 +17660,6 @@
           "private": {
            "self": "chị",
            "call": "cưng"
-          },
-          "public_formal": {
-           "self": "mình",
-           "call": "bạn"
-          },
-          "tense": {
-           "self": "tôi",
-           "call": "cậu"
           }
          },
          "is_fallback": false,
@@ -19003,14 +17679,6 @@
           "private": {
            "self": "chị",
            "call": "cưng"
-          },
-          "public_formal": {
-           "self": "mình",
-           "call": "bạn"
-          },
-          "tense": {
-           "self": "tôi",
-           "call": "cậu"
           }
          },
          "is_fallback": false,
@@ -19026,16 +17694,7 @@
           "call": "em",
           "ref_3rd": "Hân"
          },
-         "overrides": {
-          "public_formal": {
-           "self": "mình",
-           "call": "bạn"
-          },
-          "tense": {
-           "self": "tôi",
-           "call": "cậu"
-          }
-         },
+         "overrides": {},
          "is_fallback": false,
          "lock": null,
          "trust": 50,
@@ -19053,14 +17712,6 @@
           "private": {
            "self": "chị",
            "call": "cưng"
-          },
-          "public_formal": {
-           "self": "mình",
-           "call": "bạn"
-          },
-          "tense": {
-           "self": "tôi",
-           "call": "cậu"
           }
          },
          "is_fallback": false,
@@ -19082,14 +17733,6 @@
           "private": {
            "self": "mình",
            "call": "Nem"
-          },
-          "public_formal": {
-           "self": "mình",
-           "call": "bạn"
-          },
-          "tense": {
-           "self": "tôi",
-           "call": "bạn"
           }
          },
          "is_fallback": false,
@@ -19105,16 +17748,7 @@
           "call": "bà",
           "ref_3rd": "Vy"
          },
-         "overrides": {
-          "public_formal": {
-           "self": "mình",
-           "call": "bà"
-          },
-          "tense": {
-           "self": "tôi",
-           "call": "bà"
-          }
-         },
+         "overrides": {},
          "is_fallback": false,
          "lock": null,
          "trust": 50,
@@ -19128,12 +17762,7 @@
           "call": "chị Khánh",
           "ref_3rd": "chị Khánh"
          },
-         "overrides": {
-          "tense": {
-           "self": "tôi",
-           "call": "chị"
-          }
-         },
+         "overrides": {},
          "is_fallback": false,
          "lock": null,
          "trust": 50,
@@ -19147,16 +17776,7 @@
           "call": "ông",
           "ref_3rd": "Tuấn"
          },
-         "overrides": {
-          "public_formal": {
-           "self": "mình",
-           "call": "Tuấn"
-          },
-          "tense": {
-           "self": "tôi",
-           "call": "ông Tuấn"
-          }
-         },
+         "overrides": {},
          "is_fallback": false,
          "lock": null,
          "trust": 50,
@@ -19172,16 +17792,7 @@
           "call": "mày",
           "ref_3rd": "Nem"
          },
-         "overrides": {
-          "public_formal": {
-           "self": "tui",
-           "call": "ông"
-          },
-          "tense": {
-           "self": "tôi",
-           "call": "ông"
-          }
-         },
+         "overrides": {},
          "is_fallback": false,
          "lock": null,
          "trust": 50,
@@ -19195,12 +17806,7 @@
           "call": "bà",
           "ref_3rd": "Vy"
          },
-         "overrides": {
-          "tense": {
-           "self": "tôi",
-           "call": "bà"
-          }
-         },
+         "overrides": {},
          "is_fallback": false,
          "lock": null,
          "trust": 50,
@@ -19214,12 +17820,7 @@
           "call": "chị Khánh",
           "ref_3rd": "chị Khánh"
          },
-         "overrides": {
-          "tense": {
-           "self": "tôi",
-           "call": "chị"
-          }
-         },
+         "overrides": {},
          "is_fallback": false,
          "lock": null,
          "trust": 50,
@@ -19233,16 +17834,7 @@
           "call": "bà",
           "ref_3rd": "Hân"
          },
-         "overrides": {
-          "public_formal": {
-           "self": "tui",
-           "call": "lớp trưởng"
-          },
-          "tense": {
-           "self": "tôi",
-           "call": "bà"
-          }
-         },
+         "overrides": {},
          "is_fallback": false,
          "lock": null,
          "trust": 50,
@@ -20455,20 +19047,7 @@
           "call": "ông",
           "ref_3rd": "Nem"
          },
-         "overrides": {
-          "private": {
-           "self": "tui",
-           "call": "ông"
-          },
-          "public_formal": {
-           "self": "tui",
-           "call": "ông"
-          },
-          "tense": {
-           "self": "tôi",
-           "call": "ông"
-          }
-         },
+         "overrides": {},
          "is_fallback": false,
          "lock": null,
          "trust": 50,
@@ -20482,16 +19061,7 @@
           "call": "chị Khánh",
           "ref_3rd": "chị Khánh"
          },
-         "overrides": {
-          "public_formal": {
-           "self": "em",
-           "call": "chị"
-          },
-          "tense": {
-           "self": "tôi",
-           "call": "chị"
-          }
-         },
+         "overrides": {},
          "is_fallback": false,
          "lock": null,
          "trust": 50,
@@ -20505,16 +19075,7 @@
           "call": "bà",
           "ref_3rd": "Hân"
          },
-         "overrides": {
-          "public_formal": {
-           "self": "mình",
-           "call": "bạn"
-          },
-          "tense": {
-           "self": "tôi",
-           "call": "bà"
-          }
-         },
+         "overrides": {},
          "is_fallback": false,
          "lock": null,
          "trust": 50,
@@ -20528,12 +19089,7 @@
           "call": "ông",
           "ref_3rd": "Tuấn"
          },
-         "overrides": {
-          "tense": {
-           "self": "tôi",
-           "call": "ông"
-          }
-         },
+         "overrides": {},
          "is_fallback": false,
          "lock": null,
          "trust": 50,
@@ -20553,14 +19109,6 @@
           "private": {
            "self": "chị",
            "call": "cưng"
-          },
-          "public_formal": {
-           "self": "mình",
-           "call": "bạn"
-          },
-          "tense": {
-           "self": "tôi",
-           "call": "cậu"
           }
          },
          "is_fallback": false,
@@ -20580,14 +19128,6 @@
           "private": {
            "self": "chị",
            "call": "cưng"
-          },
-          "public_formal": {
-           "self": "mình",
-           "call": "bạn"
-          },
-          "tense": {
-           "self": "tôi",
-           "call": "cậu"
           }
          },
          "is_fallback": false,
@@ -20603,16 +19143,7 @@
           "call": "em",
           "ref_3rd": "Hân"
          },
-         "overrides": {
-          "public_formal": {
-           "self": "mình",
-           "call": "bạn"
-          },
-          "tense": {
-           "self": "tôi",
-           "call": "cậu"
-          }
-         },
+         "overrides": {},
          "is_fallback": false,
          "lock": null,
          "trust": 50,
@@ -20630,14 +19161,6 @@
           "private": {
            "self": "chị",
            "call": "cưng"
-          },
-          "public_formal": {
-           "self": "mình",
-           "call": "bạn"
-          },
-          "tense": {
-           "self": "tôi",
-           "call": "cậu"
           }
          },
          "is_fallback": false,
@@ -20659,14 +19182,6 @@
           "private": {
            "self": "mình",
            "call": "Nem"
-          },
-          "public_formal": {
-           "self": "mình",
-           "call": "bạn"
-          },
-          "tense": {
-           "self": "tôi",
-           "call": "bạn"
           }
          },
          "is_fallback": false,
@@ -20682,16 +19197,7 @@
           "call": "bà",
           "ref_3rd": "Vy"
          },
-         "overrides": {
-          "public_formal": {
-           "self": "mình",
-           "call": "bà"
-          },
-          "tense": {
-           "self": "tôi",
-           "call": "bà"
-          }
-         },
+         "overrides": {},
          "is_fallback": false,
          "lock": null,
          "trust": 50,
@@ -20705,12 +19211,7 @@
           "call": "chị Khánh",
           "ref_3rd": "chị Khánh"
          },
-         "overrides": {
-          "tense": {
-           "self": "tôi",
-           "call": "chị"
-          }
-         },
+         "overrides": {},
          "is_fallback": false,
          "lock": null,
          "trust": 50,
@@ -20724,16 +19225,7 @@
           "call": "ông",
           "ref_3rd": "Tuấn"
          },
-         "overrides": {
-          "public_formal": {
-           "self": "mình",
-           "call": "Tuấn"
-          },
-          "tense": {
-           "self": "tôi",
-           "call": "ông Tuấn"
-          }
-         },
+         "overrides": {},
          "is_fallback": false,
          "lock": null,
          "trust": 50,
@@ -20749,16 +19241,7 @@
           "call": "mày",
           "ref_3rd": "Nem"
          },
-         "overrides": {
-          "public_formal": {
-           "self": "tui",
-           "call": "ông"
-          },
-          "tense": {
-           "self": "tôi",
-           "call": "ông"
-          }
-         },
+         "overrides": {},
          "is_fallback": false,
          "lock": null,
          "trust": 50,
@@ -20772,12 +19255,7 @@
           "call": "bà",
           "ref_3rd": "Vy"
          },
-         "overrides": {
-          "tense": {
-           "self": "tôi",
-           "call": "bà"
-          }
-         },
+         "overrides": {},
          "is_fallback": false,
          "lock": null,
          "trust": 50,
@@ -20791,12 +19269,7 @@
           "call": "chị Khánh",
           "ref_3rd": "chị Khánh"
          },
-         "overrides": {
-          "tense": {
-           "self": "tôi",
-           "call": "chị"
-          }
-         },
+         "overrides": {},
          "is_fallback": false,
          "lock": null,
          "trust": 50,
@@ -20810,16 +19283,7 @@
           "call": "bà",
           "ref_3rd": "Hân"
          },
-         "overrides": {
-          "public_formal": {
-           "self": "tui",
-           "call": "lớp trưởng"
-          },
-          "tense": {
-           "self": "tôi",
-           "call": "bà"
-          }
-         },
+         "overrides": {},
          "is_fallback": false,
          "lock": null,
          "trust": 50,
@@ -21848,20 +20312,7 @@
           "call": "ông",
           "ref_3rd": "Nem"
          },
-         "overrides": {
-          "private": {
-           "self": "tui",
-           "call": "ông"
-          },
-          "public_formal": {
-           "self": "tui",
-           "call": "ông"
-          },
-          "tense": {
-           "self": "tôi",
-           "call": "ông"
-          }
-         },
+         "overrides": {},
          "is_fallback": false,
          "lock": null,
          "trust": 50,
@@ -21875,16 +20326,7 @@
           "call": "chị Khánh",
           "ref_3rd": "chị Khánh"
          },
-         "overrides": {
-          "public_formal": {
-           "self": "em",
-           "call": "chị"
-          },
-          "tense": {
-           "self": "tôi",
-           "call": "chị"
-          }
-         },
+         "overrides": {},
          "is_fallback": false,
          "lock": null,
          "trust": 50,
@@ -21898,16 +20340,7 @@
           "call": "bà",
           "ref_3rd": "Hân"
          },
-         "overrides": {
-          "public_formal": {
-           "self": "mình",
-           "call": "bạn"
-          },
-          "tense": {
-           "self": "tôi",
-           "call": "bà"
-          }
-         },
+         "overrides": {},
          "is_fallback": false,
          "lock": null,
          "trust": 50,
@@ -21921,12 +20354,7 @@
           "call": "ông",
           "ref_3rd": "Tuấn"
          },
-         "overrides": {
-          "tense": {
-           "self": "tôi",
-           "call": "ông"
-          }
-         },
+         "overrides": {},
          "is_fallback": false,
          "lock": null,
          "trust": 50,
@@ -21946,14 +20374,6 @@
           "private": {
            "self": "chị",
            "call": "cưng"
-          },
-          "public_formal": {
-           "self": "mình",
-           "call": "bạn"
-          },
-          "tense": {
-           "self": "tôi",
-           "call": "cậu"
           }
          },
          "is_fallback": false,
@@ -21973,14 +20393,6 @@
           "private": {
            "self": "chị",
            "call": "cưng"
-          },
-          "public_formal": {
-           "self": "mình",
-           "call": "bạn"
-          },
-          "tense": {
-           "self": "tôi",
-           "call": "cậu"
           }
          },
          "is_fallback": false,
@@ -21996,16 +20408,7 @@
           "call": "em",
           "ref_3rd": "Hân"
          },
-         "overrides": {
-          "public_formal": {
-           "self": "mình",
-           "call": "bạn"
-          },
-          "tense": {
-           "self": "tôi",
-           "call": "cậu"
-          }
-         },
+         "overrides": {},
          "is_fallback": false,
          "lock": null,
          "trust": 50,
@@ -22023,14 +20426,6 @@
           "private": {
            "self": "chị",
            "call": "cưng"
-          },
-          "public_formal": {
-           "self": "mình",
-           "call": "bạn"
-          },
-          "tense": {
-           "self": "tôi",
-           "call": "cậu"
           }
          },
          "is_fallback": false,
@@ -22052,14 +20447,6 @@
           "private": {
            "self": "mình",
            "call": "Nem"
-          },
-          "public_formal": {
-           "self": "mình",
-           "call": "bạn"
-          },
-          "tense": {
-           "self": "tôi",
-           "call": "bạn"
           }
          },
          "is_fallback": false,
@@ -22075,16 +20462,7 @@
           "call": "bà",
           "ref_3rd": "Vy"
          },
-         "overrides": {
-          "public_formal": {
-           "self": "mình",
-           "call": "bà"
-          },
-          "tense": {
-           "self": "tôi",
-           "call": "bà"
-          }
-         },
+         "overrides": {},
          "is_fallback": false,
          "lock": null,
          "trust": 50,
@@ -22098,12 +20476,7 @@
           "call": "chị Khánh",
           "ref_3rd": "chị Khánh"
          },
-         "overrides": {
-          "tense": {
-           "self": "tôi",
-           "call": "chị"
-          }
-         },
+         "overrides": {},
          "is_fallback": false,
          "lock": null,
          "trust": 50,
@@ -22117,16 +20490,7 @@
           "call": "ông",
           "ref_3rd": "Tuấn"
          },
-         "overrides": {
-          "public_formal": {
-           "self": "mình",
-           "call": "Tuấn"
-          },
-          "tense": {
-           "self": "tôi",
-           "call": "ông Tuấn"
-          }
-         },
+         "overrides": {},
          "is_fallback": false,
          "lock": null,
          "trust": 50,
@@ -22142,16 +20506,7 @@
           "call": "mày",
           "ref_3rd": "Nem"
          },
-         "overrides": {
-          "public_formal": {
-           "self": "tui",
-           "call": "ông"
-          },
-          "tense": {
-           "self": "tôi",
-           "call": "ông"
-          }
-         },
+         "overrides": {},
          "is_fallback": false,
          "lock": null,
          "trust": 50,
@@ -22165,12 +20520,7 @@
           "call": "bà",
           "ref_3rd": "Vy"
          },
-         "overrides": {
-          "tense": {
-           "self": "tôi",
-           "call": "bà"
-          }
-         },
+         "overrides": {},
          "is_fallback": false,
          "lock": null,
          "trust": 50,
@@ -22184,12 +20534,7 @@
           "call": "chị Khánh",
           "ref_3rd": "chị Khánh"
          },
-         "overrides": {
-          "tense": {
-           "self": "tôi",
-           "call": "chị"
-          }
-         },
+         "overrides": {},
          "is_fallback": false,
          "lock": null,
          "trust": 50,
@@ -22203,16 +20548,7 @@
           "call": "bà",
           "ref_3rd": "Hân"
          },
-         "overrides": {
-          "public_formal": {
-           "self": "tui",
-           "call": "lớp trưởng"
-          },
-          "tense": {
-           "self": "tôi",
-           "call": "bà"
-          }
-         },
+         "overrides": {},
          "is_fallback": false,
          "lock": null,
          "trust": 50,
@@ -22964,20 +21300,7 @@
           "call": "ông",
           "ref_3rd": "Nem"
          },
-         "overrides": {
-          "private": {
-           "self": "tui",
-           "call": "ông"
-          },
-          "public_formal": {
-           "self": "tui",
-           "call": "ông"
-          },
-          "tense": {
-           "self": "tôi",
-           "call": "ông"
-          }
-         },
+         "overrides": {},
          "is_fallback": false,
          "lock": null,
          "trust": 50,
@@ -22991,16 +21314,7 @@
           "call": "chị Khánh",
           "ref_3rd": "chị Khánh"
          },
-         "overrides": {
-          "public_formal": {
-           "self": "em",
-           "call": "chị"
-          },
-          "tense": {
-           "self": "tôi",
-           "call": "chị"
-          }
-         },
+         "overrides": {},
          "is_fallback": false,
          "lock": null,
          "trust": 50,
@@ -23014,16 +21328,7 @@
           "call": "bà",
           "ref_3rd": "Hân"
          },
-         "overrides": {
-          "public_formal": {
-           "self": "mình",
-           "call": "bạn"
-          },
-          "tense": {
-           "self": "tôi",
-           "call": "bà"
-          }
-         },
+         "overrides": {},
          "is_fallback": false,
          "lock": null,
          "trust": 50,
@@ -23037,12 +21342,7 @@
           "call": "ông",
           "ref_3rd": "Tuấn"
          },
-         "overrides": {
-          "tense": {
-           "self": "tôi",
-           "call": "ông"
-          }
-         },
+         "overrides": {},
          "is_fallback": false,
          "lock": null,
          "trust": 50,
@@ -23062,14 +21362,6 @@
           "private": {
            "self": "chị",
            "call": "cưng"
-          },
-          "public_formal": {
-           "self": "mình",
-           "call": "bạn"
-          },
-          "tense": {
-           "self": "tôi",
-           "call": "cậu"
           }
          },
          "is_fallback": false,
@@ -23089,14 +21381,6 @@
           "private": {
            "self": "chị",
            "call": "cưng"
-          },
-          "public_formal": {
-           "self": "mình",
-           "call": "bạn"
-          },
-          "tense": {
-           "self": "tôi",
-           "call": "cậu"
           }
          },
          "is_fallback": false,
@@ -23112,16 +21396,7 @@
           "call": "em",
           "ref_3rd": "Hân"
          },
-         "overrides": {
-          "public_formal": {
-           "self": "mình",
-           "call": "bạn"
-          },
-          "tense": {
-           "self": "tôi",
-           "call": "cậu"
-          }
-         },
+         "overrides": {},
          "is_fallback": false,
          "lock": null,
          "trust": 50,
@@ -23139,14 +21414,6 @@
           "private": {
            "self": "chị",
            "call": "cưng"
-          },
-          "public_formal": {
-           "self": "mình",
-           "call": "bạn"
-          },
-          "tense": {
-           "self": "tôi",
-           "call": "cậu"
           }
          },
          "is_fallback": false,
@@ -23168,14 +21435,6 @@
           "private": {
            "self": "mình",
            "call": "Nem"
-          },
-          "public_formal": {
-           "self": "mình",
-           "call": "bạn"
-          },
-          "tense": {
-           "self": "tôi",
-           "call": "bạn"
           }
          },
          "is_fallback": false,
@@ -23191,16 +21450,7 @@
           "call": "bà",
           "ref_3rd": "Vy"
          },
-         "overrides": {
-          "public_formal": {
-           "self": "mình",
-           "call": "bà"
-          },
-          "tense": {
-           "self": "tôi",
-           "call": "bà"
-          }
-         },
+         "overrides": {},
          "is_fallback": false,
          "lock": null,
          "trust": 50,
@@ -23214,12 +21464,7 @@
           "call": "chị Khánh",
           "ref_3rd": "chị Khánh"
          },
-         "overrides": {
-          "tense": {
-           "self": "tôi",
-           "call": "chị"
-          }
-         },
+         "overrides": {},
          "is_fallback": false,
          "lock": null,
          "trust": 50,
@@ -23233,16 +21478,7 @@
           "call": "ông",
           "ref_3rd": "Tuấn"
          },
-         "overrides": {
-          "public_formal": {
-           "self": "mình",
-           "call": "Tuấn"
-          },
-          "tense": {
-           "self": "tôi",
-           "call": "ông Tuấn"
-          }
-         },
+         "overrides": {},
          "is_fallback": false,
          "lock": null,
          "trust": 50,
@@ -23258,16 +21494,7 @@
           "call": "mày",
           "ref_3rd": "Nem"
          },
-         "overrides": {
-          "public_formal": {
-           "self": "tui",
-           "call": "ông"
-          },
-          "tense": {
-           "self": "tôi",
-           "call": "ông"
-          }
-         },
+         "overrides": {},
          "is_fallback": false,
          "lock": null,
          "trust": 50,
@@ -23281,12 +21508,7 @@
           "call": "bà",
           "ref_3rd": "Vy"
          },
-         "overrides": {
-          "tense": {
-           "self": "tôi",
-           "call": "bà"
-          }
-         },
+         "overrides": {},
          "is_fallback": false,
          "lock": null,
          "trust": 50,
@@ -23300,12 +21522,7 @@
           "call": "chị Khánh",
           "ref_3rd": "chị Khánh"
          },
-         "overrides": {
-          "tense": {
-           "self": "tôi",
-           "call": "chị"
-          }
-         },
+         "overrides": {},
          "is_fallback": false,
          "lock": null,
          "trust": 50,
@@ -23319,16 +21536,7 @@
           "call": "bà",
           "ref_3rd": "Hân"
          },
-         "overrides": {
-          "public_formal": {
-           "self": "tui",
-           "call": "lớp trưởng"
-          },
-          "tense": {
-           "self": "tôi",
-           "call": "bà"
-          }
-         },
+         "overrides": {},
          "is_fallback": false,
          "lock": null,
          "trust": 50,
@@ -24433,20 +22641,7 @@
           "call": "ông",
           "ref_3rd": "Nem"
          },
-         "overrides": {
-          "private": {
-           "self": "tui",
-           "call": "ông"
-          },
-          "public_formal": {
-           "self": "tui",
-           "call": "ông"
-          },
-          "tense": {
-           "self": "tôi",
-           "call": "ông"
-          }
-         },
+         "overrides": {},
          "is_fallback": false,
          "lock": null,
          "trust": 50,
@@ -24460,16 +22655,7 @@
           "call": "chị Khánh",
           "ref_3rd": "chị Khánh"
          },
-         "overrides": {
-          "public_formal": {
-           "self": "em",
-           "call": "chị"
-          },
-          "tense": {
-           "self": "tôi",
-           "call": "chị"
-          }
-         },
+         "overrides": {},
          "is_fallback": false,
          "lock": null,
          "trust": 50,
@@ -24483,16 +22669,7 @@
           "call": "bà",
           "ref_3rd": "Hân"
          },
-         "overrides": {
-          "public_formal": {
-           "self": "mình",
-           "call": "bạn"
-          },
-          "tense": {
-           "self": "tôi",
-           "call": "bà"
-          }
-         },
+         "overrides": {},
          "is_fallback": false,
          "lock": null,
          "trust": 50,
@@ -24506,12 +22683,7 @@
           "call": "ông",
           "ref_3rd": "Tuấn"
          },
-         "overrides": {
-          "tense": {
-           "self": "tôi",
-           "call": "ông"
-          }
-         },
+         "overrides": {},
          "is_fallback": false,
          "lock": null,
          "trust": 50,
@@ -24531,14 +22703,6 @@
           "private": {
            "self": "chị",
            "call": "cưng"
-          },
-          "public_formal": {
-           "self": "mình",
-           "call": "bạn"
-          },
-          "tense": {
-           "self": "tôi",
-           "call": "cậu"
           }
          },
          "is_fallback": false,
@@ -24558,14 +22722,6 @@
           "private": {
            "self": "chị",
            "call": "cưng"
-          },
-          "public_formal": {
-           "self": "mình",
-           "call": "bạn"
-          },
-          "tense": {
-           "self": "tôi",
-           "call": "cậu"
           }
          },
          "is_fallback": false,
@@ -24581,16 +22737,7 @@
           "call": "em",
           "ref_3rd": "Hân"
          },
-         "overrides": {
-          "public_formal": {
-           "self": "mình",
-           "call": "bạn"
-          },
-          "tense": {
-           "self": "tôi",
-           "call": "cậu"
-          }
-         },
+         "overrides": {},
          "is_fallback": false,
          "lock": null,
          "trust": 50,
@@ -24608,14 +22755,6 @@
           "private": {
            "self": "chị",
            "call": "cưng"
-          },
-          "public_formal": {
-           "self": "mình",
-           "call": "bạn"
-          },
-          "tense": {
-           "self": "tôi",
-           "call": "cậu"
           }
          },
          "is_fallback": false,
@@ -24637,14 +22776,6 @@
           "private": {
            "self": "mình",
            "call": "Nem"
-          },
-          "public_formal": {
-           "self": "mình",
-           "call": "bạn"
-          },
-          "tense": {
-           "self": "tôi",
-           "call": "bạn"
           }
          },
          "is_fallback": false,
@@ -24660,16 +22791,7 @@
           "call": "bà",
           "ref_3rd": "Vy"
          },
-         "overrides": {
-          "public_formal": {
-           "self": "mình",
-           "call": "bà"
-          },
-          "tense": {
-           "self": "tôi",
-           "call": "bà"
-          }
-         },
+         "overrides": {},
          "is_fallback": false,
          "lock": null,
          "trust": 50,
@@ -24683,12 +22805,7 @@
           "call": "chị Khánh",
           "ref_3rd": "chị Khánh"
          },
-         "overrides": {
-          "tense": {
-           "self": "tôi",
-           "call": "chị"
-          }
-         },
+         "overrides": {},
          "is_fallback": false,
          "lock": null,
          "trust": 50,
@@ -24702,16 +22819,7 @@
           "call": "ông",
           "ref_3rd": "Tuấn"
          },
-         "overrides": {
-          "public_formal": {
-           "self": "mình",
-           "call": "Tuấn"
-          },
-          "tense": {
-           "self": "tôi",
-           "call": "ông Tuấn"
-          }
-         },
+         "overrides": {},
          "is_fallback": false,
          "lock": null,
          "trust": 50,
@@ -24727,16 +22835,7 @@
           "call": "mày",
           "ref_3rd": "Nem"
          },
-         "overrides": {
-          "public_formal": {
-           "self": "tui",
-           "call": "ông"
-          },
-          "tense": {
-           "self": "tôi",
-           "call": "ông"
-          }
-         },
+         "overrides": {},
          "is_fallback": false,
          "lock": null,
          "trust": 50,
@@ -24750,12 +22849,7 @@
           "call": "bà",
           "ref_3rd": "Vy"
          },
-         "overrides": {
-          "tense": {
-           "self": "tôi",
-           "call": "bà"
-          }
-         },
+         "overrides": {},
          "is_fallback": false,
          "lock": null,
          "trust": 50,
@@ -24769,12 +22863,7 @@
           "call": "chị Khánh",
           "ref_3rd": "chị Khánh"
          },
-         "overrides": {
-          "tense": {
-           "self": "tôi",
-           "call": "chị"
-          }
-         },
+         "overrides": {},
          "is_fallback": false,
          "lock": null,
          "trust": 50,
@@ -24788,16 +22877,7 @@
           "call": "bà",
           "ref_3rd": "Hân"
          },
-         "overrides": {
-          "public_formal": {
-           "self": "tui",
-           "call": "lớp trưởng"
-          },
-          "tense": {
-           "self": "tôi",
-           "call": "bà"
-          }
-         },
+         "overrides": {},
          "is_fallback": false,
          "lock": null,
          "trust": 50,

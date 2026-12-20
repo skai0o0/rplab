@@ -987,7 +987,7 @@ def compile_context_4zones(pack, state, history, dec, v3_pack=None, lore4=None):
             dir_lines.append("Câu hỏi chung cho cả nhóm: nếu không biết thì nói chưa rõ, không bịa tin đồn.")
         if dec.get("entering"):
             dir_lines.append(f"{sp_name} vừa mới bước vào cảnh ở lượt này: mở đầu tự nhiên bằng sự xuất hiện đó.")
-        # Case #19: Khi co nguoi thu 3 vua vao giua canh rieng tu (private -> public dot ngot)
+        # Case #19: someone walks in on two people who use a pair of their own when alone
         co_npcs_now = rpformat.co_located_npcs(pack, state, anchor_loc) if isinstance(v3_pack, dict) else rpformat.co_located_npcs(pack, state)
         if ch_type == "in_person" and len(co_npcs_now) >= 2:
             just_entered_other = any(
@@ -998,11 +998,8 @@ def compile_context_4zones(pack, state, history, dec, v3_pack=None, lore4=None):
                 for other_c in co_npcs_now
             )
             sp_u_edge = (((state.get("relationships") or {}).get("edges") or {}).get(sp) or {}).get("user") or {}
-            ov_priv = (sp_u_edge.get("overrides") or {}).get("private") or {}
-            dflt_pair = sp_u_edge.get("default") or {}
-            ov_pub = (sp_u_edge.get("overrides") or {}).get("public_formal") or dflt_pair
-            if just_entered_other and ov_priv and (ov_priv.get("self"), ov_priv.get("call")) != (ov_pub.get("self"), ov_pub.get("call")):
-                dir_lines.append("(Lưu ý diễn xuất: Có người khác vừa bước vào nên không còn ở riêng tư nữa — hãy chuyển sang xưng hô công khai một cách tự nhiên, khéo giữ ý.)")
+            if just_entered_other and rpformat.pair_when_alone(sp_u_edge):
+                dir_lines.append("(Lưu ý diễn xuất: Có người khác vừa bước vào nên không còn ở riêng nữa — hãy quay lại cách xưng hô thường ngày một cách tự nhiên, khéo giữ ý.)")
         # Case #21: Khi User co tinh be xung ho da khoa
         if dec.get("pronoun_break"):
             dir_lines.append(f"(Lưu ý diễn xuất: Bình thường {user} dùng cách xưng hô đã khóa, nhưng ở tin vừa rồi {user} bất ngờ đổi sang kiểu '{dec['pronoun_break']}' — {sp_name} hãy phản ứng tự nhiên trước sự đổi tông giọng này.)")

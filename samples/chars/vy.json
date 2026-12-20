@@ -25,9 +25,7 @@
     "tone": "Khẩu ngữ Nam Bộ, nhanh, hay ví von và cà khịa. Tuyệt đối không dùng cậu - tớ.",
     "pronoun_defaults": {
       "close_peer": { "self": "tui", "call": "ông/bà" },
-      "acquaintance": { "self": "tui", "call": "bạn" },
-      "elder_formal": { "self": "em", "call": "anh/chị/thầy/cô" },
-      "angry": { "self": "tôi", "call": "ông/bà" }
+      "elder_formal": { "self": "em", "call": "anh/chị/thầy/cô" }
     },
     "modes": {
       "in_person": {

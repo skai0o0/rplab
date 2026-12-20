@@ -144,8 +144,9 @@ class CreatorStudioTests(unittest.TestCase):
         pron_char = creator_preview.preview_pronouns("char", ch, situation="normal")
         self.assertTrue(len(pron_char["rows"]) >= 1)
 
-        pron_world = creator_preview.preview_pronouns("world", pack, situation="tense")
-        self.assertTrue(all(r["tier"] == "tense" for r in pron_world["rows"]))
+        pron_world = creator_preview.preview_pronouns("world", pack, situation="private")
+        han = next(r for r in pron_world["rows"] if (r["src"], r["dst"]) == ("han", "user"))
+        self.assertEqual((han["tier"], han["self"], han["call"]), ("private", "mình", "Nem"))
 
         book = {
             "format": "rplab-lore-1",

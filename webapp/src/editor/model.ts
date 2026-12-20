@@ -43,9 +43,7 @@ export const blankChar = (id: string, name: string): World => ({
     dialect: 'Trung tính', tone: '',
     pronoun_defaults: {
       close_peer: { self: 'tui', call: 'ông/bà' },
-      acquaintance: { self: 'mình', call: 'bạn' },
       elder_formal: { self: 'em', call: 'anh/chị' },
-      angry: { self: 'tôi', call: 'ông/bà' },
     },
     modes: {
       in_person: { style: 'Văn nói trực tiếp, lồng cử chỉ vào văn xuôi.', tics: [], samples: [] },

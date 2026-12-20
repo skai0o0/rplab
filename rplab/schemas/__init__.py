@@ -15,6 +15,7 @@ from rplab.domains.pronouns import (
     has_authored_pronouns,
     infer_reciprocal,
     norm_gender,
+    pair_when_alone,
     resolve_pronouns,
     restore_authored_pronouns,
     speech_line,

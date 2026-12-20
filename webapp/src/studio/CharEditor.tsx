@@ -9,10 +9,8 @@ import { slug, uniq, type World } from '../editor/model';
 
 const DIALECT_PRESETS = ['Nam Bộ', 'Bắc Bộ', 'Trung Bộ', 'Trung tính'];
 const PRONOUN_CONTEXTS: [string, string][] = [
-  ['close_peer', 'Bạn thân / ngang hàng'],
-  ['acquaintance', 'Mới quen'],
-  ['elder_formal', 'Người lớn / trang trọng'],
-  ['angry', 'Khi bực / căng thẳng'],
+  ['close_peer', 'Với người ngang hàng'],
+  ['elder_formal', 'Với người lớn hơn'],
 ];
 
 export type CharSection = 'profile' | 'core' | 'voice' | 'appearance' | 'modules' | 'single';
@@ -306,7 +304,7 @@ export function CharEditor({
             onChange={v => onChange(ch => { ch.voice.modes.texting.samples = v; })}
           />
           <details className="ed-more">
-            <summary>Xưng hô mặc định theo hoàn cảnh (pronoun_defaults)</summary>
+            <summary>Xưng hô khi chưa khai báo quan hệ (pronoun_defaults)</summary>
             {PRONOUN_CONTEXTS.map(([ctxKey, label]) => {
               const pair = c.voice?.pronoun_defaults?.[ctxKey] || { self: '', call: '' };
               return (

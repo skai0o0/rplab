@@ -202,16 +202,8 @@
             "self": "tui",
             "call": "ông/bà"
           },
-          "acquaintance": {
-            "self": "mình",
-            "call": "bạn"
-          },
           "elder_formal": {
             "self": "em",
-            "call": "anh/chị"
-          },
-          "angry": {
-            "self": "tôi",
             "call": "anh/chị"
           }
         },
@@ -315,17 +307,9 @@
             "self": "tớ",
             "call": "cậu"
           },
-          "acquaintance": {
-            "self": "mình",
-            "call": "bạn"
-          },
           "elder_formal": {
             "self": "em",
             "call": "anh/chị"
-          },
-          "angry": {
-            "self": "tôi",
-            "call": "cậu"
           }
         },
         "modes": {
@@ -425,10 +409,6 @@
             "private": {
               "self": "tui",
               "call": "ông"
-            },
-            "tense": {
-              "self": "tôi",
-              "call": "anh"
             }
           }
         },
@@ -452,12 +432,7 @@
             "call": "cậu",
             "ref_3rd": "Nem"
           },
-          "overrides": {
-            "public_formal": {
-              "self": "mình",
-              "call": "bạn"
-            }
-          }
+          "overrides": {}
         },
         "tran_ngoc_lan": {
           "tag": "em hàng xóm khó gần",

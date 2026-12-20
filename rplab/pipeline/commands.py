@@ -435,11 +435,7 @@ def execute_command(raw_cmd, pack, state, history):
 
         c2u = edges.setdefault(cid, {}).get("user") or rpformat._resolve_sparse_edge(pack, raw_world_edges, cid, "user")
         c2u["default"] = {**(c2u.get("default") or {}), "self": c_self, "call": c_call}
-        ov = dict(c2u.get("overrides") or {})
-        ov["private"] = {"self": c_self, "call": c_call}
-        ov["public_formal"] = {"self": c_self, "call": c_call}
-        ov["tense"] = {"self": c_self, "call": c_call}
-        c2u["overrides"] = ov
+        c2u["overrides"] = {}  # the pair just set holds everywhere
         c2u["is_fallback"] = False
         c2u["lock"] = "manual"
         edges[cid]["user"] = c2u
@@ -484,7 +480,7 @@ def execute_command(raw_cmd, pack, state, history):
     fp = pr.get("focus_pair") or {}
     c_self = fp.get("self") or (c2u.get("default") or {}).get("self", "tui")
     c_call = fp.get("call") or (c2u.get("default") or {}).get("call", user_name)
-    c_tier = fp.get("tier", "default")
+    c_when = " khi chỉ có hai người" if fp.get("tier") == "private" else ""
     lvl = int(c2u.get("level", 50))
     tag = c2u.get("tag", "quen biết")
     cast_entry = next((x for x in (pack.get("cast") or []) if x.get("char_id") == cid), {})
@@ -559,7 +555,7 @@ def execute_command(raw_cmd, pack, state, history):
         f"- **Tâm trạng:** {mood_lbl} · **Độ căng cảnh:** {ten_lbl}",
         f"- **Trang phục:** {outfit_desc}",
         f"- **Xưng hô {user_name} → {short_name}:** xưng \"{u_self}\", gọi \"{u_call}\" ({_lock_label(u2c)})",
-        f"- **Quan hệ & Xưng hô {short_name} → {user_name}:** {tag} · Thân thiết **{lvl}/100** · chế độ `[{c_tier}]`: xưng \"{c_self}\", gọi \"{c_call}\" ({_lock_label(c2u)})",
+        f"- **Quan hệ & Xưng hô {short_name} → {user_name}:** {tag} · Thân thiết **{lvl}/100** · xưng \"{c_self}\", gọi \"{c_call}\"{c_when} ({_lock_label(c2u)})",
     ]
     if is_full and cast_entry.get("goal"):
         snap_lines.append(f"- **Mục tiêu ngầm (`--full`):** {rpformat.fill_placeholders(cast_entry['goal'], user_name, cname)}")

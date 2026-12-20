@@ -420,7 +420,7 @@ class ResponderPoolsAndHandoffTests(unittest.TestCase):
         edges["nguyen_minh_hien"]["kim_ngan"] = {
             "tag": "lớp phó", "level": 42,
             "default": {"self": "tôi", "call": "bà"},
-            "overrides": {"public_formal": {"self": "tôi", "call": "cậu"}},
+            "overrides": {},
         }
         edges.setdefault("kim_ngan", {})["user"] = {
             "tag": "tôn sùng", "level": 98, "default": {"self": "tui", "call": "ông"}, "lock": "observed",
@@ -428,7 +428,7 @@ class ResponderPoolsAndHandoffTests(unittest.TestCase):
         edges["kim_ngan"]["nguyen_minh_hien"] = {
             "tag": "bạn cùng nhóm", "level": 40,
             "default": {"self": "tôi", "call": "cậu"},
-            "overrides": {"tense": {"self": "tôi", "call": "bạn"}},
+            "overrides": {},
         }
 
         h = [{

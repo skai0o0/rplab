@@ -12,9 +12,7 @@ const VIBES = ['relaxed', 'lively', 'awkward', 'sensual', 'dramatic', 'conflict'
 const CHANNELS: [string, string][] = [['in_person', 'Gặp trực tiếp'], ['dm_text', 'Nhắn riêng']];
 const SITUATIONS: [string, string][] = [
   ['normal', 'Bình thường'],
-  ['private', 'Riêng tư 1-1'],
-  ['public_formal', 'Nơi đông người'],
-  ['tense', 'Căng thẳng / giận'],
+  ['private', 'Chỉ có hai người'],
 ];
 
 const SANDBOX_PRESETS: { label: string; channel: string; vibe: string; text: string }[] = [
@@ -491,7 +489,7 @@ export function Inspector({
                         <td>{r.self} / {r.call}</td>
                         <td>
                           <span className={`st-tag ${r.is_fallback ? 'warn' : 'ok'}`}>
-                            {r.tier}{r.is_fallback ? ' (mềm)' : ''}
+                            {r.tier === 'private' ? 'chỉ hai người' : 'thường ngày'}{r.is_fallback ? ' (mềm)' : ''}
                           </span>
                         </td>
                       </tr>

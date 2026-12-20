@@ -40,7 +40,7 @@ Mẫu đầy đủ: `assets/char.template.json`. Bộ kiểm tra: `rplab/schemas
   | Trung tính | tôi/bạn, mình, nhé | từ địa phương đậm |
 
 - `tone`: nhịp nói và sắc thái (nhanh hay chậm, cụt hay dài dòng, khi bực thì sao). **Không** ghi cặp xưng hô. **Không** mô tả phát âm hay ngữ điệu ("phát âm tròn chữ", "giọng mũi"): chữ viết không thể hiện được, Writer sẽ bỏ qua hoặc làm quá.
-- `pronoun_defaults`: 4 mức dự phòng (`close_peer`, `acquaintance`, `elder_formal`, `angry`), mỗi mức `{self, call}`. Chỉ dùng khi world không khai báo quan hệ cho cặp đó.
+- `pronoun_defaults`: 2 mức dự phòng theo người nghe: `close_peer` (người ngang hàng), `elder_formal` (người lớn hơn từ 3 tuổi), mỗi mức `{self, call}`. Chỉ dùng khi world không khai báo quan hệ cho cặp đó.
 - `modes.in_person`: cách nói khi gặp trực tiếp.
   - `style`: cử chỉ đi kèm lời nói (hất cằm, gõ bút, kéo tai nghe). Chỉ cử chỉ, không viết về giọng.
   - `tics`: 0–3 câu cửa miệng **trọn vẹn**, như `"Hiểu hông?"`, `"Trời đất ơi"`. Không kết bằng `...` hay `…`, không mở đầu bằng `…`.

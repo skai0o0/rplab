@@ -130,7 +130,7 @@ Không viết lại luật chung của hệ thống ("không viết hộ ngườ
   - Giờ trong `clock.start` phải khớp với lời dẫn.
 - **Ghi cứng xưng hô trong `voice.tone`.** Xưng hô thuộc về `relationships.edges` và `voice.pronoun_defaults`.
 - **`tag` quan hệ viết như kịch bản cảnh nóng.** `tag` hiện ra ở mọi lượt có hai người, nên chỉ viết họ là gì của nhau và thái độ chung. Chi tiết thân mật để vào module bật theo từ khóa.
-- **Một phòng gắn cả `public` và `private_possible`:** `public` thắng, nên xưng hô riêng tư không bao giờ bật.
+- **Một phòng gắn cả `public` và `private_possible`:** `public` thắng, nên cặp xưng hô "khi chỉ có hai người" không bao giờ bật.
 
 ---
 
@@ -166,7 +166,7 @@ Không viết lại luật chung của hệ thống ("không viết hộ ngườ
 - `dialect`: `Nam Bộ`, `Bắc Bộ`, `Trung Bộ` hoặc `Trung tính`. Đây chỉ là nhãn, xem mục "Giọng nói" ở trên.
 - `tone`: nhịp nói và sắc thái (nhanh hay chậm, cụt hay dài dòng, khi bực thì sao). Không ghi cặp xưng hô, không mô tả phát âm.
 - `pronoun_defaults`: 4 mức dự phòng, mỗi mức `{self, call}`:
-  - `close_peer`, `acquaintance`, `elder_formal`, `angry`.
+  - `close_peer` (người ngang hàng), `elder_formal` (người lớn hơn từ 3 tuổi).
   - Chỉ dùng khi world không khai báo quan hệ cho cặp đó.
 - `modes.in_person`: cách nói khi gặp trực tiếp.
   - `style`: chỉ cử chỉ đi kèm lời nói (hất cằm, gõ bút, kéo tai nghe), không viết về giọng.
@@ -241,7 +241,7 @@ Lưu dạng từ điển phẳng, mỗi khóa là `id` của một địa điể
 |---|---|
 | `name`, `desc` | Tên và mô tả ngắn (tối đa 400 ký tự) |
 | `parent` | `id` của địa điểm cha. **Cả cây có đúng 1 gốc** với `parent: null`, ví dụ cả khu phố hay cả trường. Không được có vòng lặp. |
-| `tags` | `public` (đông người, xưng hô trang trọng), `private_possible` (phòng riêng: khi chỉ có người chơi và 1 NPC thì dùng xưng hô riêng tư), `indoor`, `outdoor`. Không gắn `public` cùng `private_possible`. |
+| `tags` | `public` (nơi đông người), `private_possible` (phòng riêng), `indoor`, `outdoor`. Không gắn `public` cùng `private_possible`. |
 | `travel_min` | Số phút đi từ nơi này lên nơi cha, thường 1–15 |
 | `lore_ids` | `id` các mục world `lore` bật khi đứng ở đây. Địa điểm con kế thừa của cha. Mọi `id` phải có thật trong `lore`. |
 | `adjacent` | Nơi thông cửa hoặc sát vách: `[{"to", "travel_min", "barrier"}]` |
@@ -296,7 +296,7 @@ Các trường trong một cạnh:
 - `tag`: họ là gì của nhau và thái độ chung, một câu ngắn.
 - `level`: mức thân thiết, 0–100.
 - `default`: `{self, call, ref_3rd}`, trong đó `ref_3rd` là cách A gọi B khi B vắng mặt. **Luôn điền đủ cả ba.**
-- `overrides`: tùy chọn `private`, `public_formal`, `tense`, mỗi cái `{self, call}`. Thứ tự ưu tiên: `tense` > `public_formal` > `private` > `default`.
+- `default` là cặp dùng ở mọi nơi, mọi tâm trạng: ngoài đời hai người chỉ có một cách xưng hô với nhau. `overrides.private` (`{self, call}`, tùy chọn) chỉ dành cho hai người giấu chuyện thân thiết: engine dùng nó khi không ai khác nghe thấy (nhắn riêng, hoặc ở riêng tại nơi không gắn `public`). Không còn mức nào khác.
 
 ## `initial_facts`
 
@@ -465,9 +465,7 @@ Hãy dùng đúng khung này. Nội dung chỉ là ví dụ: khi tạo world m�
         "tone": "Câu ngắn, nhịp chậm, trả lời cụt; khi vui thì nói nhanh hơn và cười khẽ.",
         "pronoun_defaults": {
           "close_peer": {"self": "tui", "call": "ông/bà"},
-          "acquaintance": {"self": "mình", "call": "bạn"},
-          "elder_formal": {"self": "em", "call": "anh/chị"},
-          "angry": {"self": "tôi", "call": "anh/chị"}
+          "elder_formal": {"self": "em", "call": "anh/chị"}
         },
         "modes": {
           "in_person": {
@@ -534,9 +532,7 @@ Hãy dùng đúng khung này. Nội dung chỉ là ví dụ: khi tạo world m�
         "tone": "Nhanh, nhiều từ đệm, hay tự cười trước khi kể xong câu chuyện.",
         "pronoun_defaults": {
           "close_peer": {"self": "tớ", "call": "cậu"},
-          "acquaintance": {"self": "mình", "call": "bạn"},
-          "elder_formal": {"self": "em", "call": "anh/chị"},
-          "angry": {"self": "tôi", "call": "cậu"}
+          "elder_formal": {"self": "em", "call": "anh/chị"}
         },
         "modes": {
           "in_person": {
@@ -611,7 +607,7 @@ Hãy dùng đúng khung này. Nội dung chỉ là ví dụ: khi tạo world m�
           "tag": "hàng xóm mới, còn dè chừng",
           "level": 40,
           "default": {"self": "tui", "call": "bạn", "ref_3rd": "Nem"},
-          "overrides": {"private": {"self": "tui", "call": "ông"}, "tense": {"self": "tôi", "call": "anh"}}
+          "overrides": {"private": {"self": "tui", "call": "ông"}}
         },
         "le_minh_khoa": {
           "tag": "hàng xóm lắm lời",
@@ -625,7 +621,7 @@ Hãy dùng đúng khung này. Nội dung chỉ là ví dụ: khi tạo world m�
           "tag": "hàng xóm mới, muốn làm quen",
           "level": 60,
           "default": {"self": "tớ", "call": "cậu", "ref_3rd": "Nem"},
-          "overrides": {"public_formal": {"self": "mình", "call": "bạn"}}
+          "overrides": {}
         },
         "tran_ngoc_lan": {
           "tag": "em hàng xóm khó gần",

@@ -79,27 +79,14 @@ def _setup_scene_state(
             if "private_possible" not in tags:
                 tags.append("private_possible")
             locs[loc]["tags"] = tags
-    elif situation == "public_formal":
-        for eid in parts:
-            if eid in ents and loc:
-                ents[eid]["location_id"] = loc
-        if loc in locs:
-            tags = list(locs[loc].get("tags") or [])
-            if "public" not in tags:
-                tags.append("public")
-            locs[loc]["tags"] = tags
     else:
         for eid in parts:
             if eid in ents and loc:
                 ents[eid]["location_id"] = loc
 
-    if situation == "tense":
-        st["tension"] = 4
-        st["scene_vibe"] = "conflict"
-    else:
-        st["scene_vibe"] = vibe or st.get("scene_vibe") or "lively"
-        if vibe == "conflict":
-            st["tension"] = max(3, int(st.get("tension", 1)))
+    st["scene_vibe"] = vibe or st.get("scene_vibe") or "lively"
+    if vibe == "conflict":
+        st["tension"] = max(3, int(st.get("tension", 1)))
     st["scene_vibe_loc"] = loc
     st["active_channel"] = {
         "channel_type": channel or "in_person",
@@ -128,14 +115,12 @@ def preview_pronouns(
         for dst in all_parts:
             if src == dst:
                 continue
-            parts = [src, dst] if situation == "private" else ([src, dst, *(c for c in all_parts if c not in (src, dst))] if situation == "public_formal" else all_parts)
+            parts = [src, dst] if situation == "private" else all_parts
             st, loc = _setup_scene_state(
                 pack, base_state, location_id=location_id, channel=channel,
                 situation=situation, participants=parts,
             )
-            if situation == "tense" and src in st.get("entities", {}):
-                st["entities"][src]["mood"] = "angry"
-            pr = rpformat.resolve_pronouns(pack, st, src, parts if situation != "private" else [src, dst], focus_id=dst)
+            pr = rpformat.resolve_pronouns(pack, st, src, parts, focus_id=dst)
             pair = next((p for p in (pr.get("pairs") or []) if p.get("target_id") == dst), None)
             if not pair:
                 continue

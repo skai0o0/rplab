@@ -234,35 +234,17 @@
         "call": "mày",
         "ref_3rd": "Nem"
        },
-       "overrides": {
-        "private": {
-         "self": "tao",
-         "call": "mày"
-        },
-        "public_formal": {
-         "self": "tao",
-         "call": "mày"
-        },
-        "tense": {
-         "self": "tao",
-         "call": "mày"
-        }
-       }
+       "overrides": {}
       },
       "minh_thu": {
        "tag": "đồng đội ban cán sự cùng lớp, hay cà khịa tung hứng",
        "level": 78,
        "default": {
         "self": "tao",
-        "call": "mày",
+        "call": "bà",
         "ref_3rd": "Minh Thư"
        },
-       "overrides": {
-        "public_formal": {
-         "self": "tao",
-         "call": "bà"
-        }
-       }
+       "overrides": {}
       }
      }
     }
@@ -339,20 +321,7 @@
         "call": "mày",
         "ref_3rd": "Nem"
        },
-       "overrides": {
-        "private": {
-         "self": "tao",
-         "call": "mày"
-        },
-        "public_formal": {
-         "self": "tao",
-         "call": "mày"
-        },
-        "tense": {
-         "self": "tao",
-         "call": "mày"
-        }
-       },
+       "overrides": {},
        "is_fallback": false,
        "lock": "observed"
       },
@@ -361,15 +330,10 @@
        "level": 78,
        "default": {
         "self": "tao",
-        "call": "mày",
+        "call": "bà",
         "ref_3rd": "Minh Thư"
        },
-       "overrides": {
-        "public_formal": {
-         "self": "tao",
-         "call": "bà"
-        }
-       },
+       "overrides": {},
        "is_fallback": false,
        "lock": null
       }
@@ -679,20 +643,7 @@
        },
        "is_fallback": false,
        "lock": "observed",
-       "overrides": {
-        "private": {
-         "self": "em",
-         "call": "anh"
-        },
-        "public_formal": {
-         "self": "em",
-         "call": "anh"
-        },
-        "tense": {
-         "self": "em",
-         "call": "anh"
-        }
-       }
+       "overrides": {}
       },
       "le_mai_thy": {
        "tag": "chị đại hay trêu đội trưởng nhưng rất tôn trọng",
@@ -773,20 +724,11 @@
        "tag": "bạn trò chuyện 1-1",
        "level": 65,
        "default": {
-        "self": "mình",
-        "call": "bạn",
+        "self": "tui",
+        "call": "ông",
         "ref_3rd": "Nem"
        },
-       "overrides": {
-        "public_formal": {
-         "self": "mình",
-         "call": "bạn"
-        },
-        "tense": {
-         "self": "tôi",
-         "call": "ông"
-        }
-       }
+       "overrides": {}
       }
      }
     }
@@ -843,20 +785,7 @@
         "call": "ông",
         "ref_3rd": "Nem"
        },
-       "overrides": {
-        "public_formal": {
-         "self": "tui",
-         "call": "ông"
-        },
-        "tense": {
-         "self": "tui",
-         "call": "ông"
-        },
-        "private": {
-         "self": "tui",
-         "call": "ông"
-        }
-       },
+       "overrides": {},
        "is_fallback": false,
        "lock": "observed"
       }
@@ -1092,20 +1021,7 @@
         "call": "cậu",
         "ref_3rd": "Nem"
        },
-       "overrides": {
-        "private": {
-         "self": "tôi",
-         "call": "cậu"
-        },
-        "public_formal": {
-         "self": "tôi",
-         "call": "bạn"
-        },
-        "tense": {
-         "self": "tôi",
-         "call": "cậu"
-        }
-       }
+       "overrides": {}
       },
       "duong_ngoc_anh": {
        "tag": "lớp trưởng ăn ý trong học thuật, nhưng ngầm dè chừng sự thân thiết giữa Ánh và Nem",
@@ -1115,16 +1031,7 @@
         "call": "bà",
         "ref_3rd": "Ánh"
        },
-       "overrides": {
-        "public_formal": {
-         "self": "tui",
-         "call": "bà"
-        },
-        "tense": {
-         "self": "tôi",
-         "call": "bà"
-        }
-       }
+       "overrides": {}
       },
       "nguyen_thanh_binh": {
        "tag": "cộng sự nghiêm túc, đáng tin cậy nhất mảng lý thuyết và trích dẫn",
@@ -1134,12 +1041,7 @@
         "call": "ông",
         "ref_3rd": "Bình"
        },
-       "overrides": {
-        "public_formal": {
-         "self": "tui",
-         "call": "ông"
-        }
-       }
+       "overrides": {}
       }
      }
     }
@@ -1218,20 +1120,7 @@
         "call": "cậu",
         "ref_3rd": "Nem"
        },
-       "overrides": {
-        "private": {
-         "self": "tôi",
-         "call": "cậu"
-        },
-        "public_formal": {
-         "self": "tôi",
-         "call": "bạn"
-        },
-        "tense": {
-         "self": "tôi",
-         "call": "cậu"
-        }
-       },
+       "overrides": {},
        "is_fallback": false,
        "lock": null,
        "trust": 50,
@@ -1245,16 +1134,7 @@
         "call": "bà",
         "ref_3rd": "Ánh"
        },
-       "overrides": {
-        "public_formal": {
-         "self": "tui",
-         "call": "bà"
-        },
-        "tense": {
-         "self": "tôi",
-         "call": "bà"
-        }
-       },
+       "overrides": {},
        "is_fallback": false,
        "lock": null,
        "trust": 50,
@@ -1268,12 +1148,7 @@
         "call": "ông",
         "ref_3rd": "Bình"
        },
-       "overrides": {
-        "public_formal": {
-         "self": "tui",
-         "call": "ông"
-        }
-       },
+       "overrides": {},
        "is_fallback": false,
        "lock": null,
        "trust": 50,
@@ -1507,24 +1382,11 @@
        "tag": "cạ cứng trà đá khuya, người duy nhất biết Hiển hay tự giải tỏa nhưng không biết đối tượng",
        "level": 80,
        "default": {
-        "self": "tao",
-        "call": "mày",
+        "self": "tui",
+        "call": "ông",
         "ref_3rd": "Nem"
        },
-       "overrides": {
-        "private": {
-         "self": "tao",
-         "call": "mày"
-        },
-        "public_formal": {
-         "self": "tui",
-         "call": "ông"
-        },
-        "tense": {
-         "self": "tui",
-         "call": "ông"
-        }
-       }
+       "overrides": {}
       }
      }
     }
@@ -1833,20 +1695,7 @@
         "call": "mày",
         "ref_3rd": "Nem"
        },
-       "overrides": {
-        "private": {
-         "self": "tao",
-         "call": "mày"
-        },
-        "public_formal": {
-         "self": "tui",
-         "call": "ông"
-        },
-        "tense": {
-         "self": "tui",
-         "call": "ông"
-        }
-       }
+       "overrides": {}
       }
      }
     }
@@ -1917,20 +1766,7 @@
         "call": "mày",
         "ref_3rd": "Nem"
        },
-       "overrides": {
-        "private": {
-         "self": "tao",
-         "call": "mày"
-        },
-        "public_formal": {
-         "self": "tui",
-         "call": "ông"
-        },
-        "tense": {
-         "self": "tui",
-         "call": "ông"
-        }
-       },
+       "overrides": {},
        "is_fallback": false,
        "lock": null,
        "trust": 50,
@@ -2169,20 +2005,7 @@
         "call": "mày",
         "ref_3rd": "Nem"
        },
-       "overrides": {
-        "private": {
-         "self": "tao",
-         "call": "mày"
-        },
-        "public_formal": {
-         "self": "tui",
-         "call": "ông"
-        },
-        "tense": {
-         "self": "tui",
-         "call": "ông"
-        }
-       }
+       "overrides": {}
       },
       "kim_ngan": {
        "tag": "đối tượng ám ảnh cuồng nhiệt thầm kín, ngoài mặt cố làm lơ lạnh nhạt để che giấu",
@@ -2192,20 +2015,7 @@
         "call": "bà",
         "ref_3rd": "Ngân"
        },
-       "overrides": {
-        "private": {
-         "self": "tui",
-         "call": "bà"
-        },
-        "public_formal": {
-         "self": "tui",
-         "call": "bà"
-        },
-        "tense": {
-         "self": "tui",
-         "call": "bà"
-        }
-       }
+       "overrides": {}
       }
      }
     }
@@ -2294,20 +2104,7 @@
         "call": "bà",
         "ref_3rd": "Ngân"
        },
-       "overrides": {
-        "private": {
-         "self": "tui",
-         "call": "bà"
-        },
-        "public_formal": {
-         "self": "tui",
-         "call": "bà"
-        },
-        "tense": {
-         "self": "tui",
-         "call": "bà"
-        }
-       },
+       "overrides": {},
        "is_fallback": false,
        "lock": null,
        "trust": 50,
@@ -2545,20 +2342,7 @@
         "call": "mày",
         "ref_3rd": "Nem"
        },
-       "overrides": {
-        "private": {
-         "self": "tao",
-         "call": "mày"
-        },
-        "public_formal": {
-         "self": "mình",
-         "call": "bạn"
-        },
-        "tense": {
-         "self": "tao",
-         "call": "mày"
-        }
-       }
+       "overrides": {}
       },
       "kim_ngan": {
        "tag": "lớp phó cực kỳ ăn ý, hay cùng nhau gánh việc lớp",
@@ -2568,16 +2352,7 @@
         "call": "bà",
         "ref_3rd": "Ngân"
        },
-       "overrides": {
-        "public_formal": {
-         "self": "tui",
-         "call": "bà"
-        },
-        "tense": {
-         "self": "tôi",
-         "call": "bà"
-        }
-       }
+       "overrides": {}
       },
       "nguyen_thanh_binh": {
        "tag": "bạn cùng lớp hiền lành chăm chỉ, đang ở lại học thêm chung phòng 302",
@@ -2587,12 +2362,7 @@
         "call": "ông",
         "ref_3rd": "Bình"
        },
-       "overrides": {
-        "public_formal": {
-         "self": "tui",
-         "call": "ông"
-        }
-       }
+       "overrides": {}
       }
      }
     }
@@ -2677,20 +2447,7 @@
         "call": "mày",
         "ref_3rd": "Nem"
        },
-       "overrides": {
-        "private": {
-         "self": "tao",
-         "call": "mày"
-        },
-        "public_formal": {
-         "self": "mình",
-         "call": "bạn"
-        },
-        "tense": {
-         "self": "tao",
-         "call": "mày"
-        }
-       },
+       "overrides": {},
        "is_fallback": false,
        "lock": null,
        "trust": 50,
@@ -2704,16 +2461,7 @@
         "call": "bà",
         "ref_3rd": "Ngân"
        },
-       "overrides": {
-        "public_formal": {
-         "self": "tui",
-         "call": "bà"
-        },
-        "tense": {
-         "self": "tôi",
-         "call": "bà"
-        }
-       },
+       "overrides": {},
        "is_fallback": false,
        "lock": null,
        "trust": 50,
@@ -2727,12 +2475,7 @@
         "call": "ông",
         "ref_3rd": "Bình"
        },
-       "overrides": {
-        "public_formal": {
-         "self": "tui",
-         "call": "ông"
-        }
-       },
+       "overrides": {},
        "is_fallback": false,
        "lock": null,
        "trust": 50,
@@ -2969,23 +2712,10 @@
        "level": 98,
        "default": {
         "self": "tôi",
-        "call": "cậu",
+        "call": "bạn",
         "ref_3rd": "Nem"
        },
-       "overrides": {
-        "private": {
-         "self": "tôi",
-         "call": "cậu"
-        },
-        "public_formal": {
-         "self": "tôi",
-         "call": "bạn"
-        },
-        "tense": {
-         "self": "tôi",
-         "call": "cậu"
-        }
-       }
+       "overrides": {}
       },
       "duong_ngoc_anh": {
        "tag": "lớp trưởng ăn ý trong học thuật, nhưng ngầm dè chừng sự thân thiết táo bạo giữa Ánh và Nem",
@@ -2995,16 +2725,7 @@
         "call": "bà",
         "ref_3rd": "Ánh"
        },
-       "overrides": {
-        "public_formal": {
-         "self": "tui",
-         "call": "bà"
-        },
-        "tense": {
-         "self": "tôi",
-         "call": "bà"
-        }
-       }
+       "overrides": {}
       },
       "nguyen_thanh_binh": {
        "tag": "cộng sự nghiêm túc, đáng tin cậy nhất mảng lý thuyết và trích dẫn",
@@ -3014,12 +2735,7 @@
         "call": "ông",
         "ref_3rd": "Bình"
        },
-       "overrides": {
-        "public_formal": {
-         "self": "tui",
-         "call": "ông"
-        }
-       }
+       "overrides": {}
       }
      }
     }
@@ -3098,23 +2814,10 @@
        "level": 98,
        "default": {
         "self": "tôi",
-        "call": "cậu",
+        "call": "bạn",
         "ref_3rd": "Nem"
        },
-       "overrides": {
-        "private": {
-         "self": "tôi",
-         "call": "cậu"
-        },
-        "public_formal": {
-         "self": "tôi",
-         "call": "bạn"
-        },
-        "tense": {
-         "self": "tôi",
-         "call": "cậu"
-        }
-       },
+       "overrides": {},
        "is_fallback": false,
        "lock": null,
        "trust": 50,
@@ -3128,16 +2831,7 @@
         "call": "bà",
         "ref_3rd": "Ánh"
        },
-       "overrides": {
-        "public_formal": {
-         "self": "tui",
-         "call": "bà"
-        },
-        "tense": {
-         "self": "tôi",
-         "call": "bà"
-        }
-       },
+       "overrides": {},
        "is_fallback": false,
        "lock": null,
        "trust": 50,
@@ -3151,12 +2845,7 @@
         "call": "ông",
         "ref_3rd": "Bình"
        },
-       "overrides": {
-        "public_formal": {
-         "self": "tui",
-         "call": "ông"
-        }
-       },
+       "overrides": {},
        "is_fallback": false,
        "lock": null,
        "trust": 50,
@@ -3394,20 +3083,7 @@
         "call": "cậu",
         "ref_3rd": "Nem"
        },
-       "overrides": {
-        "private": {
-         "self": "tôi",
-         "call": "cậu"
-        },
-        "public_formal": {
-         "self": "tôi",
-         "call": "bạn"
-        },
-        "tense": {
-         "self": "tôi",
-         "call": "cậu"
-        }
-       }
+       "overrides": {}
       },
       "nguyen_thanh_binh": {
        "tag": "cộng sự nghiêm túc, đáng tin cậy nhất mảng lý thuyết và trích dẫn",
@@ -3417,12 +3093,7 @@
         "call": "ông",
         "ref_3rd": "Bình"
        },
-       "overrides": {
-        "public_formal": {
-         "self": "tui",
-         "call": "ông"
-        }
-       }
+       "overrides": {}
       }
      }
     }
@@ -3504,20 +3175,7 @@
         "call": "cậu",
         "ref_3rd": "Nem"
        },
-       "overrides": {
-        "private": {
-         "self": "tôi",
-         "call": "cậu"
-        },
-        "public_formal": {
-         "self": "tôi",
-         "call": "bạn"
-        },
-        "tense": {
-         "self": "tôi",
-         "call": "cậu"
-        }
-       },
+       "overrides": {},
        "is_fallback": false,
        "lock": null,
        "trust": 50,
@@ -3531,12 +3189,7 @@
         "call": "ông",
         "ref_3rd": "Bình"
        },
-       "overrides": {
-        "public_formal": {
-         "self": "tui",
-         "call": "ông"
-        }
-       },
+       "overrides": {},
        "is_fallback": false,
        "lock": null,
        "trust": 50,
@@ -3774,20 +3427,7 @@
         "call": "cậu",
         "ref_3rd": "Nem"
        },
-       "overrides": {
-        "private": {
-         "self": "tôi",
-         "call": "cậu"
-        },
-        "public_formal": {
-         "self": "tôi",
-         "call": "bạn"
-        },
-        "tense": {
-         "self": "tôi",
-         "call": "cậu"
-        }
-       }
+       "overrides": {}
       },
       "nguyen_thanh_binh": {
        "tag": "cộng sự nghiêm túc, đáng tin cậy nhất mảng lý thuyết và trích dẫn",
@@ -3797,12 +3437,7 @@
         "call": "ông",
         "ref_3rd": "Bình"
        },
-       "overrides": {
-        "public_formal": {
-         "self": "tui",
-         "call": "ông"
-        }
-       }
+       "overrides": {}
       }
      }
     }
@@ -3884,20 +3519,7 @@
         "call": "cậu",
         "ref_3rd": "Nem"
        },
-       "overrides": {
-        "private": {
-         "self": "tôi",
-         "call": "cậu"
-        },
-        "public_formal": {
-         "self": "tôi",
-         "call": "bạn"
-        },
-        "tense": {
-         "self": "tôi",
-         "call": "cậu"
-        }
-       },
+       "overrides": {},
        "is_fallback": false,
        "lock": null,
        "trust": 50,
@@ -3911,12 +3533,7 @@
         "call": "ông",
         "ref_3rd": "Bình"
        },
-       "overrides": {
-        "public_formal": {
-         "self": "tui",
-         "call": "ông"
-        }
-       },
+       "overrides": {},
        "is_fallback": false,
        "lock": null,
        "trust": 50,
@@ -4154,20 +3771,7 @@
         "call": "cậu",
         "ref_3rd": "Nem"
        },
-       "overrides": {
-        "private": {
-         "self": "tôi",
-         "call": "cậu"
-        },
-        "public_formal": {
-         "self": "tôi",
-         "call": "bạn"
-        },
-        "tense": {
-         "self": "tôi",
-         "call": "cậu"
-        }
-       }
+       "overrides": {}
       },
       "nguyen_thanh_binh": {
        "tag": "cộng sự nghiêm túc, đáng tin cậy nhất mảng lý thuyết và trích dẫn",
@@ -4177,12 +3781,7 @@
         "call": "ông",
         "ref_3rd": "Bình"
        },
-       "overrides": {
-        "public_formal": {
-         "self": "tui",
-         "call": "ông"
-        }
-       }
+       "overrides": {}
       }
      }
     }
@@ -4264,20 +3863,7 @@
         "call": "cậu",
         "ref_3rd": "Nem"
        },
-       "overrides": {
-        "private": {
-         "self": "tôi",
-         "call": "cậu"
-        },
-        "public_formal": {
-         "self": "tôi",
-         "call": "bạn"
-        },
-        "tense": {
-         "self": "tôi",
-         "call": "cậu"
-        }
-       },
+       "overrides": {},
        "is_fallback": false,
        "lock": null,
        "trust": 50,
@@ -4291,12 +3877,7 @@
         "call": "ông",
         "ref_3rd": "Bình"
        },
-       "overrides": {
-        "public_formal": {
-         "self": "tui",
-         "call": "ông"
-        }
-       },
+       "overrides": {},
        "is_fallback": false,
        "lock": null,
        "trust": 50,
@@ -4534,20 +4115,7 @@
         "call": "cậu",
         "ref_3rd": "Nem"
        },
-       "overrides": {
-        "private": {
-         "self": "tôi",
-         "call": "cậu"
-        },
-        "public_formal": {
-         "self": "tôi",
-         "call": "bạn"
-        },
-        "tense": {
-         "self": "tôi",
-         "call": "cậu"
-        }
-       }
+       "overrides": {}
       },
       "nguyen_thanh_binh": {
        "tag": "cộng sự nghiêm túc, đáng tin cậy nhất mảng lý thuyết và trích dẫn",
@@ -4557,12 +4125,7 @@
         "call": "ông",
         "ref_3rd": "Bình"
        },
-       "overrides": {
-        "public_formal": {
-         "self": "tui",
-         "call": "ông"
-        }
-       }
+       "overrides": {}
       }
      }
     }
@@ -4644,20 +4207,7 @@
         "call": "cậu",
         "ref_3rd": "Nem"
        },
-       "overrides": {
-        "private": {
-         "self": "tôi",
-         "call": "cậu"
-        },
-        "public_formal": {
-         "self": "tôi",
-         "call": "bạn"
-        },
-        "tense": {
-         "self": "tôi",
-         "call": "cậu"
-        }
-       },
+       "overrides": {},
        "is_fallback": false,
        "lock": null,
        "trust": 50,
@@ -4671,12 +4221,7 @@
         "call": "ông",
         "ref_3rd": "Bình"
        },
-       "overrides": {
-        "public_formal": {
-         "self": "tui",
-         "call": "ông"
-        }
-       },
+       "overrides": {},
        "is_fallback": false,
        "lock": null,
        "trust": 50,
@@ -4986,24 +4531,11 @@
        "trust": 96,
        "friction": 12,
        "default": {
-        "self": "tao",
-        "call": "mày",
+        "self": "tui",
+        "call": "ông",
         "ref_3rd": "Nem"
        },
-       "overrides": {
-        "public_formal": {
-         "self": "tui",
-         "call": "ông"
-        },
-        "private": {
-         "self": "tao",
-         "call": "mày"
-        },
-        "tense": {
-         "self": "tao",
-         "call": "mày"
-        }
-       }
+       "overrides": {}
       },
       "nguyen_vo_minh_thu": {
        "tag": "bạn cùng phòng và cộng sự ban cán sự cực ăn ý; hay đấu khẩu lầy lội nhưng đôi lúc hơi để ý Thư bám Nem quá sát",
@@ -5011,24 +4543,11 @@
        "trust": 88,
        "friction": 10,
        "default": {
-        "self": "tao",
-        "call": "mày",
+        "self": "tui",
+        "call": "bà",
         "ref_3rd": "Minh Thư"
        },
-       "overrides": {
-        "public_formal": {
-         "self": "tui",
-         "call": "bà"
-        },
-        "private": {
-         "self": "tao",
-         "call": "mày"
-        },
-        "tense": {
-         "self": "tao",
-         "call": "mày"
-        }
-       }
+       "overrides": {}
       }
      }
     }
@@ -5109,24 +4628,11 @@
        "trust": 96,
        "friction": 12,
        "default": {
-        "self": "tao",
-        "call": "mày",
+        "self": "tui",
+        "call": "ông",
         "ref_3rd": "Nem"
        },
-       "overrides": {
-        "public_formal": {
-         "self": "tui",
-         "call": "ông"
-        },
-        "private": {
-         "self": "tao",
-         "call": "mày"
-        },
-        "tense": {
-         "self": "tao",
-         "call": "mày"
-        }
-       },
+       "overrides": {},
        "is_fallback": false,
        "lock": null
       },
@@ -5136,24 +4642,11 @@
        "trust": 88,
        "friction": 10,
        "default": {
-        "self": "tao",
-        "call": "mày",
+        "self": "tui",
+        "call": "bà",
         "ref_3rd": "Minh Thư"
        },
-       "overrides": {
-        "public_formal": {
-         "self": "tui",
-         "call": "bà"
-        },
-        "private": {
-         "self": "tao",
-         "call": "mày"
-        },
-        "tense": {
-         "self": "tao",
-         "call": "mày"
-        }
-       },
+       "overrides": {},
        "is_fallback": false,
        "lock": null
       }
@@ -5461,24 +4954,11 @@
        "trust": 96,
        "friction": 12,
        "default": {
-        "self": "tao",
-        "call": "mày",
+        "self": "tui",
+        "call": "ông",
         "ref_3rd": "Nem"
        },
-       "overrides": {
-        "public_formal": {
-         "self": "tui",
-         "call": "ông"
-        },
-        "private": {
-         "self": "tao",
-         "call": "mày"
-        },
-        "tense": {
-         "self": "tao",
-         "call": "mày"
-        }
-       }
+       "overrides": {}
       },
       "nguyen_vo_minh_thu": {
        "tag": "bạn cùng phòng và cộng sự ban cán sự cực ăn ý; hay đấu khẩu lầy lội nhưng đôi lúc hơi để ý Thư bám Nem quá sát",
@@ -5486,24 +4966,11 @@
        "trust": 88,
        "friction": 10,
        "default": {
-        "self": "tao",
-        "call": "mày",
+        "self": "tui",
+        "call": "bà",
         "ref_3rd": "Minh Thư"
        },
-       "overrides": {
-        "public_formal": {
-         "self": "tui",
-         "call": "bà"
-        },
-        "private": {
-         "self": "tao",
-         "call": "mày"
-        },
-        "tense": {
-         "self": "tao",
-         "call": "mày"
-        }
-       }
+       "overrides": {}
       }
      }
     }
@@ -5584,24 +5051,11 @@
        "trust": 96,
        "friction": 12,
        "default": {
-        "self": "tao",
-        "call": "mày",
+        "self": "tui",
+        "call": "ông",
         "ref_3rd": "Nem"
        },
-       "overrides": {
-        "public_formal": {
-         "self": "tui",
-         "call": "ông"
-        },
-        "private": {
-         "self": "tao",
-         "call": "mày"
-        },
-        "tense": {
-         "self": "tao",
-         "call": "mày"
-        }
-       },
+       "overrides": {},
        "is_fallback": false,
        "lock": null
       },
@@ -5611,24 +5065,11 @@
        "trust": 88,
        "friction": 10,
        "default": {
-        "self": "tao",
-        "call": "mày",
+        "self": "tui",
+        "call": "bà",
         "ref_3rd": "Minh Thư"
        },
-       "overrides": {
-        "public_formal": {
-         "self": "tui",
-         "call": "bà"
-        },
-        "private": {
-         "self": "tao",
-         "call": "mày"
-        },
-        "tense": {
-         "self": "tao",
-         "call": "mày"
-        }
-       },
+       "overrides": {},
        "is_fallback": false,
        "lock": null
       }
@@ -5936,24 +5377,11 @@
        "trust": 96,
        "friction": 12,
        "default": {
-        "self": "tao",
-        "call": "mày",
+        "self": "tui",
+        "call": "ông",
         "ref_3rd": "Nem"
        },
-       "overrides": {
-        "public_formal": {
-         "self": "tui",
-         "call": "ông"
-        },
-        "private": {
-         "self": "tao",
-         "call": "mày"
-        },
-        "tense": {
-         "self": "tao",
-         "call": "mày"
-        }
-       }
+       "overrides": {}
       },
       "nguyen_vo_minh_thu": {
        "tag": "bạn cùng phòng và cộng sự ban cán sự cực ăn ý; hay đấu khẩu lầy lội nhưng đôi lúc hơi để ý Thư bám Nem quá sát",
@@ -5961,24 +5389,11 @@
        "trust": 88,
        "friction": 10,
        "default": {
-        "self": "tao",
-        "call": "mày",
+        "self": "tui",
+        "call": "bà",
         "ref_3rd": "Minh Thư"
        },
-       "overrides": {
-        "public_formal": {
-         "self": "tui",
-         "call": "bà"
-        },
-        "private": {
-         "self": "tao",
-         "call": "mày"
-        },
-        "tense": {
-         "self": "tao",
-         "call": "mày"
-        }
-       }
+       "overrides": {}
       }
      }
     }
@@ -6059,24 +5474,11 @@
        "trust": 96,
        "friction": 12,
        "default": {
-        "self": "tao",
-        "call": "mày",
+        "self": "tui",
+        "call": "ông",
         "ref_3rd": "Nem"
        },
-       "overrides": {
-        "public_formal": {
-         "self": "tui",
-         "call": "ông"
-        },
-        "private": {
-         "self": "tao",
-         "call": "mày"
-        },
-        "tense": {
-         "self": "tao",
-         "call": "mày"
-        }
-       },
+       "overrides": {},
        "is_fallback": false,
        "lock": null
       },
@@ -6086,24 +5488,11 @@
        "trust": 88,
        "friction": 10,
        "default": {
-        "self": "tao",
-        "call": "mày",
+        "self": "tui",
+        "call": "bà",
         "ref_3rd": "Minh Thư"
        },
-       "overrides": {
-        "public_formal": {
-         "self": "tui",
-         "call": "bà"
-        },
-        "private": {
-         "self": "tao",
-         "call": "mày"
-        },
-        "tense": {
-         "self": "tao",
-         "call": "mày"
-        }
-       },
+       "overrides": {},
        "is_fallback": false,
        "lock": null
       }
@@ -6411,24 +5800,11 @@
        "trust": 96,
        "friction": 12,
        "default": {
-        "self": "tao",
-        "call": "mày",
+        "self": "tui",
+        "call": "ông",
         "ref_3rd": "Nem"
        },
-       "overrides": {
-        "public_formal": {
-         "self": "tui",
-         "call": "ông"
-        },
-        "private": {
-         "self": "tao",
-         "call": "mày"
-        },
-        "tense": {
-         "self": "tao",
-         "call": "mày"
-        }
-       }
+       "overrides": {}
       },
       "nguyen_vo_minh_thu": {
        "tag": "bạn cùng phòng và cộng sự ban cán sự cực ăn ý; hay đấu khẩu lầy lội nhưng đôi lúc hơi để ý Thư bám Nem quá sát",
@@ -6436,24 +5812,11 @@
        "trust": 88,
        "friction": 10,
        "default": {
-        "self": "tao",
-        "call": "mày",
+        "self": "tui",
+        "call": "bà",
         "ref_3rd": "Minh Thư"
        },
-       "overrides": {
-        "public_formal": {
-         "self": "tui",
-         "call": "bà"
-        },
-        "private": {
-         "self": "tao",
-         "call": "mày"
-        },
-        "tense": {
-         "self": "tao",
-         "call": "mày"
-        }
-       }
+       "overrides": {}
       }
      }
     }
@@ -6534,24 +5897,11 @@
        "trust": 96,
        "friction": 12,
        "default": {
-        "self": "tao",
-        "call": "mày",
+        "self": "tui",
+        "call": "ông",
         "ref_3rd": "Nem"
        },
-       "overrides": {
-        "public_formal": {
-         "self": "tui",
-         "call": "ông"
-        },
-        "private": {
-         "self": "tao",
-         "call": "mày"
-        },
-        "tense": {
-         "self": "tao",
-         "call": "mày"
-        }
-       },
+       "overrides": {},
        "is_fallback": false,
        "lock": null
       },
@@ -6561,24 +5911,11 @@
        "trust": 88,
        "friction": 10,
        "default": {
-        "self": "tao",
-        "call": "mày",
+        "self": "tui",
+        "call": "bà",
         "ref_3rd": "Minh Thư"
        },
-       "overrides": {
-        "public_formal": {
-         "self": "tui",
-         "call": "bà"
-        },
-        "private": {
-         "self": "tao",
-         "call": "mày"
-        },
-        "tense": {
-         "self": "tao",
-         "call": "mày"
-        }
-       },
+       "overrides": {},
        "is_fallback": false,
        "lock": null
       }
@@ -6886,24 +6223,11 @@
        "trust": 96,
        "friction": 12,
        "default": {
-        "self": "tao",
-        "call": "mày",
+        "self": "tui",
+        "call": "ông",
         "ref_3rd": "Nem"
        },
-       "overrides": {
-        "public_formal": {
-         "self": "tui",
-         "call": "ông"
-        },
-        "private": {
-         "self": "tao",
-         "call": "mày"
-        },
-        "tense": {
-         "self": "tao",
-         "call": "mày"
-        }
-       }
+       "overrides": {}
       },
       "nguyen_vo_minh_thu": {
        "tag": "bạn cùng phòng và cộng sự ban cán sự cực ăn ý; hay đấu khẩu lầy lội nhưng đôi lúc hơi để ý Thư bám Nem quá sát",
@@ -6911,24 +6235,11 @@
        "trust": 88,
        "friction": 10,
        "default": {
-        "self": "tao",
-        "call": "mày",
+        "self": "tui",
+        "call": "bà",
         "ref_3rd": "Minh Thư"
        },
-       "overrides": {
-        "public_formal": {
-         "self": "tui",
-         "call": "bà"
-        },
-        "private": {
-         "self": "tao",
-         "call": "mày"
-        },
-        "tense": {
-         "self": "tao",
-         "call": "mày"
-        }
-       }
+       "overrides": {}
       }
      }
     }
@@ -7009,24 +6320,11 @@
        "trust": 96,
        "friction": 12,
        "default": {
-        "self": "tao",
-        "call": "mày",
+        "self": "tui",
+        "call": "ông",
         "ref_3rd": "Nem"
        },
-       "overrides": {
-        "public_formal": {
-         "self": "tui",
-         "call": "ông"
-        },
-        "private": {
-         "self": "tao",
-         "call": "mày"
-        },
-        "tense": {
-         "self": "tao",
-         "call": "mày"
-        }
-       },
+       "overrides": {},
        "is_fallback": false,
        "lock": null
       },
@@ -7036,24 +6334,11 @@
        "trust": 88,
        "friction": 10,
        "default": {
-        "self": "tao",
-        "call": "mày",
+        "self": "tui",
+        "call": "bà",
         "ref_3rd": "Minh Thư"
        },
-       "overrides": {
-        "public_formal": {
-         "self": "tui",
-         "call": "bà"
-        },
-        "private": {
-         "self": "tao",
-         "call": "mày"
-        },
-        "tense": {
-         "self": "tao",
-         "call": "mày"
-        }
-       },
+       "overrides": {},
        "is_fallback": false,
        "lock": null
       }

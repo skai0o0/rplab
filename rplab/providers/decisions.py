@@ -664,14 +664,6 @@ def bootstrap_relationships_llm(api_key, model, pack, state, force_refresh=False
                 old = cur_edges[s][t]
                 tgt_g = rpformat.gender_of(pack, t)
                 tgt_short = pack["user"]["name"] if t == "user" else (chars.get(t, {}).get("meta", {}).get("name") or t).split()[-1]
-                raw_ov = edge.get("overrides") if isinstance(edge.get("overrides"), dict) else old.get("overrides", {})
-                norm_ov = {}
-                for ok, ov_pair in (raw_ov or {}).items():
-                    if isinstance(ov_pair, dict):
-                        norm_ov[ok] = {
-                            **ov_pair,
-                            "call": rpformat.adapt_call(ov_pair.get("call") or old["default"].get("call", "bạn"), tgt_g, tgt_short),
-                        }
                 cur_edges[s][t] = {
                     "tag": edge.get("tag") or old.get("tag", "quen biết"),
                     "level": max(0, min(100, int(edge.get("level") if edge.get("level") is not None else old.get("level", 50)))),
@@ -682,7 +674,7 @@ def bootstrap_relationships_llm(api_key, model, pack, state, force_refresh=False
                         "call": rpformat.adapt_call(edge["default"].get("call") or old["default"].get("call", "bạn"), tgt_g, tgt_short),
                         "ref_3rd": edge["default"].get("ref_3rd") or old["default"].get("ref_3rd", tgt_short),
                     },
-                    "overrides": norm_ov,
+                    "overrides": {},
                 }
     return new_state, total_cost
 

@@ -198,27 +198,19 @@
           "tag": "bạn cùng phòng khá thân",
           "level": 80,
           "default": { "self": "tao", "call": "mày", "ref_3rd": "Nem" },
-          "overrides": {
-            "public_formal": { "self": "tui", "call": "ông" },
-            "tense": { "self": "tôi", "call": "ông" }
-          }
+          "overrides": {}
         },
         "han": {
           "tag": "sợ lớp trưởng vì đang nợ báo cáo",
           "level": 45,
           "default": { "self": "tui", "call": "bà", "ref_3rd": "Hân" },
-          "overrides": {
-            "public_formal": { "self": "tui", "call": "lớp trưởng" },
-            "tense": { "self": "tui", "call": "bà" }
-          }
+          "overrides": {}
         },
         "vy": {
           "tag": "hay bị Vy kéo đi tình nguyện",
           "level": 65,
           "default": { "self": "tui", "call": "bà", "ref_3rd": "Vy" },
-          "overrides": {
-            "tense": { "self": "tôi", "call": "bà" }
-          }
+          "overrides": {}
         }
       },
       "vy": {
@@ -226,28 +218,19 @@
           "tag": "bạn thân từ năm nhất",
           "level": 85,
           "default": { "self": "tui", "call": "ông", "ref_3rd": "Nem" },
-          "overrides": {
-            "private": { "self": "tui", "call": "ông" },
-            "public_formal": { "self": "tui", "call": "ông" },
-            "tense": { "self": "tôi", "call": "ông" }
-          }
+          "overrides": {}
         },
         "han": {
           "tag": "đồng nghiệp ban cán sự thân thiết",
           "level": 80,
           "default": { "self": "tui", "call": "bà", "ref_3rd": "Hân" },
-          "overrides": {
-            "public_formal": { "self": "mình", "call": "bạn" },
-            "tense": { "self": "tôi", "call": "bà" }
-          }
+          "overrides": {}
         },
         "tuan": {
           "tag": "hay sai vặt đi tình nguyện",
           "level": 65,
           "default": { "self": "tui", "call": "ông", "ref_3rd": "Tuấn" },
-          "overrides": {
-            "tense": { "self": "tôi", "call": "ông" }
-          }
+          "overrides": {}
         }
       },
       "han": {
@@ -256,27 +239,20 @@
           "level": 55,
           "default": { "self": "tui", "call": "ông", "ref_3rd": "Nem" },
           "overrides": {
-            "private": { "self": "mình", "call": "Nem" },
-            "public_formal": { "self": "mình", "call": "bạn" },
-            "tense": { "self": "tôi", "call": "bạn" }
+            "private": { "self": "mình", "call": "Nem" }
           }
         },
         "vy": {
           "tag": "bạn thân ban cán sự",
           "level": 80,
           "default": { "self": "tui", "call": "bà", "ref_3rd": "Vy" },
-          "overrides": {
-            "public_formal": { "self": "mình", "call": "bà" },
-            "tense": { "self": "tôi", "call": "bà" }
-          }
+          "overrides": {}
         },
         "tuan": {
           "tag": "đang bực vì nợ chương 2",
           "level": 40,
           "default": { "self": "tui", "call": "ông", "ref_3rd": "Tuấn" },
-          "overrides": {
-            "tense": { "self": "tôi", "call": "ông Tuấn" }
-          }
+          "overrides": {}
         }
       }
     }

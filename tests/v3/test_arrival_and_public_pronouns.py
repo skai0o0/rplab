@@ -1,7 +1,8 @@
-"""Who hears decides the pronoun register; an NPC who arrives this turn may answer.
+"""Two people keep one way to address each other; an NPC who arrives this turn may answer.
 
 Regression for a real session: texting Ánh, then "Sau 15 phút thì Ánh cũng tới" at a cinema.
-1. The cinema's `public` tag alone flipped Ánh from "tao – mày" to "mình – bạn".
+1. The cinema's `public` tag alone flipped Ánh from "tao – mày" to "mình – bạn". Later any third
+   person in earshot did the same, so a best friend spoke like a stranger in every group scene.
 2. Ánh, now standing next to the player, was classed `mentioned_only`, nobody could speak and an
    empty narrator turn was stored.
 """
@@ -46,30 +47,66 @@ def vy_pair(pack, state, channel="in_person"):
     return p["tier"], p["self"], p["call"]
 
 
-class PublicPronounsFollowListeners(unittest.TestCase):
+class OnePairPerRelationship(unittest.TestCase):
+    """Vy's edge still carries the "in public" pair old sessions and worlds have: nothing reads it."""
+
     def setUp(self):
         self.pack, self.state = make_world()
         place(self.state, user="can_tin", vy="can_tin", khanh="thu_vien", han="thu_vien", tuan="phong_ktx_a")
+        self.edge = self.state["relationships"]["edges"]["vy"]["user"]
 
-    def test_two_friends_alone_in_a_public_place_keep_their_pronouns(self):
-        tier, me, you = vy_pair(self.pack, self.state)
-        self.assertNotEqual(tier, "public_formal")
-        self.assertEqual((me, you), ("tao", "mày"))
+    def test_the_pair_holds_in_a_crowd_in_a_text_and_in_anger(self):
+        scenes = {
+            "alone in a public place": ({}, "in_person"),
+            "a friend in earshot": ({"khanh": "can_tin"}, "in_person"),
+            "texting from a crowd": ({"khanh": "can_tin", "han": "can_tin"}, "dm_text"),
+        }
+        for angry in (False, True):
+            for name, (others, channel) in scenes.items():
+                with self.subTest(scene=name, angry=angry):
+                    place(self.state, khanh="thu_vien", han="thu_vien")
+                    place(self.state, **others)
+                    if angry:
+                        self.edge["overrides"]["tense"] = {"self": "tôi", "call": "ông"}
+                        self.state["entities"]["vy"]["mood"] = "angry"
+                        self.state.update(scene_vibe="conflict", tension=5)
+                    self.assertEqual(vy_pair(self.pack, self.state, channel), ("default", "tao", "mày"))
 
-    def test_a_third_person_in_earshot_switches_to_public_pronouns(self):
-        place(self.state, khanh="can_tin")
-        self.assertEqual(vy_pair(self.pack, self.state), ("public_formal", "mình", "bạn"))
+    def test_a_hidden_closeness_shows_only_when_nobody_else_hears(self):
+        self.edge["overrides"] = {"private": {"self": "em", "call": "anh"}}
+        self.assertEqual(vy_pair(self.pack, self.state, "dm_text"), ("private", "em", "anh"))
+        self.assertEqual(vy_pair(self.pack, self.state), ("default", "tao", "mày"), "the canteen is a public place")
+        place(self.state, user="ho_sen", vy="ho_sen")
+        self.assertEqual(vy_pair(self.pack, self.state), ("private", "em", "anh"))
+        place(self.state, khanh="ho_sen")
+        self.assertEqual(vy_pair(self.pack, self.state), ("default", "tao", "mày"))
+        self.state["interaction_frame"] = {"state_id": "private_whisper", "participants": ["user", "vy"], "location_id": "ho_sen"}
+        self.assertEqual(vy_pair(self.pack, self.state), ("private", "em", "anh"))
 
-    def test_texting_is_never_public_even_from_a_crowd(self):
-        place(self.state, khanh="can_tin", han="can_tin")
-        tier, me, you = vy_pair(self.pack, self.state, channel="dm_text")
-        self.assertEqual((me, you), ("tao", "mày"))
-        self.assertNotEqual(tier, "public_formal")
+    def test_a_half_written_secret_pair_keeps_the_usual_other_half(self):
+        self.edge["overrides"] = {"private": {"self": "em", "call": ""}}
+        self.assertEqual(vy_pair(self.pack, self.state, "dm_text"), ("private", "em", "mày"))
 
-    def test_a_private_whisper_frame_hides_the_others(self):
-        place(self.state, khanh="can_tin")
-        self.state["interaction_frame"] = {"state_id": "private_whisper", "participants": ["user", "vy"], "location_id": "can_tin"}
-        self.assertEqual(vy_pair(self.pack, self.state)[1:], ("tao", "mày"))
+    def test_a_generated_pair_for_two_is_not_a_secret(self):
+        self.edge.update(source="llm", overrides={"private": {"self": "em", "call": "anh"}})
+        self.assertEqual(vy_pair(self.pack, self.state, "dm_text"), ("default", "tao", "mày"))
+
+    def test_an_undeclared_pair_follows_age_not_the_place(self):
+        self.state["relationships"]["edges"]["vy"].pop("khanh", None)
+        self.pack["relationships"]["edges"].get("vy", {}).pop("khanh", None)
+        self.pack["characters"]["vy"]["meta"]["age"] = 20
+        for age, pair in ((21, None), (27, ("em", "chị"))):
+            self.pack["characters"]["khanh"]["meta"]["age"] = age
+            seen = set()
+            for spot in ("thu_vien", "ho_sen"):
+                place(self.state, vy=spot, khanh=spot)
+                pr = rpformat.resolve_pronouns(self.pack, self.state, "vy", ["khanh"], focus_id="khanh")["pairs"][0]
+                seen.add((pr["self"], pr["call"]))
+            self.assertEqual(len(seen), 1, seen)
+            if pair:
+                self.assertEqual(seen, {pair})
+            else:
+                self.assertNotIn(("em", "chị"), seen)
 
 
 class ArrivingNpcCanAnswer(unittest.TestCase):

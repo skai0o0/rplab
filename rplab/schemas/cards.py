@@ -193,9 +193,7 @@ def upgrade_char_v1_to_v2(c):
             "tone": tone,
             "pronoun_defaults": {
                 "close_peer": mac_dinh,
-                "acquaintance": dict(mac_dinh),
                 "elder_formal": dict(DEFAULT_PRONOUN_DEFAULTS["elder_formal"]),
-                "angry": {"self": "tôi", "call": mac_dinh["call"]},
             },
             "modes": {
                 "in_person": {

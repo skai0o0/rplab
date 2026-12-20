@@ -245,9 +245,7 @@ def upgrade_world_v1_to_v2(obj, search_dirs=()):
                 "tag": tag[:80],
                 "level": lvl,
                 "default": {**pair, "ref_3rd": tid},
-                "overrides": {
-                    "tense": {"self": "tôi", "call": pair["call"]},
-                },
+                "overrides": {},
             }
 
     pc = obj.get("nguoi_choi") or {}
@@ -866,14 +864,6 @@ def build_single_world_pack(
     u_pair = dict(rec[0]) if rec else {"self": "tui", "call": "bà" if c_gender == "nu" else "ông"}
     u_pair["ref_3rd"] = cname.split()[-1]
 
-    c_ov = {}
-    if pd.get("acquaintance"):
-        acq = pd["acquaintance"]
-        c_ov["public_formal"] = {"self": acq.get("self", c_self), "call": adapt_call(acq.get("call", c_call_raw), ug, user_name)}
-    if pd.get("angry"):
-        ang = pd["angry"]
-        c_ov["tense"] = {"self": ang.get("self", "tôi"), "call": adapt_call(ang.get("call", c_call_raw), ug, user_name)}
-
     scen_filled = fill_placeholders(scenario_txt, user_name=user_name, char_name=cname).strip()
     world_dict = {
         "format": "world-v2",
@@ -947,7 +937,7 @@ def build_single_world_pack(
                         "tag": "bạn trò chuyện 1-1",
                         "level": 65,
                         "default": {"self": c_self, "call": c_call, "ref_3rd": user_name},
-                        "overrides": c_ov,
+                        "overrides": {},
                     }
                 },
                 "user": {

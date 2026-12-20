@@ -26,9 +26,7 @@
     "tone": "Câu ngắn, nhịp chậm, trả lời cụt; khi vui thì nói nhanh hơn và cười khẽ.",
     "pronoun_defaults": {
       "close_peer": { "self": "tui", "call": "ông/bà" },
-      "acquaintance": { "self": "mình", "call": "bạn" },
-      "elder_formal": { "self": "em", "call": "anh/chị" },
-      "angry": { "self": "tôi", "call": "anh/chị" }
+      "elder_formal": { "self": "em", "call": "anh/chị" }
     },
     "modes": {
       "in_person": {

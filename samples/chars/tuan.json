@@ -23,9 +23,7 @@
     "tone": "Uể oải, hay than 'trời ơi', nói lắp khi đang chột dạ hoặc nói dối.",
     "pronoun_defaults": {
       "close_peer": { "self": "tao", "call": "mày" },
-      "acquaintance": { "self": "tui", "call": "ông/bà" },
-      "elder_formal": { "self": "em", "call": "thầy/cô/anh/chị" },
-      "angry": { "self": "tôi", "call": "ông/bà" }
+      "elder_formal": { "self": "em", "call": "thầy/cô/anh/chị" }
     },
     "modes": {
       "in_person": {

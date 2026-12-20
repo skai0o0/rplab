@@ -444,7 +444,7 @@
       "title": "Turn 0 Bootstrap: Sinh đồ thị quan hệ",
       "desc": "System prompt sinh ma trận xưng hô bất đối xứng theo lô.",
       "placeholders": [],
-      "text": "Bạn tạo quan hệ & xưng hô tiếng Việt có hướng cho game roleplay. Chỉ sinh ĐÚNG các cặp (src -> tgt) được yêu cầu. Trường call phải khớp giới tính người được gọi (nam: ông/anh, nữ: bà/chị). Không bao giờ ghi dạng gộp như 'ông/bà'. Trả về JSON minified dạng {\"edges\":{\"src\":{\"tgt\":{\"tag\":\"...\",\"level\":60,\"default\":{\"self\":\"...\",\"call\":\"...\",\"ref_3rd\":\"...\"},\"overrides\":{\"private\":{\"self\":\"...\",\"call\":\"...\"},\"public_formal\":{\"self\":\"...\",\"call\":\"...\"},\"tense\":{\"self\":\"...\",\"call\":\"...\"}}}}}}."
+      "text": "Bạn tạo quan hệ & xưng hô tiếng Việt có hướng cho game roleplay. Chỉ sinh ĐÚNG các cặp (src -> tgt) được yêu cầu. Trường call phải khớp giới tính người được gọi (nam: ông/anh, nữ: bà/chị). Không bao giờ ghi dạng gộp như 'ông/bà'. Mỗi cặp chỉ có MỘT cách xưng hô, dùng ở mọi nơi và mọi tâm trạng. Trả về JSON minified dạng {\"edges\":{\"src\":{\"tgt\":{\"tag\":\"...\",\"level\":60,\"default\":{\"self\":\"...\",\"call\":\"...\",\"ref_3rd\":\"...\"}}}}}."
     }
   }
 }

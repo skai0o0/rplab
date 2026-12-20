@@ -7,7 +7,7 @@ import { AvatarPicker } from './AvatarPicker';
 import { IconAlert, IconChevron, IconDownload, IconPlay, IconPlus, IconSpark, IconTrash, IconUpload } from '../components/Icons';
 import type { Pack } from '../types';
 import { hueOf, initials } from '../world';
-import { Area, Check, ListField, Select, Text } from './fields';
+import { Area, Check, ListField, Select, Text, WhenAlone } from './fields';
 import {
   addChar, blankCast, charName, deleteChar, deleteLocation, issues, normalize, renameChar, renameLocation,
   slug, TENSION, uniq, type World,
@@ -330,7 +330,6 @@ function CharDetail({ w, edit, i, onBack }: { w: World; edit: Edit; i: number; o
   );
 }
 
-const OVERRIDES: [string, string][] = [['private', 'Riêng tư'], ['public_formal', 'Nơi đông người'], ['tense', 'Lúc căng thẳng']];
 
 function Relations({ w, edit, options }: { w: World; edit: Edit; options: Record<string, unknown> }) {
   const ids: string[] = w.cast.map((c: any) => c.char_id);
@@ -381,23 +380,7 @@ function Relations({ w, edit, options }: { w: World; edit: Edit; options: Record
               <Text label="Xưng" value={e?.default?.self || ''} onChange={v => setEdge(t, x => { x.default = { ...x.default, self: v, ref_3rd: charName(w, t) }; })} />
               <Text label="Gọi" value={e?.default?.call || ''} onChange={v => setEdge(t, x => { x.default = { ...x.default, call: v, ref_3rd: charName(w, t) }; })} />
             </div>
-            <details className="ed-more">
-              <summary>Xưng hô theo hoàn cảnh</summary>
-              {OVERRIDES.map(([k, label]) => (
-                <div key={k} className="ed-grid">
-                  <Text label={`${label}: xưng`} value={e?.overrides?.[k]?.self || ''} onChange={v => setEdge(t, x => {
-                    const o = { ...(x.overrides?.[k] || {}), self: v };
-                    x.overrides = { ...(x.overrides || {}) };
-                    if (o.self || o.call) x.overrides[k] = o; else delete x.overrides[k];
-                  })} />
-                  <Text label={`${label}: gọi`} value={e?.overrides?.[k]?.call || ''} onChange={v => setEdge(t, x => {
-                    const o = { ...(x.overrides?.[k] || {}), call: v };
-                    x.overrides = { ...(x.overrides || {}) };
-                    if (o.self || o.call) x.overrides[k] = o; else delete x.overrides[k];
-                  })} />
-                </div>
-              ))}
-            </details>
+            <WhenAlone edge={e} onChange={fn => setEdge(t, fn)} />
           </Card>
         );
       })}

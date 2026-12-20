@@ -113,9 +113,7 @@ def _char_schema_hint() -> str:
             "tone": "Mô tả nhịp câu, không dùng từ phát âm/ngữ điệu",
             "pronoun_defaults": {
                 "close_peer": {"self": "tui", "call": "ông/bà"},
-                "acquaintance": {"self": "mình", "call": "bạn"},
                 "elder_formal": {"self": "em", "call": "anh/chị"},
-                "angry": {"self": "tôi", "call": "ông/bà"},
             },
             "modes": {
                 "in_person": {"style": "...", "tics": ["Câu 1", "Câu 2"], "samples": ["\"Câu 1\"", "\"Câu 2\"", "\"Câu 3\""]},
@@ -155,9 +153,7 @@ def _world_schema_hint() -> str:
                     "tone": "Nhịp câu ngắn gọn, tự nhiên",
                     "pronoun_defaults": {
                         "close_peer": {"self": "tui", "call": "ông/bà"},
-                        "acquaintance": {"self": "mình", "call": "bạn"},
                         "elder_formal": {"self": "em", "call": "anh/chị"},
-                        "angry": {"self": "tôi", "call": "ông/bà"},
                     },
                     "modes": {
                         "in_person": {"style": "Văn nói trực tiếp.", "tics": ["Câu cửa miệng"], "samples": ["\"Câu 1\"", "\"Câu 2\"", "\"Câu 3\""]},
@@ -260,7 +256,8 @@ def _coerce_char_draft(raw: Any, fallback_id: str = "") -> dict[str, Any]:
     voice["tone"] = str(voice.get("tone") or "").strip()
     raw_pd = voice.get("pronoun_defaults") if isinstance(voice.get("pronoun_defaults"), dict) else {}
     pd = copy.deepcopy(DEFAULT_PRONOUN_DEFAULTS)
-    for k, v in raw_pd.items():
+    for k in pd:
+        v = raw_pd.get(k)
         if isinstance(v, dict):
             pd[k] = {"self": str(v.get("self") or "tui"), "call": str(v.get("call") or "ông/bà")}
     voice["pronoun_defaults"] = pd

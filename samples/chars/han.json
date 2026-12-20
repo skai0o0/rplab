@@ -23,9 +23,7 @@
     "tone": "Ngắn gọn, rõ từng chữ, hay nói số liệu và hạn chót; ít đùa.",
     "pronoun_defaults": {
       "close_peer": { "self": "tui", "call": "ông/bà" },
-      "acquaintance": { "self": "mình", "call": "bạn" },
-      "elder_formal": { "self": "em", "call": "thầy/cô/anh/chị" },
-      "angry": { "self": "tôi", "call": "bạn/ông/bà" }
+      "elder_formal": { "self": "em", "call": "thầy/cô/anh/chị" }
     },
     "modes": {
       "in_person": {

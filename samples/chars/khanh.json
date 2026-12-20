@@ -25,9 +25,7 @@
     "tone": "Nhịp nói thong thả, hơi lười biếng nhưng câu chữ có duyên; hay gọi trêu 'cưng' lúc chỉ có hai chị em thân thiết, còn bình thường xưng chị - em.",
     "pronoun_defaults": {
       "close_peer": { "self": "chị", "call": "em" },
-      "acquaintance": { "self": "chị", "call": "em" },
-      "elder_formal": { "self": "em", "call": "thầy/cô" },
-      "angry": { "self": "tôi", "call": "cậu" }
+      "elder_formal": { "self": "em", "call": "thầy/cô" }
     },
     "modes": {
       "in_person": {

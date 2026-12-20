@@ -96,4 +96,4 @@ Không viết lại luật chung của hệ thống ("không viết hộ ngườ
 - **`opening.narration` nhồi đạo cụ, việc vặt** khiến model bám vào đó nhiều lượt. Chỉ cần 2–3 câu: thời gian, nơi chốn, không khí, ai đang có mặt. Giờ trong `clock.start` phải khớp với lời dẫn.
 - **Xưng hô ghi cứng trong `voice.tone`.** Xưng hô thuộc về `relationships.edges` và `voice.pronoun_defaults`.
 - **Quan hệ (`tag`) viết như kịch bản cảnh nóng.** `tag` hiện ra ở mọi lượt có hai người, nên chỉ viết họ là gì của nhau và thái độ chung. Chi tiết thân mật để vào module bật theo từ khóa.
-- **Một phòng gắn cả `public` và `private_possible`:** `public` thắng, nên xưng hô riêng tư không bao giờ bật.
+- **Một phòng gắn cả `public` và `private_possible`:** `public` thắng, nên cặp xưng hô "khi chỉ có hai người" không bao giờ bật.

@@ -25,7 +25,7 @@ Lưu dạng từ điển phẳng, mỗi khóa là `id` của một địa điể
 |---|---|
 | `name`, `desc` | Tên và mô tả ngắn (tối đa 400 ký tự) |
 | `parent` | `id` của địa điểm cha. **Cả cây có đúng 1 gốc** với `parent: null`, ví dụ cả khu phố hay cả trường. Hai gốc tách rời thì engine không tính được đường đi giữa chúng. |
-| `tags` | `public` (đông người, dùng xưng hô trang trọng), `private_possible` (phòng riêng, khi chỉ có người chơi và 1 NPC thì dùng xưng hô riêng tư), `indoor`, `outdoor`. **Không** gắn `public` cùng `private_possible`. |
+| `tags` | `public` (nơi đông người), `private_possible` (phòng riêng), `indoor`, `outdoor`. **Không** gắn `public` cùng `private_possible`. |
 | `travel_min` | Số phút đi từ nơi này lên nơi cha, thường 1–15 |
 | `lore_ids` | `id` các mục world `lore` bật khi đứng ở đây. Địa điểm con kế thừa của địa điểm cha. |
 | `adjacent` | Nơi thông cửa hoặc sát vách: `[{"to", "travel_min", "barrier"}]` |
@@ -76,7 +76,7 @@ Lore cần điều kiện tinh hơn (chỉ khi nhân vật có mặt, chỉ khi 
 - `edges[A][B]`: cách A nhìn và xưng hô với B. Quan hệ **có hướng**: `edges[A][B]` độc lập với `edges[B][A]`. Người chơi dùng khóa `"user"`.
   - `tag`: họ là gì của nhau và thái độ chung, một câu ngắn. Hiện ra ở mọi lượt hai người có mặt, nên đừng nhồi chi tiết cảnh nóng hay kịch bản vào đây. `level`: mức thân thiết, 0–100.
   - `default`: `{self, call, ref_3rd}`, trong đó `ref_3rd` là cách A gọi B khi B vắng mặt. Luôn điền trường này.
-  - `overrides`: `private`, `public_formal`, `tense`. Thứ tự ưu tiên: `tense` (khi căng thẳng hoặc giận) > `public_formal` (khi ở nơi `public`) > `private` > `default`.
+  - `default` là cặp dùng ở mọi nơi, mọi tâm trạng: ngoài đời hai người chỉ có một cách xưng hô với nhau. `overrides.private` (`{self, call}`, tùy chọn) chỉ dành cho hai người giấu chuyện thân thiết: engine dùng nó khi không ai khác nghe thấy (nhắn riêng, hoặc ở riêng tại nơi không gắn `public`). Không còn mức nào khác.
 
 ## `initial_facts`
 Sự việc đã có trước lượt 1: lịch hẹn, hạn chót, tin đồn.
