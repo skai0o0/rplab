@@ -18,11 +18,11 @@ Ghi chú nội bộ, viết sau khi deploy `cc6f96d`. **Cập nhật 20/12/2026:
 | 4 | Chat 1-1 không lấy lại lượt sau khi mất kết nối | Báo lỗi hoặc đứng im, dù máy chủ có thể đã lưu câu trả lời | Đọc code | **Đã sửa** |
 | 5 | Logic hỏng thì lượt vẫn chạy nhưng thiếu dữ liệu, không báo | Nhân vật bỏ qua việc vừa nhờ, kịch bản không chạy | Đọc code | Vừa |
 | 6 | Chờ lâu, nhất là khi nhiều người đáp | Mỗi người đáp là một lần chờ Writer | Đo một phần | Lớn |
-| 7 | Chơi dài thì chuyện cũ mờ dần | Nhân vật quên chi tiết cũ, trả lời lạc đề | Đo | **Đã sửa trong code, chưa deploy** (20/12) |
+| 7 | Chơi dài thì chuyện cũ mờ dần | Nhân vật quên chi tiết cũ, trả lời lạc đề | Đo | **Đã sửa** (deploy 21/12) |
 | 8 | Câu cửa miệng và phản ứng nền lặp lại | Văn đoán trước được, tụt cảm xúc | Đo | Câu cửa miệng: **đã sửa**; phản ứng nền: chưa |
-| 9 | Kịch bản nhiều bước chạy mù sau bước đầu | Bước sau mâu thuẫn với câu vừa viết, nhân vật bị dời chỗ dù văn giữ ở lại | Đo | **Đã sửa trong code, chưa deploy** (21/12) |
-| 10 | Nhân vật không chốt lập trường trước khi viết | Quá chiều người chơi, hoặc tự bẻ hướng mà engine không biết | Đo | **Đã sửa trong code, chưa deploy** (21/12) |
-| 11 | Đạo diễn chỉ đọc 4 tin cuối | Quên chuyện dở, lời hứa, căng thẳng từ trước | Đọc code | **Đã sửa trong code, chưa deploy** (21/12) |
+| 9 | Kịch bản nhiều bước chạy mù sau bước đầu | Bước sau mâu thuẫn với câu vừa viết, nhân vật bị dời chỗ dù văn giữ ở lại | Đo | **Đã sửa** (deploy 21/12) |
+| 10 | Nhân vật không chốt lập trường trước khi viết | Quá chiều người chơi, hoặc tự bẻ hướng mà engine không biết | Đo | **Đã sửa** (deploy 21/12) |
+| 11 | Đạo diễn chỉ đọc 4 tin cuối | Quên chuyện dở, lời hứa, căng thẳng từ trước | Đọc code | **Đã sửa** (deploy 21/12) |
 
 ## Nhóm A: lượt chơi bị đứt
 
@@ -136,6 +136,13 @@ Giờ `actor` của bước và của world event là `NpcId`, không bao giờ 
 Test: `tests/v4/test_script_followup.py`.
 
 ## Đã sửa trong bản vừa deploy
+Bản 7de93bf (21/12): mục 7, 9, 10 và 11.
+- Context của Writer theo dung lượng, có đoạn mở đầu truyện.
+- Kịch bản được kiểm lại sau mỗi bước.
+- Nhân vật chốt lập trường trước khi viết.
+- Đạo diễn đọc tới phần chưa tóm tắt, cộng tóm tắt những gì người chơi đã chứng kiến.
+
+Bản trước đó:
 - Trạng thái cơ thể đặt bằng God Mode trước đây không tới Writer (tay bó bột vẫn cầm bút viết, 2/2 lần). Giờ đã tới.
 - Thời gian vừa trôi qua và giờ hẹn giờ có trong prompt; lịch hẹn không còn bị gán nhầm cho người nghe được.
 
