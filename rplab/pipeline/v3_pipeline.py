@@ -14,9 +14,11 @@ from rplab.epistemic.embeddings import DEFAULT_EMBED_MODEL, HybridRetriever, Ope
 from rplab.epistemic import projection as epistemic
 from . import camera, decision_rounds, director as scene_director, memory_atoms, request_budget as rb, stage1_logic
 from . import pov as pov_lib
+from .compiler import match_keywords, topic_keywords
 from . import stage2_responder as responder
 from rplab.text import names
 from rplab.text import vi_lexicon as lex
+from rplab.text.clip import clip_sentences
 from rplab.schemas import llm_io
 from rplab.epistemic import ambient, causality, next_questions
 from rplab.world import commitments, laws
@@ -47,8 +49,28 @@ def _visible_entry(entry: dict, viewers: list[str] | tuple[str, ...]) -> bool:
     return "all" in known or bool(viewers and set(viewers).issubset(set(known)))
 
 
+def _was_at_opening(pack: dict, viewers: list[str] | tuple[str, ...]) -> bool:
+    """Whether the opening narration is the viewers' own memory: each of them stood where the story
+    began, and it tells no secret they do not know (two of its keywords: one can be a common word)."""
+    opening = pack.get("opening") if isinstance(pack.get("opening"), dict) else {}
+    place, text = opening.get("user_start_location"), opening.get("narration")
+    cast = {c.get("char_id"): c for c in pack.get("cast") or [] if isinstance(c, dict)}
+    for viewer in viewers or ():
+        if viewer == "user":
+            continue
+        if viewer not in cast or (cast[viewer].get("start_location") or place) != place:
+            return False
+        for cid, entry in cast.items():
+            for secret in entry.get("secrets") or []:
+                topic = topic_keywords(pack, secret.get("keywords"))
+                told = sum(match_keywords([k], text) is not None for k in topic)
+                if viewer not in (secret.get("known_by") or [cid]) and told >= max(1, min(2, len(topic))):
+                    return False
+    return bool(viewers)
+
+
 def scoped_pack(pack: dict, viewers: list[str] | tuple[str, ...]) -> dict:
-    """Return a copy of `pack` stripped of private goals, hidden lore, and unscoped opening."""
+    """Return a copy of `pack` stripped of private goals, hidden lore, and an opening the viewers did not see."""
     result = copy.deepcopy(pack)
     vset = set(viewers or ())
     for entry in result.get("cast") or []:
@@ -57,7 +79,8 @@ def scoped_pack(pack: dict, viewers: list[str] | tuple[str, ...]) -> dict:
     result["lore"] = [entry for entry in (result.get("lore") or []) if _visible_entry(entry, list(vset))]
     opening = result.get("opening")
     if isinstance(opening, dict):
-        opening["narration"] = ""
+        if not _was_at_opening(pack, viewers):
+            opening["narration"] = ""
     elif opening:
         result["opening"] = ""
     return result
@@ -200,6 +223,7 @@ def _clean_witness_log_text(text: object) -> str:
 
 
 MEMORY_CHARS = 320  # one recalled memory in the Writer prompt, cut at a sentence end
+MAX_MEMORIES = 3
 NOTABLE_MINUTES = 5  # shorter than this, the passing of time is not worth a line
 
 
@@ -326,24 +350,6 @@ def build_v3_context_sections(
         else:
             world_lines.append("- Hai bên đang ở khác địa điểm; không suy diễn cử chỉ hay vị trí vật lý mặt đối mặt.")
 
-    if speaker in chars and (toward == "user" or toward in chars) and toward != speaker and isinstance(pack.get("user"), dict) and pack["user"].get("name"):
-        try:
-            from rplab import schemas as rpformat
-
-            local_ch = (["user"] if (ch_type != "in_person" or user_loc == loc_id) else []) + [
-                c for c in rpformat.co_located_npcs(pack, state, loc_id) if c != speaker
-            ]
-            if toward not in local_ch:
-                local_ch.append(toward)
-            pr_focus = rpformat.resolve_pronouns(pack, state, speaker, local_ch, focus_id=toward)
-            fp = pr_focus.get("focus_pair")
-            if fp:
-                world_lines.append(
-                    f"- Xưng hô trọng tâm lượt này: Khi nói với {fp['target_name']}, {_name(pack, speaker)} xưng '{fp['self']}' – gọi '{fp['call']}'."
-                )
-        except Exception:
-            pass
-
     world_lines.append(
         "- Nhận thức thực tế: Phản ánh tự nhiên giờ giấc, không gian đang đứng và tiến độ việc đang làm."
     )
@@ -384,14 +390,19 @@ def build_v3_context_sections(
         all_items,
         viewers,
         session_id=session_id,
-        top_k=2,
+        top_k=MAX_MEMORIES,
         embedder=embedder,
         query_vec=query_vec,
         exclude_turn_ids=exclude_turn_ids,
         min_score=0.18,
         min_vector_score=0.45,
     )
-    beliefs = memory.resolve_beliefs_for_viewer(pack, state, viewers[0]) if len(viewers) == 1 else []
+    # What someone told her and she can still read in the conversation above is not told twice.
+    beliefs = [
+        b for b in (memory.resolve_beliefs_for_viewer(pack, state, viewers[0]) if len(viewers) == 1 else [])
+        if b.get("turn_id") not in (exclude_turn_ids or ())
+    ][:3]
+    believed = {memory.claim_text(pack, b) for b in beliefs}
     agenda_items = memory.active_agenda_for_viewers(state, viewers)
     now_clock = state.get("clock") if isinstance(state.get("clock"), dict) else None
     raw_lw = [
@@ -414,7 +425,7 @@ def build_v3_context_sections(
     drive = decision.get("_v3_appraisal")
     drive_text = str(drive.get("drive_text") or "") if isinstance(drive, dict) and drive.get("id") == speaker else ""
     mem_lines: list[str] = []
-    for m in recalled[:2]:
+    for m in recalled[:MAX_MEMORIES]:
         told = " ".join(str((m.get("summary") if m.get("tier") == "memory_atom" else "") or m.get("text") or "").split())
         if told and drive_text and told[:60] in drive_text:
             continue
@@ -426,19 +437,22 @@ def build_v3_context_sections(
         medium_part = f" · {medium}" if medium else ""
         if m.get("tier") == "memory_atom":
             kind_part = f" · {atom_lib.kind_label(m.get('kind')).split(',')[0]}" if m.get("kind") else ""
-            snippet = memory.with_names(pack, memory.clip_sentences(told, MEMORY_CHARS))
+            snippet = memory.with_names(pack, clip_sentences(told, MEMORY_CHARS))
             mem_lines.append(f"- [Ký ức{kind_part}{tid_part}{time_part}] {snippet}")
             continue
-        snippet = memory.with_names(pack, memory.clip_sentences(told, MEMORY_CHARS))
+        if m.get("tier") == "structured_claim":
+            if memory.claim_text(pack, told) not in believed:
+                mem_lines.append(f"- [{_name(pack, m.get('actor_id'))} từng nói{tid_part}{time_part}] {memory.claim_text(pack, told)}")
+            continue
+        snippet = memory.with_names(pack, clip_sentences(told, MEMORY_CHARS))
         mem_lines.append(f"- [Hồi ức{tid_part}{time_part}{sp_part}{medium_part}] {snippet}")
-    for b in beliefs[:3]:
-        age_str = scenes.format_relative_age(b.get("clock"), now_clock) if b.get("clock") else ""
-        hhmm = scenes.format_clock_hhmm(b.get("clock"))
-        time_tag = f"{hhmm}, {age_str}" if hhmm and age_str else (hhmm or age_str)
-        src_lbl = _name(pack, b["source_actor"])
-        meta_lbl = f"{src_lbl}; {time_tag}" if time_tag else src_lbl
-        told = memory.with_names(pack, f"{b['subject']} {b['predicate']}: {b['value']}")
-        mem_lines.append(f"- [niềm tin:{b['certainty']}] {told} ({meta_lbl})")
+    for b in beliefs:
+        tags = [f"{_name(pack, b['source_actor'])} từng nói", scenes.format_clock_hhmm(b.get("clock"))]
+        if b.get("clock"):
+            tags.append(scenes.format_relative_age(b["clock"], now_clock))
+        if b["certainty"] == "conflicted":
+            tags.append("nghe hai lời trái nhau, chưa chắc")
+        mem_lines.append(f"- [{' · '.join(t for t in tags if t)}] {memory.claim_text(pack, b)}")
     for ag in agenda_items[:2]:
         mem_lines.append(memory.plan_line(pack, ag, viewers[0], lambda c: _name(pack, c)))
     for ev in lw_logs:
@@ -545,6 +559,12 @@ def _resolve_reaction_toward(
             )
             if not passed_ball and not voc_to_me:
                 return "user"
+        if prev_sp == speaker:
+            # Going on from her own beat: still toward the person she was dealing with, if they are here.
+            heard = epistemic.last_heard(history, speaker)
+            prev_sp = heard.get("speaker") if heard else None
+            if prev_sp in chars and (entities.get(prev_sp) or {}).get("location_id") != sp_loc:
+                prev_sp = None
         if prev_sp in chars and prev_sp != speaker:
             return prev_sp
 
@@ -634,6 +654,7 @@ def _run_reaction_rounds(
     direct_fn: Callable[[dict, dict, list[dict]], dict] | None,
     decision_fn: llm_io.DecisionFn | None,
     toward: str | None = None,
+    answering: tuple[str, ...] = (),
 ) -> tuple[list[dict], dict, dict]:
     """Per-NPC reaction profiles answered by adaptive Decision rounds.
 
@@ -681,7 +702,7 @@ def _run_reaction_rounds(
         if reaction_profiles:
             s2_state["_appraisal_request"] = {
                 "text": appraisal.render_profiles_for_decision(reaction_profiles),
-                "questions": appraisal.build_appraisal_questions(reaction_profiles),
+                "questions": appraisal.build_appraisal_questions(reaction_profiles, answering=answering),
             }
         # Logic's questions about the next situation ride along in the same R2 call.
         nq = next_questions.validate(stage1.get("next_questions_raw"), stage2_viewers)
@@ -1012,9 +1033,14 @@ def route_v3_turn(
         ):
             last_events = None
         if ticked:
-            target_npcs = presence.co_located_npcs(pack, st, anchor)
+            # The world moved on first. Face to face, only whoever is still here can go on; a chat or a
+            # call keeps the people in it, wherever they are.
+            here = presence.co_located_npcs(pack, st, anchor)
             if frame.get("state_id") == "public_room":
-                frame = {**frame, "participants": ["user"] + target_npcs}
+                target_npcs = here
+                frame = {**frame, "participants": ["user"] + here}
+            elif frame.get("channel_type") == "in_person":
+                target_npcs = [c for c in target_npcs if c in here] or here
         stage1 = {
             "state": st,
             "events": last_events if (not explicit_cam and not ticked and last_events) else [
@@ -1083,6 +1109,9 @@ def route_v3_turn(
         # whoever happened to speak last in the chain (the writer got "reply to Nem" next to a stance
         # toward the previous speaker and had to guess who it was talking to).
         toward=((script_beat.get("targets") or [None])[0] if script_beat else None),
+        # A step that answers someone settles a position first, like someone the player spoke to.
+        answering=((script_beat["actor"],) if script_beat and script_beat.get("targets")
+                   and script_beat.get("action_type") in ("reply", "react") else ()),
     )
 
     decision_cost = round(
@@ -1117,6 +1146,9 @@ def route_v3_turn(
         source=source,
         momentum=[cid for cid, a in appraisals.items() if a.get("momentum")],
     )
+    if not effective_user_turn and source != "npc_chain" and reaction.get("speaker") and reaction.get("action") == "silent":
+        # The player pressed "Tiếp diễn": whoever is up moves the scene on, an empty message never does.
+        reaction = {**reaction, "action": "reply"}
     if queued_reason:
         reaction["reason"] = queued_reason
         if queued_reason == "autonomous_hook":
@@ -1327,7 +1359,10 @@ def commit_v3_npc_reply(
         )
     )
     non_thought_evs = [ev for ev in reply_events if ev.get("delivery_state") != "inner_thought"]
-    last_ev = non_thought_evs[-1] if non_thought_evs else reply_events[-1]
+    # What a texting character also says aloud to the people beside them, in another place, is not part
+    # of the player's conversation: it neither ends nor names the player's channel.
+    to_player = [ev for ev in non_thought_evs if ev.get("delivery_state") != "public_room" or "user" in (ev.get("witnesses") or [])]
+    last_ev = (to_player or non_thought_evs or reply_events)[-1]
     clean_content = responder.strip_npc_raw_channel_tags(text) or str(text).strip()
     chars_map = pack.get("characters") or {}
     user_loc = (st.get("entities") or {}).get("user", {}).get("location_id")
@@ -1451,10 +1486,22 @@ def commit_v3_npc_reply(
         decision["v3_meta"]["commitments"] = commitments.public_meta(st, {
             "changes": list(before.get("changes") or []) + owed_now, "dropped": before.get("dropped") or [],
         })
+    script_check: dict = {}
     if speaker in chars_map:
-        # The director's beat ends with somewhere to go: the actor (and who goes with them) moves now.
+        # The director's beat ends with somewhere to go: the actor (and who goes with them) moves now,
+        # unless the prose kept them here: the sensor saw them stay, or a scene in view is narrated with
+        # no motion in it (words alone neither show nor deny a walk, so the plan stands).
+        beat_now = decision.get("_script_beat") or {}
+        narrated = any(ch.isalpha() for ch in names.strip_quotes(text))
+        stayed = bool(beat_now.get("then_go")) and beat_now.get("actor") == speaker and (
+            speaker in ((post_location_sensor or {}).get("confirmed_stay") or ())
+            or (beat_now.get("via") in scene_director.FACE and narrated and not location_tracker.has_motion_signal(text))
+        ) and not any(m.get("actor_id") == speaker for m in applied_post_moves)
+        if stayed:
+            script_check["stayed"] = (f"{_name(pack, speaker)} không rời đi trong lời đã viết, "
+                                      f"nên ở lại thay vì đi {scene_director.place_name(st, beat_now['then_go'])}")
         applied_post_moves = list(applied_post_moves) + scene_director.exit_step(
-            pack, st, decision.get("_script_beat"), already_moved=applied_post_moves,
+            pack, st, decision.get("_script_beat"), already_moved=applied_post_moves, stayed=stayed,
         )
     if applied_post_moves:
         st["interaction_frame"] = continuity.get_active_frame(pack, st)
@@ -1513,6 +1560,12 @@ def commit_v3_npc_reply(
     }
     if scene_director.queue_of(st) or (st.get("script_queue") or {}).get("status") in scene_director.QUEUE_LIVE:
         # A director script sets the order itself: the next step plays, whatever chain_max says.
+        # First the steps left are checked against what this one really did.
+        script_check.update(scene_director.after_step(
+            pack, st, decision.get("_script_beat"), speaker=speaker, events=reply_events,
+            position=((((decision.get("v3_meta") or {}).get("appraisals") or {}).get(speaker) or {}).get("position")),
+            turn_id=turn_id, text=clean_content,
+        ))
         step = scene_director.next_step(st)
         handoff = {
             "next_speaker": step["actor"] if step else None,
@@ -1532,6 +1585,8 @@ def commit_v3_npc_reply(
     turn_result["handoff"] = handoff
     if isinstance(decision.get("v3_meta"), dict):
         decision["v3_meta"]["handoff"] = copy.deepcopy(handoff)
+        if script_check:
+            decision["v3_meta"]["script_check"] = script_check
         if applied_post_moves:
             decision["v3_meta"]["post_reply_moves"] = copy.deepcopy(applied_post_moves)
         if post_location_sensor is not None:

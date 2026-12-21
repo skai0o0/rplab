@@ -30,7 +30,8 @@ from rplab.domains.pronouns import (
     speaker_pronoun_context,
     user_name_of,
 )
-from rplab.epistemic import lorebook as lore4_engine, scenes
+from rplab.epistemic import appraisal, continuity, lorebook as lore4_engine, projection, scenes
+from rplab.text.names import strip_narration
 from rplab.world.state import normalize_state
 from rplab.storage import prompts
 from rplab import schemas as rpformat
@@ -148,16 +149,18 @@ def state_text(pack, state, *, identify=False):
     )
 
 
+_OPENING_TIME_RE = re.compile(r"(?i)\s*(?:trước|lúc)?\s*mở\s+đầu\s*$")
+
+
 def _is_init_bg_fact(pack, fact):
     if fact.get("status") == "secret":
         return False
     init_ids = {f.get("id") for f in ((pack or {}).get("initial_facts") or []) if isinstance(f, dict) and f.get("id")}
     fid = str(fact.get("id") or "")
-    ftime = str(fact.get("time") or "").strip().lower()
     return bool(
         (fid and fid in init_ids)
         or fid.startswith(("init_", "fact_init_"))
-        or ftime in ("trước mở đầu", "lúc mở đầu", "mở đầu")
+        or _OPENING_TIME_RE.match(str(fact.get("time") or ""))
     )
 
 
@@ -175,6 +178,12 @@ def _actor_name_tokens(pack):
     return tokens
 
 
+def topic_keywords(pack, keywords):
+    """A secret's keywords that name a topic: people's names come up in any conversation."""
+    people = _actor_name_tokens(pack)
+    return [k for k in keywords or [] if any(t not in people for t in re.findall(r"[^\W_]+", str(k).lower(), re.U))]
+
+
 _SECRET_STOPWORDS = frozenset({
     "khi", "nếu", "hoặc", "nhân", "vật", "trong", "cùng", "được", "nhau", "với",
     "còn", "chỉ", "người", "riêng", "nhắc", "hỏi", "nói", "làm", "không", "gian",
@@ -186,7 +195,6 @@ _SECRET_STOPWORDS = frozenset({
 def _filter_hard_memory(pack, state, speaker, scan_text, ch_participants, turn_count=0, vibe_key="lively"):
     co_ids = ["user"] + rpformat.co_located_npcs(pack, state)
     vis_ids = list(dict.fromkeys(co_ids + [p for p in (ch_participants or []) if p]))
-    actor_tokens = _actor_name_tokens(pack)
     out = []
     for fact in state.get("hard_memory") or []:
         status = fact.get("status", "active")
@@ -201,10 +209,7 @@ def _filter_hard_memory(pack, state, speaker, scan_text, ch_participants, turn_c
                 continue
         raw_kws = list(fact.get("keywords") or [])
         if status == "secret":
-            domain_kws = [
-                k for k in raw_kws
-                if any(t not in actor_tokens for t in re.findall(r"[^\W_]+", str(k).lower(), re.U))
-            ]
+            domain_kws = topic_keywords(pack, raw_kws)
             kw_hit = match_keywords(domain_kws, scan_text) if domain_kws else False
         else:
             kw_hit = match_keywords(raw_kws, scan_text)
@@ -355,17 +360,22 @@ def _build_char_profile(cid, pack, state, history, dec, chars, user, mode_key, s
     sample_lim = 2 if compact else 5
     sp_samples = [rpformat.fill_placeholders(s, user, cname) for s in (mode_obj.get("samples") or [])[:sample_lim] if str(s).strip()]
 
+    opened = scenes.since_opening(pack, state, cid)
+    then = f" lúc mở đầu ({opened}; chỗ đứng, việc đang làm có thể đã khác)" if opened else ""
     prof_lines = [
         f"- Nhân vật: {cname} ({c_v2['meta'].get('age', '?')} tuổi, {c_v2['meta'].get('gender', '')})",
-        f"- Vai trò trong thế giới: {rpformat.fill_placeholders(c_cast.get('role_in_world', ''), user, cname)}",
+        f"- Vai trò trong thế giới{then}: {rpformat.fill_placeholders(c_cast.get('role_in_world', ''), user, cname)}",
     ]
     if (c_cast.get("adaptation_note") or "").strip():
         prof_lines.append(f"- Thích nghi theo thế giới này: {rpformat.fill_placeholders(c_cast['adaptation_note'], user, cname)}")
     if (c_cast.get("goal") or "").strip():
-        goal_hdr = "- Việc nền lúc rảnh: " if compact else (
-            "- Việc nền / mối bận tâm lúc rảnh (chỉ nhắc tới khi câu chuyện đang xoay quanh chủ đề này; "
-            "phải lập tức gác lại khi có biến cố hoặc tương tác trực tiếp ngay trước mắt): "
-        )
+        if opened:
+            goal_hdr = f"- Việc bận tâm lúc mở đầu ({opened}, có thể đã xong; chỉ nhắc khi câu chuyện chạm tới): "
+        else:
+            goal_hdr = "- Việc nền lúc rảnh: " if compact else (
+                "- Việc nền / mối bận tâm lúc rảnh (chỉ nhắc tới khi câu chuyện đang xoay quanh chủ đề này; "
+                "phải lập tức gác lại khi có biến cố hoặc tương tác trực tiếp ngay trước mắt): "
+            )
         prof_lines.append(goal_hdr + rpformat.fill_placeholders(c_cast.get("goal", ""), user, cname))
     prof_lines.append(f"- Tính cách: {pers}")
     if c_v2["core"].get("character_sheet"):
@@ -374,7 +384,8 @@ def _build_char_profile(cid, pack, state, history, dec, chars, user, mode_key, s
         prof_lines.append(f"- Hồ sơ chi tiết nhân vật:\n{sanitize_z4_text(sheet)}")
     if c_v2["core"].get("values"):
         prof_lines.append(f"- Giá trị sống: {rpformat.fill_placeholders(c_v2['core']['values'], user, cname)}")
-    prof_lines.append(f"- Tâm trạng hiện tại: {MOODS.get(sp_ent.get('mood', 'normal'), 'Bình thường')}")
+    if sp_ent.get("mood", "normal") != "normal":
+        prof_lines.append(f"- Tâm trạng hiện tại: {MOODS.get(sp_ent['mood'], 'Bình thường')}")
     tone_txt = rpformat.fill_placeholders(voice.get("tone", ""), user, cname)
     tone_txt = _without_pronoun_rules(tone_txt)
     prof_lines.append(f"- Giọng & Phương ngữ ({voice.get('dialect', '')}): {tone_txt}")
@@ -413,20 +424,42 @@ def _build_char_profile(cid, pack, state, history, dec, chars, user, mode_key, s
     return cname, prof_lines
 
 
-V3_WINDOW_MIN = 6
-V3_WINDOW_MAX = 14
+WINDOW_MAX_CHARS = 16_000  # the verbatim conversation grows to this (about 5K tokens)…
+WINDOW_KEEP_CHARS = 8_000  # …then starts later, so that about this much stays
+# What no summary covers yet, with room for the turns a summary runs behind.
+WINDOW_MIN_MESSAGES = scenes.UNSUMMARIZED_MAX + 8
 
 
-def v3_window_start(n: int) -> int:
-    """Dau cua so hoi thoai nguyen van (V3/V4), kieu rang cua: giu 6..13 tin gan nhat.
+def v3_window_start(history):
+    """Where the verbatim conversation starts: a sawtooth over its size.
 
-    Cua so truot [-10:] lam dau Zone 3 doi o MOI luot, nen nha cung cap khong cache duoc gi sau Zone 1.
-    Rang cua chi day diem dau moi 8 tin; giua hai lan day, prompt chi noi them o cuoi -> prefix cu duoc cache.
+    A window that slides with every message changes the prompt right after Zone 1 each turn, and nothing
+    behind that point is ever cached. This one only moves when the conversation has outgrown it, then
+    jumps; in between the prompt only grows at its end. It depends on the messages alone. Very long
+    messages can take twice the size, no more: the prompt must fit a 32K-token model.
     """
-    step = V3_WINDOW_MAX - V3_WINDOW_MIN
-    if n <= V3_WINDOW_MAX:
-        return 0
-    return ((n - V3_WINDOW_MIN) // step) * step
+    sizes = [len(str(m.get("content") or "")) for m in history]
+    start = size = 0
+    for i, n in enumerate(sizes):
+        size += n
+        if size > WINDOW_MAX_CHARS:
+            while size > WINDOW_KEEP_CHARS and (i + 1 - start > WINDOW_MIN_MESSAGES or size > 2 * WINDOW_MAX_CHARS):
+                size -= sizes[start]
+                start += 1
+    return start
+
+
+OLD_STORY_CHARS = 4_000  # all summaries together
+
+
+def _old_story(state, before):
+    """Zone 2: what she witnessed before the verbatim conversation starts (turn ``before``), oldest first.
+
+    Over the budget, the middle fades before the beginning and the newest scenes do.
+    """
+    heads = ("[ĐẠI CƯƠNG CỐT TRUYỆN ĐÃ CHỨNG KIẾN]", "[TÓM TẮT CÁC CẢNH ĐÃ CHỨNG KIẾN]")
+    parts = scenes.old_story(state, before, budget=OLD_STORY_CHARS)
+    return [head + "\n" + "\n".join(f"- {text}" for text in rows) for head, rows in zip(heads, parts) if rows]
 
 
 _REACTION_TEXT = {1: "rất không hài lòng", 2: "không hài lòng", 3: "bình thường", 4: "hài lòng", 5: "rất hài lòng"}
@@ -502,6 +535,14 @@ _FILLER = set(
 )
 
 
+def _phones_out(history, look=6):
+    """Whether someone texted in the last messages or the newest one speaks of it."""
+    recent = list(history or [])[-look:]
+    return any(m.get("channel_type") in ("dm_text", "group_text") for m in recent) or bool(
+        recent and continuity.DM_CUE_RE.search(str(recent[-1].get("content") or ""))
+    )
+
+
 def _first_clause(text, max_words):
     words = re.split(r"[,.;:!?…\n]", text.strip(), maxsplit=1)[0].split()
     return " ".join(words[:max_words]).strip(" *\"“”")
@@ -510,7 +551,7 @@ def _first_clause(text, max_words):
 def _said_lines(text, limit):
     """The spoken sentences of a message (3+ words), short."""
     out = []
-    for quote in re.findall(r"[\"“]([^\"”]+)[\"”]", text):
+    for quote in re.findall(r"[\"“]([^\"”]+)[\"”]", strip_narration(text)):
         for sent in re.split(r"(?<=[.!?…])\s+", quote.strip()):
             words = sent.split()
             if len(words) >= 3:
@@ -532,7 +573,7 @@ def _repetition_guard(history, speaker, speaker_name, look=4, names=(), prev_nam
     own = [str(m.get("content") or "") for m in history if m.get("speaker") == speaker and m.get("content")][-look:]
     openers, seen = [], set()
     for text in own if len(own) >= 2 else []:
-        for part in re.findall(r"\*([^*]+)\*", text)[:1] + re.findall(r"[\"“]([^\"”]+)[\"”]", text)[:1]:
+        for part in re.findall(r"\*([^*]+)\*", text)[:1] + re.findall(r"[\"“]([^\"”]+)[\"”]", strip_narration(text))[:1]:
             o = _first_clause(part, 6)
             if o and o.lower() not in seen:
                 seen.add(o.lower())
@@ -583,6 +624,64 @@ def _scene_header(locs, scene):
     """Where and when the messages below it happened: the speaker's history skips what she did not witness."""
     place = str((locs.get(scene["location_id"]) or {}).get("name") or scene["location_id"])
     return "[Cảnh: " + " · ".join(x for x in (place, scenes.format_clock_hhmm(scene.get("clock"))) if x) + "]"
+
+
+CHAIN_REACH = 3  # this many messages later, the player's line is history, not what the beat answers
+
+
+def _message_to_answer(pack, history, sp, user, offscreen):
+    """What this beat follows from, as the end of the prompt. Returns (parts, flow key, closing line key).
+
+    Usually the newest message. A beat in a chain also gets the player's line that started it, while it is
+    still near. When the newest message is the speaker's own ("Tiếp diễn"), she goes on from it instead of
+    answering herself; if the player's words still wait for an answer, they come last. Something she only
+    saw happen is told as a sight: none of it was said to her.
+    """
+    cut = next((len(history) - i for i, m in enumerate(reversed(history)) if not m.get("glimpse")), 0)
+    said, sights = [m for m in history[:cut] if not m.get("glimpse")], history[cut:]
+    me = name_of(pack, sp)
+
+    def line(m):
+        return f"{user if m['speaker'] == 'user' else name_of(pack, m['speaker'])}: {m.get('content', '')}"
+
+    parts, flow, cue = [], "writer.flow_continue", "writer.final_cue"
+    last = said[-1] if said else None
+    player = next((m for m in reversed(said[-1 - CHAIN_REACH:]) if m["speaker"] == "user"), None)
+    if last is None:
+        pass
+    elif last is player:
+        flow = "writer.flow_reply"
+        parts.append(
+            f"Bối cảnh vừa dẫn tại hiện trường cần diễn tiếp:\n{last.get('content', '')}" if offscreen
+            else f"Tin vừa rồi cần đáp lại:\n{line(last)}"
+        )
+    elif last["speaker"] == sp and sp in (pack.get("characters") or {}):
+        waiting = projection.unanswered_line(said)
+        if waiting:
+            flow = "writer.flow_reply"
+            parts += [
+                f"{me} vừa làm (đã diễn ra, không viết lại):\n{line(last)}",
+                f"{user} vẫn đang chờ {me} đáp lại:\n{line(waiting)}",
+            ]
+        else:
+            if player:
+                parts.append(f"Tin gần nhất của {user} ({me} đã đáp rồi):\n{line(player)}")
+            parts.append(f"Tin vừa rồi của chính {me} (đã diễn ra, không viết lại):\n{line(last)}")
+            if not sights:
+                flow, cue = "writer.flow_self_continue", "writer.final_cue_continue"
+    else:
+        if player:
+            parts.append(
+                ("Bối cảnh/tình huống vừa được dẫn trước đó:" if offscreen else f"Tình huống gốc do {user} vừa khởi xướng:")
+                + f"\n{line(player)}"
+            )
+        parts.append(
+            (f"Phản ứng vừa rồi của {name_of(pack, last['speaker'])} ngay trước lượt của bạn:" if player else "Tin vừa rồi cần đáp lại:")
+            + f"\n{line(last)}"
+        )
+    if sights:
+        parts.append(f"Ngay lúc này {me} thấy (không nghe được lời nào):\n" + "\n".join(line(m) for m in sights))
+    return parts, flow, cue
 
 
 def compile_context_4zones(pack, state, history, dec, v3_pack=None, lore4=None):
@@ -661,29 +760,19 @@ def compile_context_4zones(pack, state, history, dec, v3_pack=None, lore4=None):
     upto = int(state.get("summarized_upto", 0))
     # V3 history is already witness-filtered, so a global scene cursor cannot index it.
     if isinstance(v3_pack, dict):
-        win_start = v3_window_start(len(history))
+        win_start = v3_window_start(history)
         working = history[win_start:]
     else:
         working = history[upto:]
         win_start = upto
     z2_parts = []
+    opening_nar = (pack.get("opening") or {}).get("narration", "")
     if isinstance(v3_pack, dict):
-        arcs = [a for a in (state.get("arc_summaries") or []) if isinstance(a, dict) and (a.get("summary") or "").strip()]
-        if arcs:
-            z2_parts.append(
-                "[ĐẠI CƯƠNG CỐT TRUYỆN ĐÃ CHỨNG KIẾN]\n"
-                + "\n".join(f"- {a['summary'].strip()}" for a in arcs)
-            )
-        capsules = [c for c in (state.get("scene_capsules") or []) if isinstance(c, dict) and (c.get("summary") or "").strip()][-4:]
-        if capsules:
-            cap_lines = []
-            for idx_c, cap in enumerate(capsules, 1):
-                t_span = f"Lượt #{cap.get('start_turn')}–#{cap.get('end_turn')}" if cap.get("start_turn") else ""
-                c_span = f"{cap.get('time_start') or '?'}–{cap.get('time_end') or '?'}" if (cap.get("time_start") or cap.get("time_end")) else ""
-                loc_nm = cap.get("location_name") or ""
-                hdr = " · ".join(x for x in (f"Cảnh {idx_c}", t_span, c_span, loc_nm) if x)
-                cap_lines.append(f"- [{hdr}] {cap['summary'].strip()}")
-            z2_parts.append("[TÓM TẮT CÁC CẢNH ĐÃ CHỨNG KIẾN]\n" + "\n".join(cap_lines))
+        if opening_nar:
+            # Always first and never changing: it is how the story began for whoever was there.
+            opened = scenes.format_clock_hhmm(scenes.opening_clock(pack))
+            z2_parts.append(f"[MỞ ĐẦU CÂU CHUYỆN{f' · {opened}' if opened else ''}]\n{opening_nar}")
+        z2_parts += _old_story(state, working[0].get("turn_id") if working else None)
     else:
         if (state.get("story_arc") or "").strip():
             z2_parts.append(f"[ĐẠI CƯƠNG CỐT TRUYỆN XA]\n{state['story_arc'].strip()}")
@@ -692,8 +781,7 @@ def compile_context_4zones(pack, state, history, dec, v3_pack=None, lore4=None):
             z2_parts.append(f"[TÓM TẮT CÁC CẢNH GẦN ĐÂY]\n{sc_txt}")
 
     z3_lines = []
-    opening_nar = (pack.get("opening") or {}).get("narration", "")
-    if win_start == 0 and opening_nar and not (isinstance(v3_pack, dict) and upto):
+    if win_start == 0 and opening_nar and not v4:
         z3_lines.append(f"[MỞ ĐẦU]\n{opening_nar}")
     prev_scene = None
     for idx, m in enumerate(working):
@@ -902,7 +990,8 @@ def compile_context_4zones(pack, state, history, dec, v3_pack=None, lore4=None):
                     holders = [name_of(pack, k) for k in (f.get("known_by") or []) if k in chars]
                     if holders:
                         kb_hint = f" · chỉ {', '.join(holders)} biết"
-                tag = f"[BÍ MẬT CHƯA LỘ{kb_hint}" + (f" — chỉ lộ khi: {f.get('reveal_when')}" if f.get("reveal_when") else "") + "]"
+                old = " · có từ lúc mở đầu" if _OPENING_TIME_RE.match(str(f.get("time") or "")) and scenes.since_opening(pack, state, sp) else ""
+                tag = f"[BÍ MẬT CHƯA LỘ{kb_hint}{old}" + (f" — chỉ lộ khi: {f.get('reveal_when')}" if f.get("reveal_when") else "") + "]"
             elif _is_init_bg_fact(pack, f):
                 # A clock time dates it: "vừa xuống căn tin" was true then, the state block says what is true now.
                 when = str(f.get("time") or "").strip()
@@ -918,7 +1007,8 @@ def compile_context_4zones(pack, state, history, dec, v3_pack=None, lore4=None):
     # 4. Pronouns & Relationships
     if sp in chars:
         eff_parts, eff_focus = speaker_pronoun_context(pack, state, history, sp, ch_participants, dec=dec)
-        pr = rpformat.resolve_pronouns(pack, state, sp, eff_parts, focus_id=eff_focus)
+        told_bonds = bool(v4 and v3_pack.get("pov_block"))
+        pr = rpformat.resolve_pronouns(pack, state, sp, eff_parts, focus_id=eff_focus, bonds=not told_bonds)
         pr_lines = pr["lines"]
         z4_pronouns = "[XƯNG HÔ LƯỢT NÀY]\n" + ("\n".join(pr_lines) or "- Dùng xưng hô tự nhiên theo vai.")
     elif is_scene_all and scene_cids:
@@ -935,7 +1025,7 @@ def compile_context_4zones(pack, state, history, dec, v3_pack=None, lore4=None):
         z4_pronouns = "[XƯNG HÔ LƯỢT NÀY]\n- Ngôi thứ ba khách quan của người dẫn truyện."
 
     # 5. Stage Directions & Witnesses Anti-Metagaming Boundary
-    dir_lines = [f"Loại lượt: {dec.get('turn_type_label', '')}."]
+    dir_lines = [] if v4 else [f"Loại lượt: {dec.get('turn_type_label', '')}."]
     ch_label = "nhắn riêng 1-1" if ch_type == "dm_text" else ("nhóm chat" if ch_type == "group_text" else "trực tiếp")
     if mode_key == "texting" or (ch_type in ("dm_text", "group_text") and comm_medium != "spoken"):
         dir_lines.append(prompts.render("writer.channel_texting", ch_type=ch_label))
@@ -956,7 +1046,7 @@ def compile_context_4zones(pack, state, history, dec, v3_pack=None, lore4=None):
     else:
         dir_lines.append(prompts.get_text("writer.channel_in_person"))
         in_person_shape = True
-        if isinstance(v3_pack, dict):
+        if isinstance(v3_pack, dict) and _phones_out(history):
             dir_lines.append(
                 "Nếu nhân vật đồng thời rút điện thoại nhắn riêng cho ai đó ngay trong lúc đang ở chung phòng, hãy tách phần tin nhắn sau một dòng trống (nêu rõ ngắn gọn đang nhắn cho ai rồi đặt từng dòng tin nhắn dưới dạng `> nội dung tin nhắn`, không ghi nhãn kỹ thuật)."
             )
@@ -1048,23 +1138,21 @@ def compile_context_4zones(pack, state, history, dec, v3_pack=None, lore4=None):
     if minors:
         dir_lines.append(prompts.render("writer.minor_boundary", minors=", ".join(minors)))
 
-    is_continue = not history or history[-1]["speaker"] != "user"
     offscreen_director = (
         isinstance(v3_pack, dict)
         and sp in chars
         and ch_type == "in_person"
         and not v3_pack.get("user_co_located", True)
     )
+    tail_parts, flow_key, cue_key = _message_to_answer(pack, history, sp, user, offscreen_director)
     if offscreen_director:
         loc_lbl = v3_pack.get("speaker_location_name") or "vị trí hiện tại"
         tw_lbl = v3_pack.get("toward_name") or "người đối diện"
         dir_lines.append(
             f"Bám theo tình huống vừa dẫn tại {loc_lbl}; phản hồi tự nhiên với người đang đối diện cùng chỗ ({tw_lbl}), không tự nhảy sang nơi khác."
         )
-    elif is_continue:
-        dir_lines.append(prompts.render("writer.flow_continue", user=user))
-    else:
-        dir_lines.append(prompts.render("writer.flow_reply", user=user))
+    if not offscreen_director or flow_key == "writer.flow_self_continue":
+        dir_lines.append(prompts.render(flow_key, user=user, speaker_name=sp_name))
 
     dir_lines.append(f"Nhịp kịch tính hiện tại [{vibe_label}]: {vibe_directive}")
 
@@ -1073,31 +1161,9 @@ def compile_context_4zones(pack, state, history, dec, v3_pack=None, lore4=None):
     if override_style:
         z4_dir = _reconcile_style_length(z4_dir, writer_style)
 
-    # 6. The message to answer (last thing in the prompt) and the checklist (with the reference material)
-    tail_parts, rule_parts = [], []
+    # 6. The checklist (with the reference material); the message to answer ends the prompt
+    rule_parts = []
     requested_line = ""
-    if history:
-        last_m = history[-1]
-        last_who = user if last_m["speaker"] == "user" else name_of(pack, last_m["speaker"])
-        if last_m["speaker"] != "user":
-            last_u = next((m for m in reversed(history[:-1]) if m.get("speaker") == "user"), None)
-            if last_u:
-                u_prefix = (
-                    "Bối cảnh/tình huống vừa được dẫn trước đó:"
-                    if offscreen_director
-                    else f"Tình huống gốc do {user} vừa khởi xướng:"
-                )
-                tail_parts.append(
-                    f"{u_prefix}\n{user}: {last_u.get('content', '')}\n\n"
-                    f"Phản ứng vừa rồi của {last_who} ngay trước lượt của bạn:\n{last_who}: {last_m.get('content', '')}"
-                )
-            else:
-                tail_parts.append(f"Tin vừa rồi cần đáp lại:\n{last_who}: {last_m.get('content', '')}")
-        else:
-            if offscreen_director:
-                tail_parts.append(f"Bối cảnh vừa dẫn tại hiện trường cần diễn tiếp:\n{last_m.get('content', '')}")
-            else:
-                tail_parts.append(f"Tin vừa rồi cần đáp lại:\n{last_who}: {last_m.get('content', '')}")
     if sp in chars:
         char_tail = prompts.render("writer.tail_character", speaker_name=sp_name)
         if override_style:
@@ -1117,10 +1183,17 @@ def compile_context_4zones(pack, state, history, dec, v3_pack=None, lore4=None):
             rule_parts.append(prompts.get_text(style_key))
             if writer_style == "concise":
                 rule_parts.append(_CONCISE_COT_GUARD)
-        rule_parts.append(prompts.get_text("writer.split_two_people"))
+        hearers = {"user"} & set(v3_pack.get("local_recipients") or []) | (set(v3_pack.get("local_others") or []) - {sp})
+        if len(hearers) > 1:
+            rule_parts.append(prompts.get_text("writer.split_two_people"))
     if requested_line:
         tail_parts.append(requested_line)
-    tail_parts.append(prompts.render("writer.final_cue", speaker_name=sp_name))
+    ap = dec.get("_v3_appraisal")
+    if isinstance(ap, dict) and ap.get("id") == sp:
+        position = appraisal.position_line(ap, sp_name, name_of(pack, ap.get("toward") or "user"))
+        if position:
+            tail_parts.append(position)
+    tail_parts.append(prompts.render(cue_key, speaker_name=sp_name))
     z4_rules = "\n\n".join(rule_parts)
     z4_tail = "\n\n".join(tail_parts)
 

@@ -8,7 +8,7 @@ import json
 from typing import Any, Callable
 
 from rplab.domains import location_tracker, places, pools, presence, spatial
-from rplab.epistemic import continuity, segments as msg_segments
+from rplab.epistemic import continuity, scenes, segments as msg_segments
 from rplab.epistemic.embeddings import HybridRetriever, OpenRouterEmbedder
 from rplab.epistemic import projection as epistemic
 from . import request_budget as rb
@@ -23,7 +23,10 @@ STAGE1_SYSTEM_PROMPT = (
     "suy luận như khi viết code rồi trả về đúng 1 object JSON kiểu Stage1Result.\n\n"
     "# INPUT\n"
     "- message_segments: tin nhắn mới đã được engine chia đoạn [{id:'s1',text}, …]. Trỏ tới id đoạn, KHÔNG chép lại chữ.\n"
-    "- user_message, recent_user_history (vài tin gần nhất), clock, user_location, user_sub_zone.\n"
+    "- user_message, recent_user_history (các tin gần nhất người chơi thấy, cũ trước mới sau; tin cũ bị cắt ngắn), "
+    "clock, user_location, user_sub_zone.\n"
+    "- story_so_far (nếu có): tóm tắt những gì người chơi đã chứng kiến trước recent_user_history, cũ trước mới sau. "
+    "Dùng nó để nhớ lời hứa, mâu thuẫn, chuyện còn dở và điều người ta đã nói ra từ trước.\n"
     "- camera_location: nơi cảnh đang được kể; khác user_location khi người chơi đã cắt cảnh sang nơi khác.\n"
     "- user_reply_to (nếu có): tin của nhân vật mà người chơi đang trích dẫn để trả lời. player_feedback: cảm xúc người chơi thả lên các tin gần đây.\n"
     "- active_frame: trạng thái tương tác đang diễn ra (state_id, participants, channel_type).\n"
@@ -173,19 +176,37 @@ def advance_clock(clock: dict | None, minutes: int) -> dict:
 
 
 KNOWN_LOCATIONS_MAX = 24
-HISTORY_CLIP = (300, 300, 500, 700)  # oldest -> newest of the last 4 messages
+# What the director reads of the story: the last eight messages (oldest -> newest), before them every
+# message no summary covers yet (up to HISTORY_MAX, cut shorter), and before that the summaries.
+HISTORY_CLIP = (200, 200, 250, 250, 300, 300, 500, 700)
+OLDER_CLIP = 150
+HISTORY_MAX = 24
+STORY_CHARS = 2_000
 
 
 def _compact_history(msgs: list[dict]) -> list[dict]:
     """Keep the last messages short: Logic needs the thread, not every sentence of old replies."""
     out = []
-    clips = HISTORY_CLIP[-len(msgs):] if msgs else ()
+    clips = ((OLDER_CLIP,) * max(0, len(msgs) - len(HISTORY_CLIP)) + HISTORY_CLIP[-len(msgs):]) if msgs else ()
     for m, limit in zip(msgs, clips):
         text = str(m.get("content") or "")
         if len(text) > limit:
             text = text[:limit].rstrip() + "…"
         out.append({"speaker": m.get("speaker"), "content": text})
     return out
+
+
+def _history_window(state: dict, seen: list[dict]) -> list[dict]:
+    """The messages Logic reads word for word: the last eight, and before them every message that no
+    summary covers yet, so nothing falls between ``story_so_far`` and the conversation."""
+    upto = int(state.get("summarized_upto") or 0)
+    start = max(0, len(seen) - len(HISTORY_CLIP))
+    while start > 0 and len(seen) - start < HISTORY_MAX:
+        tid = seen[start - 1].get("turn_id")
+        if isinstance(tid, int) and tid <= upto:
+            break
+        start -= 1
+    return seen[start:]
 
 
 REACTION_LABELS = {1: "rất không hài lòng", 2: "không hài lòng", 3: "bình thường", 4: "hài lòng", 5: "rất hài lòng"}
@@ -285,6 +306,9 @@ def build_stage1_payload(
         ent = ((state.get("entities") or {}).get(cid) or {})
         return ent.get("status") == "departed" or ent.get("presence_mode") == "departed"
 
+    shown = _history_window(state, epistemic.project_history(history, ["user"], perspective="user"))
+    arcs, caps = scenes.old_story(state, shown[0].get("turn_id") if shown else None, budget=STORY_CHARS, viewer="user")
+
     return {
         "user_name": str((pack.get("user") or {}).get("name") or "Người chơi"),
         **({"user_roles": user_roles} if user_roles else {}),
@@ -330,7 +354,8 @@ def build_stage1_payload(
         # and the extra choices only made the reasoning model deliberate longer.
         "player_feedback": [] if world_first else player_feedback(pack, history),
         **({"user_reply_to": reply} if (reply := _reply_to(pack, reply_to)) else {}),
-        "recent_user_history": _compact_history(epistemic.project_history(history, ["user"], perspective="user")[-4:]),
+        **({"story_so_far": [*arcs, *caps]} if arcs or caps else {}),
+        "recent_user_history": _compact_history(shown),
         "open_commitments": commitments.logic_payload(state, history, present_ids=present),
         "user_message": user_text,
         "message_segments": msg_segments.for_payload(msg_segments.split(user_text)),

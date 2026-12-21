@@ -113,28 +113,25 @@ def _trust_for(state: dict, viewer: str, source_actor: str) -> int:
 
 
 def with_names(pack: dict, text: object) -> str:
-    """Stored records point at people by id; a prompt names them ("duong_ngoc_anh" -> "Dương Ngọc Ánh")."""
+    """Stored records point at people and places by id; a prompt names them ("duong_ngoc_anh" -> "Dương Ngọc Ánh")."""
     out = str(text or "")
-    for cid, card in (pack.get("characters") or {}).items():
-        if cid in out:
-            name = str(((card or {}).get("meta") or {}).get("name") or cid)
-            out = re.sub(rf"(?<!\w){re.escape(cid)}(?!\w)", lambda _m, n=name: n, out)
+    ids = {cid: ((card or {}).get("meta") or {}).get("name") for cid, card in (pack.get("characters") or {}).items()}
+    # A one-word place id ("bep") could be a word of the text.
+    ids.update({lid: (node or {}).get("name") for lid, node in (pack.get("locations") or {}).items() if "_" in lid})
+    for key, name in ids.items():
+        if name and key in out:
+            out = re.sub(rf"(?<!\w){re.escape(key)}(?!\w)", lambda _m, n=str(name): n, out)
     player = str((pack.get("user") or {}).get("name") or "").strip()
     if player:
         out = re.sub(r"(?<!\w)user(?!\w)", lambda _m: player, out)
     return out
 
 
-def clip_sentences(text: object, limit: int) -> str:
-    """Shorten to whole sentences; a single long sentence ends at a word, marked with an ellipsis."""
-    s = " ".join(str(text or "").split())
-    if len(s) <= limit:
-        return s
-    head = s[:limit]
-    ends = [m.end() for m in re.finditer(r"[.!?…][\"”*)]*(?=\s)", head)]
-    if ends and ends[-1] >= limit // 2:
-        return head[:ends[-1]]
-    return head.rsplit(" ", 1)[0].rstrip(" ,;:–-") + "…"
+def claim_text(pack: dict, claim: object) -> str:
+    """A stored "subject predicate: value" as plain words: ids become names, a bare "true" goes."""
+    if isinstance(claim, dict):
+        claim = f"{claim.get('subject')} {claim.get('predicate')}: {claim.get('value')}"
+    return re.sub(r"(?i):\s*true\s*$", "", with_names(pack, claim)).replace("_", " ")
 
 
 def plan_concerns(item: dict, viewer: str) -> bool:

@@ -6,6 +6,10 @@ import re
 
 # Spoken words in straight or curly quotes (double or single).
 QUOTED_RE = re.compile(r'“[^”]*”|"[^"]*"|‘[^’]*’|\'[^\']*\'')
+# A stage direction: *what someone does*.
+NARRATED_RE = re.compile(r"\*[^*]+\*")
+# Display blocks that are neither speech nor a message: a private thought, a sound in the scene.
+_SILENT_BLOCK_RE = re.compile(r"\[(?:Nghĩ|Âm thanh)\s*:[^\]]*\]", re.I)
 
 
 def strip_quotes(text: str) -> str:
@@ -13,13 +17,29 @@ def strip_quotes(text: str) -> str:
     return QUOTED_RE.sub(" ", str(text or ""))
 
 
+def strip_narration(text: str) -> str:
+    """Words only: every *stage direction* replaced by a space."""
+    return NARRATED_RE.sub(" ", str(text or ""))
+
+
+def has_words(text: str) -> bool:
+    """Whether a message says or writes something, not only shows an action: a quote (one inside a
+    stage direction counts), a phone line, or plain text outside the asterisks."""
+    raw = _SILENT_BLOCK_RE.sub(" ", str(text or ""))
+    return bool(QUOTED_RE.search(raw) or re.search(r"\w", strip_narration(raw)))
+
+
 def char_aliases(pack: dict, cid: str) -> list[str]:
-    """Every name a character answers to: id, full name, given name (last word) and aliases."""
+    """Every name a character answers to: id, full name, the last two words (the name the engine itself
+    shows on chips and in the writer's task lines: Lê Thảo Vy -> Thảo Vy), given name (last word) and
+    aliases. The longer ones come first, so "Nhắn cho Minh Hiển:" finds Minh Hiển, not a stray "Hiển"."""
     char = (pack.get("characters") or {}).get(cid) or {}
     meta = char.get("meta") or {}
     name = str(meta.get("name") or "").strip()
     parts = [p for p in name.split() if len(p) >= 2]
     aliases = [cid, name]
+    if len(parts) > 2:
+        aliases.append(" ".join(parts[-2:]))
     if parts:
         aliases.append(parts[-1])
     for al in meta.get("aliases") or []:

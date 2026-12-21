@@ -204,8 +204,10 @@ class ThroughTheTurn(unittest.TestCase):
         s.say(ASK, _proposal(ops=[_new(quote="đếm lại số ghế trong phòng giúp mình")]))
         self.assertEqual(s.decision["v3_meta"]["commitments"]["changes"][0]["id"], "c1")
         s.reply('*Ánh gật gù.* "Ok, lát mình đếm cho."')
-        for line in ('"Nóng ghê."', '"Ăn trưa chưa mọi người?"', '"Slide xong chưa?"'):
-            s.say(line, _proposal())
+        # Logic reads every message no summary covers yet (up to HISTORY_MAX): talk long enough for the
+        # request to leave its window.
+        for i in range(stage1_logic.HISTORY_MAX // 2 + 1):
+            s.say(('"Nóng ghê."', '"Ăn trưa chưa mọi người?"', '"Slide xong chưa?"')[i % 3], _proposal())
             s.reply('"Ừ."')
         payload = s.payloads[-1]
         self.assertNotIn("đếm lại số ghế", json.dumps(payload["recent_user_history"], ensure_ascii=False))
@@ -240,7 +242,8 @@ class ThroughTheTurn(unittest.TestCase):
         s.say(ASK, _proposal(ops=[_new(quote="đếm lại số ghế trong phòng giúp mình")]))
         s.reply('"Ok."')
         s.say('"Ngân ơi, giúp Ánh với."', _proposal(targets=(NGAN,), direction={"world_events": [], "steps": [_work_step(actor=NGAN)]}))
-        self.assertEqual(s.decision["_script_beat"]["action_type"], "react")
+        # Not her task: the step falls back to answering the player, who was talking to her.
+        self.assertEqual(s.decision["_script_beat"]["action_type"], "reply")
         self.assertTrue(any("work_on" in d for d in s.decision["v3_meta"]["direction"]["dropped"]))
         self.assertEqual(commitments.get(s.state, "c1")["status"], "open")
 

@@ -2,6 +2,26 @@
 
 import re
 
+def bond_words(edge):
+    """Relationship strength in words: a writer given "98/100" quotes it or weighs it at random."""
+    if not isinstance(edge, dict):
+        return "chưa có quan hệ rõ"
+    level, trust, friction = int(edge.get("level", 50)), int(edge.get("trust", 50)), int(edge.get("friction", 0))
+    parts = [
+        "rất thân" if level >= 85 else "thân" if level >= 65 else "quen biết" if level >= 45
+        else "xa cách" if level >= 25 else "không ưa"
+    ]
+    if trust >= 80:
+        parts.append("rất tin")
+    elif trust <= 35:
+        parts.append("không tin lắm")
+    if friction >= 60:
+        parts.append("đang căng thẳng")
+    elif friction >= 35:
+        parts.append("có va chạm")
+    return ", ".join(parts)
+
+
 def relationship_evidence(pack, src_id, tgt_id):
     """Return public, explicitly attributed evidence for a directed pair."""
     if src_id == tgt_id:

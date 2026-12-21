@@ -46,8 +46,10 @@ def campus(st):
 class Run:
     """One player turn through route_v3_turn with a scripted Logic answer."""
 
-    def __init__(self, direction, text='"Ánh ơi, phần giải pháp chốt chưa?"', *, options=None, state_edit=None, force=None, **kw):
+    def __init__(self, direction, text='"Ánh ơi, phần giải pháp chốt chưa?"', *, options=None, state_edit=None, force=None,
+                 direct_fn=None, **kw):
         self.pack = make_k25_pack()
+        self.direct_fn = direct_fn or (lambda p, s, h: {})
         self.state = presence.ensure_v3_state(self.pack, {})
         if state_edit:
             state_edit(self.state)
@@ -62,7 +64,7 @@ class Run:
         self.history = [{"turn_id": 1, "speaker": "user", "content": text}]
         self.decision, self.state, _ = v3_pipeline.route_v3_turn(
             "", "", "", self.pack, self.state, self.history, source="user", new_user_turn=True,
-            options=self.options, extract_fn=extract, direct_fn=lambda p, s, h: {}, force=force,
+            options=self.options, extract_fn=extract, direct_fn=self.direct_fn, force=force,
         )
 
     @property
@@ -91,7 +93,7 @@ class Run:
         speaker = speaker or self.history[-1]["handoff"]["next_speaker"]
         self.decision, self.state, _ = v3_pipeline.route_v3_turn(
             "", "", "", self.pack, self.state, self.history, source="npc_chain", force=speaker,
-            options=self.options, direct_fn=lambda p, s, h: {},
+            options=self.options, direct_fn=self.direct_fn,
         )
         return self.decision
 
@@ -147,14 +149,50 @@ class WriterGetsNoAttitude(unittest.TestCase):
         self.assertIn("tự quyết theo tính cách", note)
 
     def test_unknown_action_type_becomes_react(self):
-        run = Run(plan(dict(step(ANH), action_type="refuse_rudely")))
-        self.assertEqual(run.meta["direction"]["steps"][0]["action_type"], "react")
+        run = Run(plan(step(ANH), dict(step(NGAN), action_type="refuse_rudely")))
+        self.assertEqual(run.meta["direction"]["steps"][1]["action_type"], "react")
         self.assertTrue(any("action_type lạ" in d for d in run.meta["direction"]["dropped"]))
+
+
+class SpokenToMayAnswer(unittest.TestCase):
+    """The plan never silences the person the player just spoke to (live: Gemma as Logic planned 'act'
+    for 45% of the questions, and the writer dropped the answer it had drafted)."""
+
+    def _first(self, *steps, **kw):
+        run = Run(plan(*steps), **kw)
+        return run, run.meta["direction"]["steps"][0]
+
+    def test_a_question_gets_a_spoken_step(self):
+        run, first = self._first(step(ANH, action="react", mode="act"))
+        self.assertEqual((first["mode"], first["action_type"], first["targets"]), ("speak", "reply", ["user"]))
+        note = run.decision["director_note"]
+        self.assertIn("đáp lại Nem", note)
+        self.assertNotIn("không nói thành lời", note)
+
+    def test_without_targets_the_answer_goes_to_the_player(self):
+        _, first = self._first(step(ANH, action="observe", mode="act", targets=()))
+        self.assertEqual((first["mode"], first["action_type"], first["targets"]), ("speak", "reply", ["user"]))
+
+    def test_a_text_is_never_answered_by_a_wordless_text(self):
+        _, first = self._first(step(HIEN, location="can_tin", via="text", action="react", mode="act"),
+                               text='*Tôi nhắn tin cho Hiển.* "Mày đang ở đâu đó?"', targets=(HIEN,), text_state="remote_dm")
+        self.assertEqual((first["actor"], first["via"], first["mode"], first["action_type"]), (HIEN, "text", "speak", "reply"))
+
+    def test_an_act_toward_someone_may_still_be_answered_in_words(self):
+        # Nothing was said: the step stays a reaction, but the character is free to speak.
+        _, first = self._first(step(ANH, action="react", mode="act"), text="*Tôi đặt lon nước xuống trước mặt Ánh.*")
+        self.assertEqual((first["mode"], first["action_type"]), ("speak", "react"))
+
+    def test_only_the_first_step_of_the_addressee_changes(self):
+        run = Run(plan(step(ANH), step(NGAN, action="observe", mode="act", targets=(ANH,)),
+                       step(ANH, action="prepare", mode="act", targets=())))
+        steps = run.meta["direction"]["steps"]
+        self.assertEqual([(s["actor"], s["mode"]) for s in steps], [(ANH, "speak"), (NGAN, "act"), (ANH, "act")])
 
 
 class Queue(unittest.TestCase):
     def test_steps_pick_speaker_and_fill_the_queue(self):
-        run = Run(plan(step(ANH), step(NGAN, targets=(ANH,), action="react", mode="act")))
+        run = Run(plan(step(ANH), step(NGAN, targets=(ANH,), action="observe", mode="act")))
         self.assertEqual(run.decision["speaker"], ANH)
         self.assertEqual(run.decision["speaker_why"], "director")
         q = run.state["script_queue"]
@@ -695,10 +733,17 @@ class ChainFollower(unittest.TestCase):
         self.assertIn("không nói lại", z4)
         self.assertIn("chưa lên tiếng", sections["pov_block"])
 
-    def test_act_step_forbids_quoted_lines(self):
+    def test_only_a_watching_step_forbids_quoted_lines(self):
+        ban = "không có câu thoại nào trong ngoặc kép"
+        run = Run(plan(step(ANH), step(NGAN, targets=(ANH,), action="observe", mode="act")))
+        run.commit()
+        self.assertIn(ban, run.chain()["director_note"])
+        # Any other silent step leans on action; whether there is something to say is the character's call.
         run = Run(plan(step(ANH), step(NGAN, targets=(ANH,), action="react", mode="act")))
         run.commit()
-        self.assertIn("không có câu thoại nào trong ngoặc kép", run.chain()["director_note"])
+        note = run.chain()["director_note"]
+        self.assertNotIn(ban, note)
+        self.assertIn("nghiêng về hành động", note)
 
     def test_own_lines_are_listed_even_after_one_message(self):
         from rplab.pipeline import compiler

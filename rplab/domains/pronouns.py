@@ -4,6 +4,7 @@ import copy
 import re
 
 from .constants import NARRATOR, SCENE_SPEAKER
+from .relationships import bond_words
 from .spatial import location_tags
 
 # For people the world gives no pair for: by who the listener is, never by the mood or the place.
@@ -361,8 +362,10 @@ def pair_when_alone(edge):
     return pair if any(pair[part] != usual.get(part) for part in pair) else None
 
 
-def resolve_pronouns(pack, state, speaker_id, channel_participants, focus_id=None):
+def resolve_pronouns(pack, state, speaker_id, channel_participants, focus_id=None, *, bonds=True):
     """The xưng hô pair for each listener: one pair per relationship, whatever the mood or the crowd.
+
+    ``bonds``: also say in ``lines`` what each relationship is; off when the prompt tells it elsewhere.
 
     The only exception is ``pair_when_alone``, for two people who hide how close they are: it applies
     when nobody else hears them (texting, or alone in a place that is not crowded).
@@ -425,6 +428,7 @@ def resolve_pronouns(pack, state, speaker_id, channel_participants, focus_id=Non
             "call": call,
             "forbidden": forb,
             "tag": edge.get("tag", ""),
+            "bond": bond_words(edge),
             "level": lvl,
         })
 
@@ -443,17 +447,23 @@ def resolve_pronouns(pack, state, speaker_id, channel_participants, focus_id=Non
     lines = []
     for p in pairs:
         g_label = "nam" if p["gender"] == "nam" else ("nữ" if p["gender"] == "nu" else "")
-        g_prefix = f"{g_label}; " if g_label else ""
+        about = ", ".join(x for x in (
+            p["tag"] if bonds or p["is_fallback"] else "",
+            "chưa khóa cứng quan hệ" if p["is_fallback"] else p["bond"] if bonds else "",
+            "đang chỉ có hai người" if p["tier"] == "private" else "",
+        ) if x)
+        who = "; ".join(x for x in (g_label, about) if x)
+        who = f" ({who})" if who else ""
         focus_prefix = "[ĐANG NÓI CHUYỆN TRỰC TIẾP] " if (focus_id and p["target_id"] == focus_id) else ""
         forb_txt = f" (không dùng: {', '.join(p['forbidden'])})" if p.get("forbidden") else ""
         if p["is_fallback"]:
             lines.append(
-                f"- {focus_prefix}Với {p['target_name']} ({g_prefix}{p['tag']}, chưa khóa cứng quan hệ): dùng đúng giọng và cách xưng hô tự nhiên trong hồ sơ nhân vật "
+                f"- {focus_prefix}Với {p['target_name']}{who}: dùng đúng giọng và cách xưng hô tự nhiên trong hồ sơ nhân vật "
                 f"(tham khảo gợi ý: \"{p['self']} - {p['call']}\"){forb_txt}"
             )
         else:
             lines.append(
-                f"- {focus_prefix}Với {p['target_name']} ({g_prefix}{p['tag']}, thân thiết {p['level']}/100{', đang chỉ có hai người' if p['tier'] == 'private' else ''}): xưng \"{p['self']}\", gọi \"{p['call']}\"{forb_txt}"
+                f"- {focus_prefix}Với {p['target_name']}{who}: xưng \"{p['self']}\", gọi \"{p['call']}\"{forb_txt}"
             )
     if ref_3rd:
         lines.append("- Khi nhắc ngôi thứ 3 về người vắng mặt: " + "; ".join(f"{r['name']} → gọi là \"{r['ref_3rd']}\"" for r in ref_3rd))

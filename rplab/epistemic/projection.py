@@ -6,6 +6,7 @@ import copy
 import re
 
 from rplab.domains import pools, presence
+from rplab.domains.constants import NARRATOR
 from rplab.pipeline import stage2_responder as responder
 from . import continuity
 from rplab.text.names import QUOTED_RE
@@ -15,6 +16,55 @@ from rplab.text import vi_lexicon as lex
 _NPC_WHISPER_RE = re.compile(r"\b(?:thì thầm|nói (?:rất )?nhỏ|nói khẽ|nói thầm|nói riêng|ghé tai|kề tai|rỉ tai|lí nhí)\b", re.I)
 _NPC_THOUGHT_RE = re.compile(r"\b(?:nghĩ thầm|thầm nghĩ|tự nhủ|trong đầu)\b", re.I)
 _QUOTED_RE = QUOTED_RE
+
+
+# Clauses of a texting character's narration that stay with them: the message itself (typing, reading,
+# the screen), anything done in secret, and what goes on inside their head.
+_ABOUT_MESSAGE_RE = re.compile(
+    r"\b(?:tin\s+nhắn|dòng\s+(?:tin|chữ)|nhắn|gõ|màn\s+hình|bàn\s+phím|đáp\s+trả|trả\s+lời|phản\s+hồi|gửi|đọc|"
+    r"tấm\s+(?:hình|ảnh)|chat|rep|thông\s+báo)\b", re.I)
+_IN_SECRET_RE = re.compile(
+    r"\b(?:lén|kín\s+đáo|giấu|vụng\s+trộm|bí\s+mật|tránh\s+(?:tầm\s+mắt|ánh\s+mắt)|để\s+ý|phát\s+hiện|nhận\s+ra)\b", re.I)
+_INNER_RE = re.compile(r"\b(?:nghĩ|thầm|trong\s+(?:lòng|đầu|bụng)|cảm\s+(?:giác|thấy|nhận)|thấy|nhớ)\b", re.I)
+_REASON_RE = re.compile(r"\s+(?:vì|do|bởi|để|như\s+thể|như\s+đang|như\s+muốn)\s+", re.I)
+_QUOTE_MARK_RE = re.compile(r"[\"“”]")
+
+
+def seen_from_beside(pack: dict, text: str, others: list[str]) -> str:
+    """What people standing beside someone on the phone see them do: the plain physical clauses of the
+    narration. Never the message, who it goes to (``others``), a reason, a thought or a quoted word."""
+    aliases = [a for pid in others for a in names.person_aliases(pack, pid)]
+    other_end = re.compile(r"(?<!\w)(?:" + "|".join(map(re.escape, aliases)) + r")(?!\w)", re.I) if aliases else None
+    out: list[str] = []
+    for line in str(text or "").splitlines():
+        if line.lstrip().startswith(">"):
+            continue
+        for part in names.NARRATED_RE.findall(line):
+            for sentence in re.split(r"(?<=[.!?…])\s+", part.strip("* ")):
+                if _IN_SECRET_RE.search(sentence):
+                    continue
+                clauses = []
+                for clause in re.split(r"[,;:]", sentence):
+                    clause = _REASON_RE.split(clause.strip(" .!?…"), maxsplit=1)[0].strip()
+                    if clause and not (
+                        _QUOTE_MARK_RE.search(clause) or _ABOUT_MESSAGE_RE.search(clause) or _INNER_RE.search(clause)
+                        or (other_end and other_end.search(clause))
+                    ):
+                        clauses.append(clause)
+                if clauses:
+                    out.append(", ".join(clauses))
+    return ". ".join(s[:1].upper() + s[1:] for s in out)
+
+
+def describe_texting(pack: dict, ev: dict) -> dict:
+    """Give a character's phone message its ``observer_view``: what those beside them see meanwhile."""
+    if (
+        ev.get("delivery_state") in ("remote_dm", "remote_group") and ev.get("observers")
+        and ev.get("actor_id") in (pack.get("characters") or {}) and "observer_view" not in ev
+    ):
+        others = [w for w in ev.get("witnesses") or [] if isinstance(w, str) and w != ev["actor_id"]]
+        ev["observer_view"] = seen_from_beside(pack, ev.get("text"), others)
+    return ev
 
 
 def sanitize_legacy_history_witnesses(pack: dict, state: dict, history: list[dict]) -> bool:
@@ -38,6 +88,9 @@ def sanitize_legacy_history_witnesses(pack: dict, state: dict, history: list[dic
         dstate = msg.get("delivery_state")
 
         if dstate is not None or (isinstance(events, list) and events):
+            for ev in events if isinstance(events, list) else []:
+                if isinstance(ev, dict):
+                    describe_texting(pack, ev)  # messages saved before observer_view existed
             # Sync sticky state across already-tagged turns and move on
             if dstate == "private_whisper":
                 w_npcs = [w for w in (msg.get("witnesses") or []) if w in chars]
@@ -116,8 +169,11 @@ _GESTURE_RE = re.compile(r"\*([^*\n]+)\*")
 
 
 def _seen_gesture(ev: dict, dstate: str) -> str:
-    """What someone nearby sees of a private exchange: the actor's first gesture, short. Only for states
-    whose secrecy is about words (a whisper, a note), and never anything inside quotes."""
+    """What someone nearby sees of a private exchange. On the phone: ``observer_view``, filtered when the
+    message was saved. For states whose secrecy is about words (a whisper, a note): the actor's first
+    gesture, short, never anything inside quotes."""
+    if ev.get("observer_view"):
+        return f"(Thấy: {ev['observer_view']}.)"
     if not (pools.INTERACTION_STATE_POOL.get(dstate) or {}).get("observers_see_actions"):
         return ""
     m = _GESTURE_RE.search(str(ev.get("text") or ""))
@@ -142,9 +198,14 @@ def project_history(
       with delivery_state metadata and zero hidden NPC thoughts/secrets.
     - perspective="witness": returns ONLY events jointly witnessed by every viewer in `viewers`,
       replacing hidden events with neutral observer cues where applicable (0% secret leak).
+
+    An entry made of cues alone carries ``glimpse``: something happened in front of the viewers but none
+    of it was said to them, so it is never the message to answer. The same cue from the same person is
+    written once, not once per text they send.
     """
     viewer_set = {v for v in (viewers or []) if isinstance(v, str) and v}
     projected: list[dict] = []
+    last_cue: dict[str, str] = {}
 
     for msg in history or []:
         if not isinstance(msg, dict) or msg.get("in_context") is False:
@@ -185,6 +246,7 @@ def project_history(
             continue
         visible_parts: list[tuple[str, str]] = []
         scene: dict = {}
+        heard = False
         if isinstance(events, list) and events:
             pieces = []
             for ev in events:
@@ -200,29 +262,31 @@ def project_history(
                 witnesses = ev.get("witnesses") or []
                 observers = ev.get("observers") or []
                 if all(v == actor or v in witnesses for v in viewer_set):
+                    heard = True
+                    last_cue.pop(actor, None)
                     pieces.append(ev["text"])
                     visible_parts.append((dstate, ev["text"]))
                     # A phone message never tells where its sender is.
                     if not scene and ev.get("location_id") and not _is_remote(dstate):
                         scene = {"location_id": ev["location_id"], "clock": ev.get("clock")}
                 elif viewer_set.issubset(set(witnesses) | set(observers)):
-                    cue = ev.get("observer_cue") or (pools.INTERACTION_STATE_POOL.get(dstate) or {}).get("observer_cue")
+                    stock = ev.get("observer_cue") or (pools.INTERACTION_STATE_POOL.get(dstate) or {}).get("observer_cue")
                     seen = _seen_gesture(ev, dstate)
-                    if seen:
-                        cue = f"{cue} {seen}" if cue else seen
+                    cue = " ".join(x for x in (None if last_cue.get(actor) == stock else stock, seen) if x)
+                    last_cue[actor] = stock
                     if cue:
                         pieces.append(cue)
                         visible_parts.append(("", cue))
             content = " ".join(pieces).strip()
         else:
             witnesses = msg.get("witnesses")
-            if isinstance(witnesses, list) and viewer_set.issubset(set(witnesses)):
-                content = str(msg.get("content") or "").strip()
-            else:
-                content = ""
+            heard = isinstance(witnesses, list) and viewer_set.issubset(set(witnesses))
+            content = str(msg.get("content") or "").strip() if heard else ""
 
         if content:
             entry = {"speaker": author, "content": content}
+            if not heard and all(state != "inner_thought" for state, _ in visible_parts):
+                entry["glimpse"] = True
             if visible_parts:
                 entry["visible_parts"] = visible_parts
             elif msg.get("channel_type"):
@@ -234,6 +298,30 @@ def project_history(
             projected.append(_player_meta(msg, entry))
 
     return projected
+
+
+def last_heard(history: list[dict], viewer: str) -> dict | None:
+    """The newest message from someone else that reached ``viewer`` itself, not only a glimpse of it."""
+    for msg in reversed(history or []):
+        if isinstance(msg, dict) and msg.get("speaker") not in (None, viewer):
+            seen = project_history([msg], [viewer], perspective="witness")
+            if seen and not seen[0].get("glimpse"):
+                return msg
+    return None
+
+
+def unanswered_line(history: list[dict]) -> dict | None:
+    """The player's newest message, when it says something and no character has put in a word since:
+    a gesture is a reaction, the question is still open."""
+    for msg in reversed(history or []):
+        if not isinstance(msg, dict) or msg.get("glimpse") or msg.get("speaker") == NARRATOR:
+            continue
+        words = names.has_words(msg.get("content"))
+        if msg.get("speaker") == "user":
+            return msg if words else None
+        if words:
+            return None
+    return None
 
 
 def _is_remote(delivery_state: str) -> bool:
@@ -275,7 +363,7 @@ def build_npc_reply_events(
             pack, st, dstate, speaker_id, targets, barrier_id=frame.get("barrier_id"),
         )
         spec = pools.INTERACTION_STATE_POOL.get(dstate) or pools.INTERACTION_STATE_POOL["public_room"]
-        events.append({
+        events.append(describe_texting(pack, {
             "actor_id": speaker_id,
             "kind": spec["legacy_kind"],
             "delivery_state": dstate,
@@ -288,7 +376,7 @@ def build_npc_reply_events(
             **({"observer_cue": cue} if cue else {}),
             **({"target_id": targets[0]} if len(targets) == 1 else {}),
             **({"target_ids": targets} if targets else {}),
-        })
+        }))
     return events
 
 

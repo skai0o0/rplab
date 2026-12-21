@@ -246,13 +246,21 @@ class TestLongPlayWorldAndDirector(unittest.TestCase):
         self.assertFalse(any(r.get("tier") == "structured_claim" and r.get("turn_id") == 20 for r in recalled))
 
         # 2. Irrelevant secret suppressed; Zone 2 populated; Zone 4 compact
-        msgs, _, _ = turn_pipeline.compile_turn(
-            pack, state, history,
-            {"speaker": "duong_ngoc_anh", "turn_type_label": "Thoại", "lore_used": [], "active_modules": []},
-            [], {},
-        )
-        z2_txt = msgs[1]["content"]
-        z4_txt = msgs[2]["content"]
+        def compiled(messages):
+            return [m["content"] for m in turn_pipeline.compile_turn(
+                pack, state, messages,
+                {"speaker": "duong_ngoc_anh", "turn_type_label": "Thoại", "lore_used": [], "active_modules": []},
+                [], {},
+            )[0]]
+
+        _, z2_txt, z4_txt = compiled(history)
+        # While the conversation itself is still in the prompt, its summary is not told as well.
+        self.assertNotIn("Nhóm bàn xong dàn ý đồ án", z2_txt)
+        long_talk = [
+            {**history[0], "turn_id": i, "events": [{**history[0]["events"][0], "text": f"Thảo luận đồ án {i}" + " rất kỹ" * 100}]}
+            for i in range(1, 42)
+        ]
+        _, z2_txt, _ = compiled(long_talk)
         self.assertIn("[TÓM TẮT CÁC CẢNH ĐÃ CHỨNG KIẾN]", z2_txt)
         self.assertIn("Nhóm bàn xong dàn ý đồ án", z2_txt)
         # V2 behaviour: a secret stays with its holder, tagged with when it may come out.

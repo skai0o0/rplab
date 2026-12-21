@@ -1,8 +1,8 @@
 """Commitments: what a character was asked to do (or what the player promised), until it is done.
 
 A request in the player's message ("Vy ơi, lát đếm lại số ghế giúp mình nha") used to live only as a
-line of chat. Logic saw the last four messages, so two lines later the director no longer knew about
-it; the Writer had it somewhere in the middle of the transcript, never as something still owed; and
+line of chat. Logic then saw only the last four messages, so two lines later the director no longer
+knew about it; the Writer had it somewhere in the middle of the transcript, never as something still owed; and
 asked "xong chưa?", the character made up a result. Now the request is a fact of the world, kept in
 ``state["commitments"]`` with a status that only the engine moves:
 
@@ -105,8 +105,8 @@ def _close(item: dict, status: str, *, turn_id: Any, by: str) -> dict:
 
 
 def owner_answer(item: dict, history: list[dict]) -> str:
-    """What the owner said right after the request, speech only. Logic's history keeps four clipped
-    messages, which can cut a reply before the "ok, lát tui làm" at its end, or lose it two lines later."""
+    """What the owner said right after the request, speech only. Logic's history clips each message,
+    which can cut a reply before the "ok, lát tui làm" at its end, and a summary drops the words."""
     if item.get("owner") == "user" or item.get("status") != "open":
         return ""
     said = []

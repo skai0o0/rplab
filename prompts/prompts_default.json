@@ -148,6 +148,20 @@
       "placeholders": ["scene_names", "user"],
       "text": "[BÀI TOÁN TOÀN CẢNH ĐA NHÂN VẬT — {scene_names}]\nTrước khi viết, hãy suy luận nhanh theo 4 bước: (1) Ai trong {scene_names} bị tác động trực tiếp hoặc có phản ứng rõ nhất trước hành động/lời nói vừa rồi của {user}? (2) Đối chiếu bảng [XƯNG HÔ LƯỢT NÀY] riêng của từng nhân vật với {user} và với nhau để không nhầm đại từ; (3) Kiểm tra ranh giới nhận thức (ai vắng mặt ở lượt nào thì không biết chuyện lúc đó) và phá bỏ việc nền cũ nếu tình huống đang căng thẳng/nhạy cảm; (4) Viết phản ứng nhập vai sống động bằng khẩu ngữ tiếng Việt đời thường, **súc tích trong 1–3 đoạn ngắn (~120–240 từ)** (với kênh nhắn tin: 2–5 dòng tin ngắn ghi rõ `Tên: ...` ở đầu dòng). Xuống dòng tách đoạn bằng một dòng trống (`\\n\\n`), bọc hành động/dẫn truyện trong `*...*` và thoại trực tiếp trong `\"...\"` (trừ kênh nhắn tin); phân biệt rõ ai đang nói. Dừng tự nhiên — KHÔNG viết hộ {user} và KHÔNG kết bằng câu hỏi kiểu trợ lý AI."
     },
+    "writer.flow_self_continue": {
+      "group": "writer",
+      "title": "Nhắc mạch khi nhân vật diễn tiếp nhịp của mình",
+      "desc": "Khi bấm Tiếp diễn mà tin mới nhất là của chính nhân vật, và không còn câu nào của người chơi đang chờ đáp.",
+      "placeholders": ["speaker_name"],
+      "text": "Lượt này {speaker_name} diễn tiếp nhịp của chính mình: nối ngay sau hành động hay câu vừa rồi, không đáp lại chính mình, không kể lại điều đã viết; thêm một điều mới (bước tiếp theo của việc đang làm, hoặc lời nói tiếp)."
+    },
+    "writer.final_cue_continue": {
+      "group": "writer",
+      "title": "Dòng cuối khi nhân vật diễn tiếp nhịp của mình",
+      "desc": "Thay cho dòng cuối thường khi tin ngay trên là của chính nhân vật. Giữ thật ngắn.",
+      "placeholders": ["speaker_name"],
+      "text": "(Viết tiếp lượt của {speaker_name}, nối ngay sau tin trên của chính {speaker_name}: một nhịp mới, không đáp lại hay kể lại tin đó, khớp giờ giấc, nơi chốn, người có mặt, sự thật và xưng hô vừa nêu.)"
+    },
     "writer.final_cue": {
       "group": "writer",
       "title": "Dòng cuối cùng của prompt",

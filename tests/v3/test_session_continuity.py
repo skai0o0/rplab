@@ -156,7 +156,7 @@ class SessionContinuityTests(unittest.TestCase):
         self.assertEqual(memory.resolve_beliefs_for_viewer(self.pack, self.state, BINH), [])
         msgs = orchestrator.compile_turn(self.pack, self.state, self.history, {"speaker": NGAN}, [], {})[0]
         self.assertIn("HARD_ANCHOR", msgs[2]["content"])
-        self.assertIn("DYNAMIC_ANCHOR", msgs[2]["content"])
+        self.assertIn("DYNAMIC_ANCHOR", msgs[1]["content"] + msgs[2]["content"])
         self.assertIn("Đã nghe lượt 100.", msgs[1]["content"])
 
     def test_sparse_witness_history_not_indexed_by_global_summary_cursor(self):

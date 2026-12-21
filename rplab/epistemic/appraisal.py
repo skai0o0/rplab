@@ -13,7 +13,11 @@ memories, beliefs, agenda and values. Each profile exposes a short list of *hook
 An NPC whose own beat came right before the player's turn carries *momentum*: what it
 started (walking somewhere, doing what it agreed to) keeps going while the player only
 watches. That NPC gets a ``momentum`` hook and is never muted to silence, so a passive
-player turn moves the scene forward instead of freezing it.
+player turn moves the scene forward instead of freezing it. Words addressed to it end the
+momentum: it answers them.
+
+An NPC that goes on from its own beat (the player pressed "Tiếp diễn") is appraised toward
+the last thing it heard from someone else, not toward itself.
 
 No extra LLM request is spent: the questions ride along with the existing director
 call. Without a Decision answer the engine falls back to a deterministic baseline, so
@@ -27,6 +31,7 @@ from typing import Any
 from rplab.epistemic import atoms as atom_lib, memory, scenes
 from rplab.epistemic import projection as epistemic
 from rplab.epistemic.embeddings import HybridRetriever
+from rplab.text import names
 
 STANCE_POOL: dict[str, str] = {
     "warm": "Ấm áp, quý mến, muốn gần gũi",
@@ -40,6 +45,25 @@ STANCE_POOL: dict[str, str] = {
     "hurt": "Tổn thương, tủi thân, thất vọng",
     "hostile": "Thù địch, muốn công kích hoặc hạ bệ",
 }
+
+# What a character settles about what was just asked or proposed of them, before the writer writes, so
+# the engine knows it too: a director's script stops planning on someone who did not go along.
+POSITION_POOL: dict[str, str] = {
+    "accept": "Thuận theo: đồng ý, làm hoặc nhận điều vừa được yêu cầu, đề nghị",
+    "conditional": "Ra điều kiện hoặc mặc cả trước, chờ người kia đáp rồi mới làm",
+    "hesitate": "Lưỡng lự, xin hoãn, chưa trả lời dứt khoát",
+    "refuse": "Từ chối hoặc phản đối",
+    "own_way": "Gạt đi, làm theo ý mình hoặc lái sang chuyện khác",
+    "none": "Không ai đòi hỏi hay đề nghị gì ở nhân vật lúc này",
+}
+POSITION_WORDS: dict[str, str] = {
+    "accept": "đồng ý",
+    "conditional": "ra điều kiện trước, chờ được đáp rồi mới làm",
+    "hesitate": "lưỡng lự, chưa nhận lời",
+    "refuse": "từ chối",
+    "own_way": "gạt đi, làm theo ý mình",
+}
+HOLDS_BACK = ("conditional", "hesitate", "refuse", "own_way")
 
 INTENSITY_POOL: dict[str, str] = {
     "0": "Rất nhẹ, gần như giấu kín",
@@ -122,6 +146,15 @@ def _roles_from_events(stage1: dict, chars: dict, frame: dict) -> dict[str, str]
     return roles
 
 
+def _only_hearer(cid: str, msg: dict | None, stage1: dict, chars: dict) -> bool:
+    """Whether ``cid`` is the one character who heard the message."""
+    events = (msg or {}).get("events") or stage1.get("events") or []
+    return {
+        w for ev in events if isinstance(ev, dict) and ev.get("delivery_state") != "inner_thought"
+        for w in ev.get("witnesses") or [] if w in chars
+    } == {cid}
+
+
 def _baseline_stance(edge: dict, mood: str) -> str:
     level = int(edge.get("level", 50))
     trust = int(edge.get("trust", 50))
@@ -145,27 +178,31 @@ def _baseline_stance(edge: dict, mood: str) -> str:
     return "neutral"
 
 
-def _relationship_text(pack: dict, toward: str, edge: dict) -> str:
+def _relationship_hook(pack: dict, toward: str, edge: dict) -> dict:
+    """``text`` is for the Decision model; ``told`` for the Writer, whose POV block already describes the bond."""
     tag = str(edge.get("tag") or "").strip()
     nums = f"thân {edge.get('level', 50)}, tin {edge.get('trust', 50)}, căng {edge.get('friction', 0)}"
-    return f"Quan hệ với {_name(pack, toward)}: " + (f"{tag} ({nums})" if tag else nums)
+    told = f"Quan hệ với {_name(pack, toward)}"
+    return {"id": "rel", "kind": "relationship", "text": f"{told}: " + (f"{tag} ({nums})" if tag else nums), "told": told}
 
 
-def _memory_candidate(idx: int, m: dict, now_clock: dict | None) -> dict:
+def _memory_candidate(pack: dict, idx: int, m: dict, now_clock: dict | None) -> dict:
     hhmm = scenes.format_clock_hhmm(m.get("clock"))
     age = scenes.format_relative_age(m.get("clock"), now_clock) if m.get("clock") and now_clock else ""
     when = ", ".join(x for x in (hhmm, age) if x)
-    if m.get("tier") == "memory_atom":
-        meta = [atom_lib.kind_label(m.get("kind")).split(",")[0].lower(),
-                f"cảm xúc {int(m.get('valence') or 0):+d}", f"quan trọng {m.get('importance')}/5"]
-        if when:
-            meta.append(when)
-        text = f"Ký ức ({'; '.join(x for x in meta if x)}): {_clip(m.get('summary') or m.get('text'), 140)}"
-    else:
-        text = "Ký ức" + (f" ({when})" if when else "") + f": {_clip(m.get('text'), 140)}"
+    is_atom = m.get("tier") == "memory_atom"
+    said = memory.with_names(pack, _clip((m.get("summary") if is_atom else "") or m.get("text"), 140))
+    kind = atom_lib.kind_label(m.get("kind")).split(",")[0].lower() if is_atom else ""
+    weight = [f"cảm xúc {int(m.get('valence') or 0):+d}", f"quan trọng {m.get('importance')}/5"] if is_atom else []
+
+    def line(*meta):
+        meta = "; ".join(x for x in meta if x)
+        return "Ký ức" + (f" ({meta})" if meta else "") + f": {said}"
+
     return {
         "key": f"c{idx}",
-        "text": text,
+        "text": line(kind, *weight, when),
+        "told": line(kind, when),
         "turn_id": m.get("turn_id"),
         "tier": m.get("tier"),
         "kind": m.get("kind"),
@@ -174,10 +211,15 @@ def _memory_candidate(idx: int, m: dict, now_clock: dict | None) -> dict:
     }
 
 
+def _told(hook: dict) -> str:
+    """A hook as the Writer reads it."""
+    return hook.get("told") or hook.get("text", "")
+
+
 def _finalize_profile(profile: dict, selected: list[dict]) -> None:
     """(Re)build hooks, salience and baseline from the chosen memory candidates."""
     mem_hooks = [
-        {"id": f"mem{i}", "kind": "memory", "text": c["text"], "turn_id": c.get("turn_id"), "valence": c.get("valence")}
+        {"id": f"mem{i}", "kind": "memory", "text": c["text"], "told": c.get("told"), "turn_id": c.get("turn_id"), "valence": c.get("valence")}
         for i, c in enumerate(selected)
     ]
     profile["hooks"] = [profile["_situation"], *mem_hooks, *profile["_other_hooks"]]
@@ -238,6 +280,10 @@ def build_reaction_profiles(
     frame = stage1.get("active_frame") or state.get("interaction_frame") or {}
     roles = _roles_from_events(stage1, chars, frame)
     last = history[-1] if history else None
+    going_on = isinstance(last, dict) and viewers == [last.get("speaker")]
+    waiting = going_on and epistemic.unanswered_line(history) is not None
+    if going_on:
+        last = epistemic.last_heard(history, viewers[0])
     actor = toward or (last.get("speaker") if isinstance(last, dict) else None) or "user"
     if actor not in chars and actor != "user":
         actor = "user"
@@ -324,6 +370,8 @@ def build_reaction_profiles(
 
         # What this NPC actually perceived of the triggering message (never the hidden span).
         heard = viewer_heard.get(cid, "")
+        if actor == "user" and role == "witness" and names.QUOTED_RE.search(heard) and _only_hearer(cid, last, stage1, chars):
+            role = "addressed"  # said out loud with no one else to hear it
         q_vec = pre_query_vecs.get(heard) or (query_vec if heard and isinstance(last, dict) and heard == last.get("content") else None)
 
         situation = {
@@ -342,13 +390,13 @@ def build_reaction_profiles(
                 )
             except Exception:
                 mem_hits = []
-        candidates = [_memory_candidate(i, m, now_clock) for i, m in enumerate(mem_hits)]
+        candidates = [_memory_candidate(pack, i, m, now_clock) for i, m in enumerate(mem_hits)]
 
         level, trust, friction = int(edge.get("level", 50)), int(edge.get("trust", 50)), int(edge.get("friction", 0))
         strong_rel = abs(level - 50) >= 20 or friction >= 30 or trust <= 30 or bool(edge.get("tag"))
         other_hooks: list[dict] = []
         if strong_rel:
-            other_hooks.append({"id": "rel", "kind": "relationship", "text": _relationship_text(pack, actor, edge)})
+            other_hooks.append(_relationship_hook(pack, actor, edge))
         try:
             beliefs = memory.resolve_beliefs_for_viewer(pack, state, cid)
         except Exception:
@@ -372,7 +420,12 @@ def build_reaction_profiles(
             agenda = []
         if agenda:
             other_hooks.append({"id": "agenda", "kind": "agenda", "text": f"Đang bận tâm/lịch hẹn: {_clip(memory.with_names(pack, agenda[0].get('text')), 110)}"})
-        beat = pending_beat(history, cid) if actor == "user" else ""
+        if going_on:
+            beat = "" if waiting else str(history[-1].get("content") or "")
+        elif actor == "user" and not (role == "addressed" and names.has_words(heard)):
+            beat = pending_beat(history, cid)
+        else:
+            beat = ""
         if beat:
             other_hooks.insert(0, {
                 "id": "momentum",
@@ -426,8 +479,10 @@ def render_profiles_for_decision(profiles: list[dict]) -> str:
     return "\n".join(blocks)
 
 
-def build_appraisal_questions(profiles: list[dict]) -> dict[str, dict]:
-    """Per-NPC Decision questions; keys are namespaced so they merge into the director call."""
+def build_appraisal_questions(profiles: list[dict], *, answering: tuple[str, ...] | list[str] = ()) -> dict[str, dict]:
+    """Per-NPC Decision questions; keys are namespaced so they merge into the director call.
+
+    Someone spoken to, or a scripted step answering someone (``answering``), also settles a position."""
     q: dict[str, dict] = {}
     for p in profiles:
         cid, name, who = p["id"], p["name"], p["toward_name"]
@@ -458,6 +513,16 @@ def build_appraisal_questions(profiles: list[dict]) -> dict[str, dict]:
             "criteria": dict(INTENSITY_POOL),
             "instructions": f"Mức độ {name} để lộ cảm xúc đó ra ngoài (0 = giấu kín, 3 = bùng lên).",
         }
+        if p["role"] == "addressed" or cid in answering:
+            q[f"position__{cid}"] = {
+                "type": "choice",
+                "criteria": dict(POSITION_POOL),
+                "instructions": (
+                    f"{name} chốt thế nào với điều {who} vừa yêu cầu, đề nghị hay rủ? Xét tính cách, mục tiêu riêng, "
+                    f"quan hệ và ký ức trong hồ sơ: đồng ý hay không đều phải có lý do từ hồ sơ, không mặc định chiều theo {who}. "
+                    f"Nếu {who} chỉ hỏi chuyện hay kể chuyện, không đòi gì ở {name}, chọn none."
+                ),
+            }
     return q
 
 
@@ -494,6 +559,13 @@ def resolve_appraisals(profiles: list[dict], answers: dict | None) -> dict[str, 
             intensity = int(round(max(0.0, min(3.0, float(i_ans["score"])))))
             used_decision = True
 
+        # No answer, a shaky one, or nothing asked: no position, the writer decides as before.
+        position, position_conf = None, None
+        p_ans = answers.get(f"position__{cid}") or {}
+        if p_ans.get("choice") in POSITION_WORDS and float(p_ans.get("confidence") or 0.0) >= _MIN_CHOICE_CONF:
+            position, position_conf = p_ans["choice"], float(p_ans.get("confidence") or 0.0)
+            used_decision = True
+
         out[cid] = {
             "id": cid,
             "role": p["role"],
@@ -505,9 +577,12 @@ def resolve_appraisals(profiles: list[dict], answers: dict | None) -> dict[str, 
             "stance_confidence": stance_conf,
             "drive": drive,
             "drive_kind": hook_ids.get(drive, {}).get("kind", "situation"),
-            "drive_text": hook_ids.get(drive, {}).get("text", ""),
+            "drive_text": _told(hook_ids.get(drive) or {}),
             "intensity": intensity,
             "intensity_label": INTENSITY_POOL[str(intensity)],
+            "position": position,
+            "position_label": POSITION_WORDS.get(position or ""),
+            "position_confidence": position_conf,
             "source": "decision" if used_decision else "engine",
         }
     return out
@@ -538,6 +613,20 @@ def blend_speaker_probs(directed_probs: dict[str, float], appraisals: dict[str, 
     for cid, react in decided.items():
         out[cid] = round(0.5 * float(out.get(cid, 0.0)) + 0.5 * react, 4)
     return out
+
+
+def position_line(appraisal: dict | None, speaker_name: str, toward_name: str) -> str:
+    """The settled position, for the very end of the Writer prompt, right after the message it answers.
+
+    A small model follows the end of its prompt. On the self-hosted Gemma 26B a refusal written among the
+    stance lines was followed 0 times in 3 (she agreed); written here, 2 times in 3, the third put it off.
+    """
+    if not isinstance(appraisal, dict) or not appraisal.get("position_label"):
+        return ""
+    return (
+        f"{speaker_name} đã chốt với điều {toward_name} vừa nói (ẩn, không nói ra là đã chốt): "
+        f"{appraisal['position_label']}. Lời và hành động lượt này đi đúng như vậy."
+    )
 
 
 def writer_lines(appraisal: dict | None, toward_name: str) -> list[str]:
@@ -705,5 +794,5 @@ def merge_escalation(
         d_ans = answers.get(f"drive__{cid}") or {}
         if d_ans.get("choice") in hook_ids and float(d_ans.get("confidence") or 0.0) >= _MIN_CHOICE_CONF:
             h = hook_ids[d_ans["choice"]]
-            a.update(drive=h["id"], drive_kind=h["kind"], drive_text=h["text"])
+            a.update(drive=h["id"], drive_kind=h["kind"], drive_text=_told(h))
     return changed

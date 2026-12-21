@@ -80,12 +80,18 @@ class PipelineTests(unittest.TestCase):
     def test_payload_is_compact(self):
         pack, scenes = golden.load_golden()
         st = golden.initial_state(pack, scenes[0])
-        hist = [{"turn_id": i, "speaker": "vy", "content": "x" * 2000} for i in range(8)]
+        hist = [{"turn_id": i, "speaker": "vy", "content": "x" * 2000} for i in range(40)]
         p = stage1_logic.build_stage1_payload(pack, st, hist, "chào", candidate_states=[], candidate_durations=[],
                                               continuity_questions={})
         self.assertNotIn("continuity_questions", p)
-        self.assertLessEqual(len(p["recent_user_history"]), 4)
-        self.assertTrue(all(len(m["content"]) <= 701 for m in p["recent_user_history"]))
+        shown = p["recent_user_history"]
+        self.assertEqual(len(shown), stage1_logic.HISTORY_MAX)  # nothing summarized yet
+        self.assertTrue(all(len(m["content"]) <= stage1_logic.OLDER_CLIP + 1 for m in shown[:-8]))
+        self.assertTrue(all(len(m["content"]) <= 701 for m in shown))
+        st["summarized_upto"] = 35  # summaries cover the rest: the last eight only
+        p = stage1_logic.build_stage1_payload(pack, st, hist, "chào", candidate_states=[], candidate_durations=[],
+                                              continuity_questions={})
+        self.assertEqual([m["content"][:1] for m in p["recent_user_history"]], ["x"] * 8)
 
     def test_logic_questions_ride_on_r2_and_reach_writer(self):
         pack, scenes = golden.load_golden()

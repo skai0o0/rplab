@@ -7,7 +7,7 @@ import unittest
 
 from rplab import schemas as rpformat
 from rplab.pipeline import golden, group, orchestrator
-from rplab.pipeline.compiler import V3_WINDOW_MAX, V3_WINDOW_MIN, v3_window_start
+from rplab.pipeline.compiler import WINDOW_KEEP_CHARS, WINDOW_MAX_CHARS, WINDOW_MIN_MESSAGES, v3_window_start
 from rplab.world.state import new_state
 
 
@@ -17,14 +17,23 @@ def common_prefix(a: str, b: str) -> int:
 
 
 class PromptCacheTests(unittest.TestCase):
-    def test_window_is_a_sawtooth_not_a_sliding_window(self):
-        starts = [v3_window_start(n) for n in range(0, 60)]
+    def test_window_is_a_sawtooth_over_the_size_of_the_conversation(self):
+        history = [{"content": "x" * 300} for _ in range(160)]
+        starts = [v3_window_start(history[:n]) for n in range(len(history) + 1)]
         self.assertTrue(all(b >= a for a, b in zip(starts, starts[1:])))
-        sizes = [n - v3_window_start(n) for n in range(V3_WINDOW_MAX + 1, 60)]
-        self.assertGreaterEqual(min(sizes), V3_WINDOW_MIN)
-        self.assertLess(max(sizes), V3_WINDOW_MAX)
-        # diem dau chi doi 1 lan moi (MAX - MIN) tin
-        self.assertEqual(len(set(starts)), 1 + (59 - V3_WINDOW_MIN) // (V3_WINDOW_MAX - V3_WINDOW_MIN))
+        shown = [300 * (n - start) for n, start in enumerate(starts)]
+        self.assertLessEqual(max(shown), WINDOW_MAX_CHARS)
+        moved = [n for n in range(1, len(starts)) if starts[n] != starts[n - 1]]
+        # It moves about once per (MAX - KEEP) characters, and then keeps about KEEP of them.
+        self.assertGreaterEqual(min(b - a for a, b in zip(moved, moved[1:])), (WINDOW_MAX_CHARS - WINDOW_KEEP_CHARS) // 300 - 1)
+        self.assertTrue(all(shown[n] >= WINDOW_KEEP_CHARS - 300 for n in moved))
+
+    def test_short_story_is_always_shown_whole_and_long_messages_have_a_ceiling(self):
+        self.assertEqual(v3_window_start([{"content": "x" * 300}] * 50), 0)
+        long_ones = [{"content": "x" * 900}] * 40
+        self.assertGreaterEqual(40 - v3_window_start(long_ones), WINDOW_MIN_MESSAGES)
+        huge = [{"content": "x" * 6000}] * 40
+        self.assertLessEqual(6000 * (40 - v3_window_start(huge)), 2 * WINDOW_MAX_CHARS)
 
     def test_next_turn_only_appends_to_the_conversation_block(self):
         pack, _ = golden.load_golden()

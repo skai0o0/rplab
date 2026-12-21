@@ -1,4 +1,11 @@
-"""Epistemic Scene Capsules, Arc Consolidation, Clock Utilities, and Memory Lifecycle."""
+"""Scene summaries (who witnessed what), clock utilities and the memory lifecycle.
+
+What a character remembers of a long session is the verbatim end of the conversation plus these
+summaries, so nothing may fall between the two. Each run over the unsummarized turns writes one capsule
+per conversation in it: a place, or a chat thread, with the people who were in on it. A chat going on
+while a room talks is two capsules, not one per message. Old capsules are shortened into the arc of the
+same witnesses, piece by piece: the beginning of the story and its newest part stay, the middle fades.
+"""
 
 from __future__ import annotations
 
@@ -7,7 +14,18 @@ import datetime
 import re
 from typing import Any, Callable
 
-MAX_SCENE_CAPSULES = 5
+from rplab.domains import pools
+from rplab.text.clip import clip_sentences
+
+MAX_SCENE_CAPSULES = 16  # over this many, the oldest go into the arcs…
+KEEP_SCENE_CAPSULES = 10  # …down to this many, several at once: every fold changes the prompt's start
+SCENE_MESSAGES = 10  # one capsule covers at most this many messages
+SUMMARY_CHARS = 400
+ARC_PIECE_CHARS = 160  # one old scene inside an arc
+ARC_CHARS = 1600
+ARC_OPENING_PIECES = 2  # the start of the story never fades
+MOVED_ON_MINUTES = 30
+UNSUMMARIZED_MAX = 16  # the verbatim conversation in the prompt always reaches back at least this far
 
 _EPHEMERAL_CLAIM_RE = re.compile(
     r"(?:nói\s+tạm\s+biệt|sẽ\s+thực\s+hiện|đang\s+nhờ|vừa\s+hỏi|đang\s+đi|"
@@ -38,6 +56,11 @@ def delivery_label(state_id: str | None) -> str:
         "private_whisper": "Thì thầm",
         "written_note": "Mẩu giấy",
     }.get(state_id or "", "")
+
+
+def _is_remote(msg: dict) -> bool:
+    spec = pools.INTERACTION_STATE_POOL.get(msg.get("delivery_state") or "public_room") or {}
+    return spec.get("channel", "in_person") != "in_person"
 
 
 def _char_name(pack: dict, cid: str | None) -> str:
@@ -202,8 +225,7 @@ def expire_stale_memory(
     hard_mem = state.get("hard_memory")
     entities = state.get("entities") or {}
     user_loc = (entities.get("user") or {}).get("location_id")
-    opening_clock = pack.get("clock") if isinstance(pack.get("clock"), dict) else None
-    since_open = clock_diff_minutes(opening_clock, now_clock)
+    since_open = clock_diff_minutes(opening_clock(pack), now_clock)
     if isinstance(hard_mem, list):
         for fact in hard_mem:
             if not isinstance(fact, dict) or fact.get("status") != "active":
@@ -261,12 +283,12 @@ def scene_boundary_due(
         if ((diff is not None and diff >= 30) or (old_day != new_day)) and unsumm >= 4:
             return True, "time_jump", max(upto, total - 2)
 
-    if unsumm >= 12:
+    if unsumm >= UNSUMMARIZED_MAX:
         return True, "turn_window", max(upto, total - 6)
     return False, "", upto
 
 
-def _turn_clock(msg: dict, fallback_clock: dict | None) -> dict | None:
+def turn_clock(msg: dict, fallback_clock: dict | None) -> dict | None:
     for ev in (msg.get("events") or []):
         if isinstance(ev, dict) and isinstance(ev.get("clock"), dict):
             return copy.deepcopy(ev["clock"])
@@ -286,6 +308,31 @@ def _turn_location(msg: dict, fallback_loc: str | None) -> str | None:
     return fallback_loc
 
 
+def opening_clock(pack: dict) -> dict | None:
+    """The clock the story opened at."""
+    clock = pack.get("clock") if isinstance(pack.get("clock"), dict) else None
+    if clock and isinstance(clock.get("start"), dict):
+        return {"mode": clock.get("mode", "calendar"), **clock["start"]}
+    return clock
+
+
+def since_opening(pack: dict, state: dict, cid: str) -> str:
+    """How long ago the story opened, once it has moved on from there for ``cid``; else "".
+
+    A world describes its opening as if it were now ("đang đứng ở hành lang", "vừa xong đồ án"). Half an
+    hour or a change of place later that is the past, and a writer told it as present acts it out again.
+    """
+    now = state.get("clock")
+    passed = clock_diff_minutes(opening_clock(pack), now)
+    cast = next((c for c in pack.get("cast") or [] if isinstance(c, dict) and c.get("char_id") == cid), {})
+    opening = pack.get("opening") if isinstance(pack.get("opening"), dict) else {}
+    began = cast.get("start_location") or opening.get("user_start_location")
+    here = ((state.get("entities") or {}).get(cid) or {}).get("location_id")
+    if (passed or 0) < MOVED_ON_MINUTES and (not began or not here or began == here):
+        return ""
+    return format_relative_age(opening_clock(pack), now) if passed else "trước đó"
+
+
 def _clean_snippet(txt: str, max_len: int = 100) -> str:
     s = " ".join(str(txt or "").replace("*", "").split())
     if len(s) <= max_len:
@@ -293,26 +340,60 @@ def _clean_snippet(txt: str, max_len: int = 100) -> str:
     return s[: max_len - 1].rstrip() + "…"
 
 
+def capsule_line(cap: dict, limit: int | None = None) -> str:
+    """A capsule as one line: when and where, then what happened."""
+    span = "–".join(x for x in dict.fromkeys((cap.get("time_start"), cap.get("time_end"))) if x)
+    head = " · ".join(x for x in (span, cap.get("location_name")) if x)
+    text = str(cap.get("summary") or "").strip()
+    return (f"[{head}] " if head else "") + (clip_sentences(text, limit) if limit else text)
+
+
+def old_story(state: dict, before: Any, *, budget: int, viewer: str | None = None) -> tuple[list[str], list[str]]:
+    """What came before turn ``before``, oldest first: ``(arc pieces, scene summaries)`` as lines.
+
+    ``viewer``: only what they witnessed (for a state that is not scoped yet, like Logic's);
+    ``None``: the state is already scoped to the reader. Over ``budget`` characters the middle fades,
+    never the beginning of the story or its newest scenes."""
+    def seen(item: dict) -> bool:
+        w = item.get("witnesses") or []
+        return viewer is None or "all" in w or viewer in w
+
+    def told(item: dict) -> bool:
+        return not (isinstance(item.get("start_turn"), int) and isinstance(before, int)) or item["start_turn"] < before
+
+    order = lambda x: x.get("start_turn") if isinstance(x.get("start_turn"), int) else 0  # noqa: E731
+    arcs = [p for a in state.get("arc_summaries") or [] if isinstance(a, dict) and seen(a) for p in arc_pieces(a)]
+    caps = [c for c in state.get("scene_capsules") or []
+            if isinstance(c, dict) and seen(c) and str(c.get("summary") or "").strip()]
+    rows = [(0, p["text"].strip()) for p in sorted(filter(told, arcs), key=order)]
+    rows += [(1, capsule_line(c)) for c in sorted(filter(told, caps), key=order)]
+    while len(rows) > ARC_OPENING_PIECES + 1 and sum(len(text) for _, text in rows) > budget:
+        del rows[ARC_OPENING_PIECES]
+    return [t for k, t in rows if k == 0], [t for k, t in rows if k == 1]
+
+
+def arc_pieces(arc: dict) -> list[dict]:
+    """The scenes inside an arc, oldest first. An arc saved before they were kept apart is one piece."""
+    if arc.get("pieces"):
+        return [p for p in arc["pieces"] if isinstance(p, dict) and p.get("text")]
+    text = str(arc.get("summary") or "").strip()
+    return [{"start_turn": arc.get("start_turn"), "end_turn": arc.get("end_turn"), "text": text}] if text else []
+
+
 def _fold_capsule_into_arc(pack: dict, state: dict, old_cap: dict) -> None:
     arcs = state.setdefault("arc_summaries", [])
     key_w = sorted(set(old_cap.get("witnesses") or ["user"]))
-    target = next((a for a in arcs if isinstance(a, dict) and sorted(set(a.get("witnesses") or [])) == key_w), None)
-    time_span = f"{old_cap.get('time_start') or '?'}–{old_cap.get('time_end') or '?'}"
-    piece = f"[{time_span} · {old_cap.get('location_name') or 'Nơi cũ'}] {old_cap.get('summary') or ''}".strip()
-    if target is None:
-        arcs.append({
-            "arc_id": f"arc_{len(arcs) + 1}",
-            "witnesses": list(key_w),
-            "start_turn": old_cap.get("start_turn"),
-            "end_turn": old_cap.get("end_turn"),
-            "summary": piece[:420],
-        })
-    else:
-        merged = f"{target.get('summary') or ''}; {piece}".strip("; ")
-        if len(merged) > 420:
-            merged = "…" + merged[-417:].lstrip("; ")
-        target["summary"] = merged
-        target["end_turn"] = old_cap.get("end_turn")
+    arc = next((a for a in arcs if isinstance(a, dict) and sorted(set(a.get("witnesses") or [])) == key_w), None)
+    if arc is None:
+        arc = {"arc_id": f"arc_{len(arcs) + 1}", "witnesses": key_w, "start_turn": old_cap.get("start_turn")}
+        arcs.append(arc)
+    pieces = [*arc_pieces(arc), {
+        "start_turn": old_cap.get("start_turn"), "end_turn": old_cap.get("end_turn"),
+        "text": capsule_line(old_cap, ARC_PIECE_CHARS),
+    }]
+    while len(pieces) > ARC_OPENING_PIECES + 1 and sum(len(p["text"]) for p in pieces) > ARC_CHARS:
+        del pieces[ARC_OPENING_PIECES]
+    arc.update(pieces=pieces, end_turn=old_cap.get("end_turn"), summary="; ".join(p["text"] for p in pieces))
 
 
 def consolidate_scene_deterministic(
@@ -342,8 +423,7 @@ def consolidate_scene_deterministic(
     fallback_clock = state.get("clock")
 
     segments: list[list[tuple[int, dict]]] = []
-    cur_seg: list[tuple[int, dict]] = []
-    cur_key: tuple[str, ...] | None = None
+    open_seg: dict[tuple[str, ...], list[tuple[int, dict]]] = {}
 
     def scene_rows():
         # A bubble may contain both speech and a DM. Never summarize its union of witnesses.
@@ -378,18 +458,16 @@ def consolidate_scene_deterministic(
         else:
             sp = msg.get("speaker")
             w_list = list(dict.fromkeys(["user"] + ([sp] if isinstance(sp, str) and sp not in ("user", "nguoi_dan_truyen") else [])))
+        # One conversation: a place, or a chat thread (its people are in different places), and who is in on it.
         w_key = (
-            str(_turn_location(msg, fallback_loc)),
-            str(msg.get("delivery_state") or "public_room"),
+            delivery_label(msg.get("delivery_state")),
+            "" if _is_remote(msg) else str(_turn_location(msg, fallback_loc)),
             *sorted(set(w_list or ["user"])),
         )
-        if cur_seg and (w_key != cur_key or len(cur_seg) >= 10):
-            segments.append(cur_seg)
-            cur_seg = []
-        cur_key = w_key
-        cur_seg.append((idx, {**msg, "witnesses": w_list}))
-    if cur_seg:
-        segments.append(cur_seg)
+        if len(open_seg.get(w_key) or ()) in (0, SCENE_MESSAGES):
+            open_seg[w_key] = []
+            segments.append(open_seg[w_key])
+        open_seg[w_key].append((idx, {**msg, "witnesses": w_list}))
 
     new_capsules: list[dict] = []
     for seg in segments:
@@ -403,10 +481,11 @@ def consolidate_scene_deterministic(
         last_idx, last_m = seg[-1]
         t_start = _turn_num(first_m.get("turn_id"), first_idx + 1)
         t_end = _turn_num(last_m.get("turn_id"), last_idx + 1)
-        c_start = _turn_clock(first_m, fallback_clock)
-        c_end = _turn_clock(last_m, fallback_clock)
-        loc_id = _turn_location(last_m, fallback_loc) or _turn_location(first_m, fallback_loc)
-        loc_name = str((locations.get(loc_id) or {}).get("name") or loc_id or "không rõ")
+        c_start = turn_clock(first_m, fallback_clock)
+        c_end = turn_clock(last_m, fallback_clock)
+        remote = _is_remote(first_m)
+        loc_id = None if remote else _turn_location(last_m, fallback_loc) or _turn_location(first_m, fallback_loc)
+        loc_name = "" if remote else str((locations.get(loc_id) or {}).get("name") or loc_id or "không rõ")
 
         beats: list[str] = []
         for _, m in seg:
@@ -437,16 +516,16 @@ def consolidate_scene_deterministic(
             "location_id": loc_id,
             "location_name": loc_name,
             "witnesses": witnesses,
-            "summary": summary or f"Diễn biến tại {loc_name} (lượt #{t_start}–#{t_end}).",
+            "summary": summary or f"Diễn biến ở lượt #{t_start}–#{t_end}.",
             "key_beats": key_beats,
             "closed_at_clock": copy.deepcopy(c_end or state.get("clock") or {}),
         }
         state["scene_capsules"].append(capsule)
         new_capsules.append(capsule)
 
-    while len(state["scene_capsules"]) > MAX_SCENE_CAPSULES:
-        old = state["scene_capsules"].pop(0)
-        _fold_capsule_into_arc(pack, state, old)
+    if len(state["scene_capsules"]) > MAX_SCENE_CAPSULES:
+        while len(state["scene_capsules"]) > KEEP_SCENE_CAPSULES:
+            _fold_capsule_into_arc(pack, state, state["scene_capsules"].pop(0))
 
     state["summarized_upto"] = end
     lc = expire_stale_memory(pack, state, current_turn=len(rp_hist), closed_scene=True)
@@ -476,20 +555,27 @@ def consolidate_scene_with_llm(
 
     if extract_fn is not None and added and len(added) == len(segments):
         sys_p = (
-            "Tóm tắt đoạn hội thoại roleplay thành 1 câu quá khứ khách quan (<= 240 ký tự) "
-            "và tối đa 3 gạch đầu dòng ngắn gọn. CHỈ dùng dữ kiện trong các lượt được cung cấp, "
-            "không thêm chi tiết từ bên ngoài. Trả đúng JSON 1 dòng: "
-            '{"summary":"...","key_beats":["..."]}.'
+            "Tóm tắt một cảnh nhập vai để nhân vật còn nhớ về sau. Viết 1–3 câu quá khứ, khách quan, tối đa "
+            f"{SUMMARY_CHARS} ký tự: ai làm gì, nói gì đáng nhớ (lời hứa, lời nói dối, quyết định, điều mới biết, "
+            "thay đổi trong quan hệ), cảnh dừng ở đâu. Gọi mọi người bằng tên, không dùng 'tôi'. Kèm tối đa 3 gạch "
+            "đầu dòng ngắn gọn. CHỈ dùng dữ kiện trong các lượt được cung cấp, không thêm chi tiết từ bên ngoài. "
+            'Trả đúng JSON 1 dòng: {"summary":"...","key_beats":["..."]}.'
         )
+        player = _char_name(pack, "user")
         for cap, seg in zip(added, segments):
-            if len(seg) < 2:
+            # A short single message is its own summary.
+            if len(seg) < 2 and len(str(seg[0][1].get("content") or "")) <= ARC_PIECE_CHARS:
                 continue
             lines = []
             for idx, m in seg:
                 tid = _turn_num(m.get("turn_id"), idx + 1)
                 who = _char_name(pack, m.get("speaker"))
-                lines.append(f"#{tid} {who}: {str(m.get('content') or '')[:360]}")
-            user_p = f"[ĐỊA ĐIỂM: {cap['location_name']} | {cap['time_start']}–{cap['time_end']}]\n" + "\n".join(lines)
+                lines.append(f"#{tid} {who}: {clip_sentences(m.get('content'), 600)}")
+            where = delivery_label(cap.get("delivery_state")) or cap["location_name"]
+            user_p = (
+                f"[ĐỊA ĐIỂM: {where} | {cap['time_start']}–{cap['time_end']}]\n"
+                f"('tôi' trong lượt của {player} là {player})\n" + "\n".join(lines)
+            )
             try:
                 obj, cost = extract_fn(sys_p, user_p)
                 total_cost += float(cost or 0.0)
@@ -497,7 +583,7 @@ def consolidate_scene_with_llm(
                     s = str(obj.get("summary") or "").strip()
                     if s:
                         medium = delivery_label(cap.get("delivery_state"))
-                        cap["summary"] = (f"[{medium}] {s}" if medium else s)[:260]
+                        cap["summary"] = clip_sentences(f"[{medium}] {s}" if medium else s, SUMMARY_CHARS)
                     kb = obj.get("key_beats")
                     if isinstance(kb, list):
                         cleaned_kb = [str(x).strip()[:120] for x in kb if str(x).strip()][:3]

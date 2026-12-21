@@ -25,14 +25,19 @@ someone who is not there, a muted character. Knowledge spreads step by step: eve
 a face-to-face step, the other end hears a call or a text. Moves happen when their step plays (walk
 to ``location`` before, ``then_go`` after), so a step that never plays leaves no trace.
 
-The validated steps become the session's ``script_queue`` ``{id, steps, cursor, status}``: step 0
-plays in the player's turn, each NPC chain turn plays ``steps[cursor]``. Every message is saved with
-the state from just before it, so that state holds the cursor of its step: stopping, continuing and
-redoing from any step need nothing else.
+The validated steps become the session's ``script_queue`` ``{id, steps, cursor, status, knows}``:
+step 0 plays in the player's turn, each NPC chain turn plays ``steps[cursor]``. Every message is saved
+with the state from just before it, so that state holds the cursor of its step: stopping, continuing
+and redoing from any step need nothing else.
+
+The plan is made before anyone speaks, so it is checked again after every step against what the step
+really did (``after_step``): who heard it, whether its actor went along (the position settled before
+the writer wrote), whether the reply already made the next call. A move the prose did not show is
+not made behind the player's back (``exit_step``).
 
 Flow in ``v3_pipeline``: ``parse`` -> ``apply_world`` (before Stage 2) -> ``cast_script`` (after the
 responder; picks the speaker) -> ``store`` -> each step: ``enter_step`` before the writer,
-``step_events`` + ``exit_step`` at commit; chain turns ``take_step`` the next one.
+``step_events`` + ``exit_step`` + ``after_step`` at commit; chain turns ``take_step`` the next one.
 """
 
 from __future__ import annotations
@@ -43,8 +48,8 @@ import uuid
 from typing import Any
 
 from rplab.domains import hooks as hooks_lib, location_tracker, pools, presence, spatial
-from rplab.epistemic import continuity, memory
-from rplab.text.names import QUOTED_RE as _QUOTED_RE, find_names as _find_names
+from rplab.epistemic import appraisal, continuity, memory, projection
+from rplab.text.names import QUOTED_RE as _QUOTED_RE, find_names as _find_names, has_words as _has_words
 from rplab.world import commitments, laws
 from . import camera
 
@@ -63,24 +68,25 @@ _PAYLOAD_LINE = (
     "open_plans (kế hoạch người chơi biết), max_steps, moods (giá trị mood hợp lệ).\n"
 )
 _WORLD_TYPES = (
+    "type NpcId = string;     // id trong present_npcs/absent_npcs, không bao giờ là 'user': người chơi tự nói, tự làm phần của mình\n"
     "type WorldEvent =\n"
-    "  | { kind: 'arrive'; actor: CharId }                                   // người ở nơi khác lên đường tới chỗ người chơi\n"
-    "  | { kind: 'leave'; actor: CharId; to: LocId | null }                  // người có mặt lặng lẽ bỏ đi\n"
-    "  | { kind: 'move'; actor: CharId; to: LocId }                          // ai đó (ở đâu cũng được) chuyển sang nơi khác\n"
-    "  | { kind: 'mood'; actor: CharId; mood: string }                       // mood ∈ moods\n"
-    "  | { kind: 'bond'; actor: CharId; toward: CharId; axis: 'level' | 'trust' | 'friction'; dir: 'up' | 'down' }\n"
-    "  | { kind: 'watch'; actor: CharId; watched: CharId[] }               // actor lén nhìn/nghe trộm những người cùng chỗ (họ không biết)\n"
+    "  | { kind: 'arrive'; actor: NpcId }                                    // người ở nơi khác lên đường tới chỗ người chơi\n"
+    "  | { kind: 'leave'; actor: NpcId; to: LocId | null }                   // người có mặt lặng lẽ bỏ đi\n"
+    "  | { kind: 'move'; actor: NpcId; to: LocId }                           // ai đó (ở đâu cũng được) chuyển sang nơi khác\n"
+    "  | { kind: 'mood'; actor: NpcId; mood: string }                        // mood ∈ moods\n"
+    "  | { kind: 'bond'; actor: NpcId; toward: CharId; axis: 'level' | 'trust' | 'friction'; dir: 'up' | 'down' }\n"
+    "  | { kind: 'watch'; actor: NpcId; watched: CharId[] }                // actor lén nhìn/nghe trộm những người cùng chỗ (họ không biết)\n"
     "  | { kind: 'happening'; text: string };                                // chuyện xảy ra quanh chỗ người chơi (tả sự việc, không tả cảm xúc ai)\n"
 )
 _ACTIONS_LINE = " | ".join(f"'{a}'" for a in pools.STEP_ACTIONS)
 _STEP_TYPE = (
     "interface Step {\n"
     "  step_id: number;        // 1, 2, 3… đúng thứ tự xảy ra\n"
-    "  actor: CharId;\n"
+    "  actor: NpcId;\n"
     "  location: LocId;        // nơi bước này diễn ra; khác chỗ actor đang đứng = actor đi tới đó trước\n"
     "  via: 'in_person' | 'aside' | 'call' | 'text';  // nói trực tiếp | nói riêng tại chỗ (kéo ra góc, ghé tai: người xung quanh không nghe) | gọi điện | nhắn tin\n"
     "  targets: CharId[];      // hướng tới ai ('user' là người chơi); in_person: người đang ở 'location'\n"
-    "  mode: 'speak' | 'act';  // act = chỉ hành động, không nói thành lời\n"
+    "  mode: 'speak' | 'act';  // act = bước không cần lời (đứng nhìn, làm việc); người vừa được người chơi nói tới luôn là 'speak'\n"
     f"  action_type: {_ACTIONS_LINE};\n"
     "  then_go: LocId | null;  // xong bước thì đi đâu (null = ở lại)\n"
     "  with: CharId[];         // ai đi cùng khi then_go (phải đang ở 'location')\n"
@@ -203,6 +209,11 @@ def _short(pack: dict, cid: str | None) -> str:
 
 def _loc_name(state: dict, lid: str | None) -> str:
     return str(((state.get("locations") or {}).get(lid) or {}).get("name") or lid or "")
+
+
+def place_name(state: dict, lid: str | None) -> str:
+    """A place's name for the X-Ray and the writer."""
+    return _loc_name(state, lid)
 
 
 def _loc_of(state: dict, cid: str) -> str | None:
@@ -632,6 +643,41 @@ def _engine_step(state: dict, cid: str, stage1: dict, reason: str) -> dict:
             "then_go": None, "with": [], "engine": reason}
 
 
+def _spoken_to(pack: dict, stage1: dict, reaction: dict) -> dict[str, bool]:
+    """Who the player's message is addressed to -> whether it reached them in words (said or texted)."""
+    chars = _chars(pack)
+    out = {
+        r["id"]: False for r in reaction.get("participant_roles") or []
+        if isinstance(r, dict) and r.get("role") == "direct_addressee" and r.get("id") in chars
+    }
+    for ev in stage1.get("events") or []:
+        if not isinstance(ev, dict) or ev.get("actor_id", "user") != "user" or ev.get("delivery_state") == "inner_thought":
+            continue
+        if not _has_words(ev.get("text")):
+            continue
+        heard = [c for c in ev.get("witnesses") or [] if c in chars]
+        named = [c for c in heard if c in out or c in (ev.get("target_ids") or [])]
+        out.update(dict.fromkeys(named or (heard if len(heard) == 1 else []), True))
+    return out
+
+
+def _let_them_answer(steps: list[dict], spoken_to: dict[str, bool], here: set[str]) -> list[dict]:
+    """The first step of whoever the player spoke to may always have words. Answering, keeping quiet or
+    walking off is the character's own choice (D0); a plan that says 'act' had the writer drop the
+    answer it had already drafted. ``here`` = the characters at the player's side."""
+    out, done = [], set()
+    for s in steps:
+        actor = s["actor"]
+        if actor in spoken_to and actor not in done:
+            done.add(actor)
+            s = {**s, "mode": "speak"}
+            to_player = "user" in s["targets"] or (not s["targets"] and actor in here)
+            if spoken_to[actor] and to_player and s["action_type"] in ("react", "observe"):
+                s.update(action_type="reply", targets=s["targets"] or ["user"])
+        out.append(s)
+    return out
+
+
 def step_label(pack: dict, state: dict, step: dict) -> str:
     """The queue chip: who · where (or the channel) → what, e.g. 'Thảo Vy · gọi điện → truyền lệnh cho Hoàng Nhi'."""
     names = lambda ids: ", ".join(_short(pack, c) if c != "user" else _name(pack, c) for c in ids)  # noqa: E731
@@ -654,26 +700,16 @@ def cast_script(pack: dict, state: dict, reaction: dict, plan: dict, stage1: dic
                 force: str | None = None, arrived_now: list[str] | None = None) -> dict:
     """Replay the steps against the world; the steps that can happen pick the speaker.
 
-    Two engine rules stand above the plan: a forced speaker (quoted reply, /say) goes first, and
-    whoever the player addressed directly gets a step. Returns the (new) reaction; ``plan["steps"]``
-    keeps only the steps that passed, ``plan["dropped"]`` says why the others did not.
+    Three engine rules stand above the plan: a forced speaker (quoted reply, /say) goes first, whoever
+    the player addressed directly gets a step, and that step is never a silent one. Returns the (new)
+    reaction; ``plan["steps"]`` keeps only the steps that passed, ``plan["dropped"]`` says why the
+    others did not.
     """
     if not plan:
         return reaction
     chars = _chars(pack)
-    muted = _muted(state)
-    locations = state.get("locations") or {}
     pos = {cid: _loc_of(state, cid) for cid in chars}
     pos["user"] = _loc_of(state, "user")
-    in_transit = {cid for cid, e in (state.get("entities") or {}).items() if (e or {}).get("presence_mode") == "in_transit"}
-    now_max = int(pools.WORLD_CHANGE_POOL["arrive"]["effects"]["arrive_now_max_min"])
-
-    def far(a: str | None, b: str | None) -> bool:
-        """A walk longer than a scene step: whoever starts it is on the road, not there yet."""
-        if a == b:
-            return False
-        travel = spatial.travel_time(locations, a, b)
-        return travel is None or travel > now_max
 
     knows = set(reaction.get("eligible") or []) | set(arrived_now or [])
     knows |= {o for ev in stage1.get("events") or [] for o in ev.get("observers") or [] if o in chars}
@@ -732,10 +768,71 @@ def cast_script(pack: dict, state: dict, reaction: dict, plan: dict, stage1: dic
     if force in chars and (not steps or steps[0]["actor"] != force):
         own = next((i for i, s in enumerate(steps) if s["actor"] == force), None)
         steps = ([steps.pop(own)] if own is not None else [_engine_step(state, force, stage1, "forced")]) + steps
+    spoken_to = _spoken_to(pack, stage1, reaction)
+    if force in chars:
+        spoken_to.setdefault(force, False)
+    steps = _let_them_answer(steps, spoken_to, {c for c in chars if pos[c] and pos[c] == pos["user"]})
+
+    plan["knows"] = sorted(knows)
+    kept, _ = _replay(pack, state, steps, knows, force=force, limit=pools.DIRECTOR_MAX_BEATS,
+                      dropped=plan.setdefault("dropped", []))
+    for i, s in enumerate(kept):
+        s["step_id"] = i + 1
+        s["label"] = step_label(pack, state, s)
+    plan["steps"] = kept
+    if not kept:
+        return reaction
+
+    out = dict(reaction)
+    first = kept[0]["actor"]
+    out.update({"speaker": first, "action": "reply", "reason": "forced" if first == force else "director",
+                "queue": [], "deferred_audience": [], "collective_all": False})
+    upcoming = {s["actor"] for s in kept[1:]}
+    debug = []
+    for row in reaction.get("candidates_debug") or []:
+        new = dict(row)
+        if row.get("id") == first:
+            new["status"] = "selected"
+        elif row.get("id") in upcoming:
+            new["status"] = "queued"
+        elif row.get("status") in ("selected", "queued"):
+            new["status"] = "skipped"
+        if row.get("id") in upcoming or (row.get("id") == first and first != force):
+            new["reason"] = "đạo diễn"
+        debug.append(new)
+    out["candidates_debug"] = debug
+    return out
+
+
+def _replay(pack: dict, state: dict, steps: list[dict], knows: set[str], *, force: str | None = None,
+            limit: int | None = None, first_no: int = 1, dropped: list[str] | None = None) -> tuple[list[dict], set[str]]:
+    """Play ``steps`` forward against the world as it stands and keep the ones that can happen.
+
+    ``knows`` = who has the news before the first of them. It spreads step by step: everyone at the
+    place hears a face-to-face step, only the targets hear an aside, a call or a text. Someone acting
+    on news that never reached them, someone in two places, a walk too long for one step, a blocked
+    place or channel: dropped, with the reason in ``dropped``. Used before anyone speaks
+    (``cast_script``) and again after every written step (``after_step``). Returns ``(kept, knows)``."""
+    chars = _chars(pack)
+    muted = _muted(state)
+    locations = state.get("locations") or {}
+    pos = {cid: _loc_of(state, cid) for cid in chars}
+    pos["user"] = _loc_of(state, "user")
+    in_transit = {cid for cid, e in (state.get("entities") or {}).items() if (e or {}).get("presence_mode") == "in_transit"}
+    now_max = int(pools.WORLD_CHANGE_POOL["arrive"]["effects"]["arrive_now_max_min"])
+    knows = set(knows)
+    dropped = dropped if dropped is not None else []
+
+    def far(a: str | None, b: str | None) -> bool:
+        """A walk longer than a scene step: whoever starts it is on the road, not there yet."""
+        if a == b:
+            return False
+        travel = spatial.travel_time(locations, a, b)
+        return travel is None or travel > now_max
 
     kept: list[dict] = []
     for s in steps:
-        if len(kept) >= pools.DIRECTOR_MAX_BEATS:
+        if limit is not None and len(kept) >= limit:
             break
         actor, loc = s["actor"], s["location"]
         why = None
@@ -775,7 +872,7 @@ def cast_script(pack: dict, state: dict, reaction: dict, plan: dict, stage1: dic
         if why is None and s["via"] == "aside" and not s["targets"]:
             s = {**s, "via": "in_person"}  # nobody to take aside: it is said out loud
         if why:
-            plan.setdefault("dropped", []).append(f"bước {len(kept) + 1}: {actor} @ {loc}: {why}")
+            dropped.append(f"bước {first_no + len(kept)}: {actor} @ {loc}: {why}")
             continue
         pos[actor] = loc
         if s["via"] == "in_person":  # aside, call, text: only the targets hear it
@@ -785,8 +882,8 @@ def cast_script(pack: dict, state: dict, reaction: dict, plan: dict, stage1: dic
         if s.get("then_go"):
             res_go = laws.check_location_access(pack, state, actor, s["then_go"])
             if res_go["blocked_by"]:
-                plan.setdefault("dropped", []).append(
-                    f"bước {len(kept) + 1}: {actor} then_go {s['then_go']}: bị luật '{res_go['blocked_by']['label']}' chặn"
+                dropped.append(
+                    f"bước {first_no + len(kept)}: {actor} then_go {s['then_go']}: bị luật '{res_go['blocked_by']['label']}' chặn"
                 )
                 s = {**s, "then_go": None, "with": []}
             else:
@@ -802,32 +899,7 @@ def cast_script(pack: dict, state: dict, reaction: dict, plan: dict, stage1: dic
                     if gone:
                         in_transit.add(c)
         kept.append(s)
-    for i, s in enumerate(kept):
-        s["step_id"] = i + 1
-        s["label"] = step_label(pack, state, s)
-    plan["steps"] = kept
-    if not kept:
-        return reaction
-
-    out = dict(reaction)
-    first = kept[0]["actor"]
-    out.update({"speaker": first, "action": "reply", "reason": "forced" if first == force else "director",
-                "queue": [], "deferred_audience": [], "collective_all": False})
-    upcoming = {s["actor"] for s in kept[1:]}
-    debug = []
-    for row in reaction.get("candidates_debug") or []:
-        new = dict(row)
-        if row.get("id") == first:
-            new["status"] = "selected"
-        elif row.get("id") in upcoming:
-            new["status"] = "queued"
-        elif row.get("status") in ("selected", "queued"):
-            new["status"] = "skipped"
-        if row.get("id") in upcoming or (row.get("id") == first and first != force):
-            new["reason"] = "đạo diễn"
-        debug.append(new)
-    out["candidates_debug"] = debug
-    return out
+    return kept, knows
 
 
 # --------------------------------------------------------------------------- script queue
@@ -838,7 +910,8 @@ def store(state: dict, plan: dict) -> dict | None:
     steps = copy.deepcopy(plan.get("steps") or [])
     if not steps:
         return None
-    state["script_queue"] = {"id": uuid.uuid4().hex[:12], "steps": steps, "cursor": 1, "status": "running"}
+    state["script_queue"] = {"id": uuid.uuid4().hex[:12], "steps": steps, "cursor": 1, "status": "running",
+                             "knows": list(plan.get("knows") or [])}
     return dict(steps[0], index=0)
 
 
@@ -977,9 +1050,11 @@ def watch_step(pack: dict, state: dict, step: dict | None) -> bool:
     return True
 
 
-def exit_step(pack: dict, state: dict, step: dict | None, *, already_moved: list[dict] | None = None) -> list[dict]:
-    """At commit: the step's ``then_go`` (with companions), unless the reply already moved the actor."""
-    if not step or not step.get("then_go"):
+def exit_step(pack: dict, state: dict, step: dict | None, *, already_moved: list[dict] | None = None,
+              stayed: bool = False) -> list[dict]:
+    """At commit: the step's ``then_go`` (with companions), unless the reply already moved the actor or
+    showed them staying (``stayed``): the player read the prose, so a move it did not show is not made."""
+    if not step or not step.get("then_go") or stayed:
         return []
     if any(m.get("actor_id") == step["actor"] for m in already_moved or []):
         return []
@@ -998,6 +1073,65 @@ def exit_step(pack: dict, state: dict, step: dict | None, *, already_moved: list
     if applied:
         _sync_channel(pack, state)
     return applied
+
+
+_SENT_VIA = {"remote_dm": "text", "voice_call": "call"}
+
+
+def after_step(pack: dict, state: dict, step: dict | None, *, speaker: str, events: list[dict] | None,
+               position: str | None = None, turn_id: Any = None, text: str = "") -> dict:
+    """After a step is written, the steps left are checked against what it really did.
+
+    The director planned them before anyone spoke. Now whoever heard the reply knows; a character who
+    did not go along (``position`` in ``appraisal.HOLDS_BACK``, settled before the writer wrote) takes no
+    more steps in this script; a call or a text the reply already made is not made again, and the answer
+    comes back the way it went. Then the steps left replay against the world as it is now, the same way
+    they did before anyone spoke, so a step that hung on a dropped one goes with it.
+    Returns what changed (``dropped``, ``changed``), for the X-Ray."""
+    q = queue_of(state)
+    if not q or not isinstance(step, dict) or step.get("actor") != speaker or not isinstance(q.get("knows"), list):
+        return {}
+    chars = _chars(pack)
+    cur = int(q["cursor"])
+    rest = [dict(s) for s in q["steps"][cur:]]
+    dropped: list[str] = []
+    changed: list[str] = []
+    said = [ev for ev in events or [] if isinstance(ev, dict) and ev.get("delivery_state") != "inner_thought"]
+    heard = set(q["knows"]) | {speaker} | {w for ev in said for w in ev.get("witnesses") or [] if w in chars}
+
+    if position in appraisal.HOLDS_BACK:
+        why = appraisal.POSITION_WORDS[position]
+        dropped += [f"{s.get('label') or s['actor']}: bỏ, vì {_short(pack, speaker)} {why}" for s in rest if s["actor"] == speaker]
+        rest = [s for s in rest if s["actor"] != speaker]
+
+    sent = {t: _SENT_VIA[ev["delivery_state"]] for ev in said if ev.get("actor_id") == speaker
+            and ev.get("delivery_state") in _SENT_VIA for t in ev.get("target_ids") or [] if t in chars}
+    if sent:
+        out = []
+        for s in rest:
+            targets = s.get("targets") or []
+            if (s["actor"] == speaker and s.get("via") in ("call", "text") and targets and not s.get("then_go")
+                    and all(t in sent for t in targets)):
+                if s.get("action_type") == "relay_order":  # the order went out with that message
+                    commitments.on_step_commit(state, s, speaker, turn_id=turn_id, text=text)
+                done = "nhắn" if sent[targets[0]] == "text" else "gọi"
+                dropped.append(f"{s.get('label') or s['actor']}: bỏ, vì {_short(pack, speaker)} đã {done} ngay trong lời vừa viết")
+                continue
+            back = sent.get(s["actor"])
+            if back and s.get("via") in ("call", "text") and back != s["via"] and targets == [speaker]:
+                s = {**s, "via": back}
+                changed.append(f"{_short(pack, s['actor'])} đáp {_short(pack, speaker)} bằng "
+                               + ("tin nhắn" if back == "text" else "điện thoại") + ", theo cách vừa được liên lạc")
+            out.append(s)
+        rest = out
+
+    kept, _ = _replay(pack, state, rest, heard, first_no=cur + 1, dropped=dropped)
+    for i, s in enumerate(kept, start=cur):
+        s["step_id"] = i + 1
+        s["label"] = step_label(pack, state, s)
+    q["steps"] = q["steps"][:cur] + kept
+    q["knows"] = sorted(heard)
+    return {k: v for k, v in (("dropped", dropped), ("changed", changed)) if v}
 
 
 def step_events(pack: dict, state: dict, speaker: str, text: str, step: dict | None, *, clock: dict | None = None) -> list[dict] | None:
@@ -1020,7 +1154,7 @@ def step_events(pack: dict, state: dict, speaker: str, text: str, step: dict | N
     beside = [c for c in presence.present_entities_at(pack, state, loc) if c != speaker]
     spec = pools.INTERACTION_STATE_POOL.get(state_id) or {}
     to = list(step.get("targets") or [])
-    return [{
+    return [projection.describe_texting(pack, {
         "actor_id": speaker, "kind": spec.get("legacy_kind") or "dialogue", "delivery_state": state_id,
         "text": str(text or "").strip(), "location_id": loc,
         "sub_zone": ((state.get("entities") or {}).get(speaker) or {}).get("sub_zone", "main_area"),
@@ -1029,7 +1163,7 @@ def step_events(pack: dict, state: dict, speaker: str, text: str, step: dict | N
         "witnesses": list(dict.fromkeys([speaker, *to, *(beside if step["via"] == "call" else [])])),
         "observers": [] if step["via"] == "call" else [c for c in beside if c not in to],
         "target_ids": to, **({"target_id": to[0]} if len(to) == 1 else {}), "source": "director",
-    }]
+    })]
 
 
 def writer_note(
@@ -1079,7 +1213,11 @@ def writer_note(
         if step.get("hook_fact"):
             lines.append(f"Bối cảnh thúc đẩy nhịp này: {step['hook_fact']}")
         if step.get("mode") == "act":
-            lines.append("Nhịp này chỉ hành động, không nói thành lời: không có câu thoại nào trong ngoặc kép.")
+            lines.append(
+                "Nhịp này chỉ hành động, không nói thành lời: không có câu thoại nào trong ngoặc kép."
+                if step.get("action_type") == "observe" or step.get("watch") else
+                f"Nhịp này nghiêng về hành động, {who} chỉ nói khi thật sự có điều cần nói."
+            )
         if step.get("then_go") and step.get("action_type") not in ("escort", "depart"):
             along = names(step.get("with") or [])
             lines.append(f"Kết nhịp: rời đi tới {_loc_name(state, step['then_go'])}{f' cùng {along}' if along else ''}.")

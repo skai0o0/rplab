@@ -76,7 +76,7 @@ def compile_turn(pack, state, history, decision, lorebooks, options, *, session_
     c_history = v3_epistemic.project_history(history, viewers, perspective="witness")
     window_tids = {
         m.get("turn_id")
-        for m in c_history[group.v3_window_start(len(c_history)):]
+        for m in c_history[group.v3_window_start(c_history):]
         if isinstance(m, dict) and m.get("turn_id") is not None
     }
     v3_sections = v3_pipeline.build_v3_context_sections(

@@ -18,8 +18,11 @@ Ghi chú nội bộ, viết sau khi deploy `cc6f96d`. **Cập nhật 20/12/2026:
 | 4 | Chat 1-1 không lấy lại lượt sau khi mất kết nối | Báo lỗi hoặc đứng im, dù máy chủ có thể đã lưu câu trả lời | Đọc code | **Đã sửa** |
 | 5 | Logic hỏng thì lượt vẫn chạy nhưng thiếu dữ liệu, không báo | Nhân vật bỏ qua việc vừa nhờ, kịch bản không chạy | Đọc code | Vừa |
 | 6 | Chờ lâu, nhất là khi nhiều người đáp | Mỗi người đáp là một lần chờ Writer | Đo một phần | Lớn |
-| 7 | Chơi dài thì chuyện cũ mờ dần | Nhân vật quên chi tiết cũ | Đọc code | Vừa |
+| 7 | Chơi dài thì chuyện cũ mờ dần | Nhân vật quên chi tiết cũ, trả lời lạc đề | Đo | **Đã sửa trong code, chưa deploy** (20/12) |
 | 8 | Câu cửa miệng và phản ứng nền lặp lại | Văn đoán trước được, tụt cảm xúc | Đo | Câu cửa miệng: **đã sửa**; phản ứng nền: chưa |
+| 9 | Kịch bản nhiều bước chạy mù sau bước đầu | Bước sau mâu thuẫn với câu vừa viết, nhân vật bị dời chỗ dù văn giữ ở lại | Đo | **Đã sửa trong code, chưa deploy** (21/12) |
+| 10 | Nhân vật không chốt lập trường trước khi viết | Quá chiều người chơi, hoặc tự bẻ hướng mà engine không biết | Đo | **Đã sửa trong code, chưa deploy** (21/12) |
+| 11 | Đạo diễn chỉ đọc 4 tin cuối | Quên chuyện dở, lời hứa, căng thẳng từ trước | Đọc code | **Đã sửa trong code, chưa deploy** (21/12) |
 
 ## Nhóm A: lượt chơi bị đứt
 
@@ -63,10 +66,19 @@ Khi Logic lỗi, engine chuyển sang luật dự phòng. Lượt vẫn ra câu 
 
 ## Nhóm C: không đứt lượt nhưng tụt nhập vai
 
-### 7. Chuyện cũ mờ dần
-Writer đọc nguyên văn 6–14 tin gần nhất. Xa hơn chỉ còn 4 tóm tắt cảnh (mỗi cái tối đa 260 ký tự), một đại cương 420 ký tự và 2 ký ức được tìm lại. Khi đại cương đầy, phần cũ nhất bị cắt bỏ.
+### 7. Chuyện cũ mờ dần và trả lời lạc đề
+**Trước khi sửa:** Writer đọc nguyên văn 6–14 tin gần nhất. Trong 18 prompt thật dựng lại từ hai phiên, hội thoại chỉ chiếm 10% prompt; phần còn lại là hồ sơ, luật và dữ kiện. Đại cương chỉ giữ 417 ký tự cuối nên mất phần đầu truyện.
 
-- **Hướng sửa:** nén đại cương theo ý quan trọng thay vì cắt đầu; đo bằng câu hỏi về chuyện ở lượt rất cũ.
+**Nguyên nhân tìm được** (314 lượt trên bản live):
+- Đạo diễn cấm nói đúng người vừa được hỏi (Gemma 26B chọn bước "chỉ hành động" ở 45% lượt thoại, DeepSeek 6%). Luôn xảy ra khi Logic chọn bước đó.
+- Bấm "Tiếp diễn" khi tin cuối là của chính nhân vật: prompt bảo nhân vật đáp lại tin của chính mình. Lần nào cũng vậy (24 lượt).
+- Câu "có người bấm điện thoại" của người đứng cạnh lấp cửa sổ hội thoại, có lúc chiếm 7/8 chỗ, có lúc thành tin cần đáp.
+- Đoạn mở đầu truyện không bao giờ tới Writer. Dữ kiện lúc mở đầu được kể như đang xảy ra.
+- Giờ mở đầu bị đọc sai chỗ (`pack["clock"]` thay vì `pack["clock"]["start"]`).
+
+**Đã sửa:** cửa sổ theo dung lượng (8.000–16.000 ký tự, tối thiểu 24 tin); tóm tắt theo từng cuộc trò chuyện; đại cương giữ phần đầu và phần mới nhất; không còn khoảng trống giữa tóm tắt và nguyên văn (có test). Dữ kiện mở đầu được ghi tuổi; điểm số thành lời; luật chỉ xuất hiện trong cảnh cần tới. Test: `tests/v4/test_character_context.py`.
+
+**Còn lại:** người chơi gõ cửa một nơi khác thì sự kiện vẫn ghi ở nơi người chơi đang đứng, nên người trong phòng không nghe thấy.
 
 ### 8. Lặp câu cửa miệng và phản ứng nền
 Đếm trên 13 câu trả lời của Ánh với prompt cũ, mỗi câu từ một lượt thử riêng:
@@ -80,6 +92,49 @@ Prompt mới, đủ 14 câu: câu cửa miệng chưa cải thiện (13/14 và 1
 - **Đã sửa câu cửa miệng:** engine tự đếm. Cụm nào trong thẻ nhân vật đã xuất hiện ở 2 tin gần nhất của người nói thì lượt này bị cất khỏi danh sách "dùng thỉnh thoảng" và bị nêu tên trong [TRÁNH LẶP]. Prompt thật của 7 cảnh thử đều đã cất đúng cụm. **Chưa đo được bằng model thật:** tài khoản model thử nghiệm hết hạn mức chi tiêu tháng (20/12).
 - **Còn lại:** phản ứng nền; chỉ nên xin khi có lý do.
 
+## Nhóm D: đạo diễn và nhân vật
+
+### 9. Kịch bản nhiều bước chạy mù
+**Trước khi sửa:** đạo diễn lên cả chuỗi bước trước khi ai nói. Mỗi bước sau chỉ chuyển sang bước kế, không đọc lại câu vừa viết. Bước có "rồi đi tới X" thì engine luôn dời nhân vật sang X, dù văn giữ họ ở lại. Trên live: 95 lượt có kịch bản, 31 lượt có từ 2 bước. Trong 5 kịch bản có bước sau thật sự làm việc gì đó, 3 cái hỏng: gọi điện thừa sau khi đã nhắn, nhân vật bị dời phòng dù văn giữ ở lại, lời hứa của người thứ hai bị bỏ lửng.
+
+**Đã sửa** (`director.after_step`, `exit_step`): sau mỗi bước, các bước còn lại được chạy lại với thế giới lúc đó, như lúc lên kịch bản.
+- Ai nghe câu vừa viết thì biết tin.
+- Ai không đồng ý (xem mục 10) thì không còn bước nào trong kịch bản đó. Bước của người chỉ biết tin qua họ cũng bị bỏ.
+- Đã nhắn hay gọi cho ai trong câu vừa viết thì bước gọi lại bị bỏ, và người kia đáp bằng đúng cách vừa được liên lạc.
+- Văn có tả cảnh mà không có động tác rời đi thì nhân vật ở lại. Câu chỉ có lời nói thì vẫn theo kế hoạch.
+
+Kèm theo: engine hiển thị tên hai chữ cuối ("Minh Hiển") nhưng trước đây không nhận ra tên đó, nên "Nhắn cho Minh Hiển:" bị coi là nhắn cho người chơi. Giờ đã nhận.
+
+**Còn lại:** lời hứa tự nguyện của người không có bước (Trâm nói sẽ đi gọi, kịch bản không cho Trâm đi) chưa được xếp thành bước.
+
+### 10. Chốt lập trường trước khi viết
+**Trước khi sửa:** Decision call chỉ chọn cảm xúc (10 loại). Trên 285 lượt thật, cảm xúc mềm (ấm áp, trêu chọc, bối rối) chiếm 79%, chưa lần nào là tổn thương hay thù địch. Đồng ý hay từ chối do Writer tự quyết, engine không biết.
+
+**Đã sửa** (`appraisal.POSITION_POOL`): người được nói tới, hoặc bước kịch bản đang đáp ai đó, chốt thêm một lập trường trong cùng Decision call, không thêm lượt gọi: đồng ý, ra điều kiện, lưỡng lự, từ chối, làm theo ý mình, hoặc không có gì để chốt. Engine dùng nó để cắt kịch bản (mục 9). Không có câu trả lời, hoặc câu trả lời không chắc, thì Writer tự quyết như trước.
+
+Writer nhận lập trường ở dòng gần cuối prompt, ngay sau tin cần đáp, trước dòng nhắc cuối cùng. Đo trên Gemma 26B tự host, cùng một lượt thật, lập trường "từ chối":
+- Dòng đặt trong khối [TÂM LÝ & QUAN HỆ]: 0/3 lần từ chối, nhân vật vẫn nhận lời.
+- Dòng đặt ở cuối: 2/3 lần từ chối, lần còn lại hoãn.
+
+**Còn lại:** nếu Writer viết ngược lập trường đã chốt thì engine chưa phát hiện. Khi đó engine có thể bỏ các bước sau dù văn đã nhận lời. Lỗi này nghiêng về phía an toàn: bỏ việc, không bịa thêm việc.
+
+### 11. Trí nhớ của đạo diễn
+**Trước khi sửa:** lệnh gọi Logic/đạo diễn đọc 4 tin cuối, cắt còn 300–700 ký tự, không có tóm tắt.
+
+**Đã sửa** (`stage1_logic`): đạo diễn đọc 8 tin cuối, cộng mọi tin chưa có tóm tắt (tối đa 24 tin, tin cũ cắt 150 ký tự), cộng `story_so_far`: tóm tắt những gì người chơi đã chứng kiến (tối đa 2.000 ký tự). Không tin nào rơi vào khoảng giữa tóm tắt và hội thoại (có test). Đạo diễn vẫn chỉ thấy những gì người chơi thấy.
+
+Đo trên Gemma 26B tự host, lượt 101 của phiên dài:
+- Payload tăng từ 9.400 lên 12.100 ký tự.
+- Mỗi lệnh gọi mất 17–24 giây, ngang payload cũ: độ nhiễu lớn hơn mọi chênh lệch đo được.
+
+Cùng lúc tìm ra một lỗi có sẵn: kiểu `actor` trong spec cho phép `'user'`, nên đạo diễn đôi khi xếp bước cho chính người chơi. Engine bỏ bước đó, và mất luôn kịch bản.
+- Trên live, lỗi này xảy ra 8/103 lượt.
+- Với payload mới, lượt 101 gặp 2/3 lần.
+
+Giờ `actor` của bước và của world event là `NpcId`, không bao giờ là `'user'`. Đo lại: 3/3 lần đúng.
+
+Test: `tests/v4/test_script_followup.py`.
+
 ## Đã sửa trong bản vừa deploy
 - Trạng thái cơ thể đặt bằng God Mode trước đây không tới Writer (tay bó bột vẫn cầm bút viết, 2/2 lần). Giờ đã tới.
 - Thời gian vừa trôi qua và giờ hẹn giờ có trong prompt; lịch hẹn không còn bị gán nhầm cho người nghe được.
@@ -90,4 +145,4 @@ Prompt mới, đủ 14 câu: câu cửa miệng chưa cải thiện (13/14 và 1
 ## Thứ tự đề xuất
 1. Đọc số liệu trên VPS để biết lượt hỏng bao nhiêu, vì lỗi gì, pha nào chậm nhất.
 2. Mục 5, rồi 6, dựa trên số liệu đó.
-3. Mục 7 và phản ứng nền ở mục 8: cần bạn đọc thử văn trước khi chốt.
+3. Phản ứng nền ở mục 8: cần bạn đọc thử văn trước khi chốt.

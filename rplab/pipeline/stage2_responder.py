@@ -802,6 +802,9 @@ def segment_npc_reply_delivery(
     in_room = speaker_id in present or bool(mates)
 
     blocks = _split_npc_reply_blocks(text)
+    # Someone texting from another place may also say something aloud to whoever is beside them: with the
+    # texts on their own phone lines, a quoted line in the same reply is speech, not a message.
+    may_speak_aloud = not in_room and any(b["is_blockquote"] for b in blocks) and any(c != "user" for c in beside)
     if not blocks:
         clean = strip_npc_raw_channel_tags(text) or str(text or "").strip()
         return [{"delivery_state": cur_state, "target_ids": list(cur_targets) if cur_state != "public_room" else [], "text": clean}]
@@ -842,7 +845,10 @@ def segment_npc_reply_delivery(
             and (cur_state in continuity.CALL_STATES or bool(_ACTIVE_CALL_START_RE.search(unquoted)))
         )
 
-        if tag_state in continuity.CALL_STATES or can_switch_call:
+        if may_speak_aloud and not is_bq and not tag_state and _QUOTED_RE.search(names.strip_narration(blk_txt)):
+            # Heard where the speaker is; the conversation on the phone goes on.
+            seg_state, seg_targets = "public_room", []
+        elif tag_state in continuity.CALL_STATES or can_switch_call:
             on_call = list(cur_targets) if cur_state in continuity.CALL_STATES else []
             seg_state = cur_state = tag_state if tag_state in continuity.CALL_STATES else call_cue
             seg_targets = _private_addressees(pack, blk_txt, continuity.CALL_CUE_RE, reachable, hinted, on_call)[:1]

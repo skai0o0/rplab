@@ -123,7 +123,8 @@
         "",
         "# INPUT",
         "- message_segments: tin nhắn mới đã được engine chia đoạn [{id:'s1',text}, …]. Trỏ tới id đoạn, KHÔNG chép lại chữ.",
-        "- user_message, recent_user_history (vài tin gần nhất), clock, user_location, user_sub_zone.",
+        "- user_message, recent_user_history (các tin gần nhất người chơi thấy, cũ trước mới sau; tin cũ bị cắt ngắn), clock, user_location, user_sub_zone.",
+        "- story_so_far (nếu có): tóm tắt những gì người chơi đã chứng kiến trước recent_user_history, cũ trước mới sau. Dùng nó để nhớ lời hứa, mâu thuẫn, chuyện còn dở và điều người ta đã nói ra từ trước.",
         "- camera_location: nơi cảnh đang được kể; khác user_location khi người chơi đã cắt cảnh sang nơi khác.",
         "- user_reply_to (nếu có): tin của nhân vật mà người chơi đang trích dẫn để trả lời. player_feedback: cảm xúc người chơi thả lên các tin gần đây.",
         "- active_frame: trạng thái tương tác đang diễn ra (state_id, participants, channel_type).",
@@ -205,21 +206,22 @@
         "  world_events: WorldEvent[];  // phần lớn lượt là []",
         "  steps: Step[];               // [] nếu không ai có việc gì",
         "}",
+        "type NpcId = string;     // id trong present_npcs/absent_npcs, không bao giờ là 'user': người chơi tự nói, tự làm phần của mình",
         "type WorldEvent =",
-        "  | { kind: 'arrive'; actor: CharId }                                   // người ở nơi khác lên đường tới chỗ người chơi",
-        "  | { kind: 'leave'; actor: CharId; to: LocId | null }                  // người có mặt lặng lẽ bỏ đi",
-        "  | { kind: 'move'; actor: CharId; to: LocId }                          // ai đó (ở đâu cũng được) chuyển sang nơi khác",
-        "  | { kind: 'mood'; actor: CharId; mood: string }                       // mood ∈ moods",
-        "  | { kind: 'bond'; actor: CharId; toward: CharId; axis: 'level' | 'trust' | 'friction'; dir: 'up' | 'down' }",
-        "  | { kind: 'watch'; actor: CharId; watched: CharId[] }               // actor lén nhìn/nghe trộm những người cùng chỗ (họ không biết)",
+        "  | { kind: 'arrive'; actor: NpcId }                                    // người ở nơi khác lên đường tới chỗ người chơi",
+        "  | { kind: 'leave'; actor: NpcId; to: LocId | null }                   // người có mặt lặng lẽ bỏ đi",
+        "  | { kind: 'move'; actor: NpcId; to: LocId }                           // ai đó (ở đâu cũng được) chuyển sang nơi khác",
+        "  | { kind: 'mood'; actor: NpcId; mood: string }                        // mood ∈ moods",
+        "  | { kind: 'bond'; actor: NpcId; toward: CharId; axis: 'level' | 'trust' | 'friction'; dir: 'up' | 'down' }",
+        "  | { kind: 'watch'; actor: NpcId; watched: CharId[] }                // actor lén nhìn/nghe trộm những người cùng chỗ (họ không biết)",
         "  | { kind: 'happening'; text: string };                                // chuyện xảy ra quanh chỗ người chơi (tả sự việc, không tả cảm xúc ai)",
         "interface Step {",
         "  step_id: number;        // 1, 2, 3… đúng thứ tự xảy ra",
-        "  actor: CharId;",
+        "  actor: NpcId;",
         "  location: LocId;        // nơi bước này diễn ra; khác chỗ actor đang đứng = actor đi tới đó trước",
         "  via: 'in_person' | 'aside' | 'call' | 'text';  // nói trực tiếp | nói riêng tại chỗ (kéo ra góc, ghé tai: người xung quanh không nghe) | gọi điện | nhắn tin",
         "  targets: CharId[];      // hướng tới ai ('user' là người chơi); in_person: người đang ở 'location'",
-        "  mode: 'speak' | 'act';  // act = chỉ hành động, không nói thành lời",
+        "  mode: 'speak' | 'act';  // act = bước không cần lời (đứng nhìn, làm việc); người vừa được người chơi nói tới luôn là 'speak'",
         "  action_type: 'reply' | 'relay_order' | 'call_someone' | 'summon' | 'react' | 'escort' | 'depart' | 'observe' | 'prepare' | 'work_on';",
         "  then_go: LocId | null;  // xong bước thì đi đâu (null = ở lại)",
         "  with: CharId[];         // ai đi cùng khi then_go (phải đang ở 'location')",
@@ -618,7 +620,17 @@
      },
      {
       "role": "user",
-      "content": "[DIỄN BIẾN HỘI THOẠI NGUYÊN VĂN — WORKING MEMORY]\n[Cảnh: Sân trường · 10:45]\n\n[Lượt #1] Nem: *Hai tiếng sau, tôi quay lại gian hàng.*"
+      "content": {
+       "lines": [
+        "[MỞ ĐẦU CÂU CHUYỆN · 08:45]",
+        "*Tám giờ bốn lăm sáng thứ Tư, nắng xiên qua tán me tây già giữa sân Trường Đại học Bến Nghé. Tiếng búa đóng khung gỗ và tiếng loa thử âm thanh vang rộn dọc dãy bàn dựng gian hàng Ngày hội Câu lạc bộ. Dưới bóng cây gần bảng tin, Vy đang kẹp xấp giấy bìa xanh bấm miệng cười khì khì chỉ trỏ tấm băng rôn treo lệch, còn chị Khánh đứng cách đó vài bước, nghiêng đầu ngắm lại khung hình qua ống kính máy ảnh đeo trước ngực — trong lúc chiếc điện thoại trong túi Nem vừa rung lên hai nhịp tin nhắn mới từ nhóm đồ án của Hân.*",
+        "",
+        "[DIỄN BIẾN HỘI THOẠI NGUYÊN VĂN — WORKING MEMORY]",
+        "[Cảnh: Sân trường · 10:45]",
+        "",
+        "[Lượt #1] Nem: *Hai tiếng sau, tôi quay lại gian hàng.*"
+       ]
+      }
      },
      {
       "role": "user",
@@ -626,11 +638,10 @@
        "lines": [
         "[HỒ SƠ NHÂN VẬT LÊN TIẾNG — LÊ PHƯƠNG VY]",
         "- Nhân vật: Lê Phương Vy (20 tuổi, nữ)",
-        "- Vai trò trong thế giới: Bí thư Đoàn khoa Kinh tế năm 2, đang phụ trách bàn tuyển cộng tác viên Ngày hội CLB ở sân trường.",
-        "- Việc nền / mối bận tâm lúc rảnh (chỉ nhắc tới khi câu chuyện đang xoay quanh chủ đề này; phải lập tức gác lại khi có biến cố hoặc tương tác trực tiếp ngay trước mắt): Kéo Nem phụ giữ gian hàng Đoàn khoa và kiếm thêm người gánh phần hậu cần Ngày hội CLB.",
+        "- Vai trò trong thế giới lúc mở đầu (cách đây 2 giờ; chỗ đứng, việc đang làm có thể đã khác): Bí thư Đoàn khoa Kinh tế năm 2, đang phụ trách bàn tuyển cộng tác viên Ngày hội CLB ở sân trường.",
+        "- Việc bận tâm lúc mở đầu (cách đây 2 giờ, có thể đã xong; chỉ nhắc khi câu chuyện chạm tới): Kéo Nem phụ giữ gian hàng Đoàn khoa và kiếm thêm người gánh phần hậu cần Ngày hội CLB.",
         "- Tính cách: Lầy lội, mặt dày, thích cà khịa và giành đồ ăn, Trước tập thể thì nghiêm túc, công bằng, tháo vát, Thương bạn nhưng thể hiện bằng cách chửi yêu",
         "- Giá trị sống: Trọng chữ tín với tập thể, không để bạn bè bị thiệt nhưng tự ái không thích than vãn chuyện tiền bạc.",
-        "- Tâm trạng hiện tại: Bình thường, ổn định",
         "- Giọng & Phương ngữ (Nam Bộ): Khẩu ngữ Nam Bộ, nhanh, hay ví von và cà khịa. Tuyệt đối không dùng cậu - tớ.",
         "- Chế độ [in_person]: Văn nói trực tiếp, lồng cử chỉ vào văn xuôi, hay chống nạnh hoặc vẫy xấp giấy.",
         "- Câu cửa miệng (dùng thỉnh thoảng): Ủa chứ… / Nói nghe nè… / thiệt hông vậy ba",
@@ -651,9 +662,7 @@
         "- Văn hóa làm nhóm: Đồ án nhóm 3-5 người thường lặp lại kịch bản: một người gánh, một người mất tích, một người chỉ làm slide; hạn chót nộp e-learning thường là 23h59.",
         "",
         "[LƯU Ý DIỄN XUẤT]",
-        "- Loại lượt: Đối thoại là chính.",
         "- KÊNH TRỰC TIẾP: Đặt TOÀN BỘ phần dẫn truyện, hành động, biểu cảm và cảm quan trong cặp dấu sao `*...*`; đặt lời thoại nói ra miệng trong dấu ngoặc kép \"...\"; tách nhịp hành động/thoại bằng một dòng trống (`\\n\\n`). Viết súc tích tối đa **1–2 đoạn ngắn** (~80–160 từ), KHÔNG bắt chước độ dài nếu mở đầu hay tin trước đó dài; không ghi tên ở đầu. Hãy nhớ mình là ai trước khi đưa ra phản hồi.",
-        "- Nếu nhân vật đồng thời rút điện thoại nhắn riêng cho ai đó ngay trong lúc đang ở chung phòng, hãy tách phần tin nhắn sau một dòng trống (nêu rõ ngắn gọn đang nhắn cho ai rồi đặt từng dòng tin nhắn dưới dạng `> nội dung tin nhắn`, không ghi nhãn kỹ thuật).",
         "- Đóng đúng vai Lê Phương Vy. KHÔNG viết lời thoại trực tiếp đóng vai nhân vật chính khác  (Đặng Vân Khánh); chỉ tả phản ứng không lời nếu cần.",
         "- Phản hồi trực tiếp điều Nem vừa nói hoặc làm ở lượt cuối. Không tự ý nhảy thời gian hay đổi địa điểm.",
         "- Nhịp kịch tính hiện tại [Thư giãn / Đời thường]: Nhịp sinh hoạt tự nhiên nhưng không đều đều nhạt nhẽo; luôn cài cắm một cử chỉ, ánh nhìn hoặc câu nói gợi mở tạo đà đẩy tương tác lên nấc kịch tính hơn.",
@@ -682,7 +691,7 @@
         "",
         "[TRÍ NHỚ CỨNG & BÍ MẬT ĐƯỢC PHÉP BIẾT]",
         "- [VIỆC NỀN LÚC MỞ ĐẦU — tạm gác lại nếu đang có tương tác khác] Hôm nay sân trường Đại học Bến Nghé đang dựng gian hàng chuẩn bị cho Ngày hội Câu lạc bộ.",
-        "- [BÍ MẬT CHƯA LỘ — chỉ lộ khi: Bị hỏi thẳng về danh sách điểm rèn luyện hoặc thấy Vy giấu xấp giấy bìa xanh.] Tờ danh sách điểm rèn luyện đợt trước bị Vy làm ướt nhòe mấy dòng cuối, đang phải lén đối chiếu lại với Nhà A.",
+        "- [BÍ MẬT CHƯA LỘ · có từ lúc mở đầu — chỉ lộ khi: Bị hỏi thẳng về danh sách điểm rèn luyện hoặc thấy Vy giấu xấp giấy bìa xanh.] Tờ danh sách điểm rèn luyện đợt trước bị Vy làm ướt nhòe mấy dòng cuối, đang phải lén đối chiếu lại với Nhà A.",
         "- [VIỆC NỀN LÚC MỞ ĐẦU — tạm gác lại nếu đang có tương tác khác] Nhóm của Hân, Nem và Tuấn phải nộp đồ án môn Kinh tế lượng lên e-learning trước 23h59 tối nay.",
         "",
         "[GÓC NHÌN CỦA PHƯƠNG VY NGAY LÚC NÀY — sự thật trong thế giới, để diễn chứ không đọc lại]",
@@ -695,8 +704,8 @@
         "- Sau phần của nhân vật lượt này, xuống dòng và viết đúng MỘT dòng bắt đầu bằng [XUNG QUANH]: 1–2 câu dẫn truyện in nghiêng (*...*) gộp phản ứng KHÔNG LỜI của những người trên (ánh mắt, nét mặt, cử chỉ nhỏ). Không cho họ nói, không đổi diễn biến, không lặp lại phần trên.",
         "",
         "[XƯNG HÔ LƯỢT NÀY]",
-        "- [ĐANG NÓI CHUYỆN TRỰC TIẾP] Với Nem (nam; bạn thân từ năm nhất, thân thiết 85/100): xưng \"tui\", gọi \"ông\" (không dùng: cậu, tớ, bạn, bà, em, tôi)",
-        "- Với Đặng Vân Khánh (nữ; đàn chị cùng chạy sự kiện CLB, thân thiết 74/100): xưng \"em\", gọi \"chị Khánh\" (không dùng: ông, anh, cậu, tớ, bạn, tôi)",
+        "- [ĐANG NÓI CHUYỆN TRỰC TIẾP] Với Nem (nam): xưng \"tui\", gọi \"ông\" (không dùng: cậu, tớ, bạn, bà, em, tôi)",
+        "- Với Đặng Vân Khánh (nữ): xưng \"em\", gọi \"chị Khánh\" (không dùng: ông, anh, cậu, tớ, bạn, tôi)",
         "- Khi nhắc ngôi thứ 3 về người vắng mặt: Trịnh Gia Hân → gọi là \"Hân\"; Phạm Minh Tuấn → gọi là \"Tuấn\"",
         "",
         "Tin vừa rồi cần đáp lại:",
@@ -885,7 +894,8 @@
         "",
         "# INPUT",
         "- message_segments: tin nhắn mới đã được engine chia đoạn [{id:'s1',text}, …]. Trỏ tới id đoạn, KHÔNG chép lại chữ.",
-        "- user_message, recent_user_history (vài tin gần nhất), clock, user_location, user_sub_zone.",
+        "- user_message, recent_user_history (các tin gần nhất người chơi thấy, cũ trước mới sau; tin cũ bị cắt ngắn), clock, user_location, user_sub_zone.",
+        "- story_so_far (nếu có): tóm tắt những gì người chơi đã chứng kiến trước recent_user_history, cũ trước mới sau. Dùng nó để nhớ lời hứa, mâu thuẫn, chuyện còn dở và điều người ta đã nói ra từ trước.",
         "- camera_location: nơi cảnh đang được kể; khác user_location khi người chơi đã cắt cảnh sang nơi khác.",
         "- user_reply_to (nếu có): tin của nhân vật mà người chơi đang trích dẫn để trả lời. player_feedback: cảm xúc người chơi thả lên các tin gần đây.",
         "- active_frame: trạng thái tương tác đang diễn ra (state_id, participants, channel_type).",
@@ -967,21 +977,22 @@
         "  world_events: WorldEvent[];  // phần lớn lượt là []",
         "  steps: Step[];               // [] nếu không ai có việc gì",
         "}",
+        "type NpcId = string;     // id trong present_npcs/absent_npcs, không bao giờ là 'user': người chơi tự nói, tự làm phần của mình",
         "type WorldEvent =",
-        "  | { kind: 'arrive'; actor: CharId }                                   // người ở nơi khác lên đường tới chỗ người chơi",
-        "  | { kind: 'leave'; actor: CharId; to: LocId | null }                  // người có mặt lặng lẽ bỏ đi",
-        "  | { kind: 'move'; actor: CharId; to: LocId }                          // ai đó (ở đâu cũng được) chuyển sang nơi khác",
-        "  | { kind: 'mood'; actor: CharId; mood: string }                       // mood ∈ moods",
-        "  | { kind: 'bond'; actor: CharId; toward: CharId; axis: 'level' | 'trust' | 'friction'; dir: 'up' | 'down' }",
-        "  | { kind: 'watch'; actor: CharId; watched: CharId[] }               // actor lén nhìn/nghe trộm những người cùng chỗ (họ không biết)",
+        "  | { kind: 'arrive'; actor: NpcId }                                    // người ở nơi khác lên đường tới chỗ người chơi",
+        "  | { kind: 'leave'; actor: NpcId; to: LocId | null }                   // người có mặt lặng lẽ bỏ đi",
+        "  | { kind: 'move'; actor: NpcId; to: LocId }                           // ai đó (ở đâu cũng được) chuyển sang nơi khác",
+        "  | { kind: 'mood'; actor: NpcId; mood: string }                        // mood ∈ moods",
+        "  | { kind: 'bond'; actor: NpcId; toward: CharId; axis: 'level' | 'trust' | 'friction'; dir: 'up' | 'down' }",
+        "  | { kind: 'watch'; actor: NpcId; watched: CharId[] }                // actor lén nhìn/nghe trộm những người cùng chỗ (họ không biết)",
         "  | { kind: 'happening'; text: string };                                // chuyện xảy ra quanh chỗ người chơi (tả sự việc, không tả cảm xúc ai)",
         "interface Step {",
         "  step_id: number;        // 1, 2, 3… đúng thứ tự xảy ra",
-        "  actor: CharId;",
+        "  actor: NpcId;",
         "  location: LocId;        // nơi bước này diễn ra; khác chỗ actor đang đứng = actor đi tới đó trước",
         "  via: 'in_person' | 'aside' | 'call' | 'text';  // nói trực tiếp | nói riêng tại chỗ (kéo ra góc, ghé tai: người xung quanh không nghe) | gọi điện | nhắn tin",
         "  targets: CharId[];      // hướng tới ai ('user' là người chơi); in_person: người đang ở 'location'",
-        "  mode: 'speak' | 'act';  // act = chỉ hành động, không nói thành lời",
+        "  mode: 'speak' | 'act';  // act = bước không cần lời (đứng nhìn, làm việc); người vừa được người chơi nói tới luôn là 'speak'",
         "  action_type: 'reply' | 'relay_order' | 'call_someone' | 'summon' | 'react' | 'escort' | 'depart' | 'observe' | 'prepare' | 'work_on';",
         "  then_go: LocId | null;  // xong bước thì đi đâu (null = ở lại)",
         "  with: CharId[];         // ai đi cùng khi then_go (phải đang ở 'location')",
@@ -1065,7 +1076,6 @@
       "lines": [
        "Lê Phương Vy [id: vy] — được nói tới trực tiếp; tâm trạng: normal; với Nem: thân 85, tin 50, căng 0 (bạn thân từ năm nhất)",
        "  · [situation] Phản ứng thẳng vào điều vừa nghe/thấy: \"Vy ơi, nhờ Khánh mang thêm ghế ra đây giúp mình nha.\"",
-       "  · [momentum] Đang dở việc của chính mình từ lượt trước: *gật đầu, mắt vẫn nhìn xấp giấy.* \"Ừ, mình nghe rồi. Để mình tính tiếp nha.\"",
        "  · [rel] Quan hệ với Nem: bạn thân từ năm nhất (thân 85, tin 50, căng 0)",
        "  · [values] Giá trị sống: Trọng chữ tín với tập thể, không để bạn bè bị thiệt nhưng tự ái không thích than vãn chuyện tiền bạc.",
        "Đặng Vân Khánh [id: khanh] — nghe thấy; tâm trạng: normal; với Nem: thân 72, tin 50, căng 0 (đàn em năm 2 hay qua phụ CLB, hợp gu nói chuyện)",
@@ -1261,7 +1271,6 @@
       "type": "choice",
       "criteria": {
        "situation": "Phản ứng thẳng vào điều vừa nghe/thấy: \"Vy ơi, nhờ Khánh mang thêm ghế ra đây giúp mình nha.\"",
-       "momentum": "Đang dở việc của chính mình từ lượt trước: *gật đầu, mắt vẫn nhìn xấp giấy.* \"Ừ, mình nghe rồi. Để mình tính tiếp nha.\"",
        "rel": "Quan hệ với Nem: bạn thân từ năm nhất (thân 85, tin 50, căng 0)",
        "values": "Giá trị sống: Trọng chữ tín với tập thể, không để bạn bè bị thiệt nhưng tự ái không thích than vãn chuyện tiền bạc."
       },
@@ -1276,6 +1285,18 @@
        "Mạnh, bùng lên khó kiềm"
       ],
       "instructions": "Mức độ Lê Phương Vy để lộ cảm xúc đó ra ngoài (0 = giấu kín, 3 = bùng lên)."
+     },
+     "position__vy": {
+      "type": "choice",
+      "criteria": {
+       "accept": "Thuận theo: đồng ý, làm hoặc nhận điều vừa được yêu cầu, đề nghị",
+       "conditional": "Ra điều kiện hoặc mặc cả trước, chờ người kia đáp rồi mới làm",
+       "hesitate": "Lưỡng lự, xin hoãn, chưa trả lời dứt khoát",
+       "refuse": "Từ chối hoặc phản đối",
+       "own_way": "Gạt đi, làm theo ý mình hoặc lái sang chuyện khác",
+       "none": "Không ai đòi hỏi hay đề nghị gì ở nhân vật lúc này"
+      },
+      "instructions": "Lê Phương Vy chốt thế nào với điều Nem vừa yêu cầu, đề nghị hay rủ? Xét tính cách, mục tiêu riêng, quan hệ và ký ức trong hồ sơ: đồng ý hay không đều phải có lý do từ hồ sơ, không mặc định chiều theo Nem. Nếu Nem chỉ hỏi chuyện hay kể chuyện, không đòi gì ở Lê Phương Vy, chọn none."
      },
      "react__khanh": {
       "type": "noul",
@@ -1376,6 +1397,9 @@
       "role": "user",
       "content": {
        "lines": [
+        "[MỞ ĐẦU CÂU CHUYỆN · 08:45]",
+        "*Tám giờ bốn lăm sáng thứ Tư, nắng xiên qua tán me tây già giữa sân Trường Đại học Bến Nghé. Tiếng búa đóng khung gỗ và tiếng loa thử âm thanh vang rộn dọc dãy bàn dựng gian hàng Ngày hội Câu lạc bộ. Dưới bóng cây gần bảng tin, Vy đang kẹp xấp giấy bìa xanh bấm miệng cười khì khì chỉ trỏ tấm băng rôn treo lệch, còn chị Khánh đứng cách đó vài bước, nghiêng đầu ngắm lại khung hình qua ống kính máy ảnh đeo trước ngực — trong lúc chiếc điện thoại trong túi Nem vừa rung lên hai nhịp tin nhắn mới từ nhóm đồ án của Hân.*",
+        "",
         "[DIỄN BIẾN HỘI THOẠI NGUYÊN VĂN — WORKING MEMORY]",
         "[Cảnh: Sân trường · 10:45]",
         "",
@@ -1395,11 +1419,10 @@
        "lines": [
         "[HỒ SƠ NHÂN VẬT LÊN TIẾNG — LÊ PHƯƠNG VY]",
         "- Nhân vật: Lê Phương Vy (20 tuổi, nữ)",
-        "- Vai trò trong thế giới: Bí thư Đoàn khoa Kinh tế năm 2, đang phụ trách bàn tuyển cộng tác viên Ngày hội CLB ở sân trường.",
-        "- Việc nền / mối bận tâm lúc rảnh (chỉ nhắc tới khi câu chuyện đang xoay quanh chủ đề này; phải lập tức gác lại khi có biến cố hoặc tương tác trực tiếp ngay trước mắt): Kéo Nem phụ giữ gian hàng Đoàn khoa và kiếm thêm người gánh phần hậu cần Ngày hội CLB.",
+        "- Vai trò trong thế giới lúc mở đầu (cách đây 2 giờ 31 phút; chỗ đứng, việc đang làm có thể đã khác): Bí thư Đoàn khoa Kinh tế năm 2, đang phụ trách bàn tuyển cộng tác viên Ngày hội CLB ở sân trường.",
+        "- Việc bận tâm lúc mở đầu (cách đây 2 giờ 31 phút, có thể đã xong; chỉ nhắc khi câu chuyện chạm tới): Kéo Nem phụ giữ gian hàng Đoàn khoa và kiếm thêm người gánh phần hậu cần Ngày hội CLB.",
         "- Tính cách: Lầy lội, mặt dày, thích cà khịa và giành đồ ăn, Trước tập thể thì nghiêm túc, công bằng, tháo vát, Thương bạn nhưng thể hiện bằng cách chửi yêu",
         "- Giá trị sống: Trọng chữ tín với tập thể, không để bạn bè bị thiệt nhưng tự ái không thích than vãn chuyện tiền bạc.",
-        "- Tâm trạng hiện tại: Bình thường, ổn định",
         "- Giọng & Phương ngữ (Nam Bộ): Khẩu ngữ Nam Bộ, nhanh, hay ví von và cà khịa. Tuyệt đối không dùng cậu - tớ.",
         "- Chế độ [in_person]: Văn nói trực tiếp, lồng cử chỉ vào văn xuôi, hay chống nạnh hoặc vẫy xấp giấy.",
         "- Câu cửa miệng (dùng thỉnh thoảng): Ủa chứ… / Nói nghe nè… / thiệt hông vậy ba",
@@ -1419,9 +1442,7 @@
         "- Văn hóa làm nhóm: Đồ án nhóm 3-5 người thường lặp lại kịch bản: một người gánh, một người mất tích, một người chỉ làm slide; hạn chót nộp e-learning thường là 23h59.",
         "",
         "[LƯU Ý DIỄN XUẤT]",
-        "- Loại lượt: Đối thoại là chính.",
         "- KÊNH TRỰC TIẾP: Đặt TOÀN BỘ phần dẫn truyện, hành động, biểu cảm và cảm quan trong cặp dấu sao `*...*`; đặt lời thoại nói ra miệng trong dấu ngoặc kép \"...\"; tách nhịp hành động/thoại bằng một dòng trống (`\\n\\n`). Viết súc tích tối đa **1–2 đoạn ngắn** (~80–160 từ), KHÔNG bắt chước độ dài nếu mở đầu hay tin trước đó dài; không ghi tên ở đầu. Hãy nhớ mình là ai trước khi đưa ra phản hồi.",
-        "- Nếu nhân vật đồng thời rút điện thoại nhắn riêng cho ai đó ngay trong lúc đang ở chung phòng, hãy tách phần tin nhắn sau một dòng trống (nêu rõ ngắn gọn đang nhắn cho ai rồi đặt từng dòng tin nhắn dưới dạng `> nội dung tin nhắn`, không ghi nhãn kỹ thuật).",
         "- Đóng đúng vai Lê Phương Vy. KHÔNG viết lời thoại trực tiếp đóng vai nhân vật chính khác  (Đặng Vân Khánh); chỉ tả phản ứng không lời nếu cần.",
         "- Phản hồi trực tiếp điều Nem vừa nói hoặc làm ở lượt cuối. Không tự ý nhảy thời gian hay đổi địa điểm.",
         "- Nhịp kịch tính hiện tại [Thư giãn / Đời thường]: Nhịp sinh hoạt tự nhiên nhưng không đều đều nhạt nhẽo; luôn cài cắm một cử chỉ, ánh nhìn hoặc câu nói gợi mở tạo đà đẩy tương tác lên nấc kịch tính hơn.",
@@ -1453,26 +1474,27 @@
         "",
         "[TRÍ NHỚ CỨNG & BÍ MẬT ĐƯỢC PHÉP BIẾT]",
         "- [VIỆC NỀN LÚC MỞ ĐẦU — tạm gác lại nếu đang có tương tác khác] Hôm nay sân trường Đại học Bến Nghé đang dựng gian hàng chuẩn bị cho Ngày hội Câu lạc bộ.",
-        "- [BÍ MẬT CHƯA LỘ — chỉ lộ khi: Bị hỏi thẳng về danh sách điểm rèn luyện hoặc thấy Vy giấu xấp giấy bìa xanh.] Tờ danh sách điểm rèn luyện đợt trước bị Vy làm ướt nhòe mấy dòng cuối, đang phải lén đối chiếu lại với Nhà A.",
+        "- [BÍ MẬT CHƯA LỘ · có từ lúc mở đầu — chỉ lộ khi: Bị hỏi thẳng về danh sách điểm rèn luyện hoặc thấy Vy giấu xấp giấy bìa xanh.] Tờ danh sách điểm rèn luyện đợt trước bị Vy làm ướt nhòe mấy dòng cuối, đang phải lén đối chiếu lại với Nhà A.",
         "",
         "[GÓC NHÌN CỦA PHƯƠNG VY NGAY LÚC NÀY — sự thật trong thế giới, để diễn chứ không đọc lại]",
         "- Những người Phương Vy đang ở cùng, và Phương Vy nghĩ gì về họ:",
         "  • Nem: rất thân — \"bạn thân từ năm nhất\"",
         "  • Vân Khánh: thân — \"đàn chị cùng chạy sự kiện CLB\"",
         "- Nội tâm lượt này (ẩn, chỉ để diễn): thái độ với Nem — ấm áp, quý mến, muốn gần gũi; mức thể hiện: nhẹ, thoáng lộ qua cử chỉ/giọng.",
-        "- Nhân vật đang dở hành động từ lượt trước: nếu người chơi không cắt ngang thì viết tiếp diễn biến của chính hành động đó (lời thoại là tuỳ chọn), không đứng yên chờ và không lặp lại đoạn đã viết.",
         "Diễn từ chỗ đứng đó: điều Phương Vy thấy, điều Phương Vy muốn, điều Phương Vy không nói ra. Quan hệ với từng người quyết định cách nhìn, cách nói, ai được để ý; không kể lại những dòng trên thành lời.",
         "",
         "[CHỈ ĐẠO ĐẠO DIỄN LƯỢT NÀY — ẩn với lịch sử, định hướng diễn xuất nhưng không nhắc lộ ra lời thoại]",
         "- Việc của nhịp này: Lê Phương Vy đáp lại Nem. Thái độ, lời lẽ và việc đồng ý hay không do Lê Phương Vy tự quyết theo tính cách và hoàn cảnh.",
         "",
         "[XƯNG HÔ LƯỢT NÀY]",
-        "- [ĐANG NÓI CHUYỆN TRỰC TIẾP] Với Nem (nam; bạn thân từ năm nhất, thân thiết 85/100): xưng \"tui\", gọi \"ông\" (không dùng: cậu, tớ, bạn, bà, em, tôi)",
-        "- Với Đặng Vân Khánh (nữ; đàn chị cùng chạy sự kiện CLB, thân thiết 74/100): xưng \"em\", gọi \"chị Khánh\" (không dùng: ông, anh, cậu, tớ, bạn, tôi)",
+        "- [ĐANG NÓI CHUYỆN TRỰC TIẾP] Với Nem (nam): xưng \"tui\", gọi \"ông\" (không dùng: cậu, tớ, bạn, bà, em, tôi)",
+        "- Với Đặng Vân Khánh (nữ): xưng \"em\", gọi \"chị Khánh\" (không dùng: ông, anh, cậu, tớ, bạn, tôi)",
         "- Khi nhắc ngôi thứ 3 về người vắng mặt: Trịnh Gia Hân → gọi là \"Hân\"; Phạm Minh Tuấn → gọi là \"Tuấn\"",
         "",
         "Tin vừa rồi cần đáp lại:",
         "Nem: \"Vy ơi, nhờ Khánh mang thêm ghế ra đây giúp mình nha.\"",
+        "",
+        "Lê Phương Vy đã chốt với điều Nem vừa nói (ẩn, không nói ra là đã chốt): đồng ý. Lời và hành động lượt này đi đúng như vậy.",
         "",
         "(Viết lượt của Lê Phương Vy: đáp đúng tin ngay trên, khớp giờ giấc, nơi chốn, người có mặt, sự thật và xưng hô vừa nêu.)"
        ]
@@ -1546,7 +1568,8 @@
         "",
         "# INPUT",
         "- message_segments: tin nhắn mới đã được engine chia đoạn [{id:'s1',text}, …]. Trỏ tới id đoạn, KHÔNG chép lại chữ.",
-        "- user_message, recent_user_history (vài tin gần nhất), clock, user_location, user_sub_zone.",
+        "- user_message, recent_user_history (các tin gần nhất người chơi thấy, cũ trước mới sau; tin cũ bị cắt ngắn), clock, user_location, user_sub_zone.",
+        "- story_so_far (nếu có): tóm tắt những gì người chơi đã chứng kiến trước recent_user_history, cũ trước mới sau. Dùng nó để nhớ lời hứa, mâu thuẫn, chuyện còn dở và điều người ta đã nói ra từ trước.",
         "- camera_location: nơi cảnh đang được kể; khác user_location khi người chơi đã cắt cảnh sang nơi khác.",
         "- user_reply_to (nếu có): tin của nhân vật mà người chơi đang trích dẫn để trả lời. player_feedback: cảm xúc người chơi thả lên các tin gần đây.",
         "- active_frame: trạng thái tương tác đang diễn ra (state_id, participants, channel_type).",
@@ -1628,21 +1651,22 @@
         "  world_events: WorldEvent[];  // phần lớn lượt là []",
         "  steps: Step[];               // [] nếu không ai có việc gì",
         "}",
+        "type NpcId = string;     // id trong present_npcs/absent_npcs, không bao giờ là 'user': người chơi tự nói, tự làm phần của mình",
         "type WorldEvent =",
-        "  | { kind: 'arrive'; actor: CharId }                                   // người ở nơi khác lên đường tới chỗ người chơi",
-        "  | { kind: 'leave'; actor: CharId; to: LocId | null }                  // người có mặt lặng lẽ bỏ đi",
-        "  | { kind: 'move'; actor: CharId; to: LocId }                          // ai đó (ở đâu cũng được) chuyển sang nơi khác",
-        "  | { kind: 'mood'; actor: CharId; mood: string }                       // mood ∈ moods",
-        "  | { kind: 'bond'; actor: CharId; toward: CharId; axis: 'level' | 'trust' | 'friction'; dir: 'up' | 'down' }",
-        "  | { kind: 'watch'; actor: CharId; watched: CharId[] }               // actor lén nhìn/nghe trộm những người cùng chỗ (họ không biết)",
+        "  | { kind: 'arrive'; actor: NpcId }                                    // người ở nơi khác lên đường tới chỗ người chơi",
+        "  | { kind: 'leave'; actor: NpcId; to: LocId | null }                   // người có mặt lặng lẽ bỏ đi",
+        "  | { kind: 'move'; actor: NpcId; to: LocId }                           // ai đó (ở đâu cũng được) chuyển sang nơi khác",
+        "  | { kind: 'mood'; actor: NpcId; mood: string }                        // mood ∈ moods",
+        "  | { kind: 'bond'; actor: NpcId; toward: CharId; axis: 'level' | 'trust' | 'friction'; dir: 'up' | 'down' }",
+        "  | { kind: 'watch'; actor: NpcId; watched: CharId[] }                // actor lén nhìn/nghe trộm những người cùng chỗ (họ không biết)",
         "  | { kind: 'happening'; text: string };                                // chuyện xảy ra quanh chỗ người chơi (tả sự việc, không tả cảm xúc ai)",
         "interface Step {",
         "  step_id: number;        // 1, 2, 3… đúng thứ tự xảy ra",
-        "  actor: CharId;",
+        "  actor: NpcId;",
         "  location: LocId;        // nơi bước này diễn ra; khác chỗ actor đang đứng = actor đi tới đó trước",
         "  via: 'in_person' | 'aside' | 'call' | 'text';  // nói trực tiếp | nói riêng tại chỗ (kéo ra góc, ghé tai: người xung quanh không nghe) | gọi điện | nhắn tin",
         "  targets: CharId[];      // hướng tới ai ('user' là người chơi); in_person: người đang ở 'location'",
-        "  mode: 'speak' | 'act';  // act = chỉ hành động, không nói thành lời",
+        "  mode: 'speak' | 'act';  // act = bước không cần lời (đứng nhìn, làm việc); người vừa được người chơi nói tới luôn là 'speak'",
         "  action_type: 'reply' | 'relay_order' | 'call_someone' | 'summon' | 'react' | 'escort' | 'depart' | 'observe' | 'prepare' | 'work_on';",
         "  then_go: LocId | null;  // xong bước thì đi đâu (null = ở lại)",
         "  with: CharId[];         // ai đi cùng khi then_go (phải đang ở 'location')",
@@ -2041,6 +2065,9 @@
       "role": "user",
       "content": {
        "lines": [
+        "[MỞ ĐẦU CÂU CHUYỆN · 08:45]",
+        "*Tám giờ bốn lăm sáng thứ Tư, nắng xiên qua tán me tây già giữa sân Trường Đại học Bến Nghé. Tiếng búa đóng khung gỗ và tiếng loa thử âm thanh vang rộn dọc dãy bàn dựng gian hàng Ngày hội Câu lạc bộ. Dưới bóng cây gần bảng tin, Vy đang kẹp xấp giấy bìa xanh bấm miệng cười khì khì chỉ trỏ tấm băng rôn treo lệch, còn chị Khánh đứng cách đó vài bước, nghiêng đầu ngắm lại khung hình qua ống kính máy ảnh đeo trước ngực — trong lúc chiếc điện thoại trong túi Nem vừa rung lên hai nhịp tin nhắn mới từ nhóm đồ án của Hân.*",
+        "",
         "[DIỄN BIẾN HỘI THOẠI NGUYÊN VĂN — WORKING MEMORY]",
         "[Cảnh: Sân trường · 10:45]",
         "",
@@ -2064,11 +2091,10 @@
        "lines": [
         "[HỒ SƠ NHÂN VẬT LÊN TIẾNG — LÊ PHƯƠNG VY]",
         "- Nhân vật: Lê Phương Vy (20 tuổi, nữ)",
-        "- Vai trò trong thế giới: Bí thư Đoàn khoa Kinh tế năm 2, đang phụ trách bàn tuyển cộng tác viên Ngày hội CLB ở sân trường.",
-        "- Việc nền / mối bận tâm lúc rảnh (chỉ nhắc tới khi câu chuyện đang xoay quanh chủ đề này; phải lập tức gác lại khi có biến cố hoặc tương tác trực tiếp ngay trước mắt): Kéo Nem phụ giữ gian hàng Đoàn khoa và kiếm thêm người gánh phần hậu cần Ngày hội CLB.",
+        "- Vai trò trong thế giới lúc mở đầu (cách đây 2 giờ 32 phút; chỗ đứng, việc đang làm có thể đã khác): Bí thư Đoàn khoa Kinh tế năm 2, đang phụ trách bàn tuyển cộng tác viên Ngày hội CLB ở sân trường.",
+        "- Việc bận tâm lúc mở đầu (cách đây 2 giờ 32 phút, có thể đã xong; chỉ nhắc khi câu chuyện chạm tới): Kéo Nem phụ giữ gian hàng Đoàn khoa và kiếm thêm người gánh phần hậu cần Ngày hội CLB.",
         "- Tính cách: Lầy lội, mặt dày, thích cà khịa và giành đồ ăn, Trước tập thể thì nghiêm túc, công bằng, tháo vát, Thương bạn nhưng thể hiện bằng cách chửi yêu",
         "- Giá trị sống: Trọng chữ tín với tập thể, không để bạn bè bị thiệt nhưng tự ái không thích than vãn chuyện tiền bạc.",
-        "- Tâm trạng hiện tại: Bình thường, ổn định",
         "- Giọng & Phương ngữ (Nam Bộ): Khẩu ngữ Nam Bộ, nhanh, hay ví von và cà khịa. Tuyệt đối không dùng cậu - tớ.",
         "- Chế độ [in_person]: Văn nói trực tiếp, lồng cử chỉ vào văn xuôi, hay chống nạnh hoặc vẫy xấp giấy.",
         "- Câu cửa miệng (dùng thỉnh thoảng): Ủa chứ… / Nói nghe nè… / thiệt hông vậy ba",
@@ -2088,9 +2114,7 @@
         "- Văn hóa làm nhóm: Đồ án nhóm 3-5 người thường lặp lại kịch bản: một người gánh, một người mất tích, một người chỉ làm slide; hạn chót nộp e-learning thường là 23h59.",
         "",
         "[LƯU Ý DIỄN XUẤT]",
-        "- Loại lượt: Đối thoại là chính.",
         "- KÊNH TRỰC TIẾP: Đặt TOÀN BỘ phần dẫn truyện, hành động, biểu cảm và cảm quan trong cặp dấu sao `*...*`; đặt lời thoại nói ra miệng trong dấu ngoặc kép \"...\"; tách nhịp hành động/thoại bằng một dòng trống (`\\n\\n`). Viết súc tích tối đa **1–2 đoạn ngắn** (~80–160 từ), KHÔNG bắt chước độ dài nếu mở đầu hay tin trước đó dài; không ghi tên ở đầu. Hãy nhớ mình là ai trước khi đưa ra phản hồi.",
-        "- Nếu nhân vật đồng thời rút điện thoại nhắn riêng cho ai đó ngay trong lúc đang ở chung phòng, hãy tách phần tin nhắn sau một dòng trống (nêu rõ ngắn gọn đang nhắn cho ai rồi đặt từng dòng tin nhắn dưới dạng `> nội dung tin nhắn`, không ghi nhãn kỹ thuật).",
         "- Đóng đúng vai Lê Phương Vy. KHÔNG viết lời thoại trực tiếp đóng vai nhân vật chính khác  (Đặng Vân Khánh); chỉ tả phản ứng không lời nếu cần.",
         "- Phản hồi trực tiếp điều Nem vừa nói hoặc làm ở lượt cuối. Không tự ý nhảy thời gian hay đổi địa điểm.",
         "- Nhịp kịch tính hiện tại [Thư giãn / Đời thường]: Nhịp sinh hoạt tự nhiên nhưng không đều đều nhạt nhẽo; luôn cài cắm một cử chỉ, ánh nhìn hoặc câu nói gợi mở tạo đà đẩy tương tác lên nấc kịch tính hơn.",
@@ -2122,7 +2146,7 @@
         "Lời Nem về quần áo của ai đó có thể sai; tả và phản ứng theo trang phục thật ở trên, trừ khi cảnh đã thay hoặc cởi đồ rõ ràng.",
         "",
         "[TRÍ NHỚ CỨNG & BÍ MẬT ĐƯỢC PHÉP BIẾT]",
-        "- [BÍ MẬT CHƯA LỘ — chỉ lộ khi: Bị hỏi thẳng về danh sách điểm rèn luyện hoặc thấy Vy giấu xấp giấy bìa xanh.] Tờ danh sách điểm rèn luyện đợt trước bị Vy làm ướt nhòe mấy dòng cuối, đang phải lén đối chiếu lại với Nhà A.",
+        "- [BÍ MẬT CHƯA LỘ · có từ lúc mở đầu — chỉ lộ khi: Bị hỏi thẳng về danh sách điểm rèn luyện hoặc thấy Vy giấu xấp giấy bìa xanh.] Tờ danh sách điểm rèn luyện đợt trước bị Vy làm ướt nhòe mấy dòng cuối, đang phải lén đối chiếu lại với Nhà A.",
         "",
         "[GÓC NHÌN CỦA PHƯƠNG VY NGAY LÚC NÀY — sự thật trong thế giới, để diễn chứ không đọc lại]",
         "- Những người Phương Vy đang ở cùng, và Phương Vy nghĩ gì về họ:",
@@ -2138,8 +2162,8 @@
         "- Việc của nhịp này: Lê Phương Vy đáp lại Nem. Thái độ, lời lẽ và việc đồng ý hay không do Lê Phương Vy tự quyết theo tính cách và hoàn cảnh.",
         "",
         "[XƯNG HÔ LƯỢT NÀY]",
-        "- [ĐANG NÓI CHUYỆN TRỰC TIẾP] Với Nem (nam; bạn thân từ năm nhất, thân thiết 85/100): xưng \"tui\", gọi \"ông\" (không dùng: cậu, tớ, bạn, bà, em, tôi)",
-        "- Với Đặng Vân Khánh (nữ; đàn chị cùng chạy sự kiện CLB, thân thiết 74/100): xưng \"em\", gọi \"chị Khánh\" (không dùng: ông, anh, cậu, tớ, bạn, tôi)",
+        "- [ĐANG NÓI CHUYỆN TRỰC TIẾP] Với Nem (nam): xưng \"tui\", gọi \"ông\" (không dùng: cậu, tớ, bạn, bà, em, tôi)",
+        "- Với Đặng Vân Khánh (nữ): xưng \"em\", gọi \"chị Khánh\" (không dùng: ông, anh, cậu, tớ, bạn, tôi)",
         "- Khi nhắc ngôi thứ 3 về người vắng mặt: Trịnh Gia Hân → gọi là \"Hân\"; Phạm Minh Tuấn → gọi là \"Tuấn\"",
         "",
         "Tin vừa rồi cần đáp lại:",
@@ -3470,7 +3494,8 @@
          {
           "id": "rel",
           "kind": "relationship",
-          "text": "Quan hệ với Nem: bạn thân từ năm nhất (thân 85, tin 50, căng 0)"
+          "text": "Quan hệ với Nem: bạn thân từ năm nhất (thân 85, tin 50, căng 0)",
+          "told": "Quan hệ với Nem"
          },
          {
           "id": "values",
@@ -3507,7 +3532,8 @@
          {
           "id": "rel",
           "kind": "relationship",
-          "text": "Quan hệ với Nem: đàn em năm 2 hay qua phụ CLB, hợp gu nói chuyện (thân 72, tin 50, căng 0)"
+          "text": "Quan hệ với Nem: đàn em năm 2 hay qua phụ CLB, hợp gu nói chuyện (thân 72, tin 50, căng 0)",
+          "told": "Quan hệ với Nem"
          },
          {
           "id": "values",
@@ -3552,6 +3578,9 @@
         "drive_text": "Phản ứng thẳng vào điều vừa nghe/thấy: *Hai tiếng sau, tôi quay lại gian hàng.*",
         "intensity": 1,
         "intensity_label": "Nhẹ, thoáng lộ qua cử chỉ/giọng",
+        "position": null,
+        "position_label": null,
+        "position_confidence": null,
         "source": "decision"
        },
        "khanh": {
@@ -3568,6 +3597,9 @@
         "drive_text": "Phản ứng thẳng vào điều vừa nghe/thấy: *Hai tiếng sau, tôi quay lại gian hàng.*",
         "intensity": 1,
         "intensity_label": "Nhẹ, thoáng lộ qua cử chỉ/giọng",
+        "position": null,
+        "position_label": null,
+        "position_confidence": null,
         "source": "decision"
        }
       },
@@ -3647,6 +3679,9 @@
       "drive_text": "Phản ứng thẳng vào điều vừa nghe/thấy: *Hai tiếng sau, tôi quay lại gian hàng.*",
       "intensity": 1,
       "intensity_label": "Nhẹ, thoáng lộ qua cử chỉ/giọng",
+      "position": null,
+      "position_label": null,
+      "position_confidence": null,
       "source": "decision"
      },
      "_v3_time_info": {
@@ -3729,7 +3764,17 @@
        },
        {
         "role": "user",
-        "content": "[DIỄN BIẾN HỘI THOẠI NGUYÊN VĂN — WORKING MEMORY]\n[Cảnh: Sân trường · 10:45]\n\n[Lượt #1] Nem: *Hai tiếng sau, tôi quay lại gian hàng.*"
+        "content": {
+         "lines": [
+          "[MỞ ĐẦU CÂU CHUYỆN · 08:45]",
+          "*Tám giờ bốn lăm sáng thứ Tư, nắng xiên qua tán me tây già giữa sân Trường Đại học Bến Nghé. Tiếng búa đóng khung gỗ và tiếng loa thử âm thanh vang rộn dọc dãy bàn dựng gian hàng Ngày hội Câu lạc bộ. Dưới bóng cây gần bảng tin, Vy đang kẹp xấp giấy bìa xanh bấm miệng cười khì khì chỉ trỏ tấm băng rôn treo lệch, còn chị Khánh đứng cách đó vài bước, nghiêng đầu ngắm lại khung hình qua ống kính máy ảnh đeo trước ngực — trong lúc chiếc điện thoại trong túi Nem vừa rung lên hai nhịp tin nhắn mới từ nhóm đồ án của Hân.*",
+          "",
+          "[DIỄN BIẾN HỘI THOẠI NGUYÊN VĂN — WORKING MEMORY]",
+          "[Cảnh: Sân trường · 10:45]",
+          "",
+          "[Lượt #1] Nem: *Hai tiếng sau, tôi quay lại gian hàng.*"
+         ]
+        }
        },
        {
         "role": "user",
@@ -3737,11 +3782,10 @@
          "lines": [
           "[HỒ SƠ NHÂN VẬT LÊN TIẾNG — LÊ PHƯƠNG VY]",
           "- Nhân vật: Lê Phương Vy (20 tuổi, nữ)",
-          "- Vai trò trong thế giới: Bí thư Đoàn khoa Kinh tế năm 2, đang phụ trách bàn tuyển cộng tác viên Ngày hội CLB ở sân trường.",
-          "- Việc nền / mối bận tâm lúc rảnh (chỉ nhắc tới khi câu chuyện đang xoay quanh chủ đề này; phải lập tức gác lại khi có biến cố hoặc tương tác trực tiếp ngay trước mắt): Kéo Nem phụ giữ gian hàng Đoàn khoa và kiếm thêm người gánh phần hậu cần Ngày hội CLB.",
+          "- Vai trò trong thế giới lúc mở đầu (cách đây 2 giờ; chỗ đứng, việc đang làm có thể đã khác): Bí thư Đoàn khoa Kinh tế năm 2, đang phụ trách bàn tuyển cộng tác viên Ngày hội CLB ở sân trường.",
+          "- Việc bận tâm lúc mở đầu (cách đây 2 giờ, có thể đã xong; chỉ nhắc khi câu chuyện chạm tới): Kéo Nem phụ giữ gian hàng Đoàn khoa và kiếm thêm người gánh phần hậu cần Ngày hội CLB.",
           "- Tính cách: Lầy lội, mặt dày, thích cà khịa và giành đồ ăn, Trước tập thể thì nghiêm túc, công bằng, tháo vát, Thương bạn nhưng thể hiện bằng cách chửi yêu",
           "- Giá trị sống: Trọng chữ tín với tập thể, không để bạn bè bị thiệt nhưng tự ái không thích than vãn chuyện tiền bạc.",
-          "- Tâm trạng hiện tại: Bình thường, ổn định",
           "- Giọng & Phương ngữ (Nam Bộ): Khẩu ngữ Nam Bộ, nhanh, hay ví von và cà khịa. Tuyệt đối không dùng cậu - tớ.",
           "- Chế độ [in_person]: Văn nói trực tiếp, lồng cử chỉ vào văn xuôi, hay chống nạnh hoặc vẫy xấp giấy.",
           "- Câu cửa miệng (dùng thỉnh thoảng): Ủa chứ… / Nói nghe nè… / thiệt hông vậy ba",
@@ -3762,9 +3806,7 @@
           "- Văn hóa làm nhóm: Đồ án nhóm 3-5 người thường lặp lại kịch bản: một người gánh, một người mất tích, một người chỉ làm slide; hạn chót nộp e-learning thường là 23h59.",
           "",
           "[LƯU Ý DIỄN XUẤT]",
-          "- Loại lượt: Đối thoại là chính.",
           "- KÊNH TRỰC TIẾP: Đặt TOÀN BỘ phần dẫn truyện, hành động, biểu cảm và cảm quan trong cặp dấu sao `*...*`; đặt lời thoại nói ra miệng trong dấu ngoặc kép \"...\"; tách nhịp hành động/thoại bằng một dòng trống (`\\n\\n`). Viết súc tích tối đa **1–2 đoạn ngắn** (~80–160 từ), KHÔNG bắt chước độ dài nếu mở đầu hay tin trước đó dài; không ghi tên ở đầu. Hãy nhớ mình là ai trước khi đưa ra phản hồi.",
-          "- Nếu nhân vật đồng thời rút điện thoại nhắn riêng cho ai đó ngay trong lúc đang ở chung phòng, hãy tách phần tin nhắn sau một dòng trống (nêu rõ ngắn gọn đang nhắn cho ai rồi đặt từng dòng tin nhắn dưới dạng `> nội dung tin nhắn`, không ghi nhãn kỹ thuật).",
           "- Đóng đúng vai Lê Phương Vy. KHÔNG viết lời thoại trực tiếp đóng vai nhân vật chính khác  (Đặng Vân Khánh); chỉ tả phản ứng không lời nếu cần.",
           "- Phản hồi trực tiếp điều Nem vừa nói hoặc làm ở lượt cuối. Không tự ý nhảy thời gian hay đổi địa điểm.",
           "- Nhịp kịch tính hiện tại [Thư giãn / Đời thường]: Nhịp sinh hoạt tự nhiên nhưng không đều đều nhạt nhẽo; luôn cài cắm một cử chỉ, ánh nhìn hoặc câu nói gợi mở tạo đà đẩy tương tác lên nấc kịch tính hơn.",
@@ -3793,7 +3835,7 @@
           "",
           "[TRÍ NHỚ CỨNG & BÍ MẬT ĐƯỢC PHÉP BIẾT]",
           "- [VIỆC NỀN LÚC MỞ ĐẦU — tạm gác lại nếu đang có tương tác khác] Hôm nay sân trường Đại học Bến Nghé đang dựng gian hàng chuẩn bị cho Ngày hội Câu lạc bộ.",
-          "- [BÍ MẬT CHƯA LỘ — chỉ lộ khi: Bị hỏi thẳng về danh sách điểm rèn luyện hoặc thấy Vy giấu xấp giấy bìa xanh.] Tờ danh sách điểm rèn luyện đợt trước bị Vy làm ướt nhòe mấy dòng cuối, đang phải lén đối chiếu lại với Nhà A.",
+          "- [BÍ MẬT CHƯA LỘ · có từ lúc mở đầu — chỉ lộ khi: Bị hỏi thẳng về danh sách điểm rèn luyện hoặc thấy Vy giấu xấp giấy bìa xanh.] Tờ danh sách điểm rèn luyện đợt trước bị Vy làm ướt nhòe mấy dòng cuối, đang phải lén đối chiếu lại với Nhà A.",
           "- [VIỆC NỀN LÚC MỞ ĐẦU — tạm gác lại nếu đang có tương tác khác] Nhóm của Hân, Nem và Tuấn phải nộp đồ án môn Kinh tế lượng lên e-learning trước 23h59 tối nay.",
           "",
           "[GÓC NHÌN CỦA PHƯƠNG VY NGAY LÚC NÀY — sự thật trong thế giới, để diễn chứ không đọc lại]",
@@ -3806,8 +3848,8 @@
           "- Sau phần của nhân vật lượt này, xuống dòng và viết đúng MỘT dòng bắt đầu bằng [XUNG QUANH]: 1–2 câu dẫn truyện in nghiêng (*...*) gộp phản ứng KHÔNG LỜI của những người trên (ánh mắt, nét mặt, cử chỉ nhỏ). Không cho họ nói, không đổi diễn biến, không lặp lại phần trên.",
           "",
           "[XƯNG HÔ LƯỢT NÀY]",
-          "- [ĐANG NÓI CHUYỆN TRỰC TIẾP] Với Nem (nam; bạn thân từ năm nhất, thân thiết 85/100): xưng \"tui\", gọi \"ông\" (không dùng: cậu, tớ, bạn, bà, em, tôi)",
-          "- Với Đặng Vân Khánh (nữ; đàn chị cùng chạy sự kiện CLB, thân thiết 74/100): xưng \"em\", gọi \"chị Khánh\" (không dùng: ông, anh, cậu, tớ, bạn, tôi)",
+          "- [ĐANG NÓI CHUYỆN TRỰC TIẾP] Với Nem (nam): xưng \"tui\", gọi \"ông\" (không dùng: cậu, tớ, bạn, bà, em, tôi)",
+          "- Với Đặng Vân Khánh (nữ): xưng \"em\", gọi \"chị Khánh\" (không dùng: ông, anh, cậu, tớ, bạn, tôi)",
           "- Khi nhắc ngôi thứ 3 về người vắng mặt: Trịnh Gia Hân → gọi là \"Hân\"; Phạm Minh Tuấn → gọi là \"Tuấn\"",
           "",
           "Tin vừa rồi cần đáp lại:",
@@ -4092,7 +4134,8 @@
          {
           "id": "rel",
           "kind": "relationship",
-          "text": "Quan hệ với Nem: bạn thân từ năm nhất (thân 85, tin 50, căng 0)"
+          "text": "Quan hệ với Nem: bạn thân từ năm nhất (thân 85, tin 50, căng 0)",
+          "told": "Quan hệ với Nem"
          },
          {
           "id": "values",
@@ -4129,7 +4172,8 @@
          {
           "id": "rel",
           "kind": "relationship",
-          "text": "Quan hệ với Nem: đàn em năm 2 hay qua phụ CLB, hợp gu nói chuyện (thân 72, tin 50, căng 0)"
+          "text": "Quan hệ với Nem: đàn em năm 2 hay qua phụ CLB, hợp gu nói chuyện (thân 72, tin 50, căng 0)",
+          "told": "Quan hệ với Nem"
          },
          {
           "id": "values",
@@ -4174,6 +4218,9 @@
         "drive_text": "Phản ứng thẳng vào điều vừa nghe/thấy: *Hai tiếng sau, tôi quay lại gian hàng.*",
         "intensity": 1,
         "intensity_label": "Nhẹ, thoáng lộ qua cử chỉ/giọng",
+        "position": null,
+        "position_label": null,
+        "position_confidence": null,
         "source": "decision"
        },
        "khanh": {
@@ -4190,6 +4237,9 @@
         "drive_text": "Phản ứng thẳng vào điều vừa nghe/thấy: *Hai tiếng sau, tôi quay lại gian hàng.*",
         "intensity": 1,
         "intensity_label": "Nhẹ, thoáng lộ qua cử chỉ/giọng",
+        "position": null,
+        "position_label": null,
+        "position_confidence": null,
         "source": "decision"
        }
       },
@@ -6578,7 +6628,8 @@
           {
            "id": "rel",
            "kind": "relationship",
-           "text": "Quan hệ với Nem: bạn thân từ năm nhất (thân 85, tin 50, căng 0)"
+           "text": "Quan hệ với Nem: bạn thân từ năm nhất (thân 85, tin 50, căng 0)",
+           "told": "Quan hệ với Nem"
           },
           {
            "id": "values",
@@ -6615,7 +6666,8 @@
           {
            "id": "rel",
            "kind": "relationship",
-           "text": "Quan hệ với Nem: đàn em năm 2 hay qua phụ CLB, hợp gu nói chuyện (thân 72, tin 50, căng 0)"
+           "text": "Quan hệ với Nem: đàn em năm 2 hay qua phụ CLB, hợp gu nói chuyện (thân 72, tin 50, căng 0)",
+           "told": "Quan hệ với Nem"
           },
           {
            "id": "values",
@@ -6660,6 +6712,9 @@
          "drive_text": "Phản ứng thẳng vào điều vừa nghe/thấy: *Hai tiếng sau, tôi quay lại gian hàng.*",
          "intensity": 1,
          "intensity_label": "Nhẹ, thoáng lộ qua cử chỉ/giọng",
+         "position": null,
+         "position_label": null,
+         "position_confidence": null,
          "source": "decision"
         },
         "khanh": {
@@ -6676,6 +6731,9 @@
          "drive_text": "Phản ứng thẳng vào điều vừa nghe/thấy: *Hai tiếng sau, tôi quay lại gian hàng.*",
          "intensity": 1,
          "intensity_label": "Nhẹ, thoáng lộ qua cử chỉ/giọng",
+         "position": null,
+         "position_label": null,
+         "position_confidence": null,
          "source": "decision"
         }
        },
@@ -6799,9 +6857,9 @@
      "type": "xray",
      "turn_id": 2,
      "cache_status": "first",
-     "prefix_hash": "c5de9eb826b7",
-     "prefix_tokens": 1117,
-     "total_tokens": 3789
+     "prefix_hash": "2447e2b22bd8",
+     "prefix_tokens": 1273,
+     "total_tokens": 3827
     },
     {
      "type": "phase",
@@ -8813,7 +8871,11 @@
         }
        ],
        "cursor": 1,
-       "status": "running"
+       "status": "running",
+       "knows": [
+        "khanh",
+        "vy"
+       ]
       }
      },
      "info": {
@@ -9096,7 +9158,7 @@
         "heard": "\"Vy ơi, nhờ Khánh mang thêm ghế ra đây giúp mình nha.\"",
         "memory_candidates": [],
         "memory_gate": "retrieval",
-        "momentum": true,
+        "momentum": false,
         "hooks": [
          {
           "id": "situation",
@@ -9104,14 +9166,10 @@
           "text": "Phản ứng thẳng vào điều vừa nghe/thấy: \"Vy ơi, nhờ Khánh mang thêm ghế ra đây giúp mình nha.\""
          },
          {
-          "id": "momentum",
-          "kind": "momentum",
-          "text": "Đang dở việc của chính mình từ lượt trước: *gật đầu, mắt vẫn nhìn xấp giấy.* \"Ừ, mình nghe rồi. Để mình tính tiếp nha.\""
-         },
-         {
           "id": "rel",
           "kind": "relationship",
-          "text": "Quan hệ với Nem: bạn thân từ năm nhất (thân 85, tin 50, căng 0)"
+          "text": "Quan hệ với Nem: bạn thân từ năm nhất (thân 85, tin 50, căng 0)",
+          "told": "Quan hệ với Nem"
          },
          {
           "id": "values",
@@ -9119,7 +9177,7 @@
           "text": "Giá trị sống: Trọng chữ tín với tập thể, không để bạn bè bị thiệt nhưng tự ái không thích than vãn chuyện tiền bạc."
          }
         ],
-        "salience": 0.905
+        "salience": 0.605
        },
        {
         "id": "khanh",
@@ -9148,7 +9206,8 @@
          {
           "id": "rel",
           "kind": "relationship",
-          "text": "Quan hệ với Nem: đàn em năm 2 hay qua phụ CLB, hợp gu nói chuyện (thân 72, tin 50, căng 0)"
+          "text": "Quan hệ với Nem: đàn em năm 2 hay qua phụ CLB, hợp gu nói chuyện (thân 72, tin 50, căng 0)",
+          "told": "Quan hệ với Nem"
          },
          {
           "id": "values",
@@ -9169,7 +9228,7 @@
         "round": "R2_appraisal",
         "status": "ok",
         "ms": "<volatile>",
-        "questions": 8,
+        "questions": 9,
         "cost": 5e-05
        },
        {
@@ -9182,7 +9241,7 @@
        "vy": {
         "id": "vy",
         "role": "addressed",
-        "momentum": true,
+        "momentum": false,
         "toward": "user",
         "react": 0.7,
         "stance": "warm",
@@ -9193,6 +9252,9 @@
         "drive_text": "Phản ứng thẳng vào điều vừa nghe/thấy: \"Vy ơi, nhờ Khánh mang thêm ghế ra đây giúp mình nha.\"",
         "intensity": 1,
         "intensity_label": "Nhẹ, thoáng lộ qua cử chỉ/giọng",
+        "position": "accept",
+        "position_label": "đồng ý",
+        "position_confidence": 0.8,
         "source": "decision"
        },
        "khanh": {
@@ -9209,6 +9271,9 @@
         "drive_text": "Phản ứng thẳng vào điều vừa nghe/thấy: \"Vy ơi, nhờ Khánh mang thêm ghế ra đây giúp mình nha.\"",
         "intensity": 1,
         "intensity_label": "Nhẹ, thoáng lộ qua cử chỉ/giọng",
+        "position": null,
+        "position_label": null,
+        "position_confidence": null,
         "source": "decision"
        }
       },
@@ -9331,7 +9396,7 @@
      "_v3_appraisal": {
       "id": "vy",
       "role": "addressed",
-      "momentum": true,
+      "momentum": false,
       "toward": "user",
       "react": 0.7,
       "stance": "warm",
@@ -9342,6 +9407,9 @@
       "drive_text": "Phản ứng thẳng vào điều vừa nghe/thấy: \"Vy ơi, nhờ Khánh mang thêm ghế ra đây giúp mình nha.\"",
       "intensity": 1,
       "intensity_label": "Nhẹ, thoáng lộ qua cử chỉ/giọng",
+      "position": "accept",
+      "position_label": "đồng ý",
+      "position_confidence": 0.8,
       "source": "decision"
      },
      "_v3_time_info": {
@@ -9449,6 +9517,9 @@
         "role": "user",
         "content": {
          "lines": [
+          "[MỞ ĐẦU CÂU CHUYỆN · 08:45]",
+          "*Tám giờ bốn lăm sáng thứ Tư, nắng xiên qua tán me tây già giữa sân Trường Đại học Bến Nghé. Tiếng búa đóng khung gỗ và tiếng loa thử âm thanh vang rộn dọc dãy bàn dựng gian hàng Ngày hội Câu lạc bộ. Dưới bóng cây gần bảng tin, Vy đang kẹp xấp giấy bìa xanh bấm miệng cười khì khì chỉ trỏ tấm băng rôn treo lệch, còn chị Khánh đứng cách đó vài bước, nghiêng đầu ngắm lại khung hình qua ống kính máy ảnh đeo trước ngực — trong lúc chiếc điện thoại trong túi Nem vừa rung lên hai nhịp tin nhắn mới từ nhóm đồ án của Hân.*",
+          "",
           "[DIỄN BIẾN HỘI THOẠI NGUYÊN VĂN — WORKING MEMORY]",
           "[Cảnh: Sân trường · 10:45]",
           "",
@@ -9468,11 +9539,10 @@
          "lines": [
           "[HỒ SƠ NHÂN VẬT LÊN TIẾNG — LÊ PHƯƠNG VY]",
           "- Nhân vật: Lê Phương Vy (20 tuổi, nữ)",
-          "- Vai trò trong thế giới: Bí thư Đoàn khoa Kinh tế năm 2, đang phụ trách bàn tuyển cộng tác viên Ngày hội CLB ở sân trường.",
-          "- Việc nền / mối bận tâm lúc rảnh (chỉ nhắc tới khi câu chuyện đang xoay quanh chủ đề này; phải lập tức gác lại khi có biến cố hoặc tương tác trực tiếp ngay trước mắt): Kéo Nem phụ giữ gian hàng Đoàn khoa và kiếm thêm người gánh phần hậu cần Ngày hội CLB.",
+          "- Vai trò trong thế giới lúc mở đầu (cách đây 2 giờ 31 phút; chỗ đứng, việc đang làm có thể đã khác): Bí thư Đoàn khoa Kinh tế năm 2, đang phụ trách bàn tuyển cộng tác viên Ngày hội CLB ở sân trường.",
+          "- Việc bận tâm lúc mở đầu (cách đây 2 giờ 31 phút, có thể đã xong; chỉ nhắc khi câu chuyện chạm tới): Kéo Nem phụ giữ gian hàng Đoàn khoa và kiếm thêm người gánh phần hậu cần Ngày hội CLB.",
           "- Tính cách: Lầy lội, mặt dày, thích cà khịa và giành đồ ăn, Trước tập thể thì nghiêm túc, công bằng, tháo vát, Thương bạn nhưng thể hiện bằng cách chửi yêu",
           "- Giá trị sống: Trọng chữ tín với tập thể, không để bạn bè bị thiệt nhưng tự ái không thích than vãn chuyện tiền bạc.",
-          "- Tâm trạng hiện tại: Bình thường, ổn định",
           "- Giọng & Phương ngữ (Nam Bộ): Khẩu ngữ Nam Bộ, nhanh, hay ví von và cà khịa. Tuyệt đối không dùng cậu - tớ.",
           "- Chế độ [in_person]: Văn nói trực tiếp, lồng cử chỉ vào văn xuôi, hay chống nạnh hoặc vẫy xấp giấy.",
           "- Câu cửa miệng (dùng thỉnh thoảng): Ủa chứ… / Nói nghe nè… / thiệt hông vậy ba",
@@ -9492,9 +9562,7 @@
           "- Văn hóa làm nhóm: Đồ án nhóm 3-5 người thường lặp lại kịch bản: một người gánh, một người mất tích, một người chỉ làm slide; hạn chót nộp e-learning thường là 23h59.",
           "",
           "[LƯU Ý DIỄN XUẤT]",
-          "- Loại lượt: Đối thoại là chính.",
           "- KÊNH TRỰC TIẾP: Đặt TOÀN BỘ phần dẫn truyện, hành động, biểu cảm và cảm quan trong cặp dấu sao `*...*`; đặt lời thoại nói ra miệng trong dấu ngoặc kép \"...\"; tách nhịp hành động/thoại bằng một dòng trống (`\\n\\n`). Viết súc tích tối đa **1–2 đoạn ngắn** (~80–160 từ), KHÔNG bắt chước độ dài nếu mở đầu hay tin trước đó dài; không ghi tên ở đầu. Hãy nhớ mình là ai trước khi đưa ra phản hồi.",
-          "- Nếu nhân vật đồng thời rút điện thoại nhắn riêng cho ai đó ngay trong lúc đang ở chung phòng, hãy tách phần tin nhắn sau một dòng trống (nêu rõ ngắn gọn đang nhắn cho ai rồi đặt từng dòng tin nhắn dưới dạng `> nội dung tin nhắn`, không ghi nhãn kỹ thuật).",
           "- Đóng đúng vai Lê Phương Vy. KHÔNG viết lời thoại trực tiếp đóng vai nhân vật chính khác  (Đặng Vân Khánh); chỉ tả phản ứng không lời nếu cần.",
           "- Phản hồi trực tiếp điều Nem vừa nói hoặc làm ở lượt cuối. Không tự ý nhảy thời gian hay đổi địa điểm.",
           "- Nhịp kịch tính hiện tại [Thư giãn / Đời thường]: Nhịp sinh hoạt tự nhiên nhưng không đều đều nhạt nhẽo; luôn cài cắm một cử chỉ, ánh nhìn hoặc câu nói gợi mở tạo đà đẩy tương tác lên nấc kịch tính hơn.",
@@ -9526,26 +9594,27 @@
           "",
           "[TRÍ NHỚ CỨNG & BÍ MẬT ĐƯỢC PHÉP BIẾT]",
           "- [VIỆC NỀN LÚC MỞ ĐẦU — tạm gác lại nếu đang có tương tác khác] Hôm nay sân trường Đại học Bến Nghé đang dựng gian hàng chuẩn bị cho Ngày hội Câu lạc bộ.",
-          "- [BÍ MẬT CHƯA LỘ — chỉ lộ khi: Bị hỏi thẳng về danh sách điểm rèn luyện hoặc thấy Vy giấu xấp giấy bìa xanh.] Tờ danh sách điểm rèn luyện đợt trước bị Vy làm ướt nhòe mấy dòng cuối, đang phải lén đối chiếu lại với Nhà A.",
+          "- [BÍ MẬT CHƯA LỘ · có từ lúc mở đầu — chỉ lộ khi: Bị hỏi thẳng về danh sách điểm rèn luyện hoặc thấy Vy giấu xấp giấy bìa xanh.] Tờ danh sách điểm rèn luyện đợt trước bị Vy làm ướt nhòe mấy dòng cuối, đang phải lén đối chiếu lại với Nhà A.",
           "",
           "[GÓC NHÌN CỦA PHƯƠNG VY NGAY LÚC NÀY — sự thật trong thế giới, để diễn chứ không đọc lại]",
           "- Những người Phương Vy đang ở cùng, và Phương Vy nghĩ gì về họ:",
           "  • Nem: rất thân — \"bạn thân từ năm nhất\"",
           "  • Vân Khánh: thân — \"đàn chị cùng chạy sự kiện CLB\"",
           "- Nội tâm lượt này (ẩn, chỉ để diễn): thái độ với Nem — ấm áp, quý mến, muốn gần gũi; mức thể hiện: nhẹ, thoáng lộ qua cử chỉ/giọng.",
-          "- Nhân vật đang dở hành động từ lượt trước: nếu người chơi không cắt ngang thì viết tiếp diễn biến của chính hành động đó (lời thoại là tuỳ chọn), không đứng yên chờ và không lặp lại đoạn đã viết.",
           "Diễn từ chỗ đứng đó: điều Phương Vy thấy, điều Phương Vy muốn, điều Phương Vy không nói ra. Quan hệ với từng người quyết định cách nhìn, cách nói, ai được để ý; không kể lại những dòng trên thành lời.",
           "",
           "[CHỈ ĐẠO ĐẠO DIỄN LƯỢT NÀY — ẩn với lịch sử, định hướng diễn xuất nhưng không nhắc lộ ra lời thoại]",
           "- Việc của nhịp này: Lê Phương Vy đáp lại Nem. Thái độ, lời lẽ và việc đồng ý hay không do Lê Phương Vy tự quyết theo tính cách và hoàn cảnh.",
           "",
           "[XƯNG HÔ LƯỢT NÀY]",
-          "- [ĐANG NÓI CHUYỆN TRỰC TIẾP] Với Nem (nam; bạn thân từ năm nhất, thân thiết 85/100): xưng \"tui\", gọi \"ông\" (không dùng: cậu, tớ, bạn, bà, em, tôi)",
-          "- Với Đặng Vân Khánh (nữ; đàn chị cùng chạy sự kiện CLB, thân thiết 74/100): xưng \"em\", gọi \"chị Khánh\" (không dùng: ông, anh, cậu, tớ, bạn, tôi)",
+          "- [ĐANG NÓI CHUYỆN TRỰC TIẾP] Với Nem (nam): xưng \"tui\", gọi \"ông\" (không dùng: cậu, tớ, bạn, bà, em, tôi)",
+          "- Với Đặng Vân Khánh (nữ): xưng \"em\", gọi \"chị Khánh\" (không dùng: ông, anh, cậu, tớ, bạn, tôi)",
           "- Khi nhắc ngôi thứ 3 về người vắng mặt: Trịnh Gia Hân → gọi là \"Hân\"; Phạm Minh Tuấn → gọi là \"Tuấn\"",
           "",
           "Tin vừa rồi cần đáp lại:",
           "Nem: \"Vy ơi, nhờ Khánh mang thêm ghế ra đây giúp mình nha.\"",
+          "",
+          "Lê Phương Vy đã chốt với điều Nem vừa nói (ẩn, không nói ra là đã chốt): đồng ý. Lời và hành động lượt này đi đúng như vậy.",
           "",
           "(Viết lượt của Lê Phương Vy: đáp đúng tin ngay trên, khớp giờ giấc, nơi chốn, người có mặt, sự thật và xưng hô vừa nêu.)"
          ]
@@ -9816,7 +9885,7 @@
         "heard": "\"Vy ơi, nhờ Khánh mang thêm ghế ra đây giúp mình nha.\"",
         "memory_candidates": [],
         "memory_gate": "retrieval",
-        "momentum": true,
+        "momentum": false,
         "hooks": [
          {
           "id": "situation",
@@ -9824,14 +9893,10 @@
           "text": "Phản ứng thẳng vào điều vừa nghe/thấy: \"Vy ơi, nhờ Khánh mang thêm ghế ra đây giúp mình nha.\""
          },
          {
-          "id": "momentum",
-          "kind": "momentum",
-          "text": "Đang dở việc của chính mình từ lượt trước: *gật đầu, mắt vẫn nhìn xấp giấy.* \"Ừ, mình nghe rồi. Để mình tính tiếp nha.\""
-         },
-         {
           "id": "rel",
           "kind": "relationship",
-          "text": "Quan hệ với Nem: bạn thân từ năm nhất (thân 85, tin 50, căng 0)"
+          "text": "Quan hệ với Nem: bạn thân từ năm nhất (thân 85, tin 50, căng 0)",
+          "told": "Quan hệ với Nem"
          },
          {
           "id": "values",
@@ -9839,7 +9904,7 @@
           "text": "Giá trị sống: Trọng chữ tín với tập thể, không để bạn bè bị thiệt nhưng tự ái không thích than vãn chuyện tiền bạc."
          }
         ],
-        "salience": 0.905
+        "salience": 0.605
        },
        {
         "id": "khanh",
@@ -9868,7 +9933,8 @@
          {
           "id": "rel",
           "kind": "relationship",
-          "text": "Quan hệ với Nem: đàn em năm 2 hay qua phụ CLB, hợp gu nói chuyện (thân 72, tin 50, căng 0)"
+          "text": "Quan hệ với Nem: đàn em năm 2 hay qua phụ CLB, hợp gu nói chuyện (thân 72, tin 50, căng 0)",
+          "told": "Quan hệ với Nem"
          },
          {
           "id": "values",
@@ -9889,7 +9955,7 @@
         "round": "R2_appraisal",
         "status": "ok",
         "ms": "<volatile>",
-        "questions": 8,
+        "questions": 9,
         "cost": 5e-05
        },
        {
@@ -9902,7 +9968,7 @@
        "vy": {
         "id": "vy",
         "role": "addressed",
-        "momentum": true,
+        "momentum": false,
         "toward": "user",
         "react": 0.7,
         "stance": "warm",
@@ -9913,6 +9979,9 @@
         "drive_text": "Phản ứng thẳng vào điều vừa nghe/thấy: \"Vy ơi, nhờ Khánh mang thêm ghế ra đây giúp mình nha.\"",
         "intensity": 1,
         "intensity_label": "Nhẹ, thoáng lộ qua cử chỉ/giọng",
+        "position": "accept",
+        "position_label": "đồng ý",
+        "position_confidence": 0.8,
         "source": "decision"
        },
        "khanh": {
@@ -9929,6 +9998,9 @@
         "drive_text": "Phản ứng thẳng vào điều vừa nghe/thấy: \"Vy ơi, nhờ Khánh mang thêm ghế ra đây giúp mình nha.\"",
         "intensity": 1,
         "intensity_label": "Nhẹ, thoáng lộ qua cử chỉ/giọng",
+        "position": null,
+        "position_label": null,
+        "position_confidence": null,
         "source": "decision"
        }
       },
@@ -11102,7 +11174,11 @@
         }
        ],
        "cursor": 1,
-       "status": "running"
+       "status": "running",
+       "knows": [
+        "khanh",
+        "vy"
+       ]
       }
      },
      "info": {
@@ -12199,7 +12275,11 @@
         }
        ],
        "cursor": 1,
-       "status": "running"
+       "status": "running",
+       "knows": [
+        "khanh",
+        "vy"
+       ]
       }
      },
      "info": {
@@ -12545,7 +12625,7 @@
          "heard": "\"Vy ơi, nhờ Khánh mang thêm ghế ra đây giúp mình nha.\"",
          "memory_candidates": [],
          "memory_gate": "retrieval",
-         "momentum": true,
+         "momentum": false,
          "hooks": [
           {
            "id": "situation",
@@ -12553,14 +12633,10 @@
            "text": "Phản ứng thẳng vào điều vừa nghe/thấy: \"Vy ơi, nhờ Khánh mang thêm ghế ra đây giúp mình nha.\""
           },
           {
-           "id": "momentum",
-           "kind": "momentum",
-           "text": "Đang dở việc của chính mình từ lượt trước: *gật đầu, mắt vẫn nhìn xấp giấy.* \"Ừ, mình nghe rồi. Để mình tính tiếp nha.\""
-          },
-          {
            "id": "rel",
            "kind": "relationship",
-           "text": "Quan hệ với Nem: bạn thân từ năm nhất (thân 85, tin 50, căng 0)"
+           "text": "Quan hệ với Nem: bạn thân từ năm nhất (thân 85, tin 50, căng 0)",
+           "told": "Quan hệ với Nem"
           },
           {
            "id": "values",
@@ -12568,7 +12644,7 @@
            "text": "Giá trị sống: Trọng chữ tín với tập thể, không để bạn bè bị thiệt nhưng tự ái không thích than vãn chuyện tiền bạc."
           }
          ],
-         "salience": 0.905
+         "salience": 0.605
         },
         {
          "id": "khanh",
@@ -12597,7 +12673,8 @@
           {
            "id": "rel",
            "kind": "relationship",
-           "text": "Quan hệ với Nem: đàn em năm 2 hay qua phụ CLB, hợp gu nói chuyện (thân 72, tin 50, căng 0)"
+           "text": "Quan hệ với Nem: đàn em năm 2 hay qua phụ CLB, hợp gu nói chuyện (thân 72, tin 50, căng 0)",
+           "told": "Quan hệ với Nem"
           },
           {
            "id": "values",
@@ -12618,7 +12695,7 @@
          "round": "R2_appraisal",
          "status": "ok",
          "ms": "<volatile>",
-         "questions": 8,
+         "questions": 9,
          "cost": 5e-05
         },
         {
@@ -12631,7 +12708,7 @@
         "vy": {
          "id": "vy",
          "role": "addressed",
-         "momentum": true,
+         "momentum": false,
          "toward": "user",
          "react": 0.7,
          "stance": "warm",
@@ -12642,6 +12719,9 @@
          "drive_text": "Phản ứng thẳng vào điều vừa nghe/thấy: \"Vy ơi, nhờ Khánh mang thêm ghế ra đây giúp mình nha.\"",
          "intensity": 1,
          "intensity_label": "Nhẹ, thoáng lộ qua cử chỉ/giọng",
+         "position": "accept",
+         "position_label": "đồng ý",
+         "position_confidence": 0.8,
          "source": "decision"
         },
         "khanh": {
@@ -12658,6 +12738,9 @@
          "drive_text": "Phản ứng thẳng vào điều vừa nghe/thấy: \"Vy ơi, nhờ Khánh mang thêm ghế ra đây giúp mình nha.\"",
          "intensity": 1,
          "intensity_label": "Nhẹ, thoáng lộ qua cử chỉ/giọng",
+         "position": null,
+         "position_label": null,
+         "position_confidence": null,
          "source": "decision"
         }
        },
@@ -12859,9 +12942,9 @@
      "type": "xray",
      "turn_id": 4,
      "cache_status": "hit",
-     "prefix_hash": "c5de9eb826b7",
-     "prefix_tokens": 1117,
-     "total_tokens": 3839
+     "prefix_hash": "2447e2b22bd8",
+     "prefix_tokens": 1273,
+     "total_tokens": 3861
     },
     {
      "type": "phase",
@@ -13898,7 +13981,11 @@
         }
        ],
        "cursor": 1,
-       "status": "running"
+       "status": "running",
+       "knows": [
+        "khanh",
+        "vy"
+       ]
       }
      },
      "info": {
@@ -14205,7 +14292,8 @@
          {
           "id": "rel",
           "kind": "relationship",
-          "text": "Quan hệ với Nem: bạn thân từ năm nhất (thân 85, tin 50, căng 0)"
+          "text": "Quan hệ với Nem: bạn thân từ năm nhất (thân 85, tin 50, căng 0)",
+          "told": "Quan hệ với Nem"
          },
          {
           "id": "values",
@@ -14242,7 +14330,8 @@
          {
           "id": "rel",
           "kind": "relationship",
-          "text": "Quan hệ với Nem: đàn em năm 2 hay qua phụ CLB, hợp gu nói chuyện (thân 72, tin 50, căng 0)"
+          "text": "Quan hệ với Nem: đàn em năm 2 hay qua phụ CLB, hợp gu nói chuyện (thân 72, tin 50, căng 0)",
+          "told": "Quan hệ với Nem"
          },
          {
           "id": "values",
@@ -14287,6 +14376,9 @@
         "drive_text": "Phản ứng thẳng vào điều vừa nghe/thấy: \"Thôi, không cần nữa đâu.\"",
         "intensity": 1,
         "intensity_label": "Nhẹ, thoáng lộ qua cử chỉ/giọng",
+        "position": null,
+        "position_label": null,
+        "position_confidence": null,
         "source": "decision"
        },
        "khanh": {
@@ -14303,6 +14395,9 @@
         "drive_text": "Phản ứng thẳng vào điều vừa nghe/thấy: \"Thôi, không cần nữa đâu.\"",
         "intensity": 1,
         "intensity_label": "Nhẹ, thoáng lộ qua cử chỉ/giọng",
+        "position": null,
+        "position_label": null,
+        "position_confidence": null,
         "source": "decision"
        }
       },
@@ -14413,6 +14508,9 @@
       "drive_text": "Phản ứng thẳng vào điều vừa nghe/thấy: \"Thôi, không cần nữa đâu.\"",
       "intensity": 1,
       "intensity_label": "Nhẹ, thoáng lộ qua cử chỉ/giọng",
+      "position": null,
+      "position_label": null,
+      "position_confidence": null,
       "source": "decision"
      },
      "_v3_time_info": {
@@ -14510,6 +14608,9 @@
         "role": "user",
         "content": {
          "lines": [
+          "[MỞ ĐẦU CÂU CHUYỆN · 08:45]",
+          "*Tám giờ bốn lăm sáng thứ Tư, nắng xiên qua tán me tây già giữa sân Trường Đại học Bến Nghé. Tiếng búa đóng khung gỗ và tiếng loa thử âm thanh vang rộn dọc dãy bàn dựng gian hàng Ngày hội Câu lạc bộ. Dưới bóng cây gần bảng tin, Vy đang kẹp xấp giấy bìa xanh bấm miệng cười khì khì chỉ trỏ tấm băng rôn treo lệch, còn chị Khánh đứng cách đó vài bước, nghiêng đầu ngắm lại khung hình qua ống kính máy ảnh đeo trước ngực — trong lúc chiếc điện thoại trong túi Nem vừa rung lên hai nhịp tin nhắn mới từ nhóm đồ án của Hân.*",
+          "",
           "[DIỄN BIẾN HỘI THOẠI NGUYÊN VĂN — WORKING MEMORY]",
           "[Cảnh: Sân trường · 10:45]",
           "",
@@ -14533,11 +14634,10 @@
          "lines": [
           "[HỒ SƠ NHÂN VẬT LÊN TIẾNG — LÊ PHƯƠNG VY]",
           "- Nhân vật: Lê Phương Vy (20 tuổi, nữ)",
-          "- Vai trò trong thế giới: Bí thư Đoàn khoa Kinh tế năm 2, đang phụ trách bàn tuyển cộng tác viên Ngày hội CLB ở sân trường.",
-          "- Việc nền / mối bận tâm lúc rảnh (chỉ nhắc tới khi câu chuyện đang xoay quanh chủ đề này; phải lập tức gác lại khi có biến cố hoặc tương tác trực tiếp ngay trước mắt): Kéo Nem phụ giữ gian hàng Đoàn khoa và kiếm thêm người gánh phần hậu cần Ngày hội CLB.",
+          "- Vai trò trong thế giới lúc mở đầu (cách đây 2 giờ 32 phút; chỗ đứng, việc đang làm có thể đã khác): Bí thư Đoàn khoa Kinh tế năm 2, đang phụ trách bàn tuyển cộng tác viên Ngày hội CLB ở sân trường.",
+          "- Việc bận tâm lúc mở đầu (cách đây 2 giờ 32 phút, có thể đã xong; chỉ nhắc khi câu chuyện chạm tới): Kéo Nem phụ giữ gian hàng Đoàn khoa và kiếm thêm người gánh phần hậu cần Ngày hội CLB.",
           "- Tính cách: Lầy lội, mặt dày, thích cà khịa và giành đồ ăn, Trước tập thể thì nghiêm túc, công bằng, tháo vát, Thương bạn nhưng thể hiện bằng cách chửi yêu",
           "- Giá trị sống: Trọng chữ tín với tập thể, không để bạn bè bị thiệt nhưng tự ái không thích than vãn chuyện tiền bạc.",
-          "- Tâm trạng hiện tại: Bình thường, ổn định",
           "- Giọng & Phương ngữ (Nam Bộ): Khẩu ngữ Nam Bộ, nhanh, hay ví von và cà khịa. Tuyệt đối không dùng cậu - tớ.",
           "- Chế độ [in_person]: Văn nói trực tiếp, lồng cử chỉ vào văn xuôi, hay chống nạnh hoặc vẫy xấp giấy.",
           "- Câu cửa miệng (dùng thỉnh thoảng): Ủa chứ… / Nói nghe nè… / thiệt hông vậy ba",
@@ -14557,9 +14657,7 @@
           "- Văn hóa làm nhóm: Đồ án nhóm 3-5 người thường lặp lại kịch bản: một người gánh, một người mất tích, một người chỉ làm slide; hạn chót nộp e-learning thường là 23h59.",
           "",
           "[LƯU Ý DIỄN XUẤT]",
-          "- Loại lượt: Đối thoại là chính.",
           "- KÊNH TRỰC TIẾP: Đặt TOÀN BỘ phần dẫn truyện, hành động, biểu cảm và cảm quan trong cặp dấu sao `*...*`; đặt lời thoại nói ra miệng trong dấu ngoặc kép \"...\"; tách nhịp hành động/thoại bằng một dòng trống (`\\n\\n`). Viết súc tích tối đa **1–2 đoạn ngắn** (~80–160 từ), KHÔNG bắt chước độ dài nếu mở đầu hay tin trước đó dài; không ghi tên ở đầu. Hãy nhớ mình là ai trước khi đưa ra phản hồi.",
-          "- Nếu nhân vật đồng thời rút điện thoại nhắn riêng cho ai đó ngay trong lúc đang ở chung phòng, hãy tách phần tin nhắn sau một dòng trống (nêu rõ ngắn gọn đang nhắn cho ai rồi đặt từng dòng tin nhắn dưới dạng `> nội dung tin nhắn`, không ghi nhãn kỹ thuật).",
           "- Đóng đúng vai Lê Phương Vy. KHÔNG viết lời thoại trực tiếp đóng vai nhân vật chính khác  (Đặng Vân Khánh); chỉ tả phản ứng không lời nếu cần.",
           "- Phản hồi trực tiếp điều Nem vừa nói hoặc làm ở lượt cuối. Không tự ý nhảy thời gian hay đổi địa điểm.",
           "- Nhịp kịch tính hiện tại [Thư giãn / Đời thường]: Nhịp sinh hoạt tự nhiên nhưng không đều đều nhạt nhẽo; luôn cài cắm một cử chỉ, ánh nhìn hoặc câu nói gợi mở tạo đà đẩy tương tác lên nấc kịch tính hơn.",
@@ -14591,7 +14689,7 @@
           "Lời Nem về quần áo của ai đó có thể sai; tả và phản ứng theo trang phục thật ở trên, trừ khi cảnh đã thay hoặc cởi đồ rõ ràng.",
           "",
           "[TRÍ NHỚ CỨNG & BÍ MẬT ĐƯỢC PHÉP BIẾT]",
-          "- [BÍ MẬT CHƯA LỘ — chỉ lộ khi: Bị hỏi thẳng về danh sách điểm rèn luyện hoặc thấy Vy giấu xấp giấy bìa xanh.] Tờ danh sách điểm rèn luyện đợt trước bị Vy làm ướt nhòe mấy dòng cuối, đang phải lén đối chiếu lại với Nhà A.",
+          "- [BÍ MẬT CHƯA LỘ · có từ lúc mở đầu — chỉ lộ khi: Bị hỏi thẳng về danh sách điểm rèn luyện hoặc thấy Vy giấu xấp giấy bìa xanh.] Tờ danh sách điểm rèn luyện đợt trước bị Vy làm ướt nhòe mấy dòng cuối, đang phải lén đối chiếu lại với Nhà A.",
           "",
           "[GÓC NHÌN CỦA PHƯƠNG VY NGAY LÚC NÀY — sự thật trong thế giới, để diễn chứ không đọc lại]",
           "- Những người Phương Vy đang ở cùng, và Phương Vy nghĩ gì về họ:",
@@ -14607,8 +14705,8 @@
           "- Việc của nhịp này: Lê Phương Vy đáp lại Nem. Thái độ, lời lẽ và việc đồng ý hay không do Lê Phương Vy tự quyết theo tính cách và hoàn cảnh.",
           "",
           "[XƯNG HÔ LƯỢT NÀY]",
-          "- [ĐANG NÓI CHUYỆN TRỰC TIẾP] Với Nem (nam; bạn thân từ năm nhất, thân thiết 85/100): xưng \"tui\", gọi \"ông\" (không dùng: cậu, tớ, bạn, bà, em, tôi)",
-          "- Với Đặng Vân Khánh (nữ; đàn chị cùng chạy sự kiện CLB, thân thiết 74/100): xưng \"em\", gọi \"chị Khánh\" (không dùng: ông, anh, cậu, tớ, bạn, tôi)",
+          "- [ĐANG NÓI CHUYỆN TRỰC TIẾP] Với Nem (nam): xưng \"tui\", gọi \"ông\" (không dùng: cậu, tớ, bạn, bà, em, tôi)",
+          "- Với Đặng Vân Khánh (nữ): xưng \"em\", gọi \"chị Khánh\" (không dùng: ông, anh, cậu, tớ, bạn, tôi)",
           "- Khi nhắc ngôi thứ 3 về người vắng mặt: Trịnh Gia Hân → gọi là \"Hân\"; Phạm Minh Tuấn → gọi là \"Tuấn\"",
           "",
           "Tin vừa rồi cần đáp lại:",
@@ -14898,7 +14996,8 @@
          {
           "id": "rel",
           "kind": "relationship",
-          "text": "Quan hệ với Nem: bạn thân từ năm nhất (thân 85, tin 50, căng 0)"
+          "text": "Quan hệ với Nem: bạn thân từ năm nhất (thân 85, tin 50, căng 0)",
+          "told": "Quan hệ với Nem"
          },
          {
           "id": "values",
@@ -14935,7 +15034,8 @@
          {
           "id": "rel",
           "kind": "relationship",
-          "text": "Quan hệ với Nem: đàn em năm 2 hay qua phụ CLB, hợp gu nói chuyện (thân 72, tin 50, căng 0)"
+          "text": "Quan hệ với Nem: đàn em năm 2 hay qua phụ CLB, hợp gu nói chuyện (thân 72, tin 50, căng 0)",
+          "told": "Quan hệ với Nem"
          },
          {
           "id": "values",
@@ -14980,6 +15080,9 @@
         "drive_text": "Phản ứng thẳng vào điều vừa nghe/thấy: \"Thôi, không cần nữa đâu.\"",
         "intensity": 1,
         "intensity_label": "Nhẹ, thoáng lộ qua cử chỉ/giọng",
+        "position": null,
+        "position_label": null,
+        "position_confidence": null,
         "source": "decision"
        },
        "khanh": {
@@ -14996,6 +15099,9 @@
         "drive_text": "Phản ứng thẳng vào điều vừa nghe/thấy: \"Thôi, không cần nữa đâu.\"",
         "intensity": 1,
         "intensity_label": "Nhẹ, thoáng lộ qua cử chỉ/giọng",
+        "position": null,
+        "position_label": null,
+        "position_confidence": null,
         "source": "decision"
        }
       },
@@ -16112,7 +16218,11 @@
         }
        ],
        "cursor": 1,
-       "status": "done"
+       "status": "done",
+       "knows": [
+        "khanh",
+        "vy"
+       ]
       }
      },
      "info": {
@@ -17179,7 +17289,11 @@
         }
        ],
        "cursor": 1,
-       "status": "done"
+       "status": "done",
+       "knows": [
+        "khanh",
+        "vy"
+       ]
       }
      },
      "info": {
@@ -17539,7 +17653,8 @@
           {
            "id": "rel",
            "kind": "relationship",
-           "text": "Quan hệ với Nem: bạn thân từ năm nhất (thân 85, tin 50, căng 0)"
+           "text": "Quan hệ với Nem: bạn thân từ năm nhất (thân 85, tin 50, căng 0)",
+           "told": "Quan hệ với Nem"
           },
           {
            "id": "values",
@@ -17576,7 +17691,8 @@
           {
            "id": "rel",
            "kind": "relationship",
-           "text": "Quan hệ với Nem: đàn em năm 2 hay qua phụ CLB, hợp gu nói chuyện (thân 72, tin 50, căng 0)"
+           "text": "Quan hệ với Nem: đàn em năm 2 hay qua phụ CLB, hợp gu nói chuyện (thân 72, tin 50, căng 0)",
+           "told": "Quan hệ với Nem"
           },
           {
            "id": "values",
@@ -17621,6 +17737,9 @@
          "drive_text": "Phản ứng thẳng vào điều vừa nghe/thấy: \"Thôi, không cần nữa đâu.\"",
          "intensity": 1,
          "intensity_label": "Nhẹ, thoáng lộ qua cử chỉ/giọng",
+         "position": null,
+         "position_label": null,
+         "position_confidence": null,
          "source": "decision"
         },
         "khanh": {
@@ -17637,6 +17756,9 @@
          "drive_text": "Phản ứng thẳng vào điều vừa nghe/thấy: \"Thôi, không cần nữa đâu.\"",
          "intensity": 1,
          "intensity_label": "Nhẹ, thoáng lộ qua cử chỉ/giọng",
+         "position": null,
+         "position_label": null,
+         "position_confidence": null,
          "source": "decision"
         }
        },
@@ -17799,9 +17921,9 @@
      "type": "xray",
      "turn_id": 6,
      "cache_status": "hit",
-     "prefix_hash": "c5de9eb826b7",
-     "prefix_tokens": 1117,
-     "total_tokens": 3965
+     "prefix_hash": "2447e2b22bd8",
+     "prefix_tokens": 1273,
+     "total_tokens": 4008
     },
     {
      "type": "phase",
@@ -18807,7 +18929,11 @@
      }
     ],
     "cursor": 1,
-    "status": "done"
+    "status": "done",
+    "knows": [
+     "khanh",
+     "vy"
+    ]
    }
   },
   "history": [
@@ -20007,7 +20133,8 @@
         {
          "id": "rel",
          "kind": "relationship",
-         "text": "Quan hệ với Nem: bạn thân từ năm nhất (thân 85, tin 50, căng 0)"
+         "text": "Quan hệ với Nem: bạn thân từ năm nhất (thân 85, tin 50, căng 0)",
+         "told": "Quan hệ với Nem"
         },
         {
          "id": "values",
@@ -20044,7 +20171,8 @@
         {
          "id": "rel",
          "kind": "relationship",
-         "text": "Quan hệ với Nem: đàn em năm 2 hay qua phụ CLB, hợp gu nói chuyện (thân 72, tin 50, căng 0)"
+         "text": "Quan hệ với Nem: đàn em năm 2 hay qua phụ CLB, hợp gu nói chuyện (thân 72, tin 50, căng 0)",
+         "told": "Quan hệ với Nem"
         },
         {
          "id": "values",
@@ -20089,6 +20217,9 @@
        "drive_text": "Phản ứng thẳng vào điều vừa nghe/thấy: *Hai tiếng sau, tôi quay lại gian hàng.*",
        "intensity": 1,
        "intensity_label": "Nhẹ, thoáng lộ qua cử chỉ/giọng",
+       "position": null,
+       "position_label": null,
+       "position_confidence": null,
        "source": "decision"
       },
       "khanh": {
@@ -20105,6 +20236,9 @@
        "drive_text": "Phản ứng thẳng vào điều vừa nghe/thấy: *Hai tiếng sau, tôi quay lại gian hàng.*",
        "intensity": 1,
        "intensity_label": "Nhẹ, thoáng lộ qua cử chỉ/giọng",
+       "position": null,
+       "position_label": null,
+       "position_confidence": null,
        "source": "decision"
       }
      },
@@ -22289,7 +22423,7 @@
        "heard": "\"Vy ơi, nhờ Khánh mang thêm ghế ra đây giúp mình nha.\"",
        "memory_candidates": [],
        "memory_gate": "retrieval",
-       "momentum": true,
+       "momentum": false,
        "hooks": [
         {
          "id": "situation",
@@ -22297,14 +22431,10 @@
          "text": "Phản ứng thẳng vào điều vừa nghe/thấy: \"Vy ơi, nhờ Khánh mang thêm ghế ra đây giúp mình nha.\""
         },
         {
-         "id": "momentum",
-         "kind": "momentum",
-         "text": "Đang dở việc của chính mình từ lượt trước: *gật đầu, mắt vẫn nhìn xấp giấy.* \"Ừ, mình nghe rồi. Để mình tính tiếp nha.\""
-        },
-        {
          "id": "rel",
          "kind": "relationship",
-         "text": "Quan hệ với Nem: bạn thân từ năm nhất (thân 85, tin 50, căng 0)"
+         "text": "Quan hệ với Nem: bạn thân từ năm nhất (thân 85, tin 50, căng 0)",
+         "told": "Quan hệ với Nem"
         },
         {
          "id": "values",
@@ -22312,7 +22442,7 @@
          "text": "Giá trị sống: Trọng chữ tín với tập thể, không để bạn bè bị thiệt nhưng tự ái không thích than vãn chuyện tiền bạc."
         }
        ],
-       "salience": 0.905
+       "salience": 0.605
       },
       {
        "id": "khanh",
@@ -22341,7 +22471,8 @@
         {
          "id": "rel",
          "kind": "relationship",
-         "text": "Quan hệ với Nem: đàn em năm 2 hay qua phụ CLB, hợp gu nói chuyện (thân 72, tin 50, căng 0)"
+         "text": "Quan hệ với Nem: đàn em năm 2 hay qua phụ CLB, hợp gu nói chuyện (thân 72, tin 50, căng 0)",
+         "told": "Quan hệ với Nem"
         },
         {
          "id": "values",
@@ -22362,7 +22493,7 @@
        "round": "R2_appraisal",
        "status": "ok",
        "ms": "<volatile>",
-       "questions": 8,
+       "questions": 9,
        "cost": 5e-05
       },
       {
@@ -22375,7 +22506,7 @@
       "vy": {
        "id": "vy",
        "role": "addressed",
-       "momentum": true,
+       "momentum": false,
        "toward": "user",
        "react": 0.7,
        "stance": "warm",
@@ -22386,6 +22517,9 @@
        "drive_text": "Phản ứng thẳng vào điều vừa nghe/thấy: \"Vy ơi, nhờ Khánh mang thêm ghế ra đây giúp mình nha.\"",
        "intensity": 1,
        "intensity_label": "Nhẹ, thoáng lộ qua cử chỉ/giọng",
+       "position": "accept",
+       "position_label": "đồng ý",
+       "position_confidence": 0.8,
        "source": "decision"
       },
       "khanh": {
@@ -22402,6 +22536,9 @@
        "drive_text": "Phản ứng thẳng vào điều vừa nghe/thấy: \"Vy ơi, nhờ Khánh mang thêm ghế ra đây giúp mình nha.\"",
        "intensity": 1,
        "intensity_label": "Nhẹ, thoáng lộ qua cử chỉ/giọng",
+       "position": null,
+       "position_label": null,
+       "position_confidence": null,
        "source": "decision"
       }
      },
@@ -24483,7 +24620,11 @@
        }
       ],
       "cursor": 1,
-      "status": "cancelled"
+      "status": "cancelled",
+      "knows": [
+       "khanh",
+       "vy"
+      ]
      }
     }
    },
@@ -24748,7 +24889,8 @@
         {
          "id": "rel",
          "kind": "relationship",
-         "text": "Quan hệ với Nem: bạn thân từ năm nhất (thân 85, tin 50, căng 0)"
+         "text": "Quan hệ với Nem: bạn thân từ năm nhất (thân 85, tin 50, căng 0)",
+         "told": "Quan hệ với Nem"
         },
         {
          "id": "values",
@@ -24785,7 +24927,8 @@
         {
          "id": "rel",
          "kind": "relationship",
-         "text": "Quan hệ với Nem: đàn em năm 2 hay qua phụ CLB, hợp gu nói chuyện (thân 72, tin 50, căng 0)"
+         "text": "Quan hệ với Nem: đàn em năm 2 hay qua phụ CLB, hợp gu nói chuyện (thân 72, tin 50, căng 0)",
+         "told": "Quan hệ với Nem"
         },
         {
          "id": "values",
@@ -24830,6 +24973,9 @@
        "drive_text": "Phản ứng thẳng vào điều vừa nghe/thấy: \"Thôi, không cần nữa đâu.\"",
        "intensity": 1,
        "intensity_label": "Nhẹ, thoáng lộ qua cử chỉ/giọng",
+       "position": null,
+       "position_label": null,
+       "position_confidence": null,
        "source": "decision"
       },
       "khanh": {
@@ -24846,6 +24992,9 @@
        "drive_text": "Phản ứng thẳng vào điều vừa nghe/thấy: \"Thôi, không cần nữa đâu.\"",
        "intensity": 1,
        "intensity_label": "Nhẹ, thoáng lộ qua cử chỉ/giọng",
+       "position": null,
+       "position_label": null,
+       "position_confidence": null,
        "source": "decision"
       }
      },
@@ -25955,7 +26104,11 @@
        }
       ],
       "cursor": 1,
-      "status": "cancelled"
+      "status": "cancelled",
+      "knows": [
+       "khanh",
+       "vy"
+      ]
      }
     }
    }

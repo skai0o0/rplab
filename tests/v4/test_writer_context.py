@@ -6,6 +6,7 @@ import unittest
 from rplab.domains import presence
 from rplab.epistemic import memory, projection
 from rplab.pipeline import compiler, orchestrator, v3_pipeline
+from rplab.text.clip import clip_sentences
 from tests.v3.test_continuity_and_k25 import make_k25_pack
 
 ANH, BINH, HIEN = "duong_ngoc_anh", "nguyen_thanh_binh", "nguyen_minh_hien"
@@ -35,6 +36,20 @@ class WriterPromptTests(unittest.TestCase):
         if change:
             change(state)
         return orchestrator.compile_turn(pack, state, history, dec, [], {})[0]
+
+    def test_the_settled_position_is_the_last_thing_before_the_cue(self):
+        pack = make_k25_pack()
+        state = presence.ensure_v3_state(pack, {})
+        history = [{"turn_id": 1, "speaker": "user", "content": '*Tôi quay sang Ánh* "Làm nốt slide giúp mình nhé?"'}]
+        dec, state, _ = v3_pipeline.route_v3_turn(
+            "", "", "", pack, state, history, new_user_turn=True, options={"chain_max": 0}, force=ANH)
+        dec["_v3_appraisal"] = {"id": ANH, "toward": "user", "stance_label": "Bình thản", "intensity_label": "Vừa phải",
+                                "position": "refuse", "position_label": "từ chối"}
+        z4 = orchestrator.compile_turn(pack, state, history, dec, [], {})[0][-1]["content"]
+        *_, position, cue = z4.split("\n\n")
+        self.assertTrue(position.startswith(f"{compiler.name_of(pack, ANH)} đã chốt với điều") and "từ chối" in position, position)
+        self.assertTrue(cue.startswith("(Viết lượt"), cue)
+        self.assertEqual(z4.count("đã chốt với điều"), 1)
 
     def test_body_state_set_by_the_player_reaches_the_writer(self):
         def cast(state):
@@ -103,9 +118,9 @@ class StoredDataTests(unittest.TestCase):
 
     def test_recalled_text_ends_at_a_sentence(self):
         text = "Câu một khá dài để vượt nửa giới hạn. Câu hai bị cắt giữa chừng."
-        self.assertEqual(memory.clip_sentences(text, 50), "Câu một khá dài để vượt nửa giới hạn.")
-        self.assertEqual(memory.clip_sentences("một hai ba bốn năm", 12), "một hai ba…")
-        self.assertEqual(memory.clip_sentences("ngắn", 12), "ngắn")
+        self.assertEqual(clip_sentences(text, 50), "Câu một khá dài để vượt nửa giới hạn.")
+        self.assertEqual(clip_sentences("một hai ba bốn năm", 12), "một hai ba…")
+        self.assertEqual(clip_sentences("ngắn", 12), "ngắn")
 
     def test_voice_notes_keep_everything_but_the_fixed_pair(self):
         strip = compiler._without_pronoun_rules
