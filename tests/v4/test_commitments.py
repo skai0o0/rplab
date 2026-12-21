@@ -248,7 +248,7 @@ class ThroughTheTurn(unittest.TestCase):
         self.assertEqual(commitments.get(s.state, "c1")["status"], "open")
 
     def test_logic_and_director_are_told_about_commitments(self):
-        system = director.system_prompt(stage1_logic.STAGE1_SYSTEM_PROMPT)
+        system = stage1_logic.system_prompt(direct=True)
         for needle in ("open_commitments", "commitments: ({ op: 'new'", "R12 commitments", "D7 việc đang nợ", "'work_on'"):
             self.assertIn(needle, system)
 

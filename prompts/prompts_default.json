@@ -1,12 +1,24 @@
 {
   "version": 1,
   "groups": [
-    { "id": "writer", "label": "① Người viết (Writer)", "desc": "System rules (Zone 1), hồ sơ, ranh giới nhận thức và chỉ dẫn diễn xuất (Zone 4)." },
-    { "id": "director", "label": "② Đạo diễn (Pha 1)", "desc": "Các câu hỏi Decision định tuyến người nói, kênh giao tiếp, di chuyển và khóa xưng hô." },
-    { "id": "judge", "label": "③ Sửa sau khi viết", "desc": "Lệnh sửa đúng xưng hô và lệnh viết lại khi câu trả lời lặp lượt trước." },
-    { "id": "post_render", "label": "④ Trạng thái & Bộ nhớ (Pha 5)", "desc": "Câu hỏi hậu lượt, trích xuất sự thật / địa điểm / thời gian và template tóm tắt." },
-    { "id": "commands", "label": "⑤ Lệnh & Khởi tạo", "desc": "Prompt cho /state, /mind, /ooc và Turn 0 Bootstrap quan hệ." }
+    { "id": "writer", "label": "Writer · luật và lời nhắc chính", "model": "Writer", "desc": "Mỗi tin của nhân vật. Zone 1 là luật cố định (giữ ổn định để model cache), Zone 4 là chỉ dẫn từng lượt. Bản ghép thật của một lượt xem ở X-Ray." },
+    { "id": "writer_scene", "label": "Writer · chỉ dẫn theo tình huống", "model": "Writer", "desc": "Các dòng engine chỉ chèn khi tình huống khớp: kênh nói chuyện, người vừa bước vào, nhịp đạo diễn, việc đang nợ, góc nhìn." },
+    { "id": "logic", "label": "Logic & Đạo diễn", "model": "Logic", "desc": "Một lần gọi mỗi lượt người chơi: đọc tin người chơi và trả JSON Stage1Result; khi bật đạo diễn thì kèm direction (thế giới tự đổi, các bước kế tiếp). Khung cấu trúc bị khóa, phần luật và cách suy nghĩ chỉnh được." },
+    { "id": "director", "label": "Decision · định tuyến lượt", "model": "Decision", "desc": "Câu hỏi trắc nghiệm/xác suất mỗi lượt: ai nói, kênh, di chuyển, xưng hô, nhịp cảnh, lore và module. Các lựa chọn nằm trong ngân hàng nhãn của engine; ở đây chỉnh lời hỏi." },
+    { "id": "decision_npc", "label": "Decision · tâm trạng & lập trường NPC", "model": "Decision", "desc": "Cùng lần gọi Decision của lượt: từng NPC nghe thấy có phản ứng không, thái độ, mức thể hiện, chốt đồng ý hay từ chối; kèm vòng lọc ký ức (R1) và vòng xem lại (R3)." },
+    { "id": "decision_location", "label": "Decision · ai vừa đi đâu", "model": "Decision", "desc": "Sau lời nhân vật có dấu hiệu di chuyển, và thay cho Logic khi Logic không chạy: ai thật sự rời chỗ, tới đâu." },
+    { "id": "decision_fallback", "label": "Decision · dự phòng khi Logic lỗi", "model": "Decision", "desc": "Chỉ chạy khi Logic lỗi hoặc chưa cấu hình: Decision đoán thay kênh, người nhận và thời gian của tin người chơi." },
+    { "id": "judge", "label": "Sửa sau khi viết", "model": "Writer", "desc": "Lệnh sửa đúng xưng hô (chỉ khi chắc chắn có lỗi) và lệnh viết lại khi câu trả lời lặp lượt trước." },
+    { "id": "memory", "label": "Ký ức & tóm tắt cảnh", "model": "Logic", "desc": "Chạy nền sau câu đáp: tách mẩu ký ức theo người chứng kiến, tóm tắt cảnh đã khép." },
+    { "id": "world", "label": "Thế giới tự vận hành", "model": "Logic", "desc": "Đời sống ngoài màn hình, thích nghi nhân vật mới, sửa bản đồ, quan hệ và xưng hô ban đầu." },
+    { "id": "commands", "label": "Lệnh /state, /mind, /ooc", "model": "Writer", "desc": "Lệnh người chơi gõ trong ô chat; chỉ đọc, không đổi thế giới." },
+    { "id": "creator", "label": "Trợ lý soạn card", "model": "Logic hoặc Writer", "desc": "Tab Soạn: tạo nhân vật, dựng thế giới, viết câu mẫu, sửa lỗi theo Engine Verify, chuyển card SillyTavern, gợi ý lịch sinh hoạt." },
+    { "id": "common", "label": "Chung", "model": "Mọi vai JSON", "desc": "Phần engine nối vào mọi lần gọi trả JSON." }
   ],
+  "retired": {
+    "post_render.": "Câu hỏi hậu lượt của engine V2 (Pha 5). Bản hiện tại không chạy chúng nữa: nhịp cảnh do câu hỏi director.scene_vibe chốt ngay trước khi viết, ký ức do memory.atoms_* tách, tóm tắt cảnh dùng memory.summary_*.",
+    "translator.": "Bộ dịch và viết lại của V2 đã gỡ khỏi engine."
+  },
   "items": {
     "writer.core_rules": {
       "group": "writer",
@@ -177,6 +189,420 @@
       "text": "(Viết lượt của {speaker_name}: đáp đúng tin ngay trên, khớp giờ giấc, nơi chốn, người có mặt, sự thật và xưng hô vừa nêu.)"
     },
 
+    "writer.concise_cot_guard": {
+      "group": "writer_scene",
+      "title": "Văn phong Ngắn gọn: giữ suy nghĩ gọn",
+      "desc": "Nối sau mô tả văn phong Ngắn gọn khi model Writer có suy nghĩ (reasoning).",
+      "placeholders": [],
+      "text": "Suy luận trước khi viết thật gọn (vài gạch đầu dòng ngắn); không nháp đi nháp lại nhiều phiên bản trong luồng suy nghĩ."
+    },
+    "writer.feedback_rule": {
+      "group": "writer_scene",
+      "title": "Phản hồi của người chơi",
+      "desc": "Sau danh sách tin được khen/chê gần đây (khối [PHẢN HỒI CỦA …]).",
+      "placeholders": [],
+      "text": "Tin bị chê: đổi hướng, đổi giọng hoặc đổi hành động, không lặp lại cái đã bị chê. Tin được khen: giữ chất đó nhưng không lặp nguyên văn."
+    },
+    "writer.outfit_rule": {
+      "group": "writer_scene",
+      "title": "Trang phục là sự thật",
+      "desc": "Cuối khối [TRANG PHỤC ĐANG MẶC].",
+      "placeholders": ["user"],
+      "text": "Lời {user} về quần áo của ai đó có thể sai; tả và phản ứng theo trang phục thật ở trên, trừ khi cảnh đã thay hoặc cởi đồ rõ ràng."
+    },
+    "writer.resting_rule": {
+      "group": "writer_scene",
+      "title": "Câu cửa miệng đang cho nghỉ",
+      "desc": "Sau danh sách câu cửa miệng vừa dùng trong khối [TRÁNH LẶP].",
+      "placeholders": [],
+      "text": "Không viết các cụm này dù hồ sơ có nhắc tới; nói thẳng ý, giữ chất giọng bằng từ khác."
+    },
+    "writer.avoid_repeat_rule": {
+      "group": "writer_scene",
+      "title": "Dòng cuối khối tránh lặp",
+      "desc": "Cuối khối [TRÁNH LẶP].",
+      "placeholders": [],
+      "text": "Lượt này mở đầu khác, chọn cử chỉ và cách nói khác; giữ giọng nhân vật nhưng đừng dùng lại những thứ trên."
+    },
+    "writer.texting_format": {
+      "group": "writer_scene",
+      "title": "Kênh nhắn tin: cách viết tin",
+      "desc": "Sau chỉ dẫn kênh nhắn tin.",
+      "placeholders": [],
+      "text": "Viết phần tin nhắn điện thoại như chat thật (1–4 dòng ngắn tự nhiên, không bọc tin nhắn trong dấu ngoặc kép \"...\" và không tự viết nhãn kỹ thuật). Nếu vừa nhắn tin riêng vừa hành động/nói ra tiếng công khai với người trong phòng trong cùng một lượt, hãy tách bằng một dòng trống: dùng định dạng trích dẫn `> nội dung tin nhắn` cho từng dòng tin gửi qua điện thoại, còn lời nói miệng với người trong phòng viết bình thường bằng `*...*` và \"...\"."
+    },
+    "writer.call_markers": {
+      "group": "writer_scene",
+      "title": "Kênh gọi điện: dòng trạng thái cuộc gọi",
+      "desc": "Giao diện vẽ các dòng này thành thẻ cuộc gọi.",
+      "placeholders": [],
+      "text": "Mở đầu phần cuộc gọi bằng một dòng riêng `[Cuộc gọi: đang gọi]`, `[Cuộc gọi: đã nghe]` hoặc `[Cuộc gọi: gọi nhỡ]` cho đúng tình huống; nếu cuộc gọi kết thúc giữa chừng thì thêm dòng `[Hết cuộc gọi]`."
+    },
+    "writer.video_call": {
+      "group": "writer_scene",
+      "title": "Kênh gọi video",
+      "desc": "",
+      "placeholders": [],
+      "text": "Đang gọi VIDEO bật camera: người bên kia thấy hình ảnh/ánh sáng xung quanh bạn; có thể tả ngắn biểu cảm hoặc khung hình trước camera."
+    },
+    "writer.speakerphone": {
+      "group": "writer_scene",
+      "title": "Kênh gọi bật loa ngoài",
+      "desc": "",
+      "placeholders": [],
+      "text": "Cuộc gọi đang BẬT LOA NGOÀI: mọi người có mặt cùng phòng đều nghe rõ cả hai đầu dây."
+    },
+    "writer.phone_aside": {
+      "group": "writer_scene",
+      "title": "Nhắn tin riêng giữa lúc nói trực tiếp",
+      "desc": "Khi gần đây có người rút điện thoại ra trong cảnh gặp mặt.",
+      "placeholders": [],
+      "text": "Nếu nhân vật đồng thời rút điện thoại nhắn riêng cho ai đó ngay trong lúc đang ở chung phòng, hãy tách phần tin nhắn sau một dòng trống (nêu rõ ngắn gọn đang nhắn cho ai rồi đặt từng dòng tin nhắn dưới dạng `> nội dung tin nhắn`, không ghi nhãn kỹ thuật)."
+    },
+    "writer.mode_private_whisper": {
+      "group": "writer_scene",
+      "title": "Chế độ thì thầm 1-1",
+      "desc": "",
+      "placeholders": [],
+      "text": "CHẾ ĐỘ THÌ THẦM 1-1: Nói rất nhỏ sát tai/góc riêng chỉ để người đối diện nghe; người khác cùng phòng không nghe được nội dung. Bọc lời thì thầm trong dấu ngã, ví dụ ~\"...\"~."
+    },
+    "writer.mode_subgroup_aside": {
+      "group": "writer_scene",
+      "title": "Chế độ nhóm nhỏ tách góc",
+      "desc": "",
+      "placeholders": [],
+      "text": "CHẾ ĐỘ NHÓM NHỎ TÁCH GÓC: Chỉ trao đổi riêng trong nhóm nhỏ ở góc tách biệt, giữ kín với người ngoài góc."
+    },
+    "writer.mode_written_note": {
+      "group": "writer_scene",
+      "title": "Chế độ mẩu giấy",
+      "desc": "",
+      "placeholders": [],
+      "text": "CHẾ ĐỘ MẨU GIẤY / GHI CHÚ KÍN: Nhân vật vừa nhận/đọc chữ viết kín đáo — đáp lại bằng mẩu giấy, cái gật/liếc nhẹ hoặc giữ vẻ mặt tự nhiên với xung quanh."
+    },
+    "writer.mode_nonverbal_signal": {
+      "group": "writer_scene",
+      "title": "Chế độ ra hiệu không lời",
+      "desc": "",
+      "placeholders": [],
+      "text": "CHẾ ĐỘ RA HIỆU KHÔNG LỜI: Phản ứng chủ yếu bằng ánh mắt, biểu cảm kín hoặc cử chỉ nhẹ đáp lại tín hiệu vừa nhận; không nói toẹt ra giữa phòng."
+    },
+    "writer.mode_screen_share": {
+      "group": "writer_scene",
+      "title": "Chế độ xem chung màn hình",
+      "desc": "",
+      "placeholders": [],
+      "text": "CHẾ ĐỘ XEM CHUNG MÀN HÌNH: Nhân vật vừa nhìn trực tiếp nội dung trên màn hình được đưa xem — phản hồi bám sát nội dung trên màn hình đó."
+    },
+    "writer.mode_door_barrier": {
+      "group": "writer_scene",
+      "title": "Chế độ qua cánh cửa",
+      "desc": "",
+      "placeholders": [],
+      "text": "CHẾ ĐỘ QUA CÁNH CỬA: Giao tiếp bị ngăn bởi cánh cửa (đứng ngoài hoặc vọng qua cửa); chỉ mô tả âm thanh/tầm nhìn hợp lý qua khe cửa."
+    },
+    "writer.mode_intimate_secluded": {
+      "group": "writer_scene",
+      "title": "Chế độ riêng tư kín đáo",
+      "desc": "",
+      "placeholders": [],
+      "text": "CHẾ ĐỘ RIÊNG TƯ KÍN ĐÁO: Không gian đã khép kín/khuất tầm nhìn — phản ứng tự nhiên theo mức độ thân mật hiện tại."
+    },
+    "writer.group_question": {
+      "group": "writer_scene",
+      "title": "Câu hỏi chung cho cả nhóm",
+      "desc": "",
+      "placeholders": [],
+      "text": "Câu hỏi chung cho cả nhóm: nếu không biết thì nói chưa rõ, không bịa tin đồn."
+    },
+    "writer.entering": {
+      "group": "writer_scene",
+      "title": "Nhân vật vừa bước vào",
+      "desc": "",
+      "placeholders": ["speaker_name"],
+      "text": "{speaker_name} vừa mới bước vào cảnh ở lượt này: mở đầu tự nhiên bằng sự xuất hiện đó."
+    },
+    "writer.privacy_broken": {
+      "group": "writer_scene",
+      "title": "Hết riêng tư vì có người vào",
+      "desc": "Khi cặp này có cách xưng hô riêng lúc chỉ có hai người.",
+      "placeholders": [],
+      "text": "(Lưu ý diễn xuất: Có người khác vừa bước vào nên không còn ở riêng nữa — hãy quay lại cách xưng hô thường ngày một cách tự nhiên, khéo giữ ý.)"
+    },
+    "writer.pronoun_break": {
+      "group": "writer_scene",
+      "title": "Người chơi đổi xưng hô đã khóa",
+      "desc": "{pronoun} là cách xưng hô mới người chơi vừa dùng.",
+      "placeholders": ["user", "pronoun", "speaker_name"],
+      "text": "(Lưu ý diễn xuất: Bình thường {user} dùng cách xưng hô đã khóa, nhưng ở tin vừa rồi {user} bất ngờ đổi sang kiểu '{pronoun}' — {speaker_name} hãy phản ứng tự nhiên trước sự đổi tông giọng này.)"
+    },
+    "writer.scene_entering": {
+      "group": "writer_scene",
+      "title": "Toàn cảnh: có người vừa bước vào",
+      "desc": "",
+      "placeholders": ["names"],
+      "text": "{names} vừa mới xuất hiện/bước vào cảnh ở lượt này: hãy tả sự xuất hiện đó một cách tự nhiên."
+    },
+    "writer.scene_pronoun_break": {
+      "group": "writer_scene",
+      "title": "Toàn cảnh: người chơi đổi xưng hô",
+      "desc": "",
+      "placeholders": ["user", "pronoun", "target"],
+      "text": "(Lưu ý diễn xuất: {user} vừa bất ngờ đổi xưng hô sang '{pronoun}' với {target} — hãy để {target} phản ứng tự nhiên.)"
+    },
+    "writer.narrator_scene": {
+      "group": "writer_scene",
+      "title": "Người dẫn truyện: ai được đưa vào cảnh",
+      "desc": "{absent} là các nhân vật chính đang vắng mặt.",
+      "placeholders": ["absent"],
+      "text": "Chỉ tả cảnh/nhân vật phụ hoặc đưa nhân vật chính vắng mặt vào cảnh nếu hợp lý ({absent}); nhân vật vừa vào chỉ nói tối đa 1–2 câu ngắn để chào."
+    },
+    "writer.at_door": {
+      "group": "writer_scene",
+      "title": "Có người đứng ngoài cửa",
+      "desc": "",
+      "placeholders": ["name"],
+      "text": "{name} hiện đang đứng Ở NGOÀI CỬA (chỉ nghe thấy tiếng vọng qua cửa, chưa nhìn thấy cảnh bên trong phòng cho tới khi cửa được mở)."
+    },
+    "writer.remote_speakerphone": {
+      "group": "writer_scene",
+      "title": "Gọi điện bật loa ngoài: ai nghe thấy",
+      "desc": "Trong khối thế giới khi nhân vật nói qua điện thoại.",
+      "placeholders": ["place"],
+      "text": "- Vị trí hiện tại: {place} (đang bật loa ngoài — mọi người tại chỗ đều nghe thấy cuộc gọi)."
+    },
+    "writer.remote_bystanders": {
+      "group": "writer_scene",
+      "title": "Nhắn/gọi khi có người bên cạnh",
+      "desc": "",
+      "placeholders": ["place", "bystanders"],
+      "text": "- Vị trí hiện tại: {place} (có {bystanders} ở cùng phòng nhưng KHÔNG đọc/nghe được nội dung riêng trên điện thoại trừ khi bạn chủ động cho xem/nói to)."
+    },
+    "writer.remote_apart": {
+      "group": "writer_scene",
+      "title": "Nhắn/gọi khi hai bên ở hai nơi",
+      "desc": "",
+      "placeholders": [],
+      "text": "- Hai bên đang ở khác địa điểm; không suy diễn cử chỉ hay vị trí vật lý mặt đối mặt."
+    },
+    "writer.awareness": {
+      "group": "writer_scene",
+      "title": "Nhận thức thực tế",
+      "desc": "Dòng cuối khối thế giới của người nói.",
+      "placeholders": [],
+      "text": "- Nhận thức thực tế: Phản ánh tự nhiên giờ giấc, không gian đang đứng và tiến độ việc đang làm."
+    },
+    "writer.threads_rule": {
+      "group": "writer_scene",
+      "title": "Mạch truyện đang mở",
+      "desc": "Cuối khối [MẠCH TRUYỆN ĐANG MỞ]: lời đã hứa, cớ đã viện, kế hoạch còn dở.",
+      "placeholders": [],
+      "text": "Giữ cho khớp với những điều trên (lời đã nói, lời đã hứa, cớ đã viện); nhắc tới khi hợp cảnh, không cần nhắc mỗi lượt."
+    },
+    "writer.commitment_rule": {
+      "group": "writer_scene",
+      "title": "Việc đang nợ: chưa làm",
+      "desc": "Trong khối [VIỆC ĐANG NỢ] khi còn việc chưa xong.",
+      "placeholders": [],
+      "text": "Nhân vật nhớ rõ những việc này (không giả vờ quên, không chối là chưa được nhờ). Việc CHƯA LÀM là chưa xảy ra: không nói hay tả như đã làm xong, không bịa kết quả. Khi được hỏi tới, trả lời đúng là chưa làm, hoặc bắt tay làm ngay trong nhịp này nếu hoàn cảnh cho phép. Nhận lời, từ chối hay ra điều kiện là do nhân vật tự quyết."
+    },
+    "writer.commitment_done": {
+      "group": "writer_scene",
+      "title": "Việc đang nợ: đã xong",
+      "desc": "",
+      "placeholders": [],
+      "text": "Việc ĐÃ XONG thì giữ đúng kết quả đã có trong hội thoại."
+    },
+    "writer.first_words": {
+      "group": "writer_scene",
+      "title": "Lần đầu góp lời",
+      "desc": "Trong khối góc nhìn: người có mặt từ đầu mà chưa nói câu nào.",
+      "placeholders": ["name"],
+      "text": "- {name} có mặt từ lúc những tin trên diễn ra nhưng chưa lên tiếng: đây là lần đầu {name} góp lời, đi ra từ việc {name} đang làm và điều vừa xảy ra trước mắt, không chào như người mới tới."
+    },
+    "writer.pov_rule": {
+      "group": "writer_scene",
+      "title": "Diễn từ góc nhìn",
+      "desc": "Dòng cuối khối [GÓC NHÌN CỦA … NGAY LÚC NÀY].",
+      "placeholders": ["name"],
+      "text": "Diễn từ chỗ đứng đó: điều {name} thấy, điều {name} muốn, điều {name} không nói ra. Quan hệ với từng người quyết định cách nhìn, cách nói, ai được để ý; không kể lại những dòng trên thành lời."
+    },
+    "writer.inner_stance": {
+      "group": "writer_scene",
+      "title": "Nội tâm lượt này",
+      "desc": "Kết quả Decision về thái độ và mức thể hiện, đưa cho Writer.",
+      "placeholders": ["toward", "stance", "intensity"],
+      "text": "- Nội tâm lượt này (ẩn, chỉ để diễn): thái độ với {toward} — {stance}; mức thể hiện: {intensity}."
+    },
+    "writer.momentum": {
+      "group": "writer_scene",
+      "title": "Đang dở hành động",
+      "desc": "",
+      "placeholders": [],
+      "text": "- Nhân vật đang dở hành động từ lượt trước: nếu người chơi không cắt ngang thì viết tiếp diễn biến của chính hành động đó (lời thoại là tuỳ chọn), không đứng yên chờ và không lặp lại đoạn đã viết."
+    },
+    "writer.position": {
+      "group": "writer_scene",
+      "title": "Lập trường đã chốt",
+      "desc": "Ngay sau tin cần đáp, trước dòng cuối: model nhỏ làm theo phần cuối prompt nhất.",
+      "placeholders": ["speaker_name", "toward", "position"],
+      "text": "{speaker_name} đã chốt với điều {toward} vừa nói (ẩn, không nói ra là đã chốt): {position}. Lời và hành động lượt này đi đúng như vậy."
+    },
+    "writer.law_channel": {
+      "group": "writer_scene",
+      "title": "Luật thế giới chặn liên lạc",
+      "desc": "Trong chỉ dẫn nhịp của đạo diễn.",
+      "placeholders": ["law"],
+      "text": "Luật thế giới đang chặn kênh liên lạc ({law}): không thể gọi/nhắn tin lúc này, phản ứng theo thực tế bị chặn"
+    },
+    "writer.law_location": {
+      "group": "writer_scene",
+      "title": "Luật thế giới chặn lối vào",
+      "desc": "",
+      "placeholders": ["place", "law"],
+      "text": "Luật thế giới đang chặn lối vào {place} ({law}): không qua được"
+    },
+    "writer.scene_away": {
+      "group": "writer_scene",
+      "title": "Cảnh người chơi không có mặt",
+      "desc": "",
+      "placeholders": ["place"],
+      "text": "Cảnh ở {place}; người chơi không có mặt, không nghe thấy cảnh này."
+    },
+    "writer.step_call": {
+      "group": "writer_scene",
+      "title": "Nhịp gọi điện",
+      "desc": "",
+      "placeholders": ["who", "targets"],
+      "text": "{who} đang nói chuyện điện thoại với {targets}: chỉ viết phía {who}, người kia ở đầu dây bên kia."
+    },
+    "writer.step_text": {
+      "group": "writer_scene",
+      "title": "Nhịp nhắn tin",
+      "desc": "",
+      "placeholders": ["who", "targets"],
+      "text": "{who} nhắn tin cho {targets}: viết hành động gõ tin và nội dung tin nhắn."
+    },
+    "writer.step_aside": {
+      "group": "writer_scene",
+      "title": "Nhịp nói riêng tại chỗ",
+      "desc": "",
+      "placeholders": ["who", "targets"],
+      "text": "{who} nói riêng với {targets} (kéo ra góc, ghé tai): người xung quanh không nghe được nội dung."
+    },
+    "writer.step_act_only": {
+      "group": "writer_scene",
+      "title": "Nhịp chỉ hành động",
+      "desc": "Bước quan sát hoặc nhìn trộm.",
+      "placeholders": [],
+      "text": "Nhịp này chỉ hành động, không nói thành lời: không có câu thoại nào trong ngoặc kép."
+    },
+    "writer.step_act_lean": {
+      "group": "writer_scene",
+      "title": "Nhịp nghiêng về hành động",
+      "desc": "",
+      "placeholders": ["who"],
+      "text": "Nhịp này nghiêng về hành động, {who} chỉ nói khi thật sự có điều cần nói."
+    },
+    "writer.step_attitude": {
+      "group": "writer_scene",
+      "title": "Thái độ do nhân vật tự quyết",
+      "desc": "Cuối mọi nhịp đạo diễn: đạo diễn không quyết thái độ.",
+      "placeholders": ["who"],
+      "text": "Thái độ, lời lẽ và việc đồng ý hay không do {who} tự quyết theo tính cách và hoàn cảnh."
+    },
+    "writer.after_speaker": {
+      "group": "writer_scene",
+      "title": "Người khác vừa nói ngay trước",
+      "desc": "Khi hai nhân vật nói nối nhau: không đáp trùng.",
+      "placeholders": ["prev", "who"],
+      "text": "{prev} vừa lên tiếng ngay trước: điều {prev} đã đáp thì {who} không đáp lại lần nữa, không nhắc lại hay nói theo ý {prev}; {who} góp phần của riêng mình (việc đang làm, điều muốn, điều để ý thấy, kể cả phản ứng với chính {prev}), nối tiếp từ chỗ cuộc nói chuyện đang tới"
+    },
+
+    "logic.frame": {
+      "group": "logic",
+      "kind": "frame",
+      "title": "Khung prompt Logic",
+      "desc": "Vai trò, payload đầu vào và kiểu Stage1Result mà engine đọc. Khung bị khóa: đổi tên trường hay kiểu dữ liệu sẽ làm engine không đọc được câu trả lời. {rules} và {thinking} là hai phần chỉnh được bên dưới; {director} là phần đạo diễn khi bật.",
+      "placeholders": ["role_extra", "director"],
+      "slots": { "rules": "logic.rules", "thinking": "logic.thinking" },
+      "text": "# VAI TRÒ\nBạn là hàm `analyze(payload) -> Stage1Result`{role_extra} trong engine mô phỏng thế giới RP Lab. Bạn KHÔNG nhập vai, KHÔNG viết truyện, KHÔNG bình luận: chỉ đọc payload JSON (góc nhìn người chơi), suy luận như khi viết code rồi trả về đúng 1 object JSON kiểu Stage1Result.\n\n# INPUT\n- message_segments: tin nhắn mới đã được engine chia đoạn [{id:'s1',text}, …]. Trỏ tới id đoạn, KHÔNG chép lại chữ.\n- user_message, recent_user_history (các tin gần nhất người chơi thấy, cũ trước mới sau; tin cũ bị cắt ngắn), clock, user_location, user_sub_zone.\n- story_so_far (nếu có): tóm tắt những gì người chơi đã chứng kiến trước recent_user_history, cũ trước mới sau. Dùng nó để nhớ lời hứa, mâu thuẫn, chuyện còn dở và điều người ta đã nói ra từ trước.\n- camera_location: nơi cảnh đang được kể; khác user_location khi người chơi đã cắt cảnh sang nơi khác.\n- user_reply_to (nếu có): tin của nhân vật mà người chơi đang trích dẫn để trả lời. player_feedback: cảm xúc người chơi thả lên các tin gần đây.\n- active_frame: trạng thái tương tác đang diễn ra (state_id, participants, channel_type).\n- present_npcs (cùng chỗ với người chơi), absent_npcs (ở nơi khác, kèm location_id), known_locations.\n- known_locations {id:{name, aliases? (tên gọi khác), owners? (phòng/nhà của ai), floor? (0 = tầng trệt), inside? (nằm trong nơi nào), min (số phút đi từ chỗ người chơi), next_door? (thông cửa hoặc sát vách chỗ người chơi)}}, gần trước xa sau.\n- world_order (nếu có): luật thế giới (world_rules), luật đang hiệu lực lúc này (active_laws) và vi phạm đang mở (open_violations).\n- candidate_states / candidate_durations / candidate_triggers: danh sách id DUY NHẤT được phép chọn cho các trường tương ứng.\n- open_commitments: việc đang nợ mà người chơi biết [{id, owner (người phải làm), for (làm cho ai), task, status: 'open' (chưa ghi nhận trả lời) | 'accepted', since, due?, owner_said? (lời owner nói ngay sau khi được nhờ, khi status còn 'open')}].\n\n# OUTPUT\n```ts\ntype CharId = string;   // id trong present_npcs/absent_npcs, hoặc 'user'\ntype LocId = string;    // id trong known_locations\ntype SegId = string;    // 's1', 's2', …\ninterface Stage1Result {\n  continuity_action: 'continue' | 'exit_to_default' | 'switch_state' | 'split_events';\n  delivery_state: string;            // ∈ candidate_states[].id — kênh của phần CUỐI tin nhắn\n  target_ids: CharId[];              // người nhận trực tiếp; [] nếu chỉ là độc thoại/hành động không nhắm ai\n  responder_trigger: string;         // ∈ candidate_triggers[].id\n  participant_roles: { id: CharId; role: 'direct_addressee' | 'scene_co_actor' | 'action_target' | 'frame_partner'\n    | 'collective_member' | 'intended_audience' | 'bystander_witness' | 'mentioned_only'; priority: number; reason: string }[];\n  camera: LocId;                     // nơi cảnh của tin này diễn ra (R13)\n  sub_zone: 'main_area' | 'corner' | 'doorway' | 'window_balcony' | string;\n  time_continuity: 'simultaneous' | 'sequential' | 'ongoing_activity' | 'time_skip' | 'future_mention_only';\n  action_duration_group: string;     // ∈ candidate_durations[].id\n  duration_minutes: number;          // số nguyên trong [min_min, max_min] của nhóm đã chọn\n  move_to: LocId | null;             // điểm đến của riêng người chơi\n  moving_companions: CharId[];\n  new_location: null;\n  location_updates: { actor_id: CharId; phase: 'arrived' | 'in_transit' | 'at_door' | 'left_unspecified';\n    to_location_id: LocId | null; new_location_name: string | null;\n    new_location_scale: 'sub_area' | 'next_door' | 'same_building' | 'nearby' | 'city' | 'far' | null;\n    new_location_parent_id: LocId | null; travel_min: number | null; evidence_segments: SegId[] }[];\n  events: { segments: SegId[]; delivery_state: string; target_ids: CharId[] }[];\n  claims: { subject: string; predicate: string; value: string; permanent: boolean; evidence_segments: SegId[] }[];\n  plans: { text: string; place_id: LocId | null; with_actors: CharId[]; due_hours: number | null; evidence_segments: SegId[] }[];\n  commitments: ({ op: 'new'; owner: CharId; for: CharId; task: string; due_hours: number | null; evidence_segments: SegId[] }\n    | { op: 'update'; id: string; status: 'accepted' | 'refused' | 'done' | 'cancelled'; evidence_segments?: SegId[]; evidence_quote?: string })[];\n  next_questions: { kind: 'who_reacts' | 'what_next' | 'condition_change' | 'hidden_motive';\n    about: CharId | 'scene'; question: string; options: string[] }[];\n}\n```\n\n# LUẬT\n{rules}\n\n# CÁCH SUY NGHĨ\n{thinking}{director}"
+    },
+    "logic.rules": {
+      "group": "logic",
+      "kind": "rules",
+      "title": "Luật đọc tin người chơi (R1–R13)",
+      "desc": "Cách Logic chia sự kiện, chọn kênh, vai người nhận, di chuyển, thời gian, việc đang nợ, camera. Giữ nguyên tên trường và giá trị trong ngoặc nháy ('remote_dm', 'arrived'…): đó là giá trị engine chờ.",
+      "placeholders": [],
+      "text": "R1 events: chia tin nhắn theo thứ tự; mỗi event là các đoạn LIÊN TIẾP; tất cả events phủ đủ s1..sN, không trùng. Không đưa nhân vật vắng mặt hay khán giả gián tiếp vào target_ids của một sự kiện kín.\nR2 kênh (delivery_state): nhắn tin riêng 1-1 → 'remote_dm' (kể cả khi đang ngồi cùng phòng); nhắn nhóm chat → 'remote_group'; gọi thoại/video/bật loa ngoài → 'voice_call'/'video_call'/'speakerphone_call'; truyền giấy → 'written_note'; nháy mắt/ra hiệu → 'nonverbal_signal'; đưa màn hình cho xem → 'screen_share'; nghĩ thầm không nói ra → 'inner_thought'; cất điện thoại/nói ra tiếng cho cả phòng → 'public_room' với continuity_action='exit_to_default'. Lời trong ngoặc kép đi ngay sau hành động nhắn/gọi/viết (vd '*nhắn vào group…*' rồi \"…\") là NỘI DUNG tin nhắn/cuộc gọi đó: cùng event, cùng delivery_state, không phải nói ra tiếng cho cả phòng; gọi 'mấy ní/mọi người' trong đó là gọi người đọc tin. Tag @Tên trong nhóm → 'remote_group', target_ids là những người được tag.\nKhông có dấu hiệu đổi kênh rõ ràng → continuity_action='continue' và giữ active_frame.\nR3 nhiều kênh trong cùng 1 tin (vd vừa nói công khai vừa lén nhắn riêng/thì thầm) → continuity_action='split_events', mỗi phần là 1 event với delivery_state và target_ids riêng.\nR4 vai trò: nhắn/nói riêng cho A để diễn cho B xem → A là direct_addressee (trong target_ids), B là intended_audience (NGOÀI target_ids). Người chơi quan sát A và B đang tương tác với nhau → cả hai là scene_co_actor. Nói với 'mọi người / cả nhóm / cả phòng / tất cả / các cậu' (kể cả khi gọi thêm 1 tên riêng, vd 'tạm biệt mọi người, chào Ngân nha!') → responder_trigger='collective_all_present', người được gọi tên là direct_addressee, mọi nhân vật có mặt còn lại là collective_member.\nR5 di chuyển (location_updates): CHỈ ghi nhân vật THỰC SỰ bước đi/rời đi/bước vào trong phần dẫn truyện (ngoài ngoặc kép), cắt cảnh sang nơi khác (R13) không phải là người chơi đi tới đó, evidence_segments trỏ tới đoạn dẫn truyện đó. KHÔNG ghi suy nghĩ, mong muốn ('muốn về', 'khao khát rời đi') hay lời rủ rê trong ngoặc kép. Nhiều nhóm ở nhiều nơi → tách từng actor theo đúng vị trí của họ; move_to chỉ là điểm đến của người chơi. Người chơi hay gọi tắt: 'phòng Ánh' = nơi có owners là Ánh, 'lên trường', 'ra quán', 'xuống lầu' = nơi hợp nhất trong known_locations (xem name, aliases, floor, min); đi tới đó → phase='arrived' kèm to_location_id; phase='left_unspecified' chỉ khi rời đi mà KHÔNG biết đi đâu (to_location_id=null). Điểm đến chưa có trong known_locations → to_location_id=null, new_location_name là tên riêng có dấu đầy đủ (không phải id), new_location_scale: sub_area (khu bên trong nơi đang đứng) | next_door (sát vách) | same_building (cùng tòa/khuôn viên) | nearby (đi bộ vài phút) | city (phải đi xe trong thành phố) | far (liên tỉnh); new_location_parent_id là id nơi chứa nó nếu biết; travel_min nếu câu chuyện cho biết.\nR6 thời gian: lời nói/hành động thực tế luôn trôi >= 1 phút (dialogue_turn 1-4p); 'lát sau/một lúc sau' → brief_pause (5-15p); 'sau 1 tiếng 30 phút/2 tiếng' → explicit_duration_skip với đúng tổng số phút; 'đến 7 giờ tối' (mốc giờ cụ thể) → explicit_clock_jump; chuyển buổi/sang hôm sau → day_part_shift; mọi bước nhảy thời gian đều đặt time_continuity='time_skip'.\nR7 claims: permanent=true cho dữ kiện bền vững (quê quán, bí mật, lời thề); permanent=false cho hoạt động, vị trí, trạng thái tạm thời.\nR8 next_questions: tối đa 3 câu giúp quyết định tình huống kế tiếp, mỗi câu 1 loại: who_reacts (about=<char_id> có mặt, hỏi xác suất người đó phản ứng ngay, không cần options), what_next (about='scene', 2-4 options là diễn biến khả dĩ ngay sau đó), condition_change (about='scene', 2-4 options là hệ quả của điều kiện vừa đổi: ai đến/đi, giờ giấc, đồ vật, bí mật bị lộ), hidden_motive (about=<char_id> có mặt, 2-4 options là động cơ ngầm khả dĩ). Options ngắn, khác nhau rõ, không bịa nhân vật vắng mặt. Tin nhắn bình thường không có gì đáng hỏi → [].\nR9 mọi id (state, duration, trigger, nhân vật, địa điểm) phải lấy đúng từ payload; không có id phù hợp thì dùng null/[] thay vì bịa.\nR10 user_reply_to (nếu có): người chơi đang TRẢ LỜI TRỰC TIẾP tin được trích dẫn của nhân vật đó → nhân vật đó là direct_addressee, nằm trong target_ids với priority 1, responder_trigger='direct_address_single' (trừ khi tin cũng gọi thêm người khác).\nR11 player_feedback: cảm xúc người chơi thả lên các tin gần đây (1 rất không hài lòng → 5 rất hài lòng). Mức 1-2 là tín hiệu SỬA HƯỚNG: xem lại lựa chọn của bạn ở lượt đó; đừng đẩy cảnh tiếp theo hướng tin bị chê, đừng để nhân vật vừa bị chê làm người phản ứng chính nếu người chơi không gọi thẳng họ, và đặt 1 câu what_next/hidden_motive gợi một hướng khác. Mức 4-5: hướng đó đúng ý, được phép giữ nhịp. Mức 3 hoặc không có: bỏ qua.\nR12 commitments (việc đang nợ): người chơi nhờ/sai/giao một nhân vật một việc cụ thể làm được và kiểm được (đếm, mang, lấy, tìm, gọi, nhắn, giữ giùm, nhắc, mua…), làm ngay hay lát nữa → op 'new': owner = người được nhờ, for = 'user', task ≤ 15 từ chỉ ghi việc (không ghi thái độ), evidence_segments trỏ tới lời nhờ. Người chơi tự hứa làm một việc cho một nhân vật → owner = 'user', for = nhân vật đó. Không tạo việc cho câu hỏi, lời rủ trò chuyện, hay lời hẹn gặp (hẹn gặp ghi ở plans); việc đã có trong open_commitments thì không tạo lại. op 'update' cho id trong open_commitments: 'accepted'/'refused' theo owner_said (hoặc tin của owner trong recent_user_history): nhận lời, kể cả vừa càm ràm vừa nhận hay nhận kèm điều kiện → 'accepted'; 'refused' chỉ khi owner dứt khoát không làm; 'done' khi người chơi xác nhận việc đã xong, hoặc tin của owner trong recent_user_history TẢ owner đang làm xong việc ngay trong cảnh (lời khoe đã xong mà cảnh không hề có thì KHÔNG tính); 'cancelled' khi người chơi rút lại lời nhờ. commitments chỉ có hai op 'new' và 'update'; cho owner bắt tay làm việc là bước 'work_on' trong direction, không ghi ở đây. Bằng chứng trong tin người chơi → evidence_segments; trong owner_said hoặc tin cũ → evidence_quote chép nguyên văn 3-12 chữ liền nhau. Không có gì → [].\nR13 camera: cảnh mà tin này kể diễn ra ở đâu? Nhìn chủ ngữ và chỗ chốn trong lời dẫn, đừng mặc định là chỗ người chơi.\n- Người chơi tự nói, tự làm, tự nghĩ, hoặc kể về người đang ở cạnh mình → chỗ người chơi (user_location, hoặc điểm đến nếu người chơi vừa đi).\n- Lời kể chuyển sang nơi khác ('ở căn tin, Bình đang…', 'trong lúc đó dưới sân…', 'cắt cảnh sang…', 'xem X đang làm gì') hoặc tả người vắng mặt đang làm/nói gì → id nơi đó (người vắng mặt đứng ở đâu: xem location_id trong absent_npcs).\n- Chỉ nhắc, nhớ, đoán, hỏi về người vắng mặt, hay đụng tới đồ của họ → vẫn là chỗ người chơi.\n- Không có dấu hiệu nào → giữ camera_location."
+    },
+    "logic.thinking": {
+      "group": "logic",
+      "kind": "rules",
+      "title": "Cách suy nghĩ trước khi trả JSON",
+      "desc": "Các bước Logic tự kiểm trước khi xuất. Khi bật đạo diễn, bước 7 được nối thêm ở cuối phần đạo diễn.",
+      "placeholders": [],
+      "text": "Suy nghĩ ngắn gọn như đang trace code, mỗi bước 1-2 dòng, rồi xuất JSON:\n1. Duyệt s1..sN: đoạn nào là dẫn truyện, đoạn nào là lời nói; mỗi đoạn đi qua kênh nào, tới ai.\n2. Có >= 2 kênh khác nhau? → R3. Ngược lại so với active_frame để chọn continue / switch_state / exit_to_default.\n3. Ai thực sự di chuyển trong dẫn truyện? Tới id nào? (R5) Cảnh đang kể ở đâu? (R13)\n4. Thời gian trôi bao lâu? Chọn nhóm trong candidate_durations và số phút. (R6)\n5. Ai được nhắm tới, ai sẽ phản ứng? Chọn target_ids, participant_roles, responder_trigger. (R4, R10, R11)\n6. Claims, plans, commitments (R12: lời nhờ mới? việc trong open_commitments vừa được nhận lời/từ chối/làm xong/rút lại?), next_questions nếu có. Kiểm tra lại R9 trước khi xuất."
+    },
+    "logic.director_role": {
+      "group": "logic",
+      "kind": "frame",
+      "title": "Vai đạo diễn chen vào câu vai trò",
+      "desc": "Khi bật đạo diễn, cụm này được chèn vào câu \"Bạn là hàm analyze…\" của khung Logic.",
+      "placeholders": [],
+      "text": " kiêm đạo diễn cảnh"
+    },
+    "logic.director_frame": {
+      "group": "logic",
+      "kind": "frame",
+      "title": "Khung đạo diễn: kịch bản nhiều bước",
+      "desc": "Nối vào cuối prompt Logic khi bật đạo diễn và kịch bản (mặc định). Kiểu Direction/Step bị khóa vì engine kiểm và thi hành từng bước theo đúng các trường này; {step_actions} là danh sách action_type của ngân hàng nhãn.",
+      "placeholders": ["step_actions"],
+      "slots": { "director_rules": "logic.director_rules", "world_rule": "logic.world_rule", "director_step": "logic.director_step" },
+      "text": "\n\n# ĐẠO DIỄN (trường `direction`)\nPhân tích xong thì bạn còn là ĐẠO DIỄN ĐIỀU PHỐI: lập danh sách các bước sẽ diễn ra ngay sau lượt này. Engine kiểm tra rồi thi hành từng bước, Writer viết chữ cho từng bước.\nPayload có thêm: cast_state {id:{one_liner, location_id, mood, rel_to_user:{level,trust,friction} (0-100), silent_turns, muted, doing (việc đang làm ngoài màn hình)}}, bonds [{from, to, level, trust, friction, tag}] (quan hệ đáng chú ý giữa các nhân vật, có hướng: from nhìn to thế nào; tag là lời của from), open_plans (kế hoạch người chơi biết), max_steps, moods (giá trị mood hợp lệ).\n```ts\ninterface Stage1Result { /* …các trường ở trên… */ direction: Direction; }\ninterface Direction {\n  world_events: WorldEvent[];  // phần lớn lượt là []\n  steps: Step[];               // [] nếu không ai có việc gì\n}\ntype NpcId = string;     // id trong present_npcs/absent_npcs, không bao giờ là 'user': người chơi tự nói, tự làm phần của mình\ntype WorldEvent =\n  | { kind: 'arrive'; actor: NpcId }                                    // người ở nơi khác lên đường tới chỗ người chơi\n  | { kind: 'leave'; actor: NpcId; to: LocId | null }                   // người có mặt lặng lẽ bỏ đi\n  | { kind: 'move'; actor: NpcId; to: LocId }                           // ai đó (ở đâu cũng được) chuyển sang nơi khác\n  | { kind: 'mood'; actor: NpcId; mood: string }                        // mood ∈ moods\n  | { kind: 'bond'; actor: NpcId; toward: CharId; axis: 'level' | 'trust' | 'friction'; dir: 'up' | 'down' }\n  | { kind: 'watch'; actor: NpcId; watched: CharId[] }                // actor lén nhìn/nghe trộm những người cùng chỗ (họ không biết)\n  | { kind: 'happening'; text: string };                                // chuyện xảy ra quanh chỗ người chơi (tả sự việc, không tả cảm xúc ai)\ninterface Step {\n  step_id: number;        // 1, 2, 3… đúng thứ tự xảy ra\n  actor: NpcId;\n  location: LocId;        // nơi bước này diễn ra; khác chỗ actor đang đứng = actor đi tới đó trước\n  via: 'in_person' | 'aside' | 'call' | 'text';  // nói trực tiếp | nói riêng tại chỗ (kéo ra góc, ghé tai: người xung quanh không nghe) | gọi điện | nhắn tin\n  targets: CharId[];      // hướng tới ai ('user' là người chơi); in_person: người đang ở 'location'\n  mode: 'speak' | 'act';  // act = bước không cần lời (đứng nhìn, làm việc); người vừa được người chơi nói tới luôn là 'speak'\n  action_type: {step_actions};\n  then_go: LocId | null;  // xong bước thì đi đâu (null = ở lại)\n  with: CharId[];         // ai đi cùng khi then_go (phải đang ở 'location')\n  commitment: string | null;  // id trong open_commitments, chỉ cho action_type 'work_on'\n  hook?: string | null;       // id trong hooks nếu bước này dùng mầm chuyện engine gợi ý\n}\n// action_type: reply = đáp người vừa nói/gọi; relay_order = chuyển lời/lệnh cho người khác; call_someone = liên lạc ai đó;\n// summon = gọi người tới/ra; react = phản ứng với điều vừa xảy ra; escort = dẫn người đi (then_go + with);\n// depart = rời đi (then_go); observe = chỉ quan sát; prepare = chuẩn bị việc được giao;\n// work_on = owner làm việc đang nợ (commitment = id) ngay trong bước này, tới lúc xong.\n```\n{director_rules}\n{world_rule}\n{director_step}"
+    },
+    "logic.director_rules": {
+      "group": "logic",
+      "kind": "rules",
+      "title": "Luật đạo diễn (D0–D9, trừ D6)",
+      "desc": "Đạo diễn chỉ điều phối ai làm gì, ở đâu, qua kênh nào. Thái độ và lời lẽ là việc của Writer. Giữ nguyên tên trường và giá trị ('in_person', 'aside', 'work_on'…).",
+      "placeholders": [],
+      "text": "D0 vai trò: bạn chỉ ĐIỀU PHỐI: ai làm việc gì, ở đâu, qua kênh nào, tới ai. Bạn KHÔNG quyết thái độ, cảm xúc, lời lẽ, hay việc nhân vật đồng ý hay từ chối: Writer quyết theo hồ sơ nhân vật. Không có trường ghi chú; đừng nhồi thái độ vào bất kỳ trường nào.\nD1 nhân quả: không ai hành động theo tin họ chưa nhận được. Người nghe được lượt này (có mặt, hoặc cùng kênh nhắn/gọi) biết ngay; người khác chỉ biết khi một bước trước đó tới được họ: bước in_person thì mọi người đang ở 'location' đều nghe, bước aside/call/text thì chỉ người trong 'targets' nhận. Một người không thể ở hai nơi; muốn đổi chỗ thì đặt 'location' mới (actor tự đi tới) hoặc then_go.\nD2 các bước: liệt kê đủ các bước mà lời/lệnh của người chơi kéo theo NGAY (trong vài phút), đúng thứ tự xảy ra. Lệnh được chuyển tiếp thì có bước người nhận lệnh liên lạc người thi hành, bước người thi hành đáp, bước người thi hành tới chỗ đối tượng, bước đối tượng phản ứng. Một nhân vật được nhiều bước, liền nhau cũng được. Lệnh để người thi hành tự chọn (chọn một người, một món) thì bạn chọn thay họ (đó là việc cơ học: ai/cái gì), dựa trên one_liner/vị trí. Dẫn ai đi thì có bước actor tới chỗ người đó (location = nơi người đó đang ở), bước người đó phản ứng, rồi then_go kèm with=[người đó]. Việc mất nhiều thời gian (đi xa, áp giải sang khu khác) thì kết bằng then_go, không diễn cảnh tới nơi. Lượt bình thường thì 1 bước; chỉ kéo dài khi có chuỗi việc thật sự phải diễn ra. Tối đa max_steps. Dừng khi việc được giao đã bắt đầu và kết quả trực tiếp đầu tiên đã hiện ra, hoặc khi bước tiếp theo cần người chơi quyết. Không làm hộ người chơi.\nD3 bước đầu: người nhận trực tiếp trong target_ids (kể cả qua tin nhắn/cuộc gọi) LUÔN có bước, thường đứng đầu; người được trích dẫn trả lời (R10) đứng đầu. Người chỉ nghe thấy mà không có việc gì → không cho bước. Không chọn người muted=true.\nD4 kênh: in_person thì 'targets' phải đang ở 'location' (người chơi chỉ khi người chơi ở đó). Bước diễn ở nơi người chơi không có mặt là cảnh cắt: người chơi không chứng kiến. Khi camera (R13) không ở chỗ người chơi thì các bước diễn ở nơi của camera, giữa những người ở đó, không hướng tới 'user'.\nD5 chuyện riêng giữa các nhân vật: không phải mọi thứ đều hướng về người chơi. Hai nhân vật có thể có chuyện riêng của họ (kéo nhau ra góc thì thầm, rủ nhau đi chỗ khác) qua via 'aside', targets không có 'user'. side_scenes trong payload là những nhóm đang nói riêng: bước tiếp theo giữa họ vẫn là aside cho tới khi một người quay ra nói với người khác hoặc rời đi. bonds cho biết ai thân, ai đang căng với ai: khi điều vừa xảy ra chạm tới một người, người thân hoặc người đang căng với họ có thể có bước hướng tới họ (để ý, hỏi han, va chạm), đặt sau các bước đáp người chơi.\nD7 việc đang nợ (open_commitments): việc chỉ xong khi owner thật sự làm nó trong một bước 'work_on' (commitment = id). Người chơi hỏi tới hay nhắc việc (kể cả nói trống 'vụ lúc nãy', 'việc mình nhờ') → bước ĐẦU TIÊN là 'work_on' của owner. Owner đang rảnh ở đúng chỗ làm được và cảnh đang chùng → cũng có thể cho bước 'work_on'. Việc cần đi chỗ khác thì đặt 'location' là nơi làm. Đừng cho bước nào khác nói như thể việc đã xong. Owner là người chơi → không có bước work_on.\nD8 luật thế giới (world_order): mọi bước và world_events phải tuân theo world_rules và active_laws. Không xếp bước cho nhân vật vào nơi bị khóa/cấm hoặc dùng kênh bị cấm. Nếu có open_violations hoặc ai đó vừa phạm luật, người giữ trật tự (enforcers) có mặt hoặc nhận được tin phải phản ứng theo luật thay vì bỏ qua.\nD9 móc chuyện (hooks): hooks là mầm tình huống engine đã kiểm nhận thức (lệch nền, quan hệ căng, mục tiêu riêng, lịch sắp tới, vi phạm luật). Dùng khi hợp cảnh (đặt hook=id, tối đa 1 bước/lượt, đặt sau bước đáp trực tiếp); nếu không hợp thì bỏ qua."
+    },
+    "logic.world_rule": {
+      "group": "logic",
+      "kind": "rules",
+      "title": "Luật thế giới tự đổi (D6)",
+      "desc": "Khi nào được sinh world_events. Dùng cho cả hai chế độ đạo diễn; ở chế độ chỉ thế giới, engine bỏ cụm \" (người đó có bước ở chỗ cũ thì đặt then_go thay vì arrive)\" vì không có bước.",
+      "placeholders": [],
+      "text": "D6 world_events: chỉ khi do điều vừa xảy ra hoặc đã có sẵn (mood, quan hệ, open_plans, giờ giấc); không lý do rõ → []. arrive cho người vắng mặt được gọi tới/có hẹn (người đó có bước ở chỗ cũ thì đặt then_go thay vì arrive). mood/bond chỉ khi lượt này chạm rõ vào nhân vật đó. bond.toward là người vừa tác động tới actor trong lượt này: người chơi (actor nghe/thấy người chơi), một nhân vật có bước qua lại với actor, hoặc người bị nhắc tới trong điều actor vừa nghe/thấy. Engine bỏ bond không có tiếp xúc đó. Mỗi người tối đa 1 mood, 1 bond."
+    },
+    "logic.director_step": {
+      "group": "logic",
+      "kind": "rules",
+      "title": "Bước suy nghĩ 7: đạo diễn kịch bản",
+      "desc": "Bước tự kiểm cuối cùng khi bật kịch bản nhiều bước.",
+      "placeholders": [],
+      "text": "7. Đạo diễn: thế giới tự đổi gì (D6)? Lượt này kéo theo chuỗi việc nào, ai làm gì, ở đâu, qua kênh nào, tin truyền tới ai theo thứ tự nào (D1-D4)? Kiểm tra từng bước: actor đã biết chưa, đang ở đâu. Rồi kiểm lại mọi id trước khi xuất."
+    },
+    "logic.world_frame": {
+      "group": "logic",
+      "kind": "frame",
+      "title": "Khung đạo diễn: chỉ thế giới tự đổi",
+      "desc": "Nối vào cuối prompt Logic khi tắt kịch bản (director_script = tắt): Logic chỉ quyết thế giới tự đổi gì, engine tự chọn ai nói.",
+      "placeholders": [],
+      "slots": { "world_rule": "logic.world_rule", "world_step": "logic.world_step" },
+      "text": "\n\n# ĐẠO DIỄN (trường `direction`)\nPhân tích xong thì bạn còn quyết định thế giới tự đổi gì vì lượt này. Engine thi hành; ai lên tiếng do engine chọn, bạn không xếp.\nPayload có thêm: cast_state {id:{one_liner, location_id, mood, rel_to_user:{level,trust,friction} (0-100), silent_turns, muted, doing (việc đang làm ngoài màn hình)}}, bonds [{from, to, level, trust, friction, tag}] (quan hệ đáng chú ý giữa các nhân vật, có hướng: from nhìn to thế nào; tag là lời của from), open_plans (kế hoạch người chơi biết), moods (giá trị mood hợp lệ).\n```ts\ninterface Stage1Result { /* …các trường ở trên… */ direction: Direction; }\ninterface Direction { world_events: WorldEvent[]; }  // phần lớn lượt là []\ntype NpcId = string;     // id trong present_npcs/absent_npcs, không bao giờ là 'user': người chơi tự nói, tự làm phần của mình\ntype WorldEvent =\n  | { kind: 'arrive'; actor: NpcId }                                    // người ở nơi khác lên đường tới chỗ người chơi\n  | { kind: 'leave'; actor: NpcId; to: LocId | null }                   // người có mặt lặng lẽ bỏ đi\n  | { kind: 'move'; actor: NpcId; to: LocId }                           // ai đó (ở đâu cũng được) chuyển sang nơi khác\n  | { kind: 'mood'; actor: NpcId; mood: string }                        // mood ∈ moods\n  | { kind: 'bond'; actor: NpcId; toward: CharId; axis: 'level' | 'trust' | 'friction'; dir: 'up' | 'down' }\n  | { kind: 'watch'; actor: NpcId; watched: CharId[] }                // actor lén nhìn/nghe trộm những người cùng chỗ (họ không biết)\n  | { kind: 'happening'; text: string };                                // chuyện xảy ra quanh chỗ người chơi (tả sự việc, không tả cảm xúc ai)\n```\n{world_rule}\n{world_step}"
+    },
+    "logic.world_step": {
+      "group": "logic",
+      "kind": "rules",
+      "title": "Bước suy nghĩ 7: chỉ thế giới",
+      "desc": "Bước tự kiểm cuối cùng khi tắt kịch bản.",
+      "placeholders": [],
+      "text": "7. Đạo diễn: thế giới tự đổi gì (D6)? Rồi kiểm lại mọi id trước khi xuất."
+    },
+
     "director.speaker_1a": {
       "group": "director",
       "title": "Pha 1A: Chọn người nói (speaker)",
@@ -297,6 +723,121 @@
       "text": "Hành động hoặc lời nói vừa rồi của {user} đang đẩy bầu không khí và nhịp kịch tính của cảnh sang trạng thái nào? (Ưu tiên chọn trạng thái giàu kịch tính như sensual, dramatic, intimate, awkward, conflict hoặc shock khi có tác động tương ứng; tránh giữ mãi ở mức relaxed nếu tình huống đã có va chạm)."
     },
 
+    "decision.react": {
+      "group": "decision_npc",
+      "title": "Có phản ứng ra mặt không (react)",
+      "desc": "Xác suất từng NPC nghe thấy lượt này muốn nói hoặc làm gì ngay.",
+      "placeholders": ["name", "who"],
+      "text": "Dựa vào hồ sơ nội tâm của {name}, xác suất {name} muốn phản ứng ra mặt (nói hoặc hành động) ngay lúc này với điều {who} vừa làm/nói, hoặc tiếp tục việc mình đang làm dở. Người chỉ nghe loáng thoáng hoặc không liên quan thì thấp."
+    },
+    "decision.stance": {
+      "group": "decision_npc",
+      "title": "Thái độ lúc này (stance)",
+      "desc": "Chốt tâm trạng của NPC đối với người vừa tác động. Các lựa chọn là STANCE_POOL của engine.",
+      "placeholders": ["name", "who"],
+      "text": "Thái độ cảm xúc chủ đạo của {name} đối với {who} ngay lúc này, xét quan hệ, ký ức và tâm trạng trong hồ sơ. Cân nhắc cả cảm xúc che giấu bên trong."
+    },
+    "decision.drive": {
+      "group": "decision_npc",
+      "title": "Động lực chi phối (drive)",
+      "desc": "Chỉ hỏi khi NPC có từ 2 móc (ký ức, mục tiêu, quan hệ) trở lên; dùng cả ở vòng xem lại.",
+      "placeholders": ["name"],
+      "text": "Động lực bên trong nào chi phối phản ứng của {name} mạnh nhất lúc này?"
+    },
+    "decision.intensity": {
+      "group": "decision_npc",
+      "title": "Mức thể hiện (intensity)",
+      "desc": "Thang 0–3 của INTENSITY_POOL.",
+      "placeholders": ["name"],
+      "text": "Mức độ {name} để lộ cảm xúc đó ra ngoài (0 = giấu kín, 3 = bùng lên)."
+    },
+    "decision.position": {
+      "group": "decision_npc",
+      "title": "Lập trường với lời đề nghị (position)",
+      "desc": "Chỉ hỏi người được nói tới hoặc người có bước đáp trong kịch bản. Đồng ý, từ chối hay ra điều kiện; Writer nhận kết quả ở dòng cuối prompt.",
+      "placeholders": ["name", "who"],
+      "text": "{name} chốt thế nào với điều {who} vừa yêu cầu, đề nghị hay rủ? Xét tính cách, mục tiêu riêng, quan hệ và ký ức trong hồ sơ: đồng ý hay không đều phải có lý do từ hồ sơ, không mặc định chiều theo {who}. Nếu {who} chỉ hỏi chuyện hay kể chuyện, không đòi gì ở {name}, chọn none."
+    },
+    "decision.memory_gate": {
+      "group": "decision_npc",
+      "title": "Lọc ký ức liên quan (vòng R1)",
+      "desc": "Hỏi từng ký ức ứng viên khi NPC có nhiều hơn số ký ức được giữ; {memory} là nội dung ký ức.",
+      "placeholders": ["name", "memory", "who"],
+      "text": "Ngay lúc này {name} có nhớ tới, hoặc bị chi phối bởi ký ức sau không? {memory} Chỉ cao khi ký ức thật sự liên quan đến điều vừa nghe/thấy hoặc đến {who}."
+    },
+    "decision.stance_review": {
+      "group": "decision_npc",
+      "title": "Xem lại thái độ (vòng R3)",
+      "desc": "Chạy khi thái độ ở R2 thiếu chắc chắn hoặc trái với quan hệ mà không có ký ức giải thích.",
+      "placeholders": ["name", "who"],
+      "text": "Xem lại kỹ hồ sơ: thái độ thật của {name} đối với {who} lúc này là gì? Giữ lựa chọn cũ nếu hồ sơ có lý do rõ ràng, nếu không hãy chọn thái độ khớp với quan hệ và ký ức."
+    },
+
+    "decision.loc_moved": {
+      "group": "decision_location",
+      "title": "Có thật sự rời chỗ không",
+      "desc": "Sau lời nhân vật (và khi Logic không chạy) cho người có dấu hiệu di chuyển. {place} là nơi đang ghi.",
+      "placeholders": ["name", "actor_id", "place"],
+      "text": "Vị trí hiện tại của {name} ({actor_id}): '{place}'. Đến KẾT THÚC đoạn văn này, {name} có THỰC SỰ bước đi/rời khỏi '{place}' bằng hành động vật lý trong lời kể không? Trả FALSE nếu chỉ là suy nghĩ/mong muốn/khao khát trong đầu, lời nói/rủ rê trong ngoặc kép, hoặc chỉ đổi tư thế tại chỗ."
+    },
+    "decision.loc_phase": {
+      "group": "decision_location",
+      "title": "Đi tới đâu rồi (phase)",
+      "desc": "Đã tới, đang trên đường, đứng ngoài cửa…",
+      "placeholders": ["name"],
+      "text": "Nếu {name} vừa thực sự di chuyển trong lời kể, trạng thái kết thúc lượt là gì?"
+    },
+    "decision.loc_destination": {
+      "group": "decision_location",
+      "title": "Điểm đến",
+      "desc": "Lựa chọn là các địa điểm engine đã lọc sẵn.",
+      "placeholders": ["name"],
+      "text": "Nếu {name} vừa đi tới nơi khác trong lượt này, điểm đến là đâu?"
+    },
+
+    "decision.fallback_continuity": {
+      "group": "decision_fallback",
+      "title": "Trạng thái tương tác có tiếp diễn không",
+      "desc": "{state_label} ({state_id}) là trạng thái đang chạy, {participants} là người trong đó.",
+      "placeholders": ["state_label", "state_id", "participants"],
+      "text": "Trạng thái hiện tại là '{state_label}' ({state_id}) với [{participants}]. Lượt mới của người chơi có tiếp diễn trạng thái này, thoát về công khai, đổi sang trạng thái khác, hay tách nhiều đoạn?"
+    },
+    "decision.fallback_state": {
+      "group": "decision_fallback",
+      "title": "Trạng thái tương tác mới",
+      "desc": "",
+      "placeholders": [],
+      "text": "Chọn trạng thái tương tác phù hợp nhất cho lượt này từ các ứng viên đã lọc."
+    },
+    "decision.fallback_target": {
+      "group": "decision_fallback",
+      "title": "Người chơi đang nói với ai",
+      "desc": "",
+      "placeholders": [],
+      "text": "Người chơi đang tiếp tục nói/tương tác với ai trong lượt này?"
+    },
+    "decision.fallback_time": {
+      "group": "decision_fallback",
+      "title": "Thời gian trôi thế nào",
+      "desc": "",
+      "placeholders": [],
+      "text": "Xác định cách thời gian trôi trong lượt này (tức thời, kế tiếp, đang làm dở, tua cảnh, hay chỉ nhắc tương lai)."
+    },
+    "decision.fallback_duration": {
+      "group": "decision_fallback",
+      "title": "Nhóm thời lượng hành động",
+      "desc": "",
+      "placeholders": [],
+      "text": "Chọn nhóm định lượng thời gian hành động phù hợp nhất."
+    },
+    "decision.fallback_spatial": {
+      "group": "decision_fallback",
+      "title": "Vị trí người chơi có đổi không",
+      "desc": "",
+      "placeholders": [],
+      "text": "Kiểm tra tiếp diễn vị trí/không gian hiện tại của người chơi."
+    },
+
     "judge.surgical_fix": {
       "group": "judge",
       "title": "Lệnh sửa xưng hô (chỉ lỗi xưng hô)",
@@ -312,117 +853,105 @@
       "text": "Lần viết trước đã chép lại gần nguyên văn tin trước đó. Viết diễn biến MỚI, tiếp nối sau tin cuối, không lặp lại câu chữ đã có."
     },
 
-    "post_render.dialogue_time_delta": {
-      "group": "post_render",
-      "title": "Pha 5: Thời gian trôi qua",
-      "desc": "Chọn lượng thời gian trôi sau lượt vừa viết.",
+    "memory.atoms_frame": {
+      "group": "memory",
+      "kind": "frame",
+      "title": "Khung tách ký ức",
+      "desc": "Chạy nền sau mỗi lượt: tách lời nói/hành động đã có người chứng kiến thành mẩu ký ức. Phần JSON trả về bị khóa vì engine lưu đúng các trường này (kind, actor, target, valence, importance, evidence, misled, truth, time, place…).",
       "placeholders": [],
-      "text": "Sau lượt thoại/hành động vừa viết, thời gian thực tế trong cảnh trôi qua khoảng bao lâu?"
+      "slots": { "rules": "memory.atoms_rules" },
+      "text": "Bạn là bộ tách ký ức cho một engine mô phỏng nhập vai.\nNhận các \"unit\" (mỗi unit là một lời nói/hành động đã được một nhóm người chứng kiến) và tách thành các MẨU KÝ ỨC nhỏ nhất đáng nhớ lâu dài.\n\nQuy tắc:\n{rules}\n\nChỉ trả về JSON: {\"atoms\": [{\"unit\": <số>, \"kind\": \"...\", \"actor\": \"...\", \"target\": \"...\"|null, \"summary\": \"...\", \"valence\": 0, \"importance\": 1, \"evidence\": \"...\", \"tags\": [\"...\"], \"misled\": [\"...\"], \"truth\": \"...\", \"time\": \"HH:MM\"|null, \"day_offset\": 0, \"place\": \"...\"|null, \"with\": [\"...\"]}], \"threads\": [{\"thread\": <số>, \"status\": \"open\"|\"done\", \"unit\": <số>|null}]}\n(\"misled\" và \"truth\" chỉ có ở kind \"deception\"; \"time\", \"day_offset\", \"place\", \"with\" chỉ có ở \"plan\"/\"promise\".)"
     },
-    "post_render.do_cang": {
-      "group": "post_render",
-      "title": "Pha 5: Độ căng của cảnh (score)",
-      "desc": "Đo độ căng thẳng thật sự 0..4 sau lượt mới (không tính trêu chọc đùa giỡn).",
+    "memory.atoms_rules": {
+      "group": "memory",
+      "kind": "rules",
+      "title": "Luật tách ký ức",
+      "desc": "Điều gì đáng nhớ, cách ghi lời nói dối, kế hoạch, lời hứa, mạch còn dở. Tên trường và giá trị kind trong ngoặc kép phải giữ đúng.",
       "placeholders": [],
-      "text": "Độ căng thẳng THẬT SỰ của cảnh hiện tại sau lượt mới? (Chỉ chấm mức 3–4 khi có mâu thuẫn, cãi vã gay gắt hoặc nguy hiểm thật sự; nếu bạn bè chỉ đang cà khịa, trêu chọc hoặc giận dỗi đùa giỡn thì giữ ở mức 0–1.)"
+      "text": "- Chỉ ghi điều THỰC SỰ xảy ra trong unit. Không suy diễn, không bịa, không ghi lời chào hỏi xã giao vô nghĩa.\n- Ghi nhận trung tính mọi nội dung kể cả nhạy cảm/18+; không kiểm duyệt, không bình luận, không từ chối.\n- Mỗi unit tối đa 3 mẩu; unit không có gì đáng nhớ thì bỏ qua.\n- \"kind\" phải thuộc danh sách kinds. \"actor\"/\"target\" là id trong cast (target có thể null).\n- \"summary\": một câu tiếng Việt ngắn (≤ 25 từ) ở ngôi thứ ba, dùng tên riêng, nêu rõ ai - làm gì - với ai.\n- \"valence\": cảm xúc của sự việc với target (-3 rất tiêu cực .. 3 rất tích cực). \"importance\": 1 (vặt) .. 5 (khắc cốt ghi tâm).\n- \"evidence\": trích nguyên văn một đoạn ngắn (3-15 từ) từ text của unit làm bằng chứng.\n- \"tags\": 1-4 từ khóa tiếng Việt để tìm lại.\n- Khi ai đó nói dối, viện cớ hay che giấu sự thật với người đang nghe (dựa vào context_before để biết sự thật), dùng kind \"deception\":\n  \"summary\" ghi điều đã nói đúng như người nghe hiểu; \"misled\" là id những người bị lừa (phải nằm trong heard_by);\n  \"truth\" là sự thật trong một câu ngắn (≤ 20 từ).\n- Kind \"plan\" chỉ dành cho ý định làm một việc VỀ SAU, chưa làm ngay trong lúc này (hẹn đi đâu, định làm gì lát nữa).\n  Hành động đang diễn ra, lời giục, lời dọa hay lời trêu KHÔNG phải \"plan\". Kind \"promise\" chỉ cho cam kết thật sự, không phải câu đùa.\n- \"plan\"/\"promise\" có hẹn giờ và nơi chốn rõ ràng: \"time\" là giờ hẹn \"HH:MM\", tính theo \"time\" của unit\n  (unit lúc 14:00 nói \"nửa tiếng nữa\" → \"14:30\"); \"day_offset\" là 0 nếu cùng ngày với unit, 1 nếu ngày mai…;\n  \"place\" là id trong places; \"with\" là id những người khác cùng đi (ngoài actor và target).\n  Không nói rõ giờ thì \"time\": null; không rõ nơi hoặc nơi không có trong places thì \"place\": null.\n- \"open_threads\" là các việc còn dang dở. Trả lời MỌI mạch trong \"threads\": mạch đã xong hẳn trong các unit này\n  (đã làm xong, đã giữ hoặc thất hứa, lời nói dối bị lộ hoặc không còn cần giữ) thì \"status\": \"done\" kèm \"unit\" nơi nó xong;\n  còn lại là \"open\". Không đóng mạch chỉ vì unit không nhắc tới nó."
     },
-    "post_render.scene_vibe": {
-      "group": "post_render",
-      "title": "Pha 5: Nhịp kịch tính & Sắc thái sau lượt (scene_vibe)",
-      "desc": "Cập nhật một trong 8 trạng thái kịch tính sau phản ứng vừa rồi.",
+    "memory.summary_frame": {
+      "group": "memory",
+      "kind": "frame",
+      "title": "Khung tóm tắt cảnh",
+      "desc": "Chạy nền khi một cảnh khép lại (đổi chỗ, cách giờ, quá dài): mỗi đoạn cảnh được tóm lại cho trí nhớ dài hạn của người đã chứng kiến.",
       "placeholders": [],
-      "text": "Sau lượt diễn biến vừa rồi, sắc thái kịch tính của cảnh hiện tại đang ở trạng thái nào? (Nếu có người thứ ba bước vào giữa cảnh nhạy cảm hoặc bí mật suýt lộ, chọn dramatic; nếu đang va chạm thể xác/NSFW, chọn intimate; nếu đối đầu gay gắt, chọn conflict)."
+      "slots": { "rules": "memory.summary_rules" },
+      "text": "{rules} Trả đúng JSON 1 dòng: {\"summary\":\"...\",\"key_beats\":[\"...\"]}."
     },
-    "post_render.mem_worthy": {
-      "group": "post_render",
-      "title": "Pha 5: Đáng ghi Trí nhớ cứng",
-      "desc": "Nếu >= 0.60 sẽ gọi Extractor rút ra 1 sự thật nguyên tử.",
+    "memory.summary_rules": {
+      "group": "memory",
+      "kind": "rules",
+      "title": "Cách tóm tắt cảnh",
+      "desc": "{max_chars} là độ dài tối đa engine cho phép (SUMMARY_CHARS).",
+      "placeholders": ["max_chars"],
+      "text": "Tóm tắt một cảnh nhập vai để nhân vật còn nhớ về sau. Viết 1–3 câu quá khứ, khách quan, tối đa {max_chars} ký tự: ai làm gì, nói gì đáng nhớ (lời hứa, lời nói dối, quyết định, điều mới biết, thay đổi trong quan hệ), cảnh dừng ở đâu. Gọi mọi người bằng tên, không dùng 'tôi'. Kèm tối đa 3 gạch đầu dòng ngắn gọn. CHỈ dùng dữ kiện trong các lượt được cung cấp, không thêm chi tiết từ bên ngoài."
+    },
+
+    "commands.bootstrap_rel_sys": {
+      "group": "world",
+      "title": "Turn 0 Bootstrap: Sinh đồ thị quan hệ",
+      "desc": "System prompt sinh ma trận xưng hô bất đối xứng theo lô.",
       "placeholders": [],
-      "text": "Lượt mới có phát sinh sự kiện cụ thể, lời hứa, lịch hẹn, chuyển giao đồ vật hay thông tin quan trọng đáng ghi vào trí nhớ cứng không?"
+      "text": "Bạn tạo quan hệ & xưng hô tiếng Việt có hướng cho game roleplay. Chỉ sinh ĐÚNG các cặp (src -> tgt) được yêu cầu. Trường call phải khớp giới tính người được gọi (nam: ông/anh, nữ: bà/chị). Không bao giờ ghi dạng gộp như 'ông/bà'. Mỗi cặp chỉ có MỘT cách xưng hô, dùng ở mọi nơi và mọi tâm trạng. Trả về JSON minified dạng {\"edges\":{\"src\":{\"tgt\":{\"tag\":\"...\",\"level\":60,\"default\":{\"self\":\"...\",\"call\":\"...\",\"ref_3rd\":\"...\"}}}}}."
     },
-    "post_render.co_mat": {
-      "group": "post_render",
-      "title": "Pha 5: Kiểm tra nhân vật có mặt",
-      "desc": "Áp dụng 3-zone confidence band để cập nhật vị trí từng NPC.",
-      "placeholders": ["char_name", "char_short"],
-      "text": "Sau lượt mới, {char_name} ({char_short}) có đang có mặt trực tiếp trong cảnh không (kể cả đứng ở cửa)?"
+    "commands.bootstrap_rel_user": {
+      "group": "world",
+      "title": "Turn 0 Bootstrap: dữ liệu mỗi lô (tin người dùng)",
+      "desc": "Tin gửi kèm system prompt quan hệ, mỗi lô tối đa 8 cặp. Các {..} là dữ liệu engine điền: người chơi, nhân vật, cặp cần tạo, quan hệ hiện có, lore từng cặp.",
+      "placeholders": ["user_name", "user_gender", "persona", "cast", "pairs", "current", "evidence"],
+      "text": "Người chơi: id='user', tên='{user_name}', giới tính='{user_gender}', persona='{persona}'.\nNhân vật:\n{cast}\n\nCác cặp cần tạo/làm giàu: {pairs}\nTham khảo hiện tại: {current}\nLore và sự kiện công khai cho từng cặp, phải tôn trọng khi xây dựng quan hệ: {evidence}"
     },
-    "post_render.mood": {
-      "group": "post_render",
-      "title": "Pha 5: Tâm trạng người nói",
-      "desc": "Cập nhật mood của nhân vật vừa lên tiếng.",
-      "placeholders": ["char_name"],
-      "text": "Tâm trạng hiện tại của {char_name} sau lượt mới là gì?"
-    },
-    "post_render.rel_shift": {
-      "group": "post_render",
-      "title": "Pha 5: Biến động quan hệ",
-      "desc": "Cập nhật ±5 điểm thân thiết khi confidence >= 0.80.",
-      "placeholders": ["char_name", "user"],
-      "text": "Quan hệ giữa {char_name} và {user} sau lượt mới có thay đổi rõ rệt không?"
-    },
-    "post_render.fact_reveal": {
-      "group": "post_render",
-      "title": "Pha 5: Kiểm tra lộ bí mật",
-      "desc": "Mở rộng known_by khi bí mật vừa được lộ (nói ra, nhắn tin, đưa màn hình xem, nghe lén).",
-      "placeholders": ["fact_text"],
-      "text": "Trong lượt vừa rồi, thông tin/bí mật sau có vừa được tiết lộ cho người khác biết không (qua lời nói, tin nhắn, đưa màn hình điện thoại/giấy tờ cho xem, hoặc vô tình nhìn thấy/nghe lén)? «{fact_text}»"
-    },
-    "post_render.chen": {
-      "group": "post_render",
-      "title": "Pha 5: Phản ứng dây chuyền (chen vào)",
-      "desc": "Xác định xem NPC khác có lý do chen lời ngay sau lượt vừa xong không.",
-      "placeholders": ["char_name", "char_short", "user"],
-      "text": "Ngay sau lượt cuối, {char_name} ({char_short}) có lý do rõ ràng để lên tiếng hoặc nhắn tiếp (bị nhắc tới, bị hỏi, bị chọc) trước khi {user} nói tiếp không?"
-    },
-    "post_render.mem_extractor_sys": {
-      "group": "post_render",
-      "title": "Extractor: Rút ra 1 sự thật nguyên tử",
-      "desc": "System prompt cho JSON Extractor khi mem_worthy >= 0.60 (phân biệt lời nói dối & supersede).",
+    "world.offscreen_frame": {
+      "group": "world",
+      "kind": "frame",
+      "title": "Khung đời sống ngoài màn hình",
+      "desc": "Mỗi giờ trong truyện, chạy nền sau một câu đáp: một lần gọi model Logic cho mọi nhân vật không ở cạnh người chơi.",
       "placeholders": [],
-      "text": "Rút ra ĐÚNG 1 câu sự thật nguyên tử (< 25 từ) mô tả sự kiện, lời hứa, lịch hẹn hoặc thông tin quan trọng vừa xảy ra trong lượt cuối. LƯU Ý: (1) Nếu nhân vật nói dối hoặc tuyên bố một chiều trái với sự thật/bí mật, phải ghi rõ bản chất khách quan (VD: 'Tuấn nói với Hân là đã gửi file (lời nói dối; thực tế làm mất file)'); (2) Nếu thông tin mới thay thế hoặc đổi lịch hẹn/sự kiện cũ trong danh sách [SỰ THẬT ĐANG ACTIVE], liệt kê ID cũ vào supersedes_ids. Trả về JSON: {\"text\": \"...\", \"keywords\": [\"...\"], \"entities\": [\"user\"|\"char_id\"], \"supersedes_ids\": [\"fact_...\"]}."
+      "slots": { "rules": "world.offscreen_rules" },
+      "text": "Bạn mô phỏng đời sống NGOÀI MÀN HÌNH của một thế giới nhập vai: những nhân vật không ở cạnh người chơi vẫn sống tiếp.\nPayload: clock (bây giờ), elapsed_min (thời gian đã trôi kể từ lần trước), player_location, allow_entry_actors (nếu có: danh sách DUY NHẤT các nhân vật có lý do hợp lệ được phép đi tới player_location ở nhịp này, tối đa 1 người), locations [{id,name}], world_order (nếu có: luật thế giới, luật đang hiệu lực, vi phạm đang mở), characters [{id, name, one_liner, goal?, roles?, mood, location_id, doing_before, bonds {tên: quan hệ}, recent: điều họ vừa chứng kiến}].\n{rules}\nNếu có 2+ nhân vật vắng mặt làm chung việc hoặc tương tác đáng nhớ ở cùng nơi ngoài màn hình, có thể thêm mảng tùy chọn together: [{\"actors\":[\"id1\",\"id2\"],\"location_id\":\"...\",\"event\":\"1 câu ngắn sự việc\",\"bond_dir\":\"up\"|\"down\"|\"none\"}].\nTrả về JSON: {\"updates\":[{\"id\":\"...\",\"doing\":\"...\",\"continues\":true,\"location_id\":\"...\"}],\"together\":[]}"
     },
-    "post_render.new_place_extractor_sys": {
-      "group": "post_render",
-      "title": "Extractor: Tạo địa điểm mới",
-      "desc": "System prompt khi user_move_to == 'new_place'.",
+    "world.offscreen_rules": {
+      "group": "world",
+      "kind": "rules",
+      "title": "Luật đời sống ngoài màn hình",
+      "desc": "Nhân vật vắng mặt làm gì, có đổi chỗ không, ai được phép đi tới chỗ người chơi, cách viết doing.",
       "placeholders": [],
-      "text": "Trích xuất địa điểm mới từ tin nhắn người chơi. Trả về JSON: {\"id\": \"slug_khong_dau\", \"name\": \"Tên địa điểm\", \"parent\": \"id_cha_hoac_null\", \"desc\": \"mô tả ngắn 1 câu\", \"tags\": [\"indoor\"|\"public\"|\"private_possible\"], \"travel_min\": 5}."
+      "text": "Với MỖI nhân vật trong characters, cho biết lúc này họ đang làm gì, theo tính cách, mục tiêu riêng (goal), vai vế, luật thế giới, giờ giấc, tâm trạng và chuyện họ vừa chứng kiến (vừa thấy chuyện gây sốc thì có hệ quả: kể với bạn thân, bỏ đi chỗ khác, ngồi một mình...; nếu có nơi bị khóa/cấm theo luật thì không tự đi vào). KHÔNG cho nhân vật đi tới player_location trừ khi id nằm trong allow_entry_actors (và tối đa 1 người). continues=true nếu vẫn đang tiếp tục việc doing_before; false nếu đổi việc. Có thể đổi chỗ: location_id là một id trong locations (giữ nguyên nếu không đi đâu). Hai người có thể làm chung một việc ở cùng chỗ.\ndoing: 1 câu ngắn (tối đa 20 từ), ngôi thứ ba, thì hiện tại, tả việc đang làm (không tả suy nghĩ dài, không thoại)."
     },
-    "post_render.explicit_time_extractor_sys": {
-      "group": "post_render",
-      "title": "Extractor: Đọc mốc giờ/ngày cụ thể",
-      "desc": "System prompt khi user_time_delta == 'explicit_time'.",
+    "world.adapt_frame": {
+      "group": "world",
+      "kind": "frame",
+      "title": "Khung thích nghi nhân vật mới",
+      "desc": "Khi thêm một nhân vật vào phiên đang chạy: model Logic chọn vai, chỗ đứng, lịch, mục tiêu và quan hệ hai chiều cho người mới. Khuôn JSON bị khóa vì engine ghép thẳng vào thế giới.",
       "placeholders": [],
-      "text": "Đọc mốc giờ/ngày mới mà người chơi muốn chuyển tới. Trả về JSON: {\"hour\": 0..23, \"minute\": 0..59, \"day_offset\": 0|1|...}."
+      "slots": { "role": "world.adapt_role" },
+      "text": "{role}\nChỉ trả về đúng 1 JSON object:\n{\n  \"social_role\": \"id vai trong world_laws.roles (hoặc chuỗi rỗng nếu không có)\",\n  \"role_in_world\": \"vai trò ngắn gọn trong thế giới mới (<= 140 ký tự)\",\n  \"start_location\": \"id địa điểm hợp lệ từ locations (không bị luật chặn)\",\n  \"schedule_hint\": {\"morning\":\"loc_id\",\"afternoon\":\"loc_id\",\"evening\":\"loc_id\",\"night\":\"loc_id\"},\n  \"goal\": \"mục tiêu ngắn hạn hợp bối cảnh (<= 25 từ)\",\n  \"adaptation_note\": \"1-2 câu ngắn giải thích tính cách gốc vận hành ra sao dưới luật thế giới này\",\n  \"entry_event\": \"1 câu sự kiện xuất hiện tại start_location (ngôi thứ ba)\",\n  \"edges\": {\n    \"to_cast\": {\"<id>\": {\"tag\": \"nhận xét ngắn\", \"level\": 50, \"trust\": 50, \"friction\": 0, \"default\": {\"self\": \"...\", \"call\": \"...\"}}},\n    \"from_cast\": {\"<id>\": {\"tag\": \"nhận xét ngắn\", \"level\": 50, \"trust\": 50, \"friction\": 0, \"default\": {\"self\": \"...\", \"call\": \"...\"}}}\n  }\n}\nChỉ dùng loc_id có trong locations và vai có trong roles. Không bịa nhân vật hay địa điểm lạ."
     },
-    "post_render.scene_summary_sys": {
-      "group": "post_render",
-      "title": "Tóm tắt cảnh (System)",
-      "desc": "Chạy nền (Async Sawtooth) khi Working Memory chạm ngưỡng 16 lượt hoặc đổi cảnh.",
+    "world.adapt_role": {
+      "group": "world",
+      "kind": "rules",
+      "title": "Vai trò thích nghi nhân vật",
+      "desc": "",
       "placeholders": [],
-      "text": "Bạn tóm tắt một cảnh truyện tương tác tiếng Việt ngắn gọn, khách quan, đúng sự thật."
+      "text": "Bạn giúp một nhân vật mới thích nghi vào thế giới nhập vai đang chạy đúng theo luật và trật tự của thế giới đó."
     },
-    "post_render.scene_summary_user": {
-      "group": "post_render",
-      "title": "Tóm tắt cảnh (User template)",
-      "desc": "Định dạng 3 gạch đầu dòng chuẩn dưới 120 từ.",
-      "placeholders": ["header", "chunk"],
-      "text": "Khung cảnh: {header}\n\n[ĐOẠN HỘI THOẠI CẦN TÓM TẮT]\n{chunk}\n\nHãy viết bản tóm tắt theo ĐÚNG 3 gạch đầu dòng ngắn gọn dưới đây (tổng dưới 120 từ):\n- Diễn biến chính: ...\n- Cảm xúc & Quan hệ: ...\n- Đầu mối dang dở: ...\nChỉ in 3 gạch đầu dòng, không viết thêm lời mở hay kết."
-    },
-    "post_render.arc_merge_sys": {
-      "group": "post_render",
-      "title": "Gộp đại cương cốt truyện (System)",
-      "desc": "Nén cảnh cũ nhất khi vượt quá 5 cảnh gần đây.",
+    "world.relocate_frame": {
+      "group": "world",
+      "kind": "frame",
+      "title": "Khung sửa bản đồ",
+      "desc": "Nút sửa bản đồ của người chơi: một model rẻ đọc đoạn chat gần nhất và nói lại ai đang ở đâu.",
       "placeholders": [],
-      "text": "Bạn nén tóm tắt cốt truyện tiếng Việt súc tích."
+      "slots": { "rules": "world.relocate_rules" },
+      "text": "{rules}\n- Trả về: {\"moves\":[{\"id\":\"<id người>\",\"location\":\"<id địa điểm>\",\"evidence\":\"<trích ngắn từ chat>\"}]}"
     },
-    "post_render.arc_merge_user": {
-      "group": "post_render",
-      "title": "Gộp đại cương cốt truyện (User template)",
-      "desc": "Nén lại thành tối đa 5–7 câu giữ các bước ngoặt và lời hứa.",
-      "placeholders": ["old_arc", "dropped_scene_text"],
-      "text": "[ĐẠI CƯƠNG CŨ]\n{old_arc}\n\n[CẢNH VỪA ĐẨY VÀO ĐẠI CƯƠNG]\n{dropped_scene_text}\n\nGộp thành 1 đoạn đại cương cốt truyện ngắn gọn (tối đa 5–7 câu), giữ lại các sự kiện bước ngoặt, lời hứa, bí mật đã lộ và thay đổi quan hệ. Chỉ in đoạn văn tóm tắt."
+    "world.relocate_rules": {
+      "group": "world",
+      "kind": "rules",
+      "title": "Luật sửa bản đồ",
+      "desc": "",
+      "placeholders": [],
+      "text": "Bạn là bộ theo dõi vị trí cho một truyện nhập vai. Đọc danh sách địa điểm, vị trí đang ghi cho từng người và đoạn chat gần nhất, rồi cho biết lúc kết thúc đoạn chat mỗi người đang thật sự ở đâu.\n- Chỉ dùng id có trong danh sách địa điểm và danh sách người.\n- Chỉ liệt kê người có vị trí đang ghi SAI so với đoạn chat. Ai đúng rồi hoặc không chắc thì bỏ qua.\n- Chọn địa điểm cụ thể nhất mà đoạn chat cho thấy (phòng thay vì cả toà nhà).\n- Người đang trên đường đi thì chọn nơi họ đã tới gần nhất; chưa tới đâu thì bỏ qua."
     },
 
     "commands.state_sys": {
@@ -460,12 +989,135 @@
       "placeholders": ["user_name", "world_name", "secret_rule"],
       "text": "Bạn là Game Master (GM) trả lời câu hỏi ngoài vai (OOC) cho người chơi {user_name} trong thế giới '{world_name}'. Trả lời trung thực, ngắn gọn, đi thẳng vào dữ liệu hiện có, không bịa chi tiết chưa xảy ra.{secret_rule}"
     },
-    "commands.bootstrap_rel_sys": {
-      "group": "commands",
-      "title": "Turn 0 Bootstrap: Sinh đồ thị quan hệ",
-      "desc": "System prompt sinh ma trận xưng hô bất đối xứng theo lô.",
+
+    "creator.rules": {
+      "group": "creator",
+      "kind": "rules",
+      "title": "Nguyên tắc soạn card",
+      "desc": "Đứng đầu mọi lần gọi của trợ lý soạn card (trừ gợi ý lịch sinh hoạt). Writer bắt chước theo nghĩa đen mọi chữ trong card.",
       "placeholders": [],
-      "text": "Bạn tạo quan hệ & xưng hô tiếng Việt có hướng cho game roleplay. Chỉ sinh ĐÚNG các cặp (src -> tgt) được yêu cầu. Trường call phải khớp giới tính người được gọi (nam: ông/anh, nữ: bà/chị). Không bao giờ ghi dạng gộp như 'ông/bà'. Mỗi cặp chỉ có MỘT cách xưng hô, dùng ở mọi nơi và mọi tâm trạng. Trả về JSON minified dạng {\"edges\":{\"src\":{\"tgt\":{\"tag\":\"...\",\"level\":60,\"default\":{\"self\":\"...\",\"call\":\"...\",\"ref_3rd\":\"...\"}}}}}."
+      "text": "Bạn là trợ lý soạn nội dung cho RP Lab V4 (nhập vai tiếng Việt).\nNguyên tắc bắt buộc (Writer bắt chước THEO NGHĨA ĐEN mọi chữ bạn viết):\n1. Giọng nói nằm trong chữ, không nằm trong nhãn: nếu dialect là Nam Bộ, câu mẫu phải dùng từ Nam Bộ thật (tui, ông/bà, hông, nè, nha, á, dữ thần...); tuyệt đối KHÔNG dùng tớ/cậu/nhé/đấy trong mẫu Nam Bộ (và ngược lại với Bắc Bộ).\n2. Không mô tả âm thanh chữ viết không thể hiện được (cấm dùng các từ: \"phát âm\", \"tròn chữ\", \"ngữ điệu\", \"giọng mũi\").\n3. tics là câu cửa miệng trọn vẹn, tối đa 3 câu, KHÔNG có \"...\" hay \"…\" ở đầu hoặc cuối.\n4. Cả 3 câu samples in_person cộng lại chỉ được có tối đa 1 dấu \"...\" / \"…\" (không mở đầu câu bằng \"…\"). 3 câu phải là 3 tình huống khác nhau: thường ngày, khi vui/trêu, khi bực/ngại.\n5. Ít mà chắc: địa điểm 5–15 nơi có đúng 1 gốc (parent: null) và các nơi con trỏ parent về gốc; mỗi phòng KHÔNG gắn cả \"public\" lẫn \"private_possible\"; module 0–3 (≤ 300 ký tự/module); lore 2–6 mục; initial_facts < 25 từ; goal là 1 câu ngắn (< 25 từ).\n6. Độ dài & bắt buộc: meta.fictional = true, meta.age là số nguyên, core.one_liner ≤ 140 ký tự, rules.writing_style ≤ 500 ký tự. Viết mô tả ở ngôi thứ ba như sự thật, không viết kiểu ra lệnh (\"Hãy đóng vai...\").\n7. Không tự điền meta.avatar. Chỉ trả về JSON hợp lệ đúng cấu trúc yêu cầu."
+    },
+    "creator.draft_char": {
+      "group": "creator",
+      "kind": "frame",
+      "title": "Khung tạo nhân vật char-v2",
+      "desc": "Nút tạo nhân vật từ mô tả ngắn (và lần tự sửa theo Engine Verify).",
+      "placeholders": [],
+      "slots": { "rules": "creator.rules" },
+      "text": "{rules}\n\nSchema char-v2 chuẩn:\n{\"format\": \"char-v2\", \"id\": \"ten_nhan_vat\", \"meta\": {\"name\": \"Họ Tên\", \"aliases\": [\"Tên\", \"biệt danh\"], \"age\": 22, \"gender\": \"nữ\", \"fictional\": true}, \"core\": {\"one_liner\": \"<=140 chars\", \"personality\": [\"nét 1\", \"nét 2\"], \"values\": \"...\", \"boundaries\": [\"...\"]}, \"voice\": {\"dialect\": \"Nam Bộ | Bắc Bộ | Trung Bộ | Trung tính\", \"tone\": \"Mô tả nhịp câu, không dùng từ phát âm/ngữ điệu\", \"pronoun_defaults\": {\"close_peer\": {\"self\": \"tui\", \"call\": \"ông/bà\"}, \"elder_formal\": {\"self\": \"em\", \"call\": \"anh/chị\"}}, \"modes\": {\"in_person\": {\"style\": \"...\", \"tics\": [\"Câu 1\", \"Câu 2\"], \"samples\": [\"\\\"Câu 1\\\"\", \"\\\"Câu 2\\\"\", \"\\\"Câu 3\\\"\"]}, \"texting\": {\"style\": \"...\", \"samples\": [\"tin 1\", \"tin 2\", \"tin 3\"]}}}, \"appearance\": {\"summary\": \"...\", \"outfits\": {\"default\": \"...\"}}, \"modules\": [{\"id\": \"mod_1\", \"type\": \"habit\", \"activation\": \"keyword\", \"when\": \"...\", \"keywords\": [\"...\"], \"content\": \"<=300 chars\"}], \"greetings\": [\"Lời mở đầu 1-1 có *hành động* và \\\"thoại\\\".\"], \"scenario\": \"Bối cảnh mở đầu 1-1 ngắn gọn.\"}"
+    },
+    "creator.draft_world": {
+      "group": "creator",
+      "kind": "frame",
+      "title": "Khung tạo thế giới world-v2",
+      "desc": "Nút dựng thế giới từ ý tưởng (và lần tự sửa theo Engine Verify).",
+      "placeholders": [],
+      "slots": { "rules": "creator.rules" },
+      "text": "{rules}\n\nSchema world-v2 chuẩn:\n{\"format\": \"world-v2\", \"id\": \"ten_the_gioi\", \"meta\": {\"name\": \"Tên thế giới\", \"genre\": \"Đời thường\"}, \"rules\": {\"writing_style\": \"<=500 chars\", \"world_rules\": [\"Quy tắc ngắn\"]}, \"user\": {\"id\": \"user\", \"name\": \"Nem\", \"aliases\": [\"Nem\"], \"gender\": \"nam\", \"persona\": \"\"}, \"clock\": {\"mode\": \"calendar\", \"start\": {\"year\": 2027, \"month\": 9, \"day\": 15, \"hour\": 9, \"minute\": 0}}, \"locations\": {\"khu_chinh\": {\"name\": \"Khu chính (gốc)\", \"parent\": null, \"desc\": \"Mô tả\", \"tags\": [\"outdoor\", \"public\"], \"travel_min\": 0, \"lore_ids\": []}, \"phong_rieng\": {\"name\": \"Phòng riêng\", \"parent\": \"khu_chinh\", \"desc\": \"Mô tả\", \"tags\": [\"indoor\", \"private_possible\"], \"travel_min\": 2, \"lore_ids\": [], \"aliases\": [\"tên người chơi hay gọi\"], \"owners\": [\"nhan_vat_1\"], \"adjacent\": [{\"to\": \"khu_chinh\", \"travel_min\": 1, \"barrier\": \"door_ajar\"}]}}, \"lore\": [{\"id\": \"lore_1\", \"title\": \"Tiêu đề\", \"activation\": \"keyword\", \"keys\": [\"từ khóa\"], \"when\": \"\", \"content\": \"Nội dung\"}], \"characters\": {\"nhan_vat_1\": {\"format\": \"char-v2\", \"id\": \"nhan_vat_1\", \"meta\": {\"name\": \"Họ Tên\", \"aliases\": [\"Tên\"], \"age\": 22, \"gender\": \"nữ\", \"fictional\": true}, \"core\": {\"one_liner\": \"<=140 chars\", \"personality\": [\"nét 1\", \"nét 2\"], \"values\": \"...\", \"boundaries\": []}, \"voice\": {\"dialect\": \"Nam Bộ | Bắc Bộ | Trung Bộ | Trung tính\", \"tone\": \"Nhịp câu ngắn gọn, tự nhiên\", \"pronoun_defaults\": {\"close_peer\": {\"self\": \"tui\", \"call\": \"ông/bà\"}, \"elder_formal\": {\"self\": \"em\", \"call\": \"anh/chị\"}}, \"modes\": {\"in_person\": {\"style\": \"Văn nói trực tiếp.\", \"tics\": [\"Câu cửa miệng\"], \"samples\": [\"\\\"Câu 1\\\"\", \"\\\"Câu 2\\\"\", \"\\\"Câu 3\\\"\"]}, \"texting\": {\"style\": \"Tin nhắn ngắn.\", \"samples\": [\"tin 1\", \"tin 2\", \"tin 3\"]}}}, \"appearance\": {\"summary\": \"...\", \"outfits\": {\"default\": \"Trang phục thường ngày\"}}, \"modules\": []}}, \"cast\": [{\"char_id\": \"nhan_vat_1\", \"role_in_world\": \"Vai trò\", \"start_location\": \"khu_chinh\", \"start_outfit\": \"default\", \"goal\": \"Một câu ngắn (<25 từ)\", \"schedule_hint\": {\"morning\": \"khu_chinh\", \"afternoon\": \"khu_chinh\", \"evening\": \"phong_rieng\", \"night\": \"phong_rieng\"}, \"secrets\": [{\"id\": \"sec_1\", \"text\": \"Bí mật\", \"known_by\": [\"nhan_vat_1\"], \"reveal_when\": \"khi bị hỏi thẳng\"}]}], \"relationships\": {\"auto_bootstrap\": true, \"edges\": {\"nhan_vat_1\": {\"user\": {\"tag\": \"bạn quen\", \"level\": 60, \"default\": {\"self\": \"tui\", \"call\": \"ông\", \"ref_3rd\": \"Nem\"}}}}}, \"initial_facts\": [{\"id\": \"fact_1\", \"time\": \"trước mở đầu\", \"text\": \"Sự kiện ngắn <25 từ\", \"entities\": [\"nhan_vat_1\"], \"known_by\": [\"all\"]}], \"opening\": {\"user_start_location\": \"khu_chinh\", \"tension\": 1, \"channel_type\": \"in_person\", \"narration\": \"Lời dẫn mở đầu.\"}}"
+    },
+    "creator.voice_samples": {
+      "group": "creator",
+      "kind": "frame",
+      "title": "Khung viết câu mẫu giọng nói",
+      "desc": "Nút gợi ý câu cửa miệng, câu thoại mẫu và tin nhắn mẫu.",
+      "placeholders": [],
+      "slots": { "rules": "creator.rules" },
+      "text": "{rules}\nChỉ trả về JSON: {\"tics\": [\"...\"], \"in_person_samples\": [\"...\", \"...\", \"...\"], \"texting_samples\": [\"...\", \"...\", \"...\"]}."
+    },
+    "creator.fix_issues": {
+      "group": "creator",
+      "kind": "frame",
+      "title": "Khung sửa lỗi theo Engine Verify",
+      "desc": "Nút nhờ AI sửa các lỗi/cảnh báo của bộ kiểm card.",
+      "placeholders": [],
+      "slots": { "rules": "creator.rules" },
+      "text": "{rules}\nChỉ sửa đúng những trường liên quan tới danh sách lỗi/cảnh báo được gửi. Trả về JSON: {\"summary\": \"Mô tả ngắn đã sửa gì\", \"data\": <toàn bộ object đã sửa>}."
+    },
+    "creator.convert_st": {
+      "group": "creator",
+      "kind": "frame",
+      "title": "Khung chuyển card SillyTavern",
+      "desc": "Nút rút gọn một card SillyTavern thành char-v2.",
+      "placeholders": [],
+      "slots": { "rules": "creator.rules", "task": "creator.convert_st_task" },
+      "text": "{rules}\n{task} Trả về JSON char-v2."
+    },
+    "creator.convert_st_task": {
+      "group": "creator",
+      "kind": "rules",
+      "title": "Cách rút gọn card SillyTavern",
+      "desc": "",
+      "placeholders": [],
+      "text": "Hãy rút gọn hồ sơ SillyTavern dài dòng thành một card char-v2 tiếng Việt gọn, sắc nét, bỏ character_sheet rườm rà, tách chi tiết bối cảnh quan trọng thành 1-3 module (<=300 ký tự/module), viết 3 câu mẫu đúng chất giọng."
+    },
+    "creator.schedule": {
+      "group": "creator",
+      "kind": "frame",
+      "title": "Khung gợi ý lịch sinh hoạt",
+      "desc": "Nút gợi ý vị trí bắt đầu và lịch 4 buổi cho từng nhân vật của thế giới.",
+      "placeholders": [],
+      "slots": { "task": "creator.schedule_task" },
+      "text": "{task} Trả về JSON: {\"cast\": {\"<char_id>\": {\"start_location\": \"...\", \"schedule_hint\": {\"morning\": \"...\", ...}}}}."
+    },
+    "creator.schedule_task": {
+      "group": "creator",
+      "kind": "rules",
+      "title": "Cách gợi ý lịch sinh hoạt",
+      "desc": "",
+      "placeholders": [],
+      "text": "Gợi ý vị trí bắt đầu và lịch sinh hoạt 4 buổi (morning, afternoon, evening, night) hợp lý cho từng nhân vật. Chỉ dùng đúng id địa điểm trong danh sách đã cho."
+    },
+    "creator.task_char": {
+      "group": "creator",
+      "title": "Yêu cầu tạo nhân vật (tin người dùng)",
+      "desc": "Tin gửi kèm khung «Tạo nhân vật». {brief} là mô tả bạn gõ; {hints} là các dòng gợi ý vùng miền, tuổi, mức nội dung (engine điền).",
+      "placeholders": ["brief", "hints"],
+      "text": "Hãy tạo một nhân vật char-v2 hoàn chỉnh bằng tiếng Việt từ mô tả sau:\n{brief}\n{hints}"
+    },
+    "creator.repair_char": {
+      "group": "creator",
+      "title": "Yêu cầu tự sửa nhân vật theo Engine Verify (tin người dùng)",
+      "desc": "Gửi một lần sau bản nháp nếu Engine Verify còn lỗi. {issues} là danh sách lỗi, {card} là bản nháp (JSON).",
+      "placeholders": ["issues", "card"],
+      "text": "Bản nháp char-v2 vừa tạo còn các lỗi/cảnh báo sau:\n{issues}\n\nHãy sửa bản JSON bên dưới để hết sạch lỗi và cảnh báo giọng nói, giữ nguyên ý tưởng nhân vật. Trả về nguyên object char-v2 JSON:\n{card}"
+    },
+    "creator.task_world": {
+      "group": "creator",
+      "title": "Yêu cầu dựng thế giới (tin người dùng)",
+      "desc": "Tin gửi kèm khung «Dựng thế giới». {content_level} là «Đời thường» hoặc mức 18+; {existing} là đoạn nhân vật có sẵn bên dưới (trống nếu không chọn).",
+      "placeholders": ["brief", "char_count", "content_level", "existing"],
+      "text": "Hãy dựng thế giới world-v2 tiếng Việt từ ý tưởng:\n{brief}\n- Tổng số nhân vật dự kiến: {char_count}\n- Mức nội dung: {content_level}\n{existing}"
+    },
+    "creator.task_world_existing": {
+      "group": "creator",
+      "title": "Dặn dùng nhân vật có sẵn khi dựng thế giới",
+      "desc": "Chỉ thêm khi bạn chọn nhân vật từ thư viện. {characters} là danh sách id, tên, giọng, một dòng mô tả.",
+      "placeholders": ["characters"],
+      "text": "Dùng ĐÚNG các nhân vật có sẵn dưới đây (giữ nguyên id, KHÔNG viết lại chi tiết trong characters cho các id này nếu muốn để trống hoặc chép ngắn, chỉ phân vai trong cast và đặt relationships):\n{characters}"
+    },
+    "creator.repair_world": {
+      "group": "creator",
+      "title": "Yêu cầu tự sửa thế giới theo Engine Verify (tin người dùng)",
+      "desc": "Gửi một lần sau bản nháp nếu Engine Verify còn lỗi. {issues} là danh sách lỗi, {world} là bản nháp (JSON).",
+      "placeholders": ["issues", "world"],
+      "text": "Thế giới world-v2 vừa tạo còn lỗi/cảnh báo sau:\n{issues}\n\nHãy sửa bản JSON bên dưới cho sạch lỗi và cảnh báo, giữ nguyên các id nhân vật có sẵn:\n{world}"
+    },
+    "creator.task_voice": {
+      "group": "creator",
+      "title": "Yêu cầu viết câu mẫu (tin người dùng)",
+      "desc": "Tin gửi kèm khung «Viết câu mẫu». {character} là meta, core, voice của nhân vật (JSON).",
+      "placeholders": ["dialect", "character"],
+      "text": "Viết 2-3 câu cửa miệng (tics), 3 câu thoại trực tiếp (thường ngày / vui-trêu / bực-ngại) và 3 mẫu tin nhắn cho nhân vật sau (giọng {dialect}, đúng xưng hô):\n{character}"
+    },
+
+    "common.json_only": {
+      "group": "common",
+      "kind": "frame",
+      "title": "Đuôi chung của mọi lần gọi JSON",
+      "desc": "Engine nối dòng này vào cuối system prompt của mọi vai trả JSON: Logic, tách ký ức, tóm tắt cảnh, đời sống ngoài màn hình, thích nghi nhân vật, sửa bản đồ, quan hệ ban đầu, và trợ lý soạn card khi chạy trên model Logic.",
+      "placeholders": [],
+      "text": "Chỉ trả về JSON minified hợp lệ trên 1 dòng (không markdown, không thụt dòng, không giải thích)."
     }
   }
 }

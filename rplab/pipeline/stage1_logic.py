@@ -12,135 +12,19 @@ from rplab.epistemic import continuity, scenes, segments as msg_segments
 from rplab.epistemic.embeddings import HybridRetriever, OpenRouterEmbedder
 from rplab.epistemic import projection as epistemic
 from . import request_budget as rb
+from rplab.storage import prompts
 from rplab.text import names
 from . import camera, director as scene_director
 from rplab.world import commitments, laws
 
-STAGE1_SYSTEM_PROMPT = (
-    "# VAI TRÒ\n"
-    "Bạn là hàm `analyze(payload) -> Stage1Result` trong engine mô phỏng thế giới RP Lab. "
-    "Bạn KHÔNG nhập vai, KHÔNG viết truyện, KHÔNG bình luận: chỉ đọc payload JSON (góc nhìn người chơi), "
-    "suy luận như khi viết code rồi trả về đúng 1 object JSON kiểu Stage1Result.\n\n"
-    "# INPUT\n"
-    "- message_segments: tin nhắn mới đã được engine chia đoạn [{id:'s1',text}, …]. Trỏ tới id đoạn, KHÔNG chép lại chữ.\n"
-    "- user_message, recent_user_history (các tin gần nhất người chơi thấy, cũ trước mới sau; tin cũ bị cắt ngắn), "
-    "clock, user_location, user_sub_zone.\n"
-    "- story_so_far (nếu có): tóm tắt những gì người chơi đã chứng kiến trước recent_user_history, cũ trước mới sau. "
-    "Dùng nó để nhớ lời hứa, mâu thuẫn, chuyện còn dở và điều người ta đã nói ra từ trước.\n"
-    "- camera_location: nơi cảnh đang được kể; khác user_location khi người chơi đã cắt cảnh sang nơi khác.\n"
-    "- user_reply_to (nếu có): tin của nhân vật mà người chơi đang trích dẫn để trả lời. player_feedback: cảm xúc người chơi thả lên các tin gần đây.\n"
-    "- active_frame: trạng thái tương tác đang diễn ra (state_id, participants, channel_type).\n"
-    "- present_npcs (cùng chỗ với người chơi), absent_npcs (ở nơi khác, kèm location_id), known_locations.\n"
-    "- known_locations {id:{name, aliases? (tên gọi khác), owners? (phòng/nhà của ai), floor? (0 = tầng trệt), inside? (nằm trong nơi nào), "
-    "min (số phút đi từ chỗ người chơi), next_door? (thông cửa hoặc sát vách chỗ người chơi)}}, gần trước xa sau.\n"
-    "- world_order (nếu có): luật thế giới (world_rules), luật đang hiệu lực lúc này (active_laws) và vi phạm đang mở (open_violations).\n"
-    "- candidate_states / candidate_durations / candidate_triggers: danh sách id DUY NHẤT được phép chọn cho các trường tương ứng.\n"
-    "- open_commitments: việc đang nợ mà người chơi biết [{id, owner (người phải làm), for (làm cho ai), task, status: 'open' (chưa ghi nhận trả lời) | 'accepted', "
-    "since, due?, owner_said? (lời owner nói ngay sau khi được nhờ, khi status còn 'open')}].\n\n"
-    "# OUTPUT\n"
-    "```ts\n"
-    "type CharId = string;   // id trong present_npcs/absent_npcs, hoặc 'user'\n"
-    "type LocId = string;    // id trong known_locations\n"
-    "type SegId = string;    // 's1', 's2', …\n"
-    "interface Stage1Result {\n"
-    "  continuity_action: 'continue' | 'exit_to_default' | 'switch_state' | 'split_events';\n"
-    "  delivery_state: string;            // ∈ candidate_states[].id — kênh của phần CUỐI tin nhắn\n"
-    "  target_ids: CharId[];              // người nhận trực tiếp; [] nếu chỉ là độc thoại/hành động không nhắm ai\n"
-    "  responder_trigger: string;         // ∈ candidate_triggers[].id\n"
-    "  participant_roles: { id: CharId; role: 'direct_addressee' | 'scene_co_actor' | 'action_target' | 'frame_partner'\n"
-    "    | 'collective_member' | 'intended_audience' | 'bystander_witness' | 'mentioned_only'; priority: number; reason: string }[];\n"
-    "  camera: LocId;                     // nơi cảnh của tin này diễn ra (R13)\n"
-    "  sub_zone: 'main_area' | 'corner' | 'doorway' | 'window_balcony' | string;\n"
-    "  time_continuity: 'simultaneous' | 'sequential' | 'ongoing_activity' | 'time_skip' | 'future_mention_only';\n"
-    "  action_duration_group: string;     // ∈ candidate_durations[].id\n"
-    "  duration_minutes: number;          // số nguyên trong [min_min, max_min] của nhóm đã chọn\n"
-    "  move_to: LocId | null;             // điểm đến của riêng người chơi\n"
-    "  moving_companions: CharId[];\n"
-    "  new_location: null;\n"
-    "  location_updates: { actor_id: CharId; phase: 'arrived' | 'in_transit' | 'at_door' | 'left_unspecified';\n"
-    "    to_location_id: LocId | null; new_location_name: string | null;\n"
-    "    new_location_scale: 'sub_area' | 'next_door' | 'same_building' | 'nearby' | 'city' | 'far' | null;\n"
-    "    new_location_parent_id: LocId | null; travel_min: number | null; evidence_segments: SegId[] }[];\n"
-    "  events: { segments: SegId[]; delivery_state: string; target_ids: CharId[] }[];\n"
-    "  claims: { subject: string; predicate: string; value: string; permanent: boolean; evidence_segments: SegId[] }[];\n"
-    "  plans: { text: string; place_id: LocId | null; with_actors: CharId[]; due_hours: number | null; evidence_segments: SegId[] }[];\n"
-    "  commitments: ({ op: 'new'; owner: CharId; for: CharId; task: string; due_hours: number | null; evidence_segments: SegId[] }\n"
-    "    | { op: 'update'; id: string; status: 'accepted' | 'refused' | 'done' | 'cancelled'; evidence_segments?: SegId[]; evidence_quote?: string })[];\n"
-    "  next_questions: { kind: 'who_reacts' | 'what_next' | 'condition_change' | 'hidden_motive';\n"
-    "    about: CharId | 'scene'; question: string; options: string[] }[];\n"
-    "}\n"
-    "```\n\n"
-    "# LUẬT\n"
-    "R1 events: chia tin nhắn theo thứ tự; mỗi event là các đoạn LIÊN TIẾP; tất cả events phủ đủ s1..sN, không trùng. "
-    "Không đưa nhân vật vắng mặt hay khán giả gián tiếp vào target_ids của một sự kiện kín.\n"
-    "R2 kênh (delivery_state): nhắn tin riêng 1-1 → 'remote_dm' (kể cả khi đang ngồi cùng phòng); nhắn nhóm chat → 'remote_group'; "
-    "gọi thoại/video/bật loa ngoài → 'voice_call'/'video_call'/'speakerphone_call'; truyền giấy → 'written_note'; "
-    "nháy mắt/ra hiệu → 'nonverbal_signal'; đưa màn hình cho xem → 'screen_share'; nghĩ thầm không nói ra → 'inner_thought'; "
-    "cất điện thoại/nói ra tiếng cho cả phòng → 'public_room' với continuity_action='exit_to_default'. "
-    "Lời trong ngoặc kép đi ngay sau hành động nhắn/gọi/viết (vd '*nhắn vào group…*' rồi \"…\") là NỘI DUNG tin nhắn/cuộc gọi đó: "
-    "cùng event, cùng delivery_state, không phải nói ra tiếng cho cả phòng; gọi 'mấy ní/mọi người' trong đó là gọi người đọc tin. "
-    "Tag @Tên trong nhóm → 'remote_group', target_ids là những người được tag.\n"
-    "Không có dấu hiệu đổi kênh rõ ràng → continuity_action='continue' và giữ active_frame.\n"
-    "R3 nhiều kênh trong cùng 1 tin (vd vừa nói công khai vừa lén nhắn riêng/thì thầm) → continuity_action='split_events', "
-    "mỗi phần là 1 event với delivery_state và target_ids riêng.\n"
-    "R4 vai trò: nhắn/nói riêng cho A để diễn cho B xem → A là direct_addressee (trong target_ids), B là intended_audience (NGOÀI target_ids). "
-    "Người chơi quan sát A và B đang tương tác với nhau → cả hai là scene_co_actor. "
-    "Nói với 'mọi người / cả nhóm / cả phòng / tất cả / các cậu' (kể cả khi gọi thêm 1 tên riêng, vd 'tạm biệt mọi người, chào Ngân nha!') "
-    "→ responder_trigger='collective_all_present', người được gọi tên là direct_addressee, mọi nhân vật có mặt còn lại là collective_member.\n"
-    "R5 di chuyển (location_updates): CHỈ ghi nhân vật THỰC SỰ bước đi/rời đi/bước vào trong phần dẫn truyện (ngoài ngoặc kép), "
-    "cắt cảnh sang nơi khác (R13) không phải là người chơi đi tới đó, "
-    "evidence_segments trỏ tới đoạn dẫn truyện đó. KHÔNG ghi suy nghĩ, mong muốn ('muốn về', 'khao khát rời đi') hay lời rủ rê trong ngoặc kép. "
-    "Nhiều nhóm ở nhiều nơi → tách từng actor theo đúng vị trí của họ; move_to chỉ là điểm đến của người chơi. "
-    "Người chơi hay gọi tắt: 'phòng Ánh' = nơi có owners là Ánh, 'lên trường', 'ra quán', 'xuống lầu' = nơi hợp nhất trong known_locations "
-    "(xem name, aliases, floor, min); đi tới đó → phase='arrived' kèm to_location_id; "
-    "phase='left_unspecified' chỉ khi rời đi mà KHÔNG biết đi đâu (to_location_id=null). "
-    "Điểm đến chưa có trong known_locations → to_location_id=null, new_location_name là tên riêng có dấu đầy đủ (không phải id), "
-    "new_location_scale: sub_area (khu bên trong nơi đang đứng) | next_door (sát vách) | same_building (cùng tòa/khuôn viên) | "
-    "nearby (đi bộ vài phút) | city (phải đi xe trong thành phố) | far (liên tỉnh); new_location_parent_id là id nơi chứa nó nếu biết; "
-    "travel_min nếu câu chuyện cho biết.\n"
-    "R6 thời gian: lời nói/hành động thực tế luôn trôi >= 1 phút (dialogue_turn 1-4p); 'lát sau/một lúc sau' → brief_pause (5-15p); "
-    "'sau 1 tiếng 30 phút/2 tiếng' → explicit_duration_skip với đúng tổng số phút; 'đến 7 giờ tối' (mốc giờ cụ thể) → explicit_clock_jump; "
-    "chuyển buổi/sang hôm sau → day_part_shift; mọi bước nhảy thời gian đều đặt time_continuity='time_skip'.\n"
-    "R7 claims: permanent=true cho dữ kiện bền vững (quê quán, bí mật, lời thề); permanent=false cho hoạt động, vị trí, trạng thái tạm thời.\n"
-    "R8 next_questions: tối đa 3 câu giúp quyết định tình huống kế tiếp, mỗi câu 1 loại: who_reacts (about=<char_id> có mặt, "
-    "hỏi xác suất người đó phản ứng ngay, không cần options), what_next (about='scene', 2-4 options là diễn biến khả dĩ ngay sau đó), "
-    "condition_change (about='scene', 2-4 options là hệ quả của điều kiện vừa đổi: ai đến/đi, giờ giấc, đồ vật, bí mật bị lộ), "
-    "hidden_motive (about=<char_id> có mặt, 2-4 options là động cơ ngầm khả dĩ). Options ngắn, khác nhau rõ, không bịa nhân vật vắng mặt. "
-    "Tin nhắn bình thường không có gì đáng hỏi → [].\n"
-    "R9 mọi id (state, duration, trigger, nhân vật, địa điểm) phải lấy đúng từ payload; không có id phù hợp thì dùng null/[] thay vì bịa.\n"
-    "R10 user_reply_to (nếu có): người chơi đang TRẢ LỜI TRỰC TIẾP tin được trích dẫn của nhân vật đó → nhân vật đó là direct_addressee, "
-    "nằm trong target_ids với priority 1, responder_trigger='direct_address_single' (trừ khi tin cũng gọi thêm người khác).\n"
-    "R11 player_feedback: cảm xúc người chơi thả lên các tin gần đây (1 rất không hài lòng → 5 rất hài lòng). "
-    "Mức 1-2 là tín hiệu SỬA HƯỚNG: xem lại lựa chọn của bạn ở lượt đó; đừng đẩy cảnh tiếp theo hướng tin bị chê, "
-    "đừng để nhân vật vừa bị chê làm người phản ứng chính nếu người chơi không gọi thẳng họ, và đặt 1 câu what_next/hidden_motive "
-    "gợi một hướng khác. Mức 4-5: hướng đó đúng ý, được phép giữ nhịp. Mức 3 hoặc không có: bỏ qua.\n"
-    "R12 commitments (việc đang nợ): người chơi nhờ/sai/giao một nhân vật một việc cụ thể làm được và kiểm được (đếm, mang, lấy, tìm, gọi, nhắn, "
-    "giữ giùm, nhắc, mua…), làm ngay hay lát nữa → op 'new': owner = người được nhờ, for = 'user', task ≤ 15 từ chỉ ghi việc (không ghi thái độ), "
-    "evidence_segments trỏ tới lời nhờ. Người chơi tự hứa làm một việc cho một nhân vật → owner = 'user', for = nhân vật đó. "
-    "Không tạo việc cho câu hỏi, lời rủ trò chuyện, hay lời hẹn gặp (hẹn gặp ghi ở plans); việc đã có trong open_commitments thì không tạo lại. "
-    "op 'update' cho id trong open_commitments: 'accepted'/'refused' theo owner_said (hoặc tin của owner trong recent_user_history): "
-    "nhận lời, kể cả vừa càm ràm vừa nhận hay nhận kèm điều kiện → 'accepted'; 'refused' chỉ khi owner dứt khoát không làm; "
-    "'done' khi người chơi xác nhận việc đã xong, hoặc tin của owner trong recent_user_history TẢ owner đang làm xong việc ngay trong cảnh "
-    "(lời khoe đã xong mà cảnh không hề có thì KHÔNG tính); 'cancelled' khi người chơi rút lại lời nhờ. "
-    "commitments chỉ có hai op 'new' và 'update'; cho owner bắt tay làm việc là bước 'work_on' trong direction, không ghi ở đây. "
-    "Bằng chứng trong tin người chơi → evidence_segments; trong owner_said hoặc tin cũ → evidence_quote chép nguyên văn 3-12 chữ liền nhau. "
-    "Không có gì → [].\n"
-    "R13 camera: cảnh mà tin này kể diễn ra ở đâu? Nhìn chủ ngữ và chỗ chốn trong lời dẫn, đừng mặc định là chỗ người chơi.\n"
-    "- Người chơi tự nói, tự làm, tự nghĩ, hoặc kể về người đang ở cạnh mình → chỗ người chơi (user_location, hoặc điểm đến nếu người chơi vừa đi).\n"
-    "- Lời kể chuyển sang nơi khác ('ở căn tin, Bình đang…', 'trong lúc đó dưới sân…', 'cắt cảnh sang…', 'xem X đang làm gì') "
-    "hoặc tả người vắng mặt đang làm/nói gì → id nơi đó (người vắng mặt đứng ở đâu: xem location_id trong absent_npcs).\n"
-    "- Chỉ nhắc, nhớ, đoán, hỏi về người vắng mặt, hay đụng tới đồ của họ → vẫn là chỗ người chơi.\n"
-    "- Không có dấu hiệu nào → giữ camera_location.\n\n"
-    "# CÁCH SUY NGHĨ\n"
-    "Suy nghĩ ngắn gọn như đang trace code, mỗi bước 1-2 dòng, rồi xuất JSON:\n"
-    "1. Duyệt s1..sN: đoạn nào là dẫn truyện, đoạn nào là lời nói; mỗi đoạn đi qua kênh nào, tới ai.\n"
-    "2. Có >= 2 kênh khác nhau? → R3. Ngược lại so với active_frame để chọn continue / switch_state / exit_to_default.\n"
-    "3. Ai thực sự di chuyển trong dẫn truyện? Tới id nào? (R5) Cảnh đang kể ở đâu? (R13)\n"
-    "4. Thời gian trôi bao lâu? Chọn nhóm trong candidate_durations và số phút. (R6)\n"
-    "5. Ai được nhắm tới, ai sẽ phản ứng? Chọn target_ids, participant_roles, responder_trigger. (R4, R10, R11)\n"
-    "6. Claims, plans, commitments (R12: lời nhờ mới? việc trong open_commitments vừa được nhận lời/từ chối/làm xong/rút lại?), "
-    "next_questions nếu có. Kiểm tra lại R9 trước khi xuất."
-)
+def system_prompt(*, direct: bool = False, script: bool = True) -> str:
+    """The Logic system prompt, from the registry (``logic.*``): the locked frame with its rules and thinking
+    steps; with ``direct`` the director section too (``script`` = a list of steps, else world events only)."""
+    return prompts.compose(
+        "logic.frame",
+        role_extra=prompts.get_text("logic.director_role") if direct else "",
+        director=scene_director.prompt_section(script=script) if direct else "",
+    )
 
 
 def advance_clock(clock: dict | None, minutes: int) -> dict:
@@ -663,13 +547,12 @@ def run_stage1(
             reply_to=reply_to,
             world_first=world_first,
         )
-        system = STAGE1_SYSTEM_PROMPT
         if direct:
             idle_hint = not names.QUOTED_RE.search(user_text)
             payload.update(scene_director.payload_extras(
                 pack, st, script=script, scene_loc=camera.current(st), hooks=hooks, scene_idle=idle_hint,
             ))
-            system = scene_director.system_prompt(STAGE1_SYSTEM_PROMPT, script=script)
+        system = system_prompt(direct=direct, script=script)
         try:
             with rb.role("logic"):
                 raw_obj, cost = extract_fn(system, json.dumps(payload, ensure_ascii=False))

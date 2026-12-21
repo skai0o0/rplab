@@ -67,8 +67,8 @@ class LogicAndWriterSignalsTest(unittest.TestCase):
         )
         self.assertEqual([(f["speaker"], f["level"]) for f in p["player_feedback"]], [(ANH, 1), (NGAN, 5)])
         self.assertEqual(p["user_reply_to"]["speaker"], NGAN)
-        self.assertIn("R10", stage1_logic.STAGE1_SYSTEM_PROMPT)
-        self.assertIn("R11", stage1_logic.STAGE1_SYSTEM_PROMPT)
+        self.assertIn("R10", stage1_logic.system_prompt())
+        self.assertIn("R11", stage1_logic.system_prompt())
 
     def test_writer_signals(self):
         block = compiler._player_signals(self.pack, self.history, NGAN, "Nem")

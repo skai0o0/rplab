@@ -43,9 +43,16 @@ _STYLE_LEN_PHRASE_RE = re.compile(
     r"|1[–-]2 đoạn ngắn\s*\(~?80[–-]160 từ[^)]*\)"
 )
 _STYLE_LEN_NUM_RE = re.compile(r"~?80[–-]160 từ")
-_CONCISE_COT_GUARD = (
-    "Suy luận trước khi viết thật gọn (vài gạch đầu dòng ngắn); không nháp đi nháp lại nhiều phiên bản trong luồng suy nghĩ."
-)
+# Face-to-face interaction states with a line of their own for the Writer (registry ``writer.mode_*``).
+_MODE_KEYS = {
+    "private_whisper": "writer.mode_private_whisper",
+    "subgroup_aside": "writer.mode_subgroup_aside",
+    "written_note": "writer.mode_written_note",
+    "nonverbal_signal": "writer.mode_nonverbal_signal",
+    "screen_share": "writer.mode_screen_share",
+    "door_barrier": "writer.mode_door_barrier",
+    "intimate_secluded": "writer.mode_intimate_secluded",
+}
 
 
 def _reconcile_style_length(text: str, writer_style: str) -> str:
@@ -492,9 +499,7 @@ def _player_signals(pack, history, speaker, user, *, world_first=False):
             text = " ".join(str(m.get("content") or "").split())
             lines.append(f"- {name_of(pack, m['speaker'])}: \"{text[:120]}{'…' if len(text) > 120 else ''}\" → {_REACTION_TEXT[m['reaction']]}")
         parts.append(
-            f"[PHẢN HỒI CỦA {user.upper()}]\n" + "\n".join(lines) + "\n"
-            "Tin bị chê: đổi hướng, đổi giọng hoặc đổi hành động, không lặp lại cái đã bị chê. "
-            "Tin được khen: giữ chất đó nhưng không lặp nguyên văn."
+            f"[PHẢN HỒI CỦA {user.upper()}]\n" + "\n".join(lines) + "\n" + prompts.get_text("writer.feedback_rule")
         )
     return "\n\n".join(parts)
 
@@ -522,8 +527,7 @@ def _present_outfits(pack, state, speaker, v3_pack, user):
     if not lines:
         return body_block
     return (body_block + "\n\n" if body_block else "") + (
-        "[TRANG PHỤC ĐANG MẶC — sự thật của thế giới]\n" + "\n".join(lines) + "\n"
-        f"Lời {user} về quần áo của ai đó có thể sai; tả và phản ứng theo trang phục thật ở trên, trừ khi cảnh đã thay hoặc cởi đồ rõ ràng."
+        "[TRANG PHỤC ĐANG MẶC — sự thật của thế giới]\n" + "\n".join(lines) + "\n" + prompts.render("writer.outfit_rule", user=user)
     )
 
 
@@ -600,12 +604,12 @@ def _repetition_guard(history, speaker, speaker_name, look=4, names=(), prev_nam
             lines.append("- Cử chỉ, từ lặp lại: " + ", ".join(tics))
     if resting:
         lines.append("- Câu cửa miệng vừa dùng, lượt này cho nghỉ: " + ", ".join("\"" + x.strip(" .…?!,") + "\"" for x in resting)
-                     + ". Không viết các cụm này dù hồ sơ có nhắc tới; nói thẳng ý, giữ chất giọng bằng từ khác.")
+                     + ". " + prompts.get_text("writer.resting_rule"))
     if said:
         lines.append(f"- Câu {speaker_name} đã nói: " + " / ".join(f"\"{x}\"" for x in said))
     if prev_said:
         lines.append(f"- {prev_name} vừa nói: " + " / ".join(f"\"{x}\"" for x in prev_said) + f" (ý của {prev_name}, {speaker_name} không nói lại)")
-    lines.append("Lượt này mở đầu khác, chọn cử chỉ và cách nói khác; giữ giọng nhân vật nhưng đừng dùng lại những thứ trên.")
+    lines.append(prompts.get_text("writer.avoid_repeat_rule"))
     return "\n".join(lines)
 
 
@@ -1037,41 +1041,22 @@ def compile_context_4zones(pack, state, history, dec, v3_pack=None, lore4=None):
     if mode_key == "texting" or (ch_type in ("dm_text", "group_text") and comm_medium != "spoken"):
         dir_lines.append(prompts.render("writer.channel_texting", ch_type=ch_label))
         if isinstance(v3_pack, dict):
-            dir_lines.append(
-                "Viết phần tin nhắn điện thoại như chat thật (1–4 dòng ngắn tự nhiên, không bọc tin nhắn trong dấu ngoặc kép \"...\" và không tự viết nhãn kỹ thuật). "
-                "Nếu vừa nhắn tin riêng vừa hành động/nói ra tiếng công khai với người trong phòng trong cùng một lượt, hãy tách bằng một dòng trống: "
-                "dùng định dạng trích dẫn `> nội dung tin nhắn` cho từng dòng tin gửi qua điện thoại, còn lời nói miệng với người trong phòng viết bình thường bằng `*...*` và \"...\"."
-            )
+            dir_lines.append(prompts.get_text("writer.texting_format"))
     elif eff_state_id in ("voice_call", "video_call", "speakerphone_call") or (ch_type in ("dm_text", "group_text") and comm_medium == "spoken"):
         dir_lines.append(prompts.render("writer.channel_voice_call", ch_type=ch_label))
         if isinstance(v3_pack, dict):
-            dir_lines.append("Mở đầu phần cuộc gọi bằng một dòng riêng `[Cuộc gọi: đang gọi]`, `[Cuộc gọi: đã nghe]` hoặc `[Cuộc gọi: gọi nhỡ]` cho đúng tình huống; nếu cuộc gọi kết thúc giữa chừng thì thêm dòng `[Hết cuộc gọi]`.")
+            dir_lines.append(prompts.get_text("writer.call_markers"))
         if eff_state_id == "video_call":
-            dir_lines.append("Đang gọi VIDEO bật camera: người bên kia thấy hình ảnh/ánh sáng xung quanh bạn; có thể tả ngắn biểu cảm hoặc khung hình trước camera.")
+            dir_lines.append(prompts.get_text("writer.video_call"))
         elif eff_state_id == "speakerphone_call":
-            dir_lines.append("Cuộc gọi đang BẬT LOA NGOÀI: mọi người có mặt cùng phòng đều nghe rõ cả hai đầu dây.")
+            dir_lines.append(prompts.get_text("writer.speakerphone"))
     else:
         dir_lines.append(prompts.get_text("writer.channel_in_person"))
         in_person_shape = True
         if isinstance(v3_pack, dict) and _phones_out(history):
-            dir_lines.append(
-                "Nếu nhân vật đồng thời rút điện thoại nhắn riêng cho ai đó ngay trong lúc đang ở chung phòng, hãy tách phần tin nhắn sau một dòng trống (nêu rõ ngắn gọn đang nhắn cho ai rồi đặt từng dòng tin nhắn dưới dạng `> nội dung tin nhắn`, không ghi nhãn kỹ thuật)."
-            )
-        if isinstance(v3_pack, dict):
-            if eff_state_id == "private_whisper":
-                dir_lines.append("CHẾ ĐỘ THÌ THẦM 1-1: Nói rất nhỏ sát tai/góc riêng chỉ để người đối diện nghe; người khác cùng phòng không nghe được nội dung. Bọc lời thì thầm trong dấu ngã, ví dụ ~\"...\"~.")
-            elif eff_state_id == "subgroup_aside":
-                dir_lines.append("CHẾ ĐỘ NHÓM NHỎ TÁCH GÓC: Chỉ trao đổi riêng trong nhóm nhỏ ở góc tách biệt, giữ kín với người ngoài góc.")
-            elif eff_state_id == "written_note":
-                dir_lines.append("CHẾ ĐỘ MẨU GIẤY / GHI CHÚ KÍN: Nhân vật vừa nhận/đọc chữ viết kín đáo — đáp lại bằng mẩu giấy, cái gật/liếc nhẹ hoặc giữ vẻ mặt tự nhiên với xung quanh.")
-            elif eff_state_id == "nonverbal_signal":
-                dir_lines.append("CHẾ ĐỘ RA HIỆU KHÔNG LỜI: Phản ứng chủ yếu bằng ánh mắt, biểu cảm kín hoặc cử chỉ nhẹ đáp lại tín hiệu vừa nhận; không nói toẹt ra giữa phòng.")
-            elif eff_state_id == "screen_share":
-                dir_lines.append("CHẾ ĐỘ XEM CHUNG MÀN HÌNH: Nhân vật vừa nhìn trực tiếp nội dung trên màn hình được đưa xem — phản hồi bám sát nội dung trên màn hình đó.")
-            elif eff_state_id == "door_barrier":
-                dir_lines.append("CHẾ ĐỘ QUA CÁNH CỬA: Giao tiếp bị ngăn bởi cánh cửa (đứng ngoài hoặc vọng qua cửa); chỉ mô tả âm thanh/tầm nhìn hợp lý qua khe cửa.")
-            elif eff_state_id == "intimate_secluded":
-                dir_lines.append("CHẾ ĐỘ RIÊNG TƯ KÍN ĐÁO: Không gian đã khép kín/khuất tầm nhìn — phản ứng tự nhiên theo mức độ thân mật hiện tại.")
+            dir_lines.append(prompts.get_text("writer.phone_aside"))
+        if isinstance(v3_pack, dict) and eff_state_id in _MODE_KEYS:
+            dir_lines.append(prompts.get_text(_MODE_KEYS[eff_state_id]))
 
     if sp in chars:
         if isinstance(v3_pack, dict):
@@ -1081,9 +1066,9 @@ def compile_context_4zones(pack, state, history, dec, v3_pack=None, lore4=None):
         other_suffix = f" ({', '.join(other_main)})" if other_main else ""
         dir_lines.append(prompts.render("writer.stay_in_character", speaker_name=sp_name, other_main_suffix=other_suffix))
         if dec.get("_group_answer"):
-            dir_lines.append("Câu hỏi chung cho cả nhóm: nếu không biết thì nói chưa rõ, không bịa tin đồn.")
+            dir_lines.append(prompts.get_text("writer.group_question"))
         if dec.get("entering"):
-            dir_lines.append(f"{sp_name} vừa mới bước vào cảnh ở lượt này: mở đầu tự nhiên bằng sự xuất hiện đó.")
+            dir_lines.append(prompts.render("writer.entering", speaker_name=sp_name))
         # Case #19: someone walks in on two people who use a pair of their own when alone
         co_npcs_now = rpformat.co_located_npcs(pack, state, anchor_loc) if isinstance(v3_pack, dict) else rpformat.co_located_npcs(pack, state)
         if ch_type == "in_person" and len(co_npcs_now) >= 2:
@@ -1096,32 +1081,28 @@ def compile_context_4zones(pack, state, history, dec, v3_pack=None, lore4=None):
             )
             sp_u_edge = (((state.get("relationships") or {}).get("edges") or {}).get(sp) or {}).get("user") or {}
             if just_entered_other and rpformat.pair_when_alone(sp_u_edge):
-                dir_lines.append("(Lưu ý diễn xuất: Có người khác vừa bước vào nên không còn ở riêng nữa — hãy quay lại cách xưng hô thường ngày một cách tự nhiên, khéo giữ ý.)")
+                dir_lines.append(prompts.get_text("writer.privacy_broken"))
         # Case #21: Khi User co tinh be xung ho da khoa
         if dec.get("pronoun_break"):
-            dir_lines.append(f"(Lưu ý diễn xuất: Bình thường {user} dùng cách xưng hô đã khóa, nhưng ở tin vừa rồi {user} bất ngờ đổi sang kiểu '{dec['pronoun_break']}' — {sp_name} hãy phản ứng tự nhiên trước sự đổi tông giọng này.)")
+            dir_lines.append(prompts.render("writer.pronoun_break", user=user, pronoun=dec["pronoun_break"], speaker_name=sp_name))
     elif is_scene_all and scene_cids:
         absent_names = [name_of(pack, c["char_id"]) for c in (pack.get("cast") or []) if c["char_id"] not in scene_cids]
         absent_suffix = f" ({', '.join(absent_names)})" if absent_names else ""
         dir_lines.append(prompts.render("writer.stay_in_scene", scene_names=scene_names, absent_suffix=absent_suffix))
         seen_now = [name_of(pack, c) for c in (dec.get("seen_physical") or []) if c in scene_cids]
         if seen_now and ch_type == "in_person":
-            dir_lines.append(f"{', '.join(seen_now)} vừa mới xuất hiện/bước vào cảnh ở lượt này: hãy tả sự xuất hiện đó một cách tự nhiên.")
+            dir_lines.append(prompts.render("writer.scene_entering", names=", ".join(seen_now)))
         if dec.get("pronoun_break") and dec.get("addressee") in scene_cids:
             t_nm = name_of(pack, dec["addressee"])
-            dir_lines.append(f"(Lưu ý diễn xuất: {user} vừa bất ngờ đổi xưng hô sang '{dec['pronoun_break']}' với {t_nm} — hãy để {t_nm} phản ứng tự nhiên.)")
+            dir_lines.append(prompts.render("writer.scene_pronoun_break", user=user, pronoun=dec["pronoun_break"], target=t_nm))
     else:
         absent_names = [name_of(pack, c["char_id"]) for c in (pack.get("cast") or []) if c["char_id"] not in rpformat.co_located_npcs(pack, state)]
-        dir_lines.append(
-            "Chỉ tả cảnh/nhân vật phụ hoặc đưa nhân vật chính vắng mặt vào cảnh nếu hợp lý ("
-            + (", ".join(absent_names) or "không còn ai")
-            + "); nhân vật vừa vào chỉ nói tối đa 1–2 câu ngắn để chào."
-        )
+        dir_lines.append(prompts.render("writer.narrator_scene", absent=", ".join(absent_names) or "không còn ai"))
 
     # Case #9: Nguoi dung o ngoai cua (at_door) chua nhin thay trong phong
     for cid in ch_participants:
         if cid != "user" and ((state.get("entities") or {}).get(cid) or {}).get("at_door") == anchor_loc:
-            dir_lines.append(f"{name_of(pack, cid)} hiện đang đứng Ở NGOÀI CỬA (chỉ nghe thấy tiếng vọng qua cửa, chưa nhìn thấy cảnh bên trong phòng cho tới khi cửa được mở).")
+            dir_lines.append(prompts.render("writer.at_door", name=name_of(pack, cid)))
 
     if sp in chars:
         blind_turns = [
@@ -1192,7 +1173,7 @@ def compile_context_4zones(pack, state, history, dec, v3_pack=None, lore4=None):
         if style_key:
             rule_parts.append(prompts.get_text(style_key))
             if writer_style == "concise":
-                rule_parts.append(_CONCISE_COT_GUARD)
+                rule_parts.append(prompts.get_text("writer.concise_cot_guard"))
         hearers = {"user"} & set(v3_pack.get("local_recipients") or []) | (set(v3_pack.get("local_others") or []) - {sp})
         if len(hearers) > 1:
             rule_parts.append(prompts.get_text("writer.split_two_people"))

@@ -22,20 +22,11 @@ from rplab.epistemic import lorebook as lore4
 from rplab.pipeline import orchestrator, pronoun_fix, writer as turn_writer
 from rplab.providers import decisions, endpoints, llm, spend
 from rplab.schemas import verify
-from rplab.storage import db
+from rplab.storage import db, prompts
 
 logger = logging.getLogger(__name__)
 
 
-CREATOR_RULES = """Bạn là trợ lý soạn nội dung cho RP Lab V4 (nhập vai tiếng Việt).
-Nguyên tắc bắt buộc (Writer bắt chước THEO NGHĨA ĐEN mọi chữ bạn viết):
-1. Giọng nói nằm trong chữ, không nằm trong nhãn: nếu dialect là Nam Bộ, câu mẫu phải dùng từ Nam Bộ thật (tui, ông/bà, hông, nè, nha, á, dữ thần...); tuyệt đối KHÔNG dùng tớ/cậu/nhé/đấy trong mẫu Nam Bộ (và ngược lại với Bắc Bộ).
-2. Không mô tả âm thanh chữ viết không thể hiện được (cấm dùng các từ: "phát âm", "tròn chữ", "ngữ điệu", "giọng mũi").
-3. tics là câu cửa miệng trọn vẹn, tối đa 3 câu, KHÔNG có "..." hay "…" ở đầu hoặc cuối.
-4. Cả 3 câu samples in_person cộng lại chỉ được có tối đa 1 dấu "..." / "…" (không mở đầu câu bằng "…"). 3 câu phải là 3 tình huống khác nhau: thường ngày, khi vui/trêu, khi bực/ngại.
-5. Ít mà chắc: địa điểm 5–15 nơi có đúng 1 gốc (parent: null) và các nơi con trỏ parent về gốc; mỗi phòng KHÔNG gắn cả "public" lẫn "private_possible"; module 0–3 (≤ 300 ký tự/module); lore 2–6 mục; initial_facts < 25 từ; goal là 1 câu ngắn (< 25 từ).
-6. Độ dài & bắt buộc: meta.fictional = true, meta.age là số nguyên, core.one_liner ≤ 140 ký tự, rules.writing_style ≤ 500 ký tự. Viết mô tả ở ngôi thứ ba như sự thật, không viết kiểu ra lệnh ("Hãy đóng vai...").
-7. Không tự điền meta.avatar. Chỉ trả về JSON hợp lệ đúng cấu trúc yêu cầu."""
 
 
 def _stream_for_provider(provider: str | None) -> Callable[..., Iterator[dict]]:
@@ -101,92 +92,6 @@ def _call_json_llm(
             raise
     parsed = decisions._parse_or_repair_json(raw_text or "{}")
     return (parsed if isinstance(parsed, dict) else {}), cost
-
-
-def _char_schema_hint() -> str:
-    return json.dumps({
-        "format": "char-v2",
-        "id": "ten_nhan_vat",
-        "meta": {"name": "Họ Tên", "aliases": ["Tên", "biệt danh"], "age": 22, "gender": "nữ", "fictional": True},
-        "core": {"one_liner": "<=140 chars", "personality": ["nét 1", "nét 2"], "values": "...", "boundaries": ["..."]},
-        "voice": {
-            "dialect": "Nam Bộ | Bắc Bộ | Trung Bộ | Trung tính",
-            "tone": "Mô tả nhịp câu, không dùng từ phát âm/ngữ điệu",
-            "pronoun_defaults": {
-                "close_peer": {"self": "tui", "call": "ông/bà"},
-                "elder_formal": {"self": "em", "call": "anh/chị"},
-            },
-            "modes": {
-                "in_person": {"style": "...", "tics": ["Câu 1", "Câu 2"], "samples": ["\"Câu 1\"", "\"Câu 2\"", "\"Câu 3\""]},
-                "texting": {"style": "...", "samples": ["tin 1", "tin 2", "tin 3"]},
-            },
-        },
-        "appearance": {"summary": "...", "outfits": {"default": "..."}},
-        "modules": [{"id": "mod_1", "type": "habit", "activation": "keyword", "when": "...", "keywords": ["..."], "content": "<=300 chars"}],
-        "greetings": ["Lời mở đầu 1-1 có *hành động* và \"thoại\"."],
-        "scenario": "Bối cảnh mở đầu 1-1 ngắn gọn.",
-    }, ensure_ascii=False)
-
-
-def _world_schema_hint() -> str:
-    return json.dumps({
-        "format": "world-v2",
-        "id": "ten_the_gioi",
-        "meta": {"name": "Tên thế giới", "genre": "Đời thường"},
-        "rules": {"writing_style": "<=500 chars", "world_rules": ["Quy tắc ngắn"]},
-        "user": {"id": "user", "name": "Nem", "aliases": ["Nem"], "gender": "nam", "persona": ""},
-        "clock": {"mode": "calendar", "start": {"year": 2027, "month": 9, "day": 15, "hour": 9, "minute": 0}},
-        "locations": {
-            "khu_chinh": {"name": "Khu chính (gốc)", "parent": None, "desc": "Mô tả", "tags": ["outdoor", "public"], "travel_min": 0, "lore_ids": []},
-            "phong_rieng": {"name": "Phòng riêng", "parent": "khu_chinh", "desc": "Mô tả", "tags": ["indoor", "private_possible"], "travel_min": 2, "lore_ids": [],
-                            "aliases": ["tên người chơi hay gọi"], "owners": ["nhan_vat_1"],
-                            "adjacent": [{"to": "khu_chinh", "travel_min": 1, "barrier": "door_ajar"}]},
-        },
-        "lore": [
-            {"id": "lore_1", "title": "Tiêu đề", "activation": "keyword", "keys": ["từ khóa"], "when": "", "content": "Nội dung"}
-        ],
-        "characters": {
-            "nhan_vat_1": {
-                "format": "char-v2",
-                "id": "nhan_vat_1",
-                "meta": {"name": "Họ Tên", "aliases": ["Tên"], "age": 22, "gender": "nữ", "fictional": True},
-                "core": {"one_liner": "<=140 chars", "personality": ["nét 1", "nét 2"], "values": "...", "boundaries": []},
-                "voice": {
-                    "dialect": "Nam Bộ | Bắc Bộ | Trung Bộ | Trung tính",
-                    "tone": "Nhịp câu ngắn gọn, tự nhiên",
-                    "pronoun_defaults": {
-                        "close_peer": {"self": "tui", "call": "ông/bà"},
-                        "elder_formal": {"self": "em", "call": "anh/chị"},
-                    },
-                    "modes": {
-                        "in_person": {"style": "Văn nói trực tiếp.", "tics": ["Câu cửa miệng"], "samples": ["\"Câu 1\"", "\"Câu 2\"", "\"Câu 3\""]},
-                        "texting": {"style": "Tin nhắn ngắn.", "samples": ["tin 1", "tin 2", "tin 3"]},
-                    },
-                },
-                "appearance": {"summary": "...", "outfits": {"default": "Trang phục thường ngày"}},
-                "modules": [],
-            }
-        },
-        "cast": [
-            {
-                "char_id": "nhan_vat_1",
-                "role_in_world": "Vai trò",
-                "start_location": "khu_chinh",
-                "start_outfit": "default",
-                "goal": "Một câu ngắn (<25 từ)",
-                "schedule_hint": {"morning": "khu_chinh", "afternoon": "khu_chinh", "evening": "phong_rieng", "night": "phong_rieng"},
-                "secrets": [{"id": "sec_1", "text": "Bí mật", "known_by": ["nhan_vat_1"], "reveal_when": "khi bị hỏi thẳng"}],
-            }
-        ],
-        "relationships": {
-            "auto_bootstrap": True,
-            "edges": {
-                "nhan_vat_1": {"user": {"tag": "bạn quen", "level": 60, "default": {"self": "tui", "call": "ông", "ref_3rd": "Nem"}}}
-            },
-        },
-        "initial_facts": [{"id": "fact_1", "time": "trước mở đầu", "text": "Sự kiện ngắn <25 từ", "entities": ["nhan_vat_1"], "known_by": ["all"]}],
-        "opening": {"user_start_location": "khu_chinh", "tension": 1, "channel_type": "in_person", "narration": "Lời dẫn mở đầu."},
-    }, ensure_ascii=False)
 
 
 def _safe_int(val: Any, default: int) -> int:
@@ -760,6 +665,10 @@ def _needs_repair(report: dict) -> bool:
     )
 
 
+def _content_level(nsfw: bool) -> str:
+    return "18+ / lãng mạn người lớn (tuổi >= 20)" if nsfw else "Đời thường"
+
+
 def draft_char(
     brief: str,
     options: dict,
@@ -774,13 +683,13 @@ def draft_char(
     with spend.purpose("creator"):
         if emit:
             emit({"type": "phase", "label": "AI đang phác thảo hồ sơ nhân vật…"})
-        sys_p = CREATOR_RULES + "\n\nSchema char-v2 chuẩn:\n" + _char_schema_hint()
-        user_p = (
-            f"Hãy tạo một nhân vật char-v2 hoàn chỉnh bằng tiếng Việt từ mô tả sau:\n{brief.strip()}\n"
-            + (f"- Vùng miền ưu tiên: {dialect}\n" if dialect else "")
+        sys_p = prompts.compose("creator.draft_char")
+        hints = (
+            (f"- Vùng miền ưu tiên: {dialect}\n" if dialect else "")
             + (f"- Tuổi gợi ý: {age_hint}\n" if age_hint else "")
-            + (f"- Mức nội dung: {'18+ / lãng mạn người lớn (tuổi >= 20)' if nsfw else 'Đời thường'}\n")
+            + f"- Mức nội dung: {_content_level(nsfw)}\n"
         )
+        user_p = prompts.render("creator.task_char", brief=brief.strip(), hints=hints)
         raw, cost = _call_json_llm(options, sys_p, user_p, prefer=prefer_model, max_tokens=3600)
         card = _coerce_char_draft(raw)
         report = verify.verify_char(card)
@@ -790,12 +699,10 @@ def draft_char(
         if _needs_repair(report):
             if emit:
                 emit({"type": "phase", "label": "Đang nhờ AI tự sửa theo Engine Verify…"})
-            fix_p = (
-                "Bản nháp char-v2 vừa tạo còn các lỗi/cảnh báo sau:\n"
-                + json.dumps(report["issues"], ensure_ascii=False, indent=2)
-                + "\n\nHãy sửa bản JSON bên dưới để hết sạch lỗi và cảnh báo giọng nói, giữ nguyên ý tưởng nhân vật. "
-                "Trả về nguyên object char-v2 JSON:\n"
-                + json.dumps(card, ensure_ascii=False)
+            fix_p = prompts.render(
+                "creator.repair_char",
+                issues=json.dumps(report["issues"], ensure_ascii=False, indent=2),
+                card=json.dumps(card, ensure_ascii=False),
             )
             try:
                 raw2, c2 = _call_json_llm(options, sys_p, fix_p, prefer=prefer_model, max_tokens=3600)
@@ -838,17 +745,11 @@ def draft_world(
                 f"- id='{cid}': {c.get('meta', {}).get('name', cid)} ({c.get('voice', {}).get('dialect', '')}) — {c.get('core', {}).get('one_liner', '')}"
                 for cid, c in preserved.items()
             ]
-            existing_desc = (
-                "\nDùng ĐÚNG các nhân vật có sẵn dưới đây (giữ nguyên id, KHÔNG viết lại chi tiết trong characters cho các id này nếu muốn để trống hoặc chép ngắn, chỉ phân vai trong cast và đặt relationships):\n"
-                + "\n".join(lines)
-                + "\n"
-            )
-        sys_p = CREATOR_RULES + "\n\nSchema world-v2 chuẩn:\n" + _world_schema_hint()
-        user_p = (
-            f"Hãy dựng thế giới world-v2 tiếng Việt từ ý tưởng:\n{brief.strip()}\n"
-            f"- Tổng số nhân vật dự kiến: {max(1, int(char_count))}\n"
-            f"- Mức nội dung: {'18+ / lãng mạn người lớn (tuổi >= 20)' if nsfw else 'Đời thường'}\n"
-            + existing_desc
+            existing_desc = "\n" + prompts.render("creator.task_world_existing", characters="\n".join(lines)) + "\n"
+        sys_p = prompts.compose("creator.draft_world")
+        user_p = prompts.render(
+            "creator.task_world",
+            brief=brief.strip(), char_count=max(1, int(char_count)), content_level=_content_level(nsfw), existing=existing_desc,
         )
         raw, cost = _call_json_llm(options, sys_p, user_p, prefer=prefer_model, max_tokens=5500)
         world = _coerce_world_draft(raw, preserved)
@@ -859,11 +760,10 @@ def draft_world(
         if _needs_repair(report):
             if emit:
                 emit({"type": "phase", "label": "Đang nhờ AI tự sửa theo Engine Verify…"})
-            fix_p = (
-                "Thế giới world-v2 vừa tạo còn lỗi/cảnh báo sau:\n"
-                + json.dumps(report["issues"], ensure_ascii=False, indent=2)
-                + "\n\nHãy sửa bản JSON bên dưới cho sạch lỗi và cảnh báo, giữ nguyên các id nhân vật có sẵn:\n"
-                + json.dumps(world, ensure_ascii=False)
+            fix_p = prompts.render(
+                "creator.repair_world",
+                issues=json.dumps(report["issues"], ensure_ascii=False, indent=2),
+                world=json.dumps(world, ensure_ascii=False),
             )
             try:
                 raw2, c2 = _call_json_llm(options, sys_p, fix_p, prefer=prefer_model, max_tokens=5500)
@@ -899,14 +799,11 @@ def assist_field(
         if action == "voice_samples":
             ch = data if kind == "char" else ((data.get("characters") or {}).get(p.get("char_id") or "") or {})
             dialect = (ch.get("voice") or {}).get("dialect") or "Trung tính"
-            sys_p = (
-                CREATOR_RULES
-                + "\nChỉ trả về JSON: {\"tics\": [\"...\"], \"in_person_samples\": [\"...\", \"...\", \"...\"], \"texting_samples\": [\"...\", \"...\", \"...\"]}."
-            )
-            user_p = (
-                f"Viết 2-3 câu cửa miệng (tics), 3 câu thoại trực tiếp (thường ngày / vui-trêu / bực-ngại) và 3 mẫu tin nhắn "
-                f"cho nhân vật sau (giọng {dialect}, đúng xưng hô):\n"
-                + json.dumps({"meta": ch.get("meta"), "core": ch.get("core"), "voice": ch.get("voice")}, ensure_ascii=False)
+            sys_p = prompts.compose("creator.voice_samples")
+            user_p = prompts.render(
+                "creator.task_voice",
+                dialect=dialect,
+                character=json.dumps({"meta": ch.get("meta"), "core": ch.get("core"), "voice": ch.get("voice")}, ensure_ascii=False),
             )
             res, cost = _call_json_llm(options, sys_p, user_p, prefer=p.get("prefer_model") or "writer", max_tokens=1600)
             patch = {
@@ -918,11 +815,7 @@ def assist_field(
 
         if action == "fix_issues":
             issues = p.get("issues") or []
-            sys_p = (
-                CREATOR_RULES
-                + "\nChỉ sửa đúng những trường liên quan tới danh sách lỗi/cảnh báo được gửi. "
-                "Trả về JSON: {\"summary\": \"Mô tả ngắn đã sửa gì\", \"data\": <toàn bộ object đã sửa>}."
-            )
+            sys_p = prompts.compose("creator.fix_issues")
             prefer = p.get("prefer_model") or ("writer" if any("voice" in str(i.get("code")) or "dialect" in str(i.get("code")) for i in issues) else "logic")
             user_p = (
                 f"Loại tài nguyên: {kind}\nLỗi/cảnh báo cần sửa:\n"
@@ -946,12 +839,7 @@ def assist_field(
             return {"action": action, "summary": res.get("summary") or "Đã đề xuất bản sửa.", "data": patched, "report": rep, "cost": round(cost, 7)}
 
         if action == "convert_st_card":
-            sys_p = (
-                CREATOR_RULES
-                + "\nHãy rút gọn hồ sơ SillyTavern dài dòng thành một card char-v2 tiếng Việt gọn, sắc nét, "
-                "bỏ character_sheet rườm rà, tách chi tiết bối cảnh quan trọng thành 1-3 module (<=300 ký tự/module), "
-                "viết 3 câu mẫu đúng chất giọng. Trả về JSON char-v2."
-            )
+            sys_p = prompts.compose("creator.convert_st")
             user_p = "Dữ liệu card hiện tại:\n" + json.dumps(data, ensure_ascii=False)
             res, cost = _call_json_llm(options, sys_p, user_p, prefer=p.get("prefer_model") or "logic", max_tokens=3600)
             raw_card = res.get("char") if isinstance(res.get("char"), dict) else res
@@ -979,11 +867,7 @@ def assist_field(
                 }
                 for c in (data.get("cast") or [])
             ]
-            sys_p = (
-                "Gợi ý vị trí bắt đầu và lịch sinh hoạt 4 buổi (morning, afternoon, evening, night) hợp lý cho từng nhân vật. "
-                "Chỉ dùng đúng id địa điểm trong danh sách đã cho. "
-                "Trả về JSON: {\"cast\": {\"<char_id>\": {\"start_location\": \"...\", \"schedule_hint\": {\"morning\": \"...\", ...}}}}."
-            )
+            sys_p = prompts.compose("creator.schedule")
             user_p = f"Địa điểm:\n{json.dumps(locs, ensure_ascii=False)}\n\nNhân vật:\n{json.dumps(cast_brief, ensure_ascii=False)}"
             res, cost = _call_json_llm(options, sys_p, user_p, prefer=p.get("prefer_model") or "logic", max_tokens=2000)
             mapping = res.get("cast") if isinstance(res.get("cast"), dict) else res

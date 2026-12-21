@@ -31,6 +31,7 @@ from typing import Any
 from rplab.epistemic import atoms as atom_lib, memory, scenes
 from rplab.epistemic import projection as epistemic
 from rplab.epistemic.embeddings import HybridRetriever
+from rplab.storage import prompts
 from rplab.text import names
 
 STANCE_POOL: dict[str, str] = {
@@ -488,40 +489,29 @@ def build_appraisal_questions(profiles: list[dict], *, answering: tuple[str, ...
         cid, name, who = p["id"], p["name"], p["toward_name"]
         q[f"react__{cid}"] = {
             "type": "noul",
-            "instructions": (
-                f"Dựa vào hồ sơ nội tâm của {name}, xác suất {name} muốn phản ứng ra mặt (nói hoặc hành động) "
-                f"ngay lúc này với điều {who} vừa làm/nói, hoặc tiếp tục việc mình đang làm dở. "
-                f"Người chỉ nghe loáng thoáng hoặc không liên quan thì thấp."
-            ),
+            "instructions": prompts.render("decision.react", name=name, who=who),
         }
         q[f"stance__{cid}"] = {
             "type": "choice",
             "criteria": dict(STANCE_POOL),
-            "instructions": (
-                f"Thái độ cảm xúc chủ đạo của {name} đối với {who} ngay lúc này, xét quan hệ, ký ức và tâm trạng "
-                f"trong hồ sơ. Cân nhắc cả cảm xúc che giấu bên trong."
-            ),
+            "instructions": prompts.render("decision.stance", name=name, who=who),
         }
         if len(p["hooks"]) >= 2:
             q[f"drive__{cid}"] = {
                 "type": "choice",
                 "criteria": {h["id"]: _clip(h["text"], 160) for h in p["hooks"]},
-                "instructions": f"Động lực bên trong nào chi phối phản ứng của {name} mạnh nhất lúc này?",
+                "instructions": prompts.render("decision.drive", name=name),
             }
         q[f"intensity__{cid}"] = {
             "type": "score",
             "criteria": dict(INTENSITY_POOL),
-            "instructions": f"Mức độ {name} để lộ cảm xúc đó ra ngoài (0 = giấu kín, 3 = bùng lên).",
+            "instructions": prompts.render("decision.intensity", name=name),
         }
         if p["role"] == "addressed" or cid in answering:
             q[f"position__{cid}"] = {
                 "type": "choice",
                 "criteria": dict(POSITION_POOL),
-                "instructions": (
-                    f"{name} chốt thế nào với điều {who} vừa yêu cầu, đề nghị hay rủ? Xét tính cách, mục tiêu riêng, "
-                    f"quan hệ và ký ức trong hồ sơ: đồng ý hay không đều phải có lý do từ hồ sơ, không mặc định chiều theo {who}. "
-                    f"Nếu {who} chỉ hỏi chuyện hay kể chuyện, không đòi gì ở {name}, chọn none."
-                ),
+                "instructions": prompts.render("decision.position", name=name, who=who),
             }
     return q
 
@@ -623,27 +613,21 @@ def position_line(appraisal: dict | None, speaker_name: str, toward_name: str) -
     """
     if not isinstance(appraisal, dict) or not appraisal.get("position_label"):
         return ""
-    return (
-        f"{speaker_name} đã chốt với điều {toward_name} vừa nói (ẩn, không nói ra là đã chốt): "
-        f"{appraisal['position_label']}. Lời và hành động lượt này đi đúng như vậy."
-    )
+    return prompts.render("writer.position", speaker_name=speaker_name, toward=toward_name, position=appraisal["position_label"])
 
 
 def writer_lines(appraisal: dict | None, toward_name: str) -> list[str]:
     """Lines for the speaker's [TÂM LÝ & QUAN HỆ] block; hidden direction, never quoted aloud."""
     if not isinstance(appraisal, dict):
         return []
-    lines = [
-        f"- Nội tâm lượt này (ẩn, chỉ để diễn): thái độ với {toward_name} — {appraisal['stance_label'].lower()}; "
-        f"mức thể hiện: {appraisal['intensity_label'].lower()}."
-    ]
+    lines = [prompts.render(
+        "writer.inner_stance", toward=toward_name,
+        stance=appraisal["stance_label"].lower(), intensity=appraisal["intensity_label"].lower(),
+    )]
     if appraisal.get("drive_kind") != "situation" and appraisal.get("drive_text"):
         lines.append(f"- Điều đang chi phối phản ứng: {appraisal['drive_text']}")
     if appraisal.get("momentum"):
-        lines.append(
-            "- Nhân vật đang dở hành động từ lượt trước: nếu người chơi không cắt ngang thì viết tiếp diễn biến "
-            "của chính hành động đó (lời thoại là tuỳ chọn), không đứng yên chờ và không lặp lại đoạn đã viết."
-        )
+        lines.append(prompts.get_text("writer.momentum"))
     return lines
 
 
@@ -667,10 +651,7 @@ def build_memory_gate_request(profiles: list[dict], keep: int = DEFAULT_MEMORY_H
         for c in cands:
             questions[f"gate__{p['id']}__{c['key']}"] = {
                 "type": "noul",
-                "instructions": (
-                    f"Ngay lúc này {p['name']} có nhớ tới, hoặc bị chi phối bởi ký ức sau không? {c['text']} "
-                    f"Chỉ cao khi ký ức thật sự liên quan đến điều vừa nghe/thấy hoặc đến {p['toward_name']}."
-                ),
+                "instructions": prompts.render("decision.memory_gate", name=p["name"], memory=c["text"], who=p["toward_name"]),
             }
     return {"canh_hien_tai": "\n".join(state_lines)}, questions
 
@@ -754,16 +735,13 @@ def build_escalation_request(profiles: list[dict], appraisals: dict[str, dict], 
         questions[f"stance__{cid}"] = {
             "type": "choice",
             "criteria": dict(STANCE_POOL),
-            "instructions": (
-                f"Xem lại kỹ hồ sơ: thái độ thật của {name} đối với {who} lúc này là gì? "
-                f"Giữ lựa chọn cũ nếu hồ sơ có lý do rõ ràng, nếu không hãy chọn thái độ khớp với quan hệ và ký ức."
-            ),
+            "instructions": prompts.render("decision.stance_review", name=name, who=who),
         }
         if len(p["hooks"]) >= 2:
             questions[f"drive__{cid}"] = {
                 "type": "choice",
                 "criteria": {h["id"]: _clip(h["text"], 160) for h in p["hooks"]},
-                "instructions": f"Động lực bên trong nào chi phối phản ứng của {name} mạnh nhất lúc này?",
+                "instructions": prompts.render("decision.drive", name=name),
             }
     return state, questions
 

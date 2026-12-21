@@ -201,6 +201,16 @@ Tùy chọn được lưu trong settings của vault, scope `group`. Giao diện
 
 Khi sửa `prompts_default.json`, hãy chèn hoặc sửa đúng chỗ cần đổi. Đừng `json.dump` lại cả file, vì cách đó định dạng lại toàn bộ file và làm diff phình ra.
 
+Mọi đoạn chữ engine gửi cho model đều nằm trong registry này, không đoạn nào viết cứng trong code: code chỉ gọi `prompts.get_text` / `render` / `compose` theo khóa. Mỗi mục có một trong ba loại (`kind`):
+
+- `text` (mặc định): chỉnh tự do trong Studio.
+- `rules`: luật hành vi nằm trong một khung (luật Logic, luật tách ký ức...). Chỉnh được, không được để trống.
+- `frame`: khung cấu trúc engine đọc (vai trò, payload, kiểu JSON trả về). Studio chỉ cho xem; bản custom đè lên khung bị bỏ qua. `slots` chỉ ra mục `rules` nào lấp vào `{slot}` nào, `prompts.compose` ghép chúng lại.
+
+`rplab/pipeline/prompt_catalog.py` ghép system prompt hoàn chỉnh của từng vai cố định (Logic ba chế độ, tách ký ức, tóm tắt cảnh, đời sống ngoài màn hình, thích nghi nhân vật, sửa bản đồ, quan hệ ban đầu, trợ lý soạn card) bằng đúng hàm engine gọi; Studio hiện chúng ở mục «Bản ghép gửi model». Prompt Writer và câu hỏi Decision đổi theo từng lượt nên xem ở X-Ray.
+
+Bỏ một nhóm khóa khỏi engine thì thêm tiền tố của nó vào `retired` (kèm lý do): chỉnh sửa cũ còn nằm trong file custom sẽ hiện ở Studio là «không còn tác dụng» để chủ dự án tự xoá. Thêm khóa mới thì `tests/v4/test_prompt_registry.py` kiểm tra khóa có được code dùng, có thuộc nhóm, và khung với luật khớp nhau.
+
 ### Xoá, tạo lại và God Mode
 
 - **Tạo lại một câu:** thay câu đó và mọi tin phía sau.

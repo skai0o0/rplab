@@ -29,6 +29,7 @@ import unicodedata
 from typing import Any
 
 from rplab.domains.living_world import clock_minutes, minutes_to_clock
+from rplab.storage import prompts
 from rplab.text.names import QUOTED_RE
 
 OPEN = ("open", "accepted")
@@ -384,13 +385,9 @@ def writer_block(pack: dict, state: dict, speaker: str | None, *, current_turn: 
     lines = [f"[VIỆC ĐANG NỢ — {_name(pack, speaker)} biết; engine theo dõi, chỉ engine ghi việc đã xong]"]
     lines += [_line(pack, c) for c in shown[:WRITER_MAX]]
     if any(c["status"] in OPEN for c in shown):
-        lines.append(
-            "Nhân vật nhớ rõ những việc này (không giả vờ quên, không chối là chưa được nhờ). Việc CHƯA LÀM là chưa xảy ra: "
-            "không nói hay tả như đã làm xong, không bịa kết quả. Khi được hỏi tới, trả lời đúng là chưa làm, hoặc bắt tay "
-            "làm ngay trong nhịp này nếu hoàn cảnh cho phép. Nhận lời, từ chối hay ra điều kiện là do nhân vật tự quyết."
-        )
+        lines.append(prompts.get_text("writer.commitment_rule"))
     if any(c["status"] == "done" for c in shown):
-        lines.append("Việc ĐÃ XONG thì giữ đúng kết quả đã có trong hội thoại.")
+        lines.append(prompts.get_text("writer.commitment_done"))
     return "\n".join(lines)
 
 

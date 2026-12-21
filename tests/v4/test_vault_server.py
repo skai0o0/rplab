@@ -100,7 +100,8 @@ class VaultServerTests(unittest.TestCase):
                 patch.dict(prompts._CACHE, {"def_mtime": None, "cust_mtime": None, "default": None, "custom": {}, "merged": None}):
             friend, owner = self.client(FRIEND_KEY), self.client(OWNER_KEY)
             studio = friend.get("/api/prompts").json()
-            key = next(iter(studio["items"]))
+            key = next(k for k, it in studio["items"].items() if not it["locked"])
+            self.assertTrue(studio["assembled"])
             self.assertNotIn("custom_path", studio)
             r = friend.post("/api/prompts", json={"updates": {key: {"text": "x"}}})
             self.assertEqual(r.status_code, 403)

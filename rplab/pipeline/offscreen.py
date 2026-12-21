@@ -17,6 +17,7 @@ from typing import Any, Callable
 
 from rplab.domains import living_world, location_tracker, presence, time_engine
 from rplab.epistemic import projection
+from rplab.storage import prompts
 from rplab.world import laws
 
 PULSE_MIN = 60
@@ -24,22 +25,9 @@ DOING_MAX = 160
 RECENT = 2
 _MAX_OFFSCREEN_MEMORIES = 20
 
-SYSTEM_PROMPT = (
-    "Bạn mô phỏng đời sống NGOÀI MÀN HÌNH của một thế giới nhập vai: những nhân vật không ở cạnh người chơi vẫn sống tiếp.\n"
-    "Payload: clock (bây giờ), elapsed_min (thời gian đã trôi kể từ lần trước), player_location, "
-    "allow_entry_actors (nếu có: danh sách DUY NHẤT các nhân vật có lý do hợp lệ được phép đi tới player_location ở nhịp này, tối đa 1 người), "
-    "locations [{id,name}], world_order (nếu có: luật thế giới, luật đang hiệu lực, vi phạm đang mở), "
-    "characters [{id, name, one_liner, goal?, roles?, mood, location_id, doing_before, bonds {tên: quan hệ}, recent: điều họ vừa chứng kiến}].\n"
-    "Với MỖI nhân vật trong characters, cho biết lúc này họ đang làm gì, theo tính cách, mục tiêu riêng (goal), vai vế, luật thế giới, giờ giấc, tâm trạng và chuyện họ vừa chứng kiến "
-    "(vừa thấy chuyện gây sốc thì có hệ quả: kể với bạn thân, bỏ đi chỗ khác, ngồi một mình...; nếu có nơi bị khóa/cấm theo luật thì không tự đi vào). "
-    "KHÔNG cho nhân vật đi tới player_location trừ khi id nằm trong allow_entry_actors (và tối đa 1 người). "
-    "continues=true nếu vẫn đang tiếp tục việc doing_before; false nếu đổi việc. Có thể đổi chỗ: location_id là một id trong locations "
-    "(giữ nguyên nếu không đi đâu). Hai người có thể làm chung một việc ở cùng chỗ.\n"
-    "doing: 1 câu ngắn (tối đa 20 từ), ngôi thứ ba, thì hiện tại, tả việc đang làm (không tả suy nghĩ dài, không thoại).\n"
-    "Nếu có 2+ nhân vật vắng mặt làm chung việc hoặc tương tác đáng nhớ ở cùng nơi ngoài màn hình, có thể thêm mảng tùy chọn "
-    "together: [{\"actors\":[\"id1\",\"id2\"],\"location_id\":\"...\",\"event\":\"1 câu ngắn sự việc\",\"bond_dir\":\"up\"|\"down\"|\"none\"}].\n"
-    'Trả về JSON: {"updates":[{"id":"...","doing":"...","continues":true,"location_id":"..."}],"together":[]}'
-)
+def system_prompt() -> str:
+    """The off-screen life call's system prompt, from the registry (``world.offscreen_*``)."""
+    return prompts.compose("world.offscreen_frame")
 
 
 def _minutes(clock: dict | None) -> int | None:
@@ -183,7 +171,7 @@ def build_request(pack: dict, state: dict, history: list[dict]) -> tuple[str, st
         **({"world_order": world_order} if world_order else {}),
         "characters": chars,
     }
-    return SYSTEM_PROMPT, json.dumps(payload, ensure_ascii=False)
+    return system_prompt(), json.dumps(payload, ensure_ascii=False)
 
 
 def run(pack: dict, state: dict, history: list[dict], extract_fn: Callable[[str, str], tuple[Any, float]]) -> dict:

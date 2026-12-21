@@ -1,4 +1,20 @@
-"""Prompt Registry (Hot-Reload), Turn X-Ray Trace Storage (data/traces/) va State Diff."""
+"""Prompt registry, Turn X-Ray trace storage and state diff.
+
+The registry (``prompts/prompts_default.json``) holds every text the engine sends a model, by key.
+``data/prompts_custom.json`` holds the owner's Prompt Studio edits, laid over the default key by key.
+
+Item kinds:
+
+- ``text`` (default): an editable piece the engine places as is, its ``{placeholders}`` filled in.
+- ``rules``: an editable piece that sits inside a locked frame (a rule list, a role line). Editing it
+  is allowed, emptying it is not.
+- ``frame``: the locked structure around ``rules`` pieces: role contract, payload description, the
+  JSON the engine parses. Its ``slots`` name the items that fill ``{slot}``; ``compose`` puts them
+  together. A frame never takes a custom override, so a Studio edit cannot break what the engine parses.
+
+``retired`` maps key prefixes that no longer exist to why, so an override left on such a key is shown
+as having no effect instead of silently doing nothing.
+"""
 import copy
 import hashlib
 import json
@@ -14,6 +30,9 @@ DATA_DIR = os.path.join(ROOT_DIR, "data")
 DEFAULT_PATH = os.path.join(ROOT_DIR, "prompts", "prompts_default.json")
 CUSTOM_PATH = os.path.join(DATA_DIR, "prompts_custom.json")
 TRACES_DIR = os.path.join(DATA_DIR, "traces")
+
+FRAME = "frame"
+RULES = "rules"
 
 _LOCK = threading.Lock()
 _CACHE = {"def_mtime": None, "cust_mtime": None, "default": None, "custom": {}, "merged": None}
@@ -38,6 +57,10 @@ def _load_json(path, fallback):
         return copy.deepcopy(fallback)
 
 
+def kind_of(item):
+    return (item or {}).get("kind") or "text"
+
+
 def _ensure_loaded():
     with _LOCK:
         dm = _mtime(DEFAULT_PATH)
@@ -53,7 +76,7 @@ def _ensure_loaded():
         for k, d_item in (default_data.get("items") or {}).items():
             m = copy.deepcopy(d_item)
             c_ov = custom_items.get(k)
-            if isinstance(c_ov, dict) and isinstance(c_ov.get("text"), str):
+            if kind_of(d_item) != FRAME and isinstance(c_ov, dict) and isinstance(c_ov.get("text"), str):
                 m["text"] = c_ov["text"]
             merged_items[k] = m
         _CACHE.update({
@@ -99,11 +122,53 @@ def render(key, **kwargs):
     return safe_format(get_text(key), **kwargs)
 
 
+def compose(key, **values):
+    """A frame with its slots filled in, then its own placeholders.
+
+    Each slot gets its item's text (a frame slot is composed in turn), rendered with the values that item
+    declares. A value passed for a slot name replaces that item's text. Every substitution is one pass
+    over the frame's text, so braces inside a filled-in piece are never read as placeholders."""
+    item = get_item(key)
+    fills = {}
+    for slot, sub_key in (item.get("slots") or {}).items():
+        if slot in values:
+            continue
+        sub = get_item(sub_key)
+        if sub.get("slots"):
+            fills[slot] = compose(sub_key, **values)
+        else:
+            own = set(sub.get("placeholders") or ())
+            fills[slot] = safe_format(sub.get("text") or "", **{k: v for k, v in values.items() if k in own})
+    own = set(item.get("placeholders") or ()) | set(item.get("slots") or ())
+    fills.update({k: v for k, v in values.items() if k in own})
+    return safe_format(item.get("text") or "", **fills)
+
+
+def parts(key):
+    """The key, then every item its slots pull in (depth first, each once)."""
+    out = [key]
+    for sub_key in (get_item(key).get("slots") or {}).values():
+        out += [k for k in parts(sub_key) if k not in out]
+    return out
+
+
+def _retired_note(default_data, key):
+    for prefix, note in (default_data.get("retired") or {}).items():
+        if key.startswith(prefix):
+            return note
+    return ""
+
+
 def get_studio_payload():
-    """Everything the Prompt Studio shows: groups, and each item with its default and whether it was edited."""
+    """Everything the Prompt Studio shows: groups; each item with its kind, its default, whether it was edited
+    and the frame it fills; and the edits left on keys the engine no longer has (they have no effect)."""
     default_data, custom_items, merged = _ensure_loaded()
     def_items = default_data.get("items") or {}
     mer_items = merged.get("items") or {}
+    part_of = {}
+    for k, d_it in def_items.items():
+        for slot, sub_key in (d_it.get("slots") or {}).items():
+            part_of.setdefault(sub_key, []).append({"frame": k, "slot": slot})
     items_out = {}
     custom_count = 0
     for k, d_it in def_items.items():
@@ -111,17 +176,32 @@ def get_studio_payload():
         is_custom = m_it.get("text") != d_it.get("text")
         entry = {
             **d_it,
+            "kind": kind_of(d_it),
+            "locked": kind_of(d_it) == FRAME,
             "text": m_it.get("text", ""),
             "default_text": d_it.get("text", ""),
             "is_custom": is_custom,
         }
+        if k in part_of:
+            entry["part_of"] = part_of[k]
         if is_custom:
             custom_count += 1
         items_out[k] = entry
+    retired = []
+    for k, c_ov in (custom_items or {}).items():
+        if k in def_items:
+            continue
+        text = c_ov.get("text") if isinstance(c_ov, dict) else None
+        retired.append({
+            "key": k,
+            "text": text if isinstance(text, str) else "",
+            "note": _retired_note(default_data, k) or "Engine không còn mục này; chỉnh sửa này không có tác dụng.",
+        })
     return {
         "groups": copy.deepcopy(default_data.get("groups") or []),
         "items": items_out,
         "custom_count": custom_count,
+        "retired": retired,
     }
 
 
@@ -134,7 +214,10 @@ def _write_custom(custom_items):
 
 
 def save_custom(updates):
-    """Save edited items to data/prompts_custom.json (only what differs from the default); used from the next call."""
+    """Save edited items to data/prompts_custom.json (only what differs from the default); used from the next call.
+
+    A frame is locked and a ``rules`` piece may not be emptied: either is refused with the reason, and
+    nothing of the request is saved."""
     default_data, custom_items, _ = _ensure_loaded()
     def_items = default_data.get("items") or {}
     next_custom = copy.deepcopy(custom_items) if isinstance(custom_items, dict) else {}
@@ -143,6 +226,11 @@ def save_custom(updates):
         if not d_it or not isinstance(val, dict):
             continue
         txt = val.get("text")
+        title = d_it.get("title") or k
+        if kind_of(d_it) == FRAME:
+            raise ValueError(f"«{title}» là khung cấu trúc engine đọc, không sửa được.")
+        if kind_of(d_it) == RULES and isinstance(txt, str) and not txt.strip():
+            raise ValueError(f"«{title}» không được để trống: phần này nằm trong một khung có cấu trúc. Muốn bỏ chỉnh sửa thì về mặc định.")
         if isinstance(txt, str) and txt != d_it.get("text"):
             next_custom[k] = {"text": txt}
         else:
@@ -152,7 +240,9 @@ def save_custom(updates):
 
 
 def reset_custom(keys=None):
-    """Back to the default for the given items, or for every item when ``keys`` is empty."""
+    """Back to the default for the given items, or for every item when ``keys`` is empty.
+
+    A key the engine no longer has is simply dropped from the custom file."""
     _, custom_items, _ = _ensure_loaded()
     if not keys:
         _write_custom({})

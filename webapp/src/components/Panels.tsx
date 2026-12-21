@@ -375,7 +375,7 @@ export function WorldPanel({ vault, pack, sessionId, onPack, onVault, onLocked, 
       {vault.owner && (
         <>
           <h2><IconSpark size={18} /> Prompt</h2>
-          <p className="muted">Lời dẫn engine gửi cho từng model. Một bộ cho cả server: mọi vault dùng chung, chỉ vault chủ sửa được. Áp dụng từ lượt kế tiếp.</p>
+          <p className="muted">Toàn bộ lời dẫn engine đang gửi cho mọi vai AI. Một bộ cho cả server: mọi vault dùng chung, chỉ vault chủ sửa được. Áp dụng từ lần gọi kế tiếp.</p>
           <PromptStudio />
         </>
       )}

@@ -9,20 +9,15 @@ import copy
 import re
 
 from rplab.domains import location_tracker, presence
+from rplab.storage import prompts
 
 MODEL = "deepseek/deepseek-v4.1-flash-1214"
 HISTORY_MESSAGES = 16
 MESSAGE_CHARS = 700
 
-SYSTEM = (
-    "Bạn là bộ theo dõi vị trí cho một truyện nhập vai. Đọc danh sách địa điểm, vị trí đang ghi cho từng người "
-    "và đoạn chat gần nhất, rồi cho biết lúc kết thúc đoạn chat mỗi người đang thật sự ở đâu.\n"
-    "- Chỉ dùng id có trong danh sách địa điểm và danh sách người.\n"
-    "- Chỉ liệt kê người có vị trí đang ghi SAI so với đoạn chat. Ai đúng rồi hoặc không chắc thì bỏ qua.\n"
-    "- Chọn địa điểm cụ thể nhất mà đoạn chat cho thấy (phòng thay vì cả toà nhà).\n"
-    "- Người đang trên đường đi thì chọn nơi họ đã tới gần nhất; chưa tới đâu thì bỏ qua.\n"
-    '- Trả về: {"moves":[{"id":"<id người>","location":"<id địa điểm>","evidence":"<trích ngắn từ chat>"}]}'
-)
+def system_prompt() -> str:
+    """The map repair call's system prompt, from the registry (``world.relocate_*``)."""
+    return prompts.compose("world.relocate_frame")
 
 
 def _name(pack: dict, cid: str) -> str:
@@ -102,6 +97,6 @@ def apply(pack: dict, state: dict, moves: list[dict]) -> tuple[dict, list[dict]]
 
 def relocate(pack: dict, state: dict, history: list[dict], ask) -> tuple[dict, list[dict], float]:
     """``ask(system, user) -> (parsed_json, cost)``; returns the repaired state, the changes and the cost."""
-    parsed, cost = ask(SYSTEM, build_prompt(pack, state, history))
+    parsed, cost = ask(system_prompt(), build_prompt(pack, state, history))
     new, changed = apply(pack, state, validate(pack, state, parsed))
     return new, changed, float(cost or 0.0)

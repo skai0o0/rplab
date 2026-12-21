@@ -15,6 +15,7 @@ from rplab.text.names import QUOTED_RE
 from rplab.text import names
 from rplab.text import vi_lexicon as lex
 from rplab.schemas import llm_io
+from rplab.storage import prompts
 
 _QUOTED_RE = QUOTED_RE
 
@@ -270,27 +271,17 @@ def build_location_pool_questions(
 
         questions[f"loc_moved__{actor_id}"] = {
             "type": "noul",
-            "instructions": (
-                f"Vị trí hiện tại của {aname} ({actor_id}): '{cur_name}'. "
-                f"Đến KẾT THÚC đoạn văn này, {aname} có THỰC SỰ bước đi/rời khỏi '{cur_name}' "
-                "bằng hành động vật lý trong lời kể không? "
-                "Trả FALSE nếu chỉ là suy nghĩ/mong muốn/khao khát trong đầu, lời nói/rủ rê trong ngoặc kép, "
-                "hoặc chỉ đổi tư thế tại chỗ."
-            ),
+            "instructions": prompts.render("decision.loc_moved", name=aname, actor_id=actor_id, place=cur_name),
         }
         questions[f"loc_phase__{actor_id}"] = {
             "type": "choice",
             "criteria": dict(_LOC_PHASE_POOL),
-            "instructions": (
-                f"Nếu {aname} vừa thực sự di chuyển trong lời kể, trạng thái kết thúc lượt là gì?"
-            ),
+            "instructions": prompts.render("decision.loc_phase", name=aname),
         }
         questions[f"loc_destination__{actor_id}"] = {
             "type": "choice",
             "criteria": dest_criteria,
-            "instructions": (
-                f"Nếu {aname} vừa đi tới nơi khác trong lượt này, điểm đến là đâu?"
-            ),
+            "instructions": prompts.render("decision.loc_destination", name=aname),
         }
     return questions
 

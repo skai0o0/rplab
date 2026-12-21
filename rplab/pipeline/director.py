@@ -50,6 +50,7 @@ from typing import Any
 from rplab.domains import hooks as hooks_lib, location_tracker, pools, presence, spatial
 from rplab.epistemic import appraisal, continuity, memory, projection
 from rplab.text.names import QUOTED_RE as _QUOTED_RE, find_names as _find_names, has_words as _has_words
+from rplab.storage import prompts
 from rplab.world import commitments, laws
 from . import camera
 
@@ -62,127 +63,22 @@ VIA_STATE = {"call": "voice_call", "text": "remote_dm", "aside": "subgroup_aside
 FACE = ("in_person", "aside")  # steps where the actor stands at 'location' with the targets
 QUEUE_LIVE = ("running", "paused")
 
-_PAYLOAD_LINE = (
-    "Payload có thêm: cast_state {id:{one_liner, location_id, mood, rel_to_user:{level,trust,friction} (0-100), silent_turns, muted, doing (việc đang làm ngoài màn hình)}}, "
-    "bonds [{from, to, level, trust, friction, tag}] (quan hệ đáng chú ý giữa các nhân vật, có hướng: from nhìn to thế nào; tag là lời của from), "
-    "open_plans (kế hoạch người chơi biết), max_steps, moods (giá trị mood hợp lệ).\n"
-)
-_WORLD_TYPES = (
-    "type NpcId = string;     // id trong present_npcs/absent_npcs, không bao giờ là 'user': người chơi tự nói, tự làm phần của mình\n"
-    "type WorldEvent =\n"
-    "  | { kind: 'arrive'; actor: NpcId }                                    // người ở nơi khác lên đường tới chỗ người chơi\n"
-    "  | { kind: 'leave'; actor: NpcId; to: LocId | null }                   // người có mặt lặng lẽ bỏ đi\n"
-    "  | { kind: 'move'; actor: NpcId; to: LocId }                           // ai đó (ở đâu cũng được) chuyển sang nơi khác\n"
-    "  | { kind: 'mood'; actor: NpcId; mood: string }                        // mood ∈ moods\n"
-    "  | { kind: 'bond'; actor: NpcId; toward: CharId; axis: 'level' | 'trust' | 'friction'; dir: 'up' | 'down' }\n"
-    "  | { kind: 'watch'; actor: NpcId; watched: CharId[] }                // actor lén nhìn/nghe trộm những người cùng chỗ (họ không biết)\n"
-    "  | { kind: 'happening'; text: string };                                // chuyện xảy ra quanh chỗ người chơi (tả sự việc, không tả cảm xúc ai)\n"
-)
+# The prompt text lives in the registry (``logic.director_*``, ``logic.world_*``); only the action ids come from
+# the label bank here, so the Step type and the engine always agree on them.
 _ACTIONS_LINE = " | ".join(f"'{a}'" for a in pools.STEP_ACTIONS)
-_STEP_TYPE = (
-    "interface Step {\n"
-    "  step_id: number;        // 1, 2, 3… đúng thứ tự xảy ra\n"
-    "  actor: NpcId;\n"
-    "  location: LocId;        // nơi bước này diễn ra; khác chỗ actor đang đứng = actor đi tới đó trước\n"
-    "  via: 'in_person' | 'aside' | 'call' | 'text';  // nói trực tiếp | nói riêng tại chỗ (kéo ra góc, ghé tai: người xung quanh không nghe) | gọi điện | nhắn tin\n"
-    "  targets: CharId[];      // hướng tới ai ('user' là người chơi); in_person: người đang ở 'location'\n"
-    "  mode: 'speak' | 'act';  // act = bước không cần lời (đứng nhìn, làm việc); người vừa được người chơi nói tới luôn là 'speak'\n"
-    f"  action_type: {_ACTIONS_LINE};\n"
-    "  then_go: LocId | null;  // xong bước thì đi đâu (null = ở lại)\n"
-    "  with: CharId[];         // ai đi cùng khi then_go (phải đang ở 'location')\n"
-    "  commitment: string | null;  // id trong open_commitments, chỉ cho action_type 'work_on'\n"
-    "  hook?: string | null;       // id trong hooks nếu bước này dùng mầm chuyện engine gợi ý\n"
-    "}\n"
-    "// action_type: reply = đáp người vừa nói/gọi; relay_order = chuyển lời/lệnh cho người khác; call_someone = liên lạc ai đó;\n"
-    "// summon = gọi người tới/ra; react = phản ứng với điều vừa xảy ra; escort = dẫn người đi (then_go + with);\n"
-    "// depart = rời đi (then_go); observe = chỉ quan sát; prepare = chuẩn bị việc được giao;\n"
-    "// work_on = owner làm việc đang nợ (commitment = id) ngay trong bước này, tới lúc xong.\n"
-)
-_SCRIPT_RULES = (
-    "D0 vai trò: bạn chỉ ĐIỀU PHỐI: ai làm việc gì, ở đâu, qua kênh nào, tới ai. Bạn KHÔNG quyết thái độ, cảm xúc, lời lẽ, "
-    "hay việc nhân vật đồng ý hay từ chối: Writer quyết theo hồ sơ nhân vật. Không có trường ghi chú; đừng nhồi thái độ vào bất kỳ trường nào.\n"
-    "D1 nhân quả: không ai hành động theo tin họ chưa nhận được. Người nghe được lượt này (có mặt, hoặc cùng kênh nhắn/gọi) biết ngay; "
-    "người khác chỉ biết khi một bước trước đó tới được họ: bước in_person thì mọi người đang ở 'location' đều nghe, bước aside/call/text thì chỉ người trong 'targets' nhận. "
-    "Một người không thể ở hai nơi; muốn đổi chỗ thì đặt 'location' mới (actor tự đi tới) hoặc then_go.\n"
-    "D2 các bước: liệt kê đủ các bước mà lời/lệnh của người chơi kéo theo NGAY (trong vài phút), đúng thứ tự xảy ra. "
-    "Lệnh được chuyển tiếp thì có bước người nhận lệnh liên lạc người thi hành, bước người thi hành đáp, bước người thi hành tới chỗ đối tượng, "
-    "bước đối tượng phản ứng. Một nhân vật được nhiều bước, liền nhau cũng được. "
-    "Lệnh để người thi hành tự chọn (chọn một người, một món) thì bạn chọn thay họ (đó là việc cơ học: ai/cái gì), dựa trên one_liner/vị trí. "
-    "Dẫn ai đi thì có bước actor tới chỗ người đó (location = nơi người đó đang ở), bước người đó phản ứng, rồi then_go kèm with=[người đó]. "
-    "Việc mất nhiều thời gian (đi xa, áp giải sang khu khác) thì kết bằng then_go, không diễn cảnh tới nơi. "
-    "Lượt bình thường thì 1 bước; chỉ kéo dài khi có chuỗi việc thật sự phải diễn ra. Tối đa max_steps. "
-    "Dừng khi việc được giao đã bắt đầu và kết quả trực tiếp đầu tiên đã hiện ra, hoặc khi bước tiếp theo cần người chơi quyết. Không làm hộ người chơi.\n"
-    "D3 bước đầu: người nhận trực tiếp trong target_ids (kể cả qua tin nhắn/cuộc gọi) LUÔN có bước, thường đứng đầu; "
-    "người được trích dẫn trả lời (R10) đứng đầu. Người chỉ nghe thấy mà không có việc gì → không cho bước. Không chọn người muted=true.\n"
-    "D4 kênh: in_person thì 'targets' phải đang ở 'location' (người chơi chỉ khi người chơi ở đó). "
-    "Bước diễn ở nơi người chơi không có mặt là cảnh cắt: người chơi không chứng kiến. "
-    "Khi camera (R13) không ở chỗ người chơi thì các bước diễn ở nơi của camera, giữa những người ở đó, không hướng tới 'user'.\n"
-    "D5 chuyện riêng giữa các nhân vật: không phải mọi thứ đều hướng về người chơi. Hai nhân vật có thể có chuyện riêng của họ "
-    "(kéo nhau ra góc thì thầm, rủ nhau đi chỗ khác) qua via 'aside', targets không có 'user'. side_scenes trong payload là những nhóm "
-    "đang nói riêng: bước tiếp theo giữa họ vẫn là aside cho tới khi một người quay ra nói với người khác hoặc rời đi. "
-    "bonds cho biết ai thân, ai đang căng với ai: khi điều vừa xảy ra chạm tới một người, người thân hoặc người đang căng với họ "
-    "có thể có bước hướng tới họ (để ý, hỏi han, va chạm), đặt sau các bước đáp người chơi.\n"
-    "D7 việc đang nợ (open_commitments): việc chỉ xong khi owner thật sự làm nó trong một bước 'work_on' (commitment = id). "
-    "Người chơi hỏi tới hay nhắc việc (kể cả nói trống 'vụ lúc nãy', 'việc mình nhờ') → bước ĐẦU TIÊN là 'work_on' của owner. "
-    "Owner đang rảnh ở đúng chỗ làm được và cảnh đang chùng → cũng có thể cho bước 'work_on'. Việc cần đi chỗ khác thì đặt "
-    "'location' là nơi làm. Đừng cho bước nào khác nói như thể việc đã xong. Owner là người chơi → không có bước work_on.\n"
-    "D8 luật thế giới (world_order): mọi bước và world_events phải tuân theo world_rules và active_laws. "
-    "Không xếp bước cho nhân vật vào nơi bị khóa/cấm hoặc dùng kênh bị cấm. Nếu có open_violations hoặc ai đó vừa phạm luật, "
-    "người giữ trật tự (enforcers) có mặt hoặc nhận được tin phải phản ứng theo luật thay vì bỏ qua.\n"
-    "D9 móc chuyện (hooks): hooks là mầm tình huống engine đã kiểm nhận thức (lệch nền, quan hệ căng, mục tiêu riêng, lịch sắp tới, vi phạm luật). "
-    "Dùng khi hợp cảnh (đặt hook=id, tối đa 1 bước/lượt, đặt sau bước đáp trực tiếp); nếu không hợp thì bỏ qua.\n"
-)
-_WORLD_RULE = (
-    "D6 world_events: chỉ khi do điều vừa xảy ra hoặc đã có sẵn (mood, quan hệ, open_plans, giờ giấc); không lý do rõ → []. "
-    "arrive cho người vắng mặt được gọi tới/có hẹn (người đó có bước ở chỗ cũ thì đặt then_go thay vì arrive). "
-    "mood/bond chỉ khi lượt này chạm rõ vào nhân vật đó. bond.toward là người vừa tác động tới actor trong lượt này: người chơi "
-    "(actor nghe/thấy người chơi), một nhân vật có bước qua lại với actor, hoặc người bị nhắc tới trong điều actor vừa nghe/thấy. "
-    "Engine bỏ bond không có tiếp xúc đó. Mỗi người tối đa 1 mood, 1 bond."
-)
-
-DIRECTOR_SECTION = (
-    "\n\n# ĐẠO DIỄN (trường `direction`)\n"
-    "Phân tích xong thì bạn còn là ĐẠO DIỄN ĐIỀU PHỐI: lập danh sách các bước sẽ diễn ra ngay sau lượt này. "
-    "Engine kiểm tra rồi thi hành từng bước, Writer viết chữ cho từng bước.\n"
-    + _PAYLOAD_LINE
-    + "```ts\n"
-    "interface Stage1Result { /* …các trường ở trên… */ direction: Direction; }\n"
-    "interface Direction {\n"
-    "  world_events: WorldEvent[];  // phần lớn lượt là []\n"
-    "  steps: Step[];               // [] nếu không ai có việc gì\n"
-    "}\n"
-    + _WORLD_TYPES + _STEP_TYPE
-    + "```\n"
-    + _SCRIPT_RULES + _WORLD_RULE
-)
-
-# Steps off: Logic still changes the world, the responder picks who speaks as before.
-WORLD_ONLY_SECTION = (
-    "\n\n# ĐẠO DIỄN (trường `direction`)\n"
-    "Phân tích xong thì bạn còn quyết định thế giới tự đổi gì vì lượt này. Engine thi hành; ai lên tiếng do engine chọn, bạn không xếp.\n"
-    + _PAYLOAD_LINE.replace(", max_steps", "")
-    + "```ts\n"
-    "interface Stage1Result { /* …các trường ở trên… */ direction: Direction; }\n"
-    "interface Direction { world_events: WorldEvent[]; }  // phần lớn lượt là []\n"
-    + _WORLD_TYPES
-    + "```\n"
-    + _WORLD_RULE.replace(" (người đó có bước ở chỗ cũ thì đặt then_go thay vì arrive)", "")
-)
-
-DIRECTOR_STEP = (
-    "\n7. Đạo diễn: thế giới tự đổi gì (D6)? Lượt này kéo theo chuỗi việc nào, ai làm gì, ở đâu, qua kênh nào, "
-    "tin truyền tới ai theo thứ tự nào (D1-D4)? Kiểm tra từng bước: actor đã biết chưa, đang ở đâu. Rồi kiểm lại mọi id trước khi xuất."
-)
-WORLD_ONLY_STEP = "\n7. Đạo diễn: thế giới tự đổi gì (D6)? Rồi kiểm lại mọi id trước khi xuất."
+# With steps off there are no steps to fall back on, so D6 drops its clause about them.
+_STEPS_ONLY_CLAUSE = " (người đó có bước ở chỗ cũ thì đặt then_go thay vì arrive)"
 
 
-def system_prompt(base: str, *, script: bool = True) -> str:
-    """The Logic prompt with the director section (role, output field, rules, one more thinking step).
+def prompt_section(*, script: bool = True) -> str:
+    """The director section of the Logic prompt (field ``direction``: rules, types, one more thinking step).
 
     ``script=False`` keeps only the world events: no steps, the responder picks the speaker."""
-    return (
-        base.replace("Bạn là hàm `analyze(payload) -> Stage1Result`", "Bạn là hàm `analyze(payload) -> Stage1Result` kiêm đạo diễn cảnh", 1)
-        + (DIRECTOR_SECTION + DIRECTOR_STEP if script else WORLD_ONLY_SECTION + WORLD_ONLY_STEP)
+    if script:
+        return prompts.compose("logic.director_frame", step_actions=_ACTIONS_LINE)
+    return prompts.compose(
+        "logic.world_frame",
+        world_rule=prompts.get_text("logic.world_rule").replace(_STEPS_ONLY_CLAUSE, ""),
     )
 
 
@@ -1188,29 +1084,25 @@ def writer_note(
             continue
         lbl = str(blk.get("label") or blk.get("rule_id") or "luật thế giới")
         if blk.get("kind") == "channel":
-            lines.append(
-                f"Luật thế giới đang chặn kênh liên lạc ({lbl}): không thể gọi/nhắn tin lúc này, phản ứng theo thực tế bị chặn"
-            )
+            lines.append(prompts.render("writer.law_channel", law=lbl))
         elif blk.get("kind") == "location":
-            lines.append(
-                f"Luật thế giới đang chặn lối vào {_loc_name(state, blk.get('target'))} ({lbl}): không qua được"
-            )
+            lines.append(prompts.render("writer.law_location", place=_loc_name(state, blk.get("target")), law=lbl))
     for ev in happenings or []:
         if speaker in (ev.get("witnesses") or []):
             lines.append(f"Vừa xảy ra quanh đó: {str(ev.get('text') or '').strip('*')}")
     place = step["location"] if step else camera.current(state)
     if place and place != _loc_of(state, "user") and (step or _loc_of(state, speaker or "") == place):
-        lines.append(f"Cảnh ở {_loc_name(state, place)}; người chơi không có mặt, không nghe thấy cảnh này.")
+        lines.append(prompts.render("writer.scene_away", place=_loc_name(state, place)))
     if step:
         who = _name(pack, speaker)
         names = lambda ids: ", ".join(_name(pack, t) for t in ids)  # noqa: E731
         targets = list(step.get("targets") or [])
         if step["via"] == "call":
-            lines.append(f"{who} đang nói chuyện điện thoại với {names(targets)}: chỉ viết phía {who}, người kia ở đầu dây bên kia.")
+            lines.append(prompts.render("writer.step_call", who=who, targets=names(targets)))
         elif step["via"] == "text":
-            lines.append(f"{who} nhắn tin cho {names(targets)}: viết hành động gõ tin và nội dung tin nhắn.")
+            lines.append(prompts.render("writer.step_text", who=who, targets=names(targets)))
         elif step["via"] == "aside":
-            lines.append(f"{who} nói riêng với {names(targets)} (kéo ra góc, ghé tai): người xung quanh không nghe được nội dung.")
+            lines.append(prompts.render("writer.step_aside", who=who, targets=names(targets)))
         task = step.get("task_line") or (pools.STEP_ACTIONS.get(step.get("action_type") or "react") or pools.STEP_ACTIONS["react"])["writer"]
         task = task.replace("{T}", names(targets) or "người liên quan").replace("{W}", names(step.get("with") or targets) or "người đi cùng")
         task = task.replace("{G}", _loc_name(state, step.get("then_go")) or "nơi khác")
@@ -1220,21 +1112,17 @@ def writer_note(
             lines.append(f"Bối cảnh thúc đẩy nhịp này: {step['hook_fact']}")
         if step.get("mode") == "act":
             lines.append(
-                "Nhịp này chỉ hành động, không nói thành lời: không có câu thoại nào trong ngoặc kép."
+                prompts.get_text("writer.step_act_only")
                 if step.get("action_type") == "observe" or step.get("watch") else
-                f"Nhịp này nghiêng về hành động, {who} chỉ nói khi thật sự có điều cần nói."
+                prompts.render("writer.step_act_lean", who=who)
             )
         if step.get("then_go") and step.get("action_type") not in ("escort", "depart"):
             along = names(step.get("with") or [])
             lines.append(f"Kết nhịp: rời đi tới {_loc_name(state, step['then_go'])}{f' cùng {along}' if along else ''}.")
-        lines.append(f"Thái độ, lời lẽ và việc đồng ý hay không do {who} tự quyết theo tính cách và hoàn cảnh.")
+        lines.append(prompts.render("writer.step_attitude", who=who))
     if after and after != speaker and speaker in (pack.get("characters") or {}):
         who, prev = _name(pack, speaker), _name(pack, after)
-        lines.append(
-            f"{prev} vừa lên tiếng ngay trước: điều {prev} đã đáp thì {who} không đáp lại lần nữa, không nhắc lại "
-            f"hay nói theo ý {prev}; {who} góp phần của riêng mình (việc đang làm, điều muốn, điều để ý thấy, "
-            f"kể cả phản ứng với chính {prev}), nối tiếp từ chỗ cuộc nói chuyện đang tới"
-        )
+        lines.append(prompts.render("writer.after_speaker", prev=prev, who=who))
     return " ".join(line if line.endswith((".", "!", "?", "…")) else line + "." for line in lines)
 
 

@@ -336,7 +336,7 @@ def extract_json(api_key, model, system_prompt, user_text, max_tokens=500, reaso
     """Tang 3 — Small JSON LLM goi co dieu kien (explicit_time, new_place, mem_worthy, bootstrap)."""
     spec = _extract_spec(api_key, model)
     prov = (spec.get("provider") or "openrouter").strip().lower()
-    sys_msg = system_prompt + "\nChỉ trả về JSON minified hợp lệ trên 1 dòng (không markdown, không thụt dòng, không giải thích)."
+    sys_msg = system_prompt + "\n" + prompts.get_text("common.json_only")
 
     eff_reasoning = str((reasoning if reasoning is not None else spec.get("reasoning")) or "off").strip().lower()
     if eff_reasoning not in ("off", "auto", "minimal", "low", "medium", "high", "xhigh", "max"):
@@ -635,13 +635,12 @@ def bootstrap_relationships_llm(api_key, model, pack, state, force_refresh=False
         for s, t in batch:
             sample_cur.setdefault(s, {})[t] = cur_edges[s][t]
             evidence[f"{s}->{t}"] = rpformat.relationship_evidence(pack, s, t)
-        user_p = (
-            f"Người chơi: id='user', tên='{pack['user']['name']}', giới tính='{user_g_lbl}', persona='{pack['user'].get('persona', '')}'.\n"
-            f"Nhân vật:\n{cast_brief}\n\n"
-            f"Các cặp cần tạo/làm giàu: {pair_desc}\n"
-            f"Tham khảo hiện tại: {json.dumps(sample_cur, ensure_ascii=False, separators=(',', ':'))}\n"
-            f"Lore và sự kiện công khai cho từng cặp, phải tôn trọng khi xây dựng quan hệ: "
-            f"{json.dumps(evidence, ensure_ascii=False, separators=(',', ':'))}"
+        user_p = prompts.render(
+            "commands.bootstrap_rel_user",
+            user_name=pack["user"]["name"], user_gender=user_g_lbl, persona=pack["user"].get("persona", ""),
+            cast=cast_brief, pairs=pair_desc,
+            current=json.dumps(sample_cur, ensure_ascii=False, separators=(",", ":")),
+            evidence=json.dumps(evidence, ensure_ascii=False, separators=(",", ":")),
         )
         try:
             data, cost = extract_json(api_key, model, sys_p, user_p, max_tokens=2500)

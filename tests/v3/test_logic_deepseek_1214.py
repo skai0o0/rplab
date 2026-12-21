@@ -49,7 +49,7 @@ class CandidatePinningTest(unittest.TestCase):
         self.assertNotIn("direct_address_multi", self._triggers('"Ánh thấy ý này thế nào?"'))
 
     def test_prompt_is_a_typed_spec(self):
-        p = stage1_logic.STAGE1_SYSTEM_PROMPT
+        p = stage1_logic.system_prompt()
         self.assertIn("interface Stage1Result", p)
         self.assertIn("next_questions", p)
         self.assertIn("JSON", p)

@@ -8,26 +8,12 @@ from typing import Any, Callable
 
 from rplab.domains import living_world, presence, pronouns
 from rplab.schemas import cards, world as world_schema
+from rplab.storage import prompts
 from rplab.world import laws
 
-ADAPT_SYSTEM_PROMPT = (
-    "Bạn giúp một nhân vật mới thích nghi vào thế giới nhập vai đang chạy đúng theo luật và trật tự của thế giới đó.\n"
-    "Chỉ trả về đúng 1 JSON object:\n"
-    "{\n"
-    '  "social_role": "id vai trong world_laws.roles (hoặc chuỗi rỗng nếu không có)",\n'
-    '  "role_in_world": "vai trò ngắn gọn trong thế giới mới (<= 140 ký tự)",\n'
-    '  "start_location": "id địa điểm hợp lệ từ locations (không bị luật chặn)",\n'
-    '  "schedule_hint": {"morning":"loc_id","afternoon":"loc_id","evening":"loc_id","night":"loc_id"},\n'
-    '  "goal": "mục tiêu ngắn hạn hợp bối cảnh (<= 25 từ)",\n'
-    '  "adaptation_note": "1-2 câu ngắn giải thích tính cách gốc vận hành ra sao dưới luật thế giới này",\n'
-    '  "entry_event": "1 câu sự kiện xuất hiện tại start_location (ngôi thứ ba)",\n'
-    '  "edges": {\n'
-    '    "to_cast": {"<id>": {"tag": "nhận xét ngắn", "level": 50, "trust": 50, "friction": 0, "default": {"self": "...", "call": "..."}}},\n'
-    '    "from_cast": {"<id>": {"tag": "nhận xét ngắn", "level": 50, "trust": 50, "friction": 0, "default": {"self": "...", "call": "..."}}}\n'
-    "  }\n"
-    "}\n"
-    "Chỉ dùng loc_id có trong locations và vai có trong roles. Không bịa nhân vật hay địa điểm lạ."
-)
+def adapt_system_prompt() -> str:
+    """The new-character adaptation call's system prompt, from the registry (``world.adapt_*``)."""
+    return prompts.compose("world.adapt_frame")
 
 
 def _unique_char_id(pack: dict, raw_id: str) -> str:
@@ -228,7 +214,7 @@ def adapt_npc_to_world(
         },
     }
     try:
-        raw, cost = extract_fn(ADAPT_SYSTEM_PROMPT, json.dumps(payload, ensure_ascii=False))
+        raw, cost = extract_fn(adapt_system_prompt(), json.dumps(payload, ensure_ascii=False))
     except Exception:
         return base, 0.0
     cost = float(cost or 0.0)

@@ -20,6 +20,7 @@ from rplab.text import names
 from rplab.text import vi_lexicon as lex
 from rplab.text.clip import clip_sentences
 from rplab.schemas import llm_io
+from rplab.storage import prompts
 from rplab.epistemic import ambient, causality, next_questions
 from rplab.world import commitments, laws
 
@@ -342,17 +343,15 @@ def build_v3_context_sections(
             present = presence.co_located_npcs(pack, state, loc_id)
             bystanders = [_name(pack, c) for c in present if c != speaker and c not in local_recipients]
             if eff_state_id == "speakerphone_call":
-                world_lines.append(f"- Vị trí hiện tại: {loc_bc} (đang bật loa ngoài — mọi người tại chỗ đều nghe thấy cuộc gọi).")
+                world_lines.append(prompts.render("writer.remote_speakerphone", place=loc_bc))
             elif bystanders:
-                world_lines.append(f"- Vị trí hiện tại: {loc_bc} (có {', '.join(bystanders)} ở cùng phòng nhưng KHÔNG đọc/nghe được nội dung riêng trên điện thoại trừ khi bạn chủ động cho xem/nói to).")
+                world_lines.append(prompts.render("writer.remote_bystanders", place=loc_bc, bystanders=", ".join(bystanders)))
             else:
                 world_lines.append(f"- Vị trí hiện tại: {loc_bc}.")
         else:
-            world_lines.append("- Hai bên đang ở khác địa điểm; không suy diễn cử chỉ hay vị trí vật lý mặt đối mặt.")
+            world_lines.append(prompts.get_text("writer.remote_apart"))
 
-    world_lines.append(
-        "- Nhận thức thực tế: Phản ánh tự nhiên giờ giấc, không gian đang đứng và tiến độ việc đang làm."
-    )
+    world_lines.append(prompts.get_text("writer.awareness"))
     for blk in decision.get("_law_blocks") or []:
         if not isinstance(blk, dict):
             continue
@@ -469,7 +468,7 @@ def build_v3_context_sections(
         threads_block = (
             f"[MẠCH TRUYỆN ĐANG MỞ — điều {_name(pack, viewer)} biết, chưa xong]\n"
             + "\n".join(atom_lib.thread_line(t, viewer, lambda c: _name(pack, c)) for t in threads)
-            + "\nGiữ cho khớp với những điều trên (lời đã nói, lời đã hứa, cớ đã viện); nhắc tới khi hợp cảnh, không cần nhắc mỗi lượt."
+            + "\n" + prompts.get_text("writer.threads_rule")
         )
     rag_block = ""
     if mem_lines:

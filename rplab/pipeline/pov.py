@@ -19,6 +19,7 @@ from rplab.domains.constants import MOODS
 from rplab.domains.relationships import bond_words
 from rplab.epistemic import appraisal, scenes
 from rplab.epistemic import projection as epistemic
+from rplab.storage import prompts
 from rplab.world import baseline
 
 MAX_PEOPLE = 6
@@ -102,10 +103,7 @@ def pov_block(pack: dict, state: dict, history: list[dict], decision: dict, *, s
     # Someone who was in the room all along but has not said a word yet: the writer sees two or three
     # messages and nothing of hers, and either greets like a newcomer or picks a topic out of nowhere.
     if any(m.get("content") for m in seen) and not any(m.get("speaker") == speaker for m in history):
-        lines.append(
-            f"- {name} có mặt từ lúc những tin trên diễn ra nhưng chưa lên tiếng: "
-            f"đây là lần đầu {name} góp lời, đi ra từ việc {name} đang làm và điều vừa xảy ra trước mắt, không chào như người mới tới."
-        )
+        lines.append(prompts.render("writer.first_words", name=name))
     ent = (state.get("entities") or {}).get(speaker) or {}
     mood = ent.get("mood") or "normal"
     if mood != "normal":
@@ -118,8 +116,5 @@ def pov_block(pack: dict, state: dict, history: list[dict], decision: dict, *, s
         lines.extend(appraisal.writer_lines(ap, _name(pack, ap.get("toward"))))
     if len(lines) == 1:
         return ""
-    lines.append(
-        f"Diễn từ chỗ đứng đó: điều {name} thấy, điều {name} muốn, điều {name} không nói ra. "
-        "Quan hệ với từng người quyết định cách nhìn, cách nói, ai được để ý; không kể lại những dòng trên thành lời."
-    )
+    lines.append(prompts.render("writer.pov_rule", name=name))
     return "\n".join(lines)

@@ -41,7 +41,6 @@ from rplab.epistemic.projection import (
 )
 from rplab.pipeline import benchmark, group, orchestrator as turn_pipeline, pronoun_fix, request_budget, stage1_logic, stage2_responder as responder, v3_pipeline as pipeline
 from rplab.pipeline.stage1_logic import (
-    STAGE1_SYSTEM_PROMPT,
     advance_clock,
     build_stage1_payload,
     run_decision_continuity,

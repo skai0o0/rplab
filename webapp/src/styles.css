@@ -445,6 +445,37 @@ button:disabled { opacity: 0.5; cursor: default; }
 .ps-item textarea { width: 100%; box-sizing: border-box; border: 1px solid var(--line); background: var(--surface-2); color: var(--text); border-radius: 12px; padding: 9px 12px; font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; resize: vertical; }
 .ps-item textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
 .ps .row-actions button.danger { background: var(--danger); color: #fff; border-color: transparent; }
+.ps-model { font-size: 11.5px; font-weight: 500; padding: 1px 8px; margin-left: 8px; border-radius: 999px; background: var(--surface-2); color: var(--muted); }
+.ps-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12.5px; color: var(--muted); margin: 2px 0 4px; }
+.ps-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.ps-legend span.rules { color: var(--warn); }
+.ps-check { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; margin: 0 0 6px; cursor: pointer; }
+.ps-kind { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; padding: 1px 8px; border-radius: 999px; }
+.ps-kind.frame { background: var(--surface-2); color: var(--muted); }
+.ps-kind.rules { background: color-mix(in srgb, var(--warn) 14%, transparent); color: var(--warn); }
+.ps-warn { display: flex; gap: 6px; align-items: flex-start; font-size: 12.5px; color: var(--warn); margin: 4px 0 6px; }
+.ps-warn svg { flex: none; margin-top: 2px; }
+.ps-parts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 4px 0 6px; font-size: 12.5px; }
+.ps-parts code { font-size: 11.5px; padding: 1px 6px; border-radius: 6px; background: var(--surface-2); }
+.ps-slot { display: inline-flex; align-items: center; gap: 4px; }
+.ps-chip { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; padding: 1px 8px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--text); }
+.ps-chip:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+.ps-chip.edited { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); background: color-mix(in srgb, var(--accent) 8%, var(--surface)); }
+.ps-fold { margin-top: 6px; }
+.ps-fold > summary { cursor: pointer; font-size: 13px; color: var(--accent); padding: 2px 0; }
+.ps-pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 440px; overflow: auto; margin: 6px 0 0; padding: 9px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); font: 12.5px/1.5 var(--mono); }
+.ps-item.locked .ps-item-head strong { color: var(--muted); }
+.ps-previews { border-top: 1px solid var(--line); padding: 8px 0 10px; }
+.ps-previews h4 { margin: 0 0 4px; font-size: 13px; }
+.ps-preview { border: 1px solid var(--line); border-radius: 12px; padding: 6px 10px; margin: 6px 0; background: var(--surface); }
+.ps-preview > summary { cursor: pointer; font-size: 13.5px; font-weight: 500; }
+.ps-preview > summary svg { vertical-align: -2px; margin-right: 4px; color: var(--accent); }
+.ps-preview > summary .muted { font-weight: 400; font-size: 12.5px; }
+.ps-retired { border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--line)); background: color-mix(in srgb, var(--warn) 7%, var(--surface)); border-radius: 14px; padding: 8px 12px; margin: 8px 0; }
+.ps-retired > summary { cursor: pointer; font-weight: 600; color: var(--warn); padding: 2px 0; }
+.ps-retired > summary svg { vertical-align: -2px; margin-right: 4px; }
+.ps-item.ps-flash { animation: ps-flash 1.4s var(--ease); }
+@keyframes ps-flash { 0%, 40% { background: color-mix(in srgb, var(--accent) 12%, transparent); } 100% { background: transparent; } }
 button.danger { color: var(--danger); }
 
 /* World editor */

@@ -7,6 +7,7 @@ import re
 from typing import Any
 
 from rplab.domains import pools, presence, spatial, time_engine
+from rplab.storage import prompts
 from rplab.text import names
 from rplab.text import vi_lexicon as lex
 from .embeddings import HybridRetriever, OpenRouterEmbedder
@@ -900,35 +901,34 @@ def build_continuity_questions(
         "interaction_continuity": {
             "type": "choice",
             "criteria": dict(_CONTINUITY_CHOICES),
-            "instructions": (
-                f"Trạng thái hiện tại là '{active_label}' ({frame['state_id']}) với [{part_names}]. "
-                "Lượt mới của người chơi có tiếp diễn trạng thái này, thoát về công khai, đổi sang trạng thái khác, hay tách nhiều đoạn?"
+            "instructions": prompts.render(
+                "decision.fallback_continuity", state_label=active_label, state_id=frame["state_id"], participants=part_names,
             ),
         },
         "interaction_state_next": {
             "type": "choice",
             "criteria": state_criteria,
-            "instructions": "Chọn trạng thái tương tác phù hợp nhất cho lượt này từ các ứng viên đã lọc.",
+            "instructions": prompts.get_text("decision.fallback_state"),
         },
         "target_continuity": {
             "type": "choice",
             "criteria": target_criteria,
-            "instructions": "Người chơi đang tiếp tục nói/tương tác với ai trong lượt này?",
+            "instructions": prompts.get_text("decision.fallback_target"),
         },
         "time_continuity": {
             "type": "choice",
             "criteria": dict(_TIME_CONTINUITY_CHOICES),
-            "instructions": "Xác định cách thời gian trôi trong lượt này (tức thời, kế tiếp, đang làm dở, tua cảnh, hay chỉ nhắc tương lai).",
+            "instructions": prompts.get_text("decision.fallback_time"),
         },
         "action_duration_group": {
             "type": "choice",
             "criteria": duration_criteria,
-            "instructions": "Chọn nhóm định lượng thời gian hành động phù hợp nhất.",
+            "instructions": prompts.get_text("decision.fallback_duration"),
         },
         "spatial_continuity": {
             "type": "choice",
             "criteria": dict(_SPATIAL_CONTINUITY_CHOICES),
-            "instructions": "Kiểm tra tiếp diễn vị trí/không gian hiện tại của người chơi.",
+            "instructions": prompts.get_text("decision.fallback_spatial"),
         },
         **_lazy_location_questions(pack, state, user_text),
     }

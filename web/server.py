@@ -27,6 +27,7 @@ from rplab.pipeline import (  # noqa: E402
     memory_atoms as v3_memory_atoms,
     offscreen as v3_offscreen,
     orchestrator as turn_pipeline,
+    prompt_catalog,
     stage1_logic as v3_stage1,
     thread as v3_thread,
     v3_pipeline,
@@ -219,6 +220,12 @@ def lore4_update(req):
 
 
 # ----------------------------------------------------------------------------- backends (generator of events)
+def _prompt_studio(payload):
+    """The Studio payload plus each fixed role's system prompt as the engine assembles it now."""
+    payload["assembled"] = prompt_catalog.assembled()
+    return payload
+
+
 def _writer_streams():
     return {
         "openai": stream_openai,
@@ -883,7 +890,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path_only = self.path.split("?", 1)[0]
         if path_only == "/api/prompts":
-            self._json(prompts.get_studio_payload())
+            self._json(_prompt_studio(prompts.get_studio_payload()))
         elif path_only.startswith("/api/db/"):
             self._handle_db_get(path_only)
         elif path_only == "/api/group/trace":
@@ -994,14 +1001,14 @@ class Handler(BaseHTTPRequestHandler):
                 req = json.loads(self._body().decode("utf-8-sig"))
                 action = req.get("action") or "save"
                 if action == "reset_all":
-                    self._json(prompts.reset_custom())
+                    self._json(_prompt_studio(prompts.reset_custom()))
                 elif action == "reset":
                     keys = [k for k in (req.get("keys") or []) if isinstance(k, str) and k]
                     if not keys:
                         raise ValueError("Chưa chọn prompt nào để khôi phục.")
-                    self._json(prompts.reset_custom(keys))
+                    self._json(_prompt_studio(prompts.reset_custom(keys)))
                 else:
-                    self._json(prompts.save_custom(req.get("updates") or {}))
+                    self._json(_prompt_studio(prompts.save_custom(req.get("updates") or {})))
             except Exception as e:
                 self._json({"error": str(e)}, 400)
             return

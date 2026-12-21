@@ -83,7 +83,7 @@ def run_atomize_job(
     locations = state.get("locations") or pack.get("locations") or {}
     payload = atom_lib.build_atomize_payload(pack, units, context, threads, locations)
     try:
-        raw, cost = extract_fn(atom_lib.ATOMIZE_SYSTEM_PROMPT, json.dumps(payload, ensure_ascii=False))
+        raw, cost = extract_fn(atom_lib.atomize_system_prompt(), json.dumps(payload, ensure_ascii=False))
     except Exception as exc:  # retried on the next commit
         return {"status": "error", "error": f"{type(exc).__name__}: {str(exc)[:200]}", "atoms": 0}
     atoms = atom_lib.validate_atoms(pack, raw, units, locations) + atom_lib.validate_closures(raw, threads, units)

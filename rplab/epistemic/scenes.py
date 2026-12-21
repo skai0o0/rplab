@@ -15,6 +15,7 @@ import re
 from typing import Any, Callable
 
 from rplab.domains import pools
+from rplab.storage import prompts
 from rplab.text.clip import clip_sentences
 
 MAX_SCENE_CAPSULES = 16  # over this many, the oldest go into the arcs…
@@ -538,6 +539,11 @@ def consolidate_scene_deterministic(
     }
 
 
+def summary_system_prompt() -> str:
+    """The scene summary's system prompt, from the registry (``memory.summary_*``)."""
+    return prompts.compose("memory.summary_frame", max_chars=SUMMARY_CHARS)
+
+
 def consolidate_scene_with_llm(
     pack: dict,
     state: dict,
@@ -554,13 +560,7 @@ def consolidate_scene_with_llm(
     total_cost = 0.0
 
     if extract_fn is not None and added and len(added) == len(segments):
-        sys_p = (
-            "Tóm tắt một cảnh nhập vai để nhân vật còn nhớ về sau. Viết 1–3 câu quá khứ, khách quan, tối đa "
-            f"{SUMMARY_CHARS} ký tự: ai làm gì, nói gì đáng nhớ (lời hứa, lời nói dối, quyết định, điều mới biết, "
-            "thay đổi trong quan hệ), cảnh dừng ở đâu. Gọi mọi người bằng tên, không dùng 'tôi'. Kèm tối đa 3 gạch "
-            "đầu dòng ngắn gọn. CHỈ dùng dữ kiện trong các lượt được cung cấp, không thêm chi tiết từ bên ngoài. "
-            'Trả đúng JSON 1 dòng: {"summary":"...","key_beats":["..."]}.'
-        )
+        sys_p = summary_system_prompt()
         player = _char_name(pack, "user")
         for cap, seg in zip(added, segments):
             # A short single message is its own summary.

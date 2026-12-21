@@ -84,11 +84,22 @@ export type SpendRow = {
 };
 export type SpendSummary = { total: SpendRow; by_purpose: SpendRow[]; by_model: SpendRow[]; by_route: SpendRow[] };
 
+/** text: edited freely; rules: edited inside a locked frame, never emptied; frame: locked structure the engine parses. */
+export type PromptKind = 'text' | 'rules' | 'frame';
 export type PromptItem = {
   group: string; title: string; desc?: string; placeholders?: string[];
+  kind: PromptKind; locked: boolean; slots?: Record<string, string>; part_of?: { frame: string; slot: string }[];
   text: string; default_text: string; is_custom: boolean;
 };
-export type PromptStudio = { groups: { id: string; label: string; desc?: string }[]; items: Record<string, PromptItem>; custom_count: number };
+/** One AI role's whole system prompt, assembled the way the engine sends it now. */
+export type PromptAssembled = { id: string; group: string; title: string; note: string; text: string; uses: string[] };
+/** An edit left on a key the engine no longer has: it does nothing. */
+export type PromptRetired = { key: string; text: string; note: string };
+export type PromptStudio = {
+  groups: { id: string; label: string; model?: string; desc?: string }[];
+  items: Record<string, PromptItem>; custom_count: number;
+  retired: PromptRetired[]; assembled: PromptAssembled[];
+};
 
 export type Persona = { id: string; name: string; gender: string; persona: string; is_default?: boolean };
 

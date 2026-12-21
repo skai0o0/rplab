@@ -21,6 +21,7 @@ from typing import Any
 
 from rplab.domains.living_world import clock_minutes, minutes_to_clock
 from rplab.epistemic import scenes
+from rplab.storage import prompts
 
 # kind -> label, importance [min, max], valence [min, max], half-life in game hours
 MEMORY_ATOM_POOL: dict[str, dict[str, Any]] = {
@@ -45,33 +46,9 @@ MAX_ATOMS_PER_UNIT = 3
 MAX_ATOMS_PER_JOB = 10
 MIN_DECAY = 0.35
 
-ATOMIZE_SYSTEM_PROMPT = """Bạn là bộ tách ký ức cho một engine mô phỏng nhập vai.
-Nhận các "unit" (mỗi unit là một lời nói/hành động đã được một nhóm người chứng kiến) và tách thành các MẨU KÝ ỨC nhỏ nhất đáng nhớ lâu dài.
-
-Quy tắc:
-- Chỉ ghi điều THỰC SỰ xảy ra trong unit. Không suy diễn, không bịa, không ghi lời chào hỏi xã giao vô nghĩa.
-- Ghi nhận trung tính mọi nội dung kể cả nhạy cảm/18+; không kiểm duyệt, không bình luận, không từ chối.
-- Mỗi unit tối đa 3 mẩu; unit không có gì đáng nhớ thì bỏ qua.
-- "kind" phải thuộc danh sách kinds. "actor"/"target" là id trong cast (target có thể null).
-- "summary": một câu tiếng Việt ngắn (≤ 25 từ) ở ngôi thứ ba, dùng tên riêng, nêu rõ ai - làm gì - với ai.
-- "valence": cảm xúc của sự việc với target (-3 rất tiêu cực .. 3 rất tích cực). "importance": 1 (vặt) .. 5 (khắc cốt ghi tâm).
-- "evidence": trích nguyên văn một đoạn ngắn (3-15 từ) từ text của unit làm bằng chứng.
-- "tags": 1-4 từ khóa tiếng Việt để tìm lại.
-- Khi ai đó nói dối, viện cớ hay che giấu sự thật với người đang nghe (dựa vào context_before để biết sự thật), dùng kind "deception":
-  "summary" ghi điều đã nói đúng như người nghe hiểu; "misled" là id những người bị lừa (phải nằm trong heard_by);
-  "truth" là sự thật trong một câu ngắn (≤ 20 từ).
-- Kind "plan" chỉ dành cho ý định làm một việc VỀ SAU, chưa làm ngay trong lúc này (hẹn đi đâu, định làm gì lát nữa).
-  Hành động đang diễn ra, lời giục, lời dọa hay lời trêu KHÔNG phải "plan". Kind "promise" chỉ cho cam kết thật sự, không phải câu đùa.
-- "plan"/"promise" có hẹn giờ và nơi chốn rõ ràng: "time" là giờ hẹn "HH:MM", tính theo "time" của unit
-  (unit lúc 14:00 nói "nửa tiếng nữa" → "14:30"); "day_offset" là 0 nếu cùng ngày với unit, 1 nếu ngày mai…;
-  "place" là id trong places; "with" là id những người khác cùng đi (ngoài actor và target).
-  Không nói rõ giờ thì "time": null; không rõ nơi hoặc nơi không có trong places thì "place": null.
-- "open_threads" là các việc còn dang dở. Trả lời MỌI mạch trong "threads": mạch đã xong hẳn trong các unit này
-  (đã làm xong, đã giữ hoặc thất hứa, lời nói dối bị lộ hoặc không còn cần giữ) thì "status": "done" kèm "unit" nơi nó xong;
-  còn lại là "open". Không đóng mạch chỉ vì unit không nhắc tới nó.
-
-Chỉ trả về JSON: {"atoms": [{"unit": <số>, "kind": "...", "actor": "...", "target": "..."|null, "summary": "...", "valence": 0, "importance": 1, "evidence": "...", "tags": ["..."], "misled": ["..."], "truth": "...", "time": "HH:MM"|null, "day_offset": 0, "place": "..."|null, "with": ["..."]}], "threads": [{"thread": <số>, "status": "open"|"done", "unit": <số>|null}]}
-("misled" và "truth" chỉ có ở kind "deception"; "time", "day_offset", "place", "with" chỉ có ở "plan"/"promise".)"""
+def atomize_system_prompt() -> str:
+    """The memory-atom extractor's system prompt, from the registry (``memory.atoms_*``)."""
+    return prompts.compose("memory.atoms_frame")
 
 
 def source_hash(msg: dict) -> str:
