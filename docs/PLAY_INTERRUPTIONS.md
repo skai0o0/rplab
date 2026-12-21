@@ -1,6 +1,6 @@
 # Những vấn đề còn làm gián đoạn cuộc chơi (18/12/2026)
 
-Ghi chú nội bộ, viết sau khi deploy `cc6f96d`. **Cập nhật 20/12/2026:** mục 1, 2, 3, 4 và phần câu cửa miệng của mục 8 đã sửa và deploy (`8056813`).
+Ghi chú nội bộ, viết sau khi deploy `cc6f96d`. **Cập nhật 20/12/2026:** mục 1, 2, 3, 4 và phần câu cửa miệng của mục 8 đã sửa và deploy (`8056813`). **Cập nhật 21/12/2026:** mục 7, 9, 10, 11 (`7de93bf`) và mục 12 (`f0689d5`) đã sửa và deploy.
 
 **Nguồn bằng chứng.** Mỗi mục ghi rõ một trong hai loại:
 - **Tái hiện**: đã chạy thử và thấy lỗi xảy ra.
@@ -23,7 +23,7 @@ Ghi chú nội bộ, viết sau khi deploy `cc6f96d`. **Cập nhật 20/12/2026:
 | 9 | Kịch bản nhiều bước chạy mù sau bước đầu | Bước sau mâu thuẫn với câu vừa viết, nhân vật bị dời chỗ dù văn giữ ở lại | Đo | **Đã sửa** (deploy 21/12) |
 | 10 | Nhân vật không chốt lập trường trước khi viết | Quá chiều người chơi, hoặc tự bẻ hướng mà engine không biết | Đo | **Đã sửa** (deploy 21/12) |
 | 11 | Đạo diễn chỉ đọc 4 tin cuối | Quên chuyện dở, lời hứa, căng thẳng từ trước | Đọc code | **Đã sửa** (deploy 21/12) |
-| 12 | Nút Tiếp diễn chỉ ra một tin, hay lạc sang người khác | Một người nói rồi đứng im; người ngoài cuộc hoặc chuyện nền chen vào; nhân vật quay sang hỏi người chơi | Đo | **Đã sửa** (chưa deploy) |
+| 12 | Nút Tiếp diễn chỉ ra một tin, hay lạc sang người khác | Một người nói rồi đứng im; người ngoài cuộc hoặc chuyện nền chen vào; nhân vật quay sang hỏi người chơi | Đo | **Đã sửa** (deploy 21/12) |
 
 ## Nhóm A: lượt chơi bị đứt
 
@@ -160,6 +160,9 @@ Test: `tests/v4/test_script_followup.py`.
 Test: `tests/v4/test_continue_thread.py`. Tắt phần sửa thì 9 trong 10 test hỏng.
 
 ## Đã sửa trong bản vừa deploy
+Bản f0689d5 (21/12): mục 12.
+- Bấm Tiếp diễn thì mạch vừa diễn ra đi tiếp: mỗi lần bấm là một nhịp tối đa 3 tin giữa những người trong mạch, không có người ngoài cuộc hay mầm sự kiện nền chen vào.
+
 Bản 7de93bf (21/12): mục 7, 9, 10 và 11.
 - Context của Writer theo dung lượng, có đoạn mở đầu truyện.
 - Kịch bản được kiểm lại sau mỗi bước.
