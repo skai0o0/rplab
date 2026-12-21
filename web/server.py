@@ -28,6 +28,7 @@ from rplab.pipeline import (  # noqa: E402
     offscreen as v3_offscreen,
     orchestrator as turn_pipeline,
     stage1_logic as v3_stage1,
+    thread as v3_thread,
     v3_pipeline,
     writer as turn_writer,
 )
@@ -480,6 +481,9 @@ class Handler(BaseHTTPRequestHandler):
                 if history and history[-1]["speaker"] == "user":
                     # Replay the paired input once, from its pre-input snapshot.
                     user_input = history[-1]["content"]
+                else:
+                    # A message of a "Tiếp diễn" beat plays the same step again.
+                    v3_thread.replay(state, history, (old.get("v3_meta") or {}).get("director_beat"))
                 req = {**req, "force_speaker": old["speaker"]}
                 state_before = copy.deepcopy(state)
                 history_before = copy.deepcopy(history[:-1] if user_input else history)

@@ -116,7 +116,7 @@
     "writer.flow_continue": {
       "group": "writer",
       "title": "Nhắc mạch lượt Tiếp diễn",
-      "desc": "Khi người chơi bấm Tiếp diễn hoặc chuỗi phản ứng dây chuyền.",
+      "desc": "Khi các nhân vật nối nhau đáp điều người chơi vừa nói hoặc làm (chuỗi phản ứng dây chuyền).",
       "placeholders": ["user"],
       "text": "Lượt phản ứng tiếp nối: Hãy phản ứng trực tiếp với cả hành động/tình huống của {user} lẫn lời vừa nói của nhân vật trước đó; không lặp lại đạo cụ hay ý đã nói ở lượt trước."
     },
@@ -154,6 +154,13 @@
       "desc": "Khi bấm Tiếp diễn mà tin mới nhất là của chính nhân vật, và không còn câu nào của người chơi đang chờ đáp.",
       "placeholders": ["speaker_name"],
       "text": "Lượt này {speaker_name} diễn tiếp nhịp của chính mình: nối ngay sau hành động hay câu vừa rồi, không đáp lại chính mình, không kể lại điều đã viết; thêm một điều mới (bước tiếp theo của việc đang làm, hoặc lời nói tiếp)."
+    },
+    "writer.flow_silent": {
+      "group": "writer",
+      "title": "Nhắc mạch khi người chơi im lặng xem cảnh",
+      "desc": "Khi bấm Tiếp diễn: người chơi không nói gì, những người trong mạch vừa rồi diễn tiếp với nhau.",
+      "placeholders": ["user", "speaker_name"],
+      "text": "Lượt này {user} không nói hay làm gì, chỉ im lặng để cảnh tự diễn tiếp: {speaker_name} nối tiếp đúng việc hoặc cuộc trao đổi đang dở giữa các nhân vật (đáp người vừa nói hay làm với mình, hoặc làm bước tiếp theo của việc đang làm); không quay sang hỏi, mời hay chờ {user}, không mở chuyện mới, không lặp lại điều đã có."
     },
     "writer.final_cue_continue": {
       "group": "writer",

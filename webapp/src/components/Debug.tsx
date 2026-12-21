@@ -210,7 +210,9 @@ export function DebugPanel({ pack, msg, steps, live }: { pack: Pack | null; msg:
               ? `Bước ${vm.director_beat.index + 1} của kịch bản`
               : vm.director_beat.engine === 'autonomous_hook'
                 ? 'Mầm sự kiện tự vận hành'
-                : 'Nhịp đạo diễn'}
+                : vm.director_beat.engine === 'thread'
+                  ? 'Nhịp nối mạch (Tiếp diễn)'
+                  : 'Nhịp đạo diễn'}
           </summary>
           <p className="muted">
             {vm.director_beat.label || vm.director_beat.actor} · {vm.director_beat.action_type}

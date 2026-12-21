@@ -925,6 +925,12 @@ def queue_of(state: dict) -> dict | None:
     return q
 
 
+def waiting_actor(state: dict) -> str | None:
+    """Who plays the step a live script is waiting on: a Continue press plays it before anything else."""
+    q = queue_of(state)
+    return q["steps"][int(q["cursor"])].get("actor") if q else None
+
+
 def take_step(state: dict, cid: str | None) -> dict | None:
     """The next step of the queue if it belongs to ``cid``; the cursor moves past it."""
     q = queue_of(state)
@@ -1205,7 +1211,7 @@ def writer_note(
             lines.append(f"{who} nhắn tin cho {names(targets)}: viết hành động gõ tin và nội dung tin nhắn.")
         elif step["via"] == "aside":
             lines.append(f"{who} nói riêng với {names(targets)} (kéo ra góc, ghé tai): người xung quanh không nghe được nội dung.")
-        task = (pools.STEP_ACTIONS.get(step.get("action_type") or "react") or pools.STEP_ACTIONS["react"])["writer"]
+        task = step.get("task_line") or (pools.STEP_ACTIONS.get(step.get("action_type") or "react") or pools.STEP_ACTIONS["react"])["writer"]
         task = task.replace("{T}", names(targets) or "người liên quan").replace("{W}", names(step.get("with") or targets) or "người đi cùng")
         task = task.replace("{G}", _loc_name(state, step.get("then_go")) or "nơi khác")
         task = task.replace("{K}", str(step.get("task") or "việc được nhờ"))

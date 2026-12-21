@@ -23,6 +23,7 @@ Ghi chú nội bộ, viết sau khi deploy `cc6f96d`. **Cập nhật 20/12/2026:
 | 9 | Kịch bản nhiều bước chạy mù sau bước đầu | Bước sau mâu thuẫn với câu vừa viết, nhân vật bị dời chỗ dù văn giữ ở lại | Đo | **Đã sửa** (deploy 21/12) |
 | 10 | Nhân vật không chốt lập trường trước khi viết | Quá chiều người chơi, hoặc tự bẻ hướng mà engine không biết | Đo | **Đã sửa** (deploy 21/12) |
 | 11 | Đạo diễn chỉ đọc 4 tin cuối | Quên chuyện dở, lời hứa, căng thẳng từ trước | Đọc code | **Đã sửa** (deploy 21/12) |
+| 12 | Nút Tiếp diễn chỉ ra một tin, hay lạc sang người khác | Một người nói rồi đứng im; người ngoài cuộc hoặc chuyện nền chen vào; nhân vật quay sang hỏi người chơi | Đo | **Đã sửa** (chưa deploy) |
 
 ## Nhóm A: lượt chơi bị đứt
 
@@ -134,6 +135,29 @@ Cùng lúc tìm ra một lỗi có sẵn: kiểu `actor` trong spec cho phép `'
 Giờ `actor` của bước và của world event là `NpcId`, không bao giờ là `'user'`. Đo lại: 3/3 lần đúng.
 
 Test: `tests/v4/test_script_followup.py`.
+
+### 12. Nút Tiếp diễn
+**Trước khi sửa:** bấm Tiếp diễn được tính như thêm một lượt nối của câu cuối người chơi gõ. Trên live 14–21/12, 56/58 lần bấm chỉ ra đúng một tin. Có bốn nguyên nhân, lần nào bấm trong cùng tình huống cũng gặp, không phải ngẫu nhiên:
+- Ngân sách chuỗi đếm từ câu cuối người chơi gõ. Đã có hai người đáp câu đó thì mọi lần bấm sau chỉ còn một tin (27/58 lần dừng vì hết ngân sách).
+- Lượt chỉ được chuyền khi tin gọi đúng tên một người chưa nói kể từ câu đó. A rồi B rồi lại A là không thể. Tin nói riêng, hay tin chỉ có hành động, không bao giờ chuyền lượt.
+- Khi bấm, engine ưu tiên người chưa nói kể từ câu của người chơi, thường là người ngoài cuộc. Có "mầm sự kiện" nền nào thì mầm đầu tiên được ép làm người nói. Trong phiên được báo lỗi, cả 4 lần bấm sau khi giao việc đều do mầm nền dẫn.
+- Writer được dặn phản ứng với hành động của người chơi, dù người chơi không làm gì.
+
+**Đã sửa** (`rplab/pipeline/thread.py`): bấm Tiếp diễn nghĩa là người chơi im lặng xem, mạch vừa diễn ra đi tiếp.
+- Mạch gồm những người đã nói kể từ câu cuối của người chơi, và những người được câu đó hay các tin sau nhắc tới. Chỉ tính người còn ở đó, hoặc đang nhắn tin hay gọi điện trong mạch. Khi camera đang cắt sang chỗ khác thì chỉ tính người ở chỗ đó.
+- Người chơi vừa nói với ai mà người đó chưa đáp thì người đó đáp trước. "Tạm biệt mọi người" tính là nói với mọi người.
+- Sau đó, người vừa được gọi hay được hướng tới sẽ đáp. Không có ai như vậy thì người nói trước đó đáp lại, nên A và B qua lại được. Nếu vẫn không có thì người vừa nói làm tiếp việc đang dở, cùng người liên quan tới việc đó.
+- Mỗi lần bấm có ngân sách riêng, đếm từ lúc bấm: `chain_max` lượt nối, mặc định 2, tức 3 tin. Lần bấm sau bắt đầu đúng chỗ lần trước dừng.
+- Kịch bản đạo diễn còn bước đang chờ thì bấm Tiếp diễn chạy bước đó, như nút "Chạy tiếp".
+- Mầm sự kiện nền chỉ chạy khi không có mạch nào.
+- Writer nhận dòng `writer.flow_silent` thay cho dòng dặn phản ứng với người chơi: người chơi đang im lặng xem, đừng quay sang hỏi, mời hay chờ người chơi, đừng mở chuyện mới. Câu cũ của người chơi được ghi là đã có người đáp.
+- Tạo lại một tin của mạch thì chạy lại đúng bước của tin đó.
+
+Đo trên Gemma 26B tự host, Writer thật, engine mới:
+- Phiên được báo lỗi, chạy từ trạng thái trước lần bấm đầu tiên: 2 lần bấm ra 6 tin, luân phiên đúng hai người trong mạch, làm đúng việc được giao. 4 nhân vật còn lại không chen vào, không ai quay sang hỏi người chơi. Trên live, cùng chỗ đó là 4 lần bấm, mỗi lần 1 tin, đều do mầm nền dẫn.
+- Giao một việc mới trong phòng có người ngoài cuộc: 2 lần bấm ra 6 tin giữa hai người được giao, người ngoài cuộc không nói. Mỗi tin mất 8–21 giây.
+
+Test: `tests/v4/test_continue_thread.py`. Tắt phần sửa thì 9 trong 10 test hỏng.
 
 ## Đã sửa trong bản vừa deploy
 Bản 7de93bf (21/12): mục 7, 9, 10 và 11.

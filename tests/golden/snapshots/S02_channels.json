@@ -2942,6 +2942,7 @@
      "director_note": "Việc của nhịp này: Lê Phương Vy đáp lại Nem. Thái độ, lời lẽ và việc đồng ý hay không do Lê Phương Vy tự quyết theo tính cách và hoàn cảnh.",
      "_law_blocks": [],
      "_law_violations": [],
+     "_silent": false,
      "cost": 0.00015,
      "v3_meta": {
       "engine": "v3",
@@ -7165,6 +7166,7 @@
      "director_note": "Cảnh ở Phòng 402 KTX khu A; người chơi không có mặt, không nghe thấy cảnh này. Phạm Minh Tuấn nhắn tin cho Nem: viết hành động gõ tin và nội dung tin nhắn. Việc của nhịp này: Phạm Minh Tuấn đáp lại Nem. Thái độ, lời lẽ và việc đồng ý hay không do Phạm Minh Tuấn tự quyết theo tính cách và hoàn cảnh. Lê Phương Vy vừa lên tiếng ngay trước: điều Lê Phương Vy đã đáp thì Phạm Minh Tuấn không đáp lại lần nữa, không nhắc lại hay nói theo ý Lê Phương Vy; Phạm Minh Tuấn góp phần của riêng mình (việc đang làm, điều muốn, điều để ý thấy, kể cả phản ứng với chính Lê Phương Vy), nối tiếp từ chỗ cuộc nói chuyện đang tới.",
      "_law_blocks": [],
      "_law_violations": [],
+     "_silent": false,
      "cost": 5e-05,
      "v3_meta": {
       "engine": "v3",
@@ -12613,6 +12615,7 @@
      "director_note": "Cảnh ở Phòng 402 KTX khu A; người chơi không có mặt, không nghe thấy cảnh này. Phạm Minh Tuấn đang nói chuyện điện thoại với Nem: chỉ viết phía Phạm Minh Tuấn, người kia ở đầu dây bên kia. Việc của nhịp này: Phạm Minh Tuấn đáp lại Nem. Thái độ, lời lẽ và việc đồng ý hay không do Phạm Minh Tuấn tự quyết theo tính cách và hoàn cảnh.",
      "_law_blocks": [],
      "_law_violations": [],
+     "_silent": false,
      "cost": 0.00015,
      "v3_meta": {
       "engine": "v3",

@@ -75,9 +75,9 @@ class TurnCommitTests(unittest.TestCase):
         self.assertIn("done", types)
         self.assertNotIn("error", types)
 
-    def test_autonomous_continue_hook_without_queue_index_commits_cleanly(self):
-        # Empty user_msg reproduces clicking Continue in the web app, where the autonomous hook
-        # returns dec["_script_beat"] without a script_queue "index".
+    def test_continue_step_without_queue_index_commits_cleanly(self):
+        # Empty user_msg reproduces clicking Continue in the web app: the engine plays a step of the
+        # thread (pipeline/thread.py) as dec["_script_beat"], without a script_queue "index".
         record = _run([
             {"text": "Chào Vy nha.", "writer": ['*Vy gật đầu.* "Chào ông."'], "no_chain": True},
             {"kind": "director", "command": "/mood @Vy anxious"},
@@ -91,7 +91,9 @@ class TurnCommitTests(unittest.TestCase):
             self.assertIn("done", types)
         turn_events = [t["events"] for t in record["turns"] if "events" in t]
         first_continue_dir = next(e for e in turn_events[1] if e.get("type") == "director")
-        self.assertEqual(first_continue_dir["v3_meta"]["stage1_source"], "autonomous_hook")
+        # Vy's mood would start a hook in an idle scene; here she goes on with the exchange she is in.
+        self.assertEqual(first_continue_dir["v3_meta"]["stage1_source"], "thread")
+        self.assertEqual(first_continue_dir["v3_meta"]["director_beat"]["engine"], "thread")
         self.assertNotIn("index", first_continue_dir["v3_meta"]["director_beat"])
 
 

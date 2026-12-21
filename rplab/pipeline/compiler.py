@@ -629,13 +629,16 @@ def _scene_header(locs, scene):
 CHAIN_REACH = 3  # this many messages later, the player's line is history, not what the beat answers
 
 
-def _message_to_answer(pack, history, sp, user, offscreen):
+def _message_to_answer(pack, history, sp, user, offscreen, silent=False):
     """What this beat follows from, as the end of the prompt. Returns (parts, flow key, closing line key).
 
     Usually the newest message. A beat in a chain also gets the player's line that started it, while it is
     still near. When the newest message is the speaker's own ("Tiếp diễn"), she goes on from it instead of
     answering herself; if the player's words still wait for an answer, they come last. Something she only
     saw happen is told as a sight: none of it was said to her.
+
+    ``silent``: a beat of a Continue press (pipeline/thread.py). The player watches and said nothing new:
+    their line is an earlier one already answered, not what this beat reacts to.
     """
     cut = next((len(history) - i for i, m in enumerate(reversed(history)) if not m.get("glimpse")), 0)
     said, sights = [m for m in history[:cut] if not m.get("glimpse")], history[cut:]
@@ -656,7 +659,7 @@ def _message_to_answer(pack, history, sp, user, offscreen):
             else f"Tin vừa rồi cần đáp lại:\n{line(last)}"
         )
     elif last["speaker"] == sp and sp in (pack.get("characters") or {}):
-        waiting = projection.unanswered_line(said)
+        waiting = None if silent else projection.unanswered_line(said)
         if waiting:
             flow = "writer.flow_reply"
             parts += [
@@ -670,9 +673,13 @@ def _message_to_answer(pack, history, sp, user, offscreen):
             if not sights:
                 flow, cue = "writer.flow_self_continue", "writer.final_cue_continue"
     else:
+        if silent:
+            flow = "writer.flow_silent"
         if player:
             parts.append(
-                ("Bối cảnh/tình huống vừa được dẫn trước đó:" if offscreen else f"Tình huống gốc do {user} vừa khởi xướng:")
+                ("Bối cảnh/tình huống vừa được dẫn trước đó:" if offscreen
+                 else f"Điều {user} nói trước đó (đã có người đáp; giờ {user} chỉ im lặng xem):" if silent
+                 else f"Tình huống gốc do {user} vừa khởi xướng:")
                 + f"\n{line(player)}"
             )
         parts.append(
@@ -1144,15 +1151,18 @@ def compile_context_4zones(pack, state, history, dec, v3_pack=None, lore4=None):
         and ch_type == "in_person"
         and not v3_pack.get("user_co_located", True)
     )
-    tail_parts, flow_key, cue_key = _message_to_answer(pack, history, sp, user, offscreen_director)
+    silent = bool(dec.get("_silent"))
+    tail_parts, flow_key, cue_key = _message_to_answer(pack, history, sp, user, offscreen_director, silent)
     if offscreen_director:
         loc_lbl = v3_pack.get("speaker_location_name") or "vị trí hiện tại"
         tw_lbl = v3_pack.get("toward_name") or "người đối diện"
         dir_lines.append(
             f"Bám theo tình huống vừa dẫn tại {loc_lbl}; phản hồi tự nhiên với người đang đối diện cùng chỗ ({tw_lbl}), không tự nhảy sang nơi khác."
         )
-    if not offscreen_director or flow_key == "writer.flow_self_continue":
+    if not offscreen_director or flow_key in ("writer.flow_self_continue", "writer.flow_silent"):
         dir_lines.append(prompts.render(flow_key, user=user, speaker_name=sp_name))
+    if silent and flow_key == "writer.flow_self_continue":
+        dir_lines.append(prompts.render("writer.flow_silent", user=user, speaker_name=sp_name))
 
     dir_lines.append(f"Nhịp kịch tính hiện tại [{vibe_label}]: {vibe_directive}")
 

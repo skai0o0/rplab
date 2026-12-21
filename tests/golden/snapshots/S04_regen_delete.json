@@ -2640,6 +2640,7 @@
      "director_note": "Việc của nhịp này: Đặng Vân Khánh đáp lại Nem. Thái độ, lời lẽ và việc đồng ý hay không do Đặng Vân Khánh tự quyết theo tính cách và hoàn cảnh.",
      "_law_blocks": [],
      "_law_violations": [],
+     "_silent": false,
      "cost": 0.00015,
      "v3_meta": {
       "engine": "v3",
@@ -8457,6 +8458,7 @@
      "director_note": "Việc của nhịp này: Đặng Vân Khánh đáp lại Nem. Thái độ, lời lẽ và việc đồng ý hay không do Đặng Vân Khánh tự quyết theo tính cách và hoàn cảnh.",
      "_law_blocks": [],
      "_law_violations": [],
+     "_silent": false,
      "cost": 0.00015,
      "v3_meta": {
       "engine": "v3",

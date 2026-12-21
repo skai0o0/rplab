@@ -12,7 +12,7 @@ from rplab.domains import hooks as hooks_lib, living_world, location_tracker, po
 from rplab.epistemic import appraisal, atoms as atom_lib, continuity, memory, scenes
 from rplab.epistemic.embeddings import DEFAULT_EMBED_MODEL, HybridRetriever, OpenRouterEmbedder
 from rplab.epistemic import projection as epistemic
-from . import camera, decision_rounds, director as scene_director, memory_atoms, request_budget as rb, stage1_logic
+from . import camera, decision_rounds, director as scene_director, memory_atoms, request_budget as rb, stage1_logic, thread
 from . import pov as pov_lib
 from .compiler import match_keywords, topic_keywords
 from . import stage2_responder as responder
@@ -631,6 +631,29 @@ def _narrow_chain_viewers(
     return stage2_viewers, stage1, force, queued_reason
 
 
+def _thread_step(pack: dict, st: dict, history: list[dict], force: str | None, source: str) -> dict | None:
+    """The step of a group turn without the player's words, in the thread of the latest exchange (thread.py).
+
+    A press ("Tiếp diễn") opens a beat, unless the player's last line still waits for replies or there
+    is no thread: then it plays as before. A turn with its speaker set plays the step the beat kept for
+    that speaker: the beat's next turn, or a message of it regenerated (``thread.replay``)."""
+    if source not in ("user", "npc_chain"):
+        return None
+    step = None
+    if force:
+        step = thread.take(st, history, force)
+    elif source == "user" and not (st.get("v3_turn_queue") or {}).get("pending_responders"):
+        who = thread.members(pack, st, history)
+        step = thread.opener(pack, st, history, who)
+        if step:
+            thread.begin(st, history)
+    else:
+        return None
+    if not step:
+        thread.end(st)
+    return step
+
+
 def _chain_previous(pack: dict, history: list[dict], speaker: str | None, user_turn: bool) -> str | None:
     """The character who spoke just before ``speaker`` in the same chain (not on a player's turn)."""
     if user_turn or not history:
@@ -853,7 +876,16 @@ def route_v3_turn(
     # step's place first. The scene is that place, not the frame of the last message: a step away
     # from the player is a cut, and a face-to-face step by someone outside a private frame (a whisper,
     # two people alone on the rocks) opens the scene to everyone there, who all see it.
+    if not effective_user_turn and source != "npc_chain" and not force and scene_director.waiting_actor(st):
+        # "Tiếp diễn" while a script waits plays its next step, as the queue bar's own button does.
+        force = scene_director.waiting_actor(st)
+        thread.end(st)
     script_beat = scene_director.take_step(st, force) if not effective_user_turn else None
+    if not effective_user_turn and not script_beat:
+        # Without the player's words the thread of the latest exchange goes on, staged like a step.
+        script_beat = _thread_step(pack, st, history, force, source)
+        if script_beat:
+            force = script_beat["actor"]
     if script_beat:
         # A step takes story time too: the clock moves, and the world tick below brings people on the
         # way closer (or has them arrive).
@@ -979,7 +1011,7 @@ def route_v3_turn(
         auto_clock_after = None
         auto_dur = 0
         auto_reason = ""
-        auto_source = "continuation"
+        auto_source = "thread" if (script_beat or {}).get("engine") == "thread" else "continuation"
         if (
             source != "npc_chain"
             and not script_beat
@@ -987,6 +1019,7 @@ def route_v3_turn(
             and not (q_state.get("pending_responders") or [])
             and opts.get("autonomous_continue", True) is not False
         ):
+            # A press with no thread to go on (thread.py): the world moves on, and a hook may start something.
             auto_clock_before = copy.deepcopy(st.get("clock"))
             if isinstance(auto_clock_before, dict):
                 st["clock"] = stage1_logic.advance_clock(auto_clock_before, AUTONOMOUS_STEP_MIN)
@@ -1110,7 +1143,7 @@ def route_v3_turn(
         # toward the previous speaker and had to guess who it was talking to).
         toward=((script_beat.get("targets") or [None])[0] if script_beat else None),
         # A step that answers someone settles a position first, like someone the player spoke to.
-        answering=((script_beat["actor"],) if script_beat and script_beat.get("targets")
+        answering=((script_beat["actor"],) if script_beat and script_beat.get("targets") and not script_beat.get("carry_on")
                    and script_beat.get("action_type") in ("reply", "react") else ()),
     )
 
@@ -1176,6 +1209,9 @@ def route_v3_turn(
                     "queue": [], "deferred_audience": [], "collective_all": False}
 
     speaker = reaction.get("speaker") or NARRATOR
+    # A beat of the thread (thread.py): the player said nothing and watches, the people in it go on
+    # (unless the beat answers the player's own last line).
+    silent = (script_beat or {}).get("engine") == "thread" and "user" not in (script_beat.get("targets") or [])
     reaction_toward = _resolve_reaction_toward(pack, st, history, speaker, reaction, source, effective_user_turn)
     if script_beat and script_beat.get("targets"):
         reaction_toward = script_beat["targets"][0]
@@ -1183,7 +1219,7 @@ def route_v3_turn(
         director_note,
         scene_director.writer_note(
             pack, st, speaker, script_beat, world_result.get("happenings"),
-            after=_chain_previous(pack, history, speaker, effective_user_turn),
+            after=None if silent else _chain_previous(pack, history, speaker, effective_user_turn),
             law_blocks=stage1.get("law_blocks"),
         ),
     )
@@ -1291,6 +1327,7 @@ def route_v3_turn(
         "_law_blocks": list(stage1.get("law_blocks") or []),
         "_law_violations": list(stage1.get("law_violations") or []),
         "_script_beat": script_beat,
+        "_silent": silent,
         "cost": total_cost,
         "v3_meta": v3_meta,
         "_v3_query_vec": stage1.get("query_vec"),
@@ -1578,6 +1615,11 @@ def commit_v3_npc_reply(
             **({"step_index": step["index"]} if step else {}),
         }
         st["v3_turn_queue"] = {**(st.get("v3_turn_queue") or {}), "pending_responders": [], "deferred_audience": []}
+    elif (decision.get("_script_beat") or {}).get("engine") == "thread":
+        handoff = thread.hand_on(
+            pack, st, list(history or []) + [turn_result], speaker, chain_max=chain_max,
+            aimed=list((decision.get("_script_beat") or {}).get("targets") or []),
+        )
     else:
         handoff = responder.evaluate_post_reply_handoff(
             pack, st, list(history or []) + [turn_result], decision, reply_events, chain_max=chain_max,
